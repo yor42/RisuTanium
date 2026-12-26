@@ -9,6 +9,7 @@ import { IRIS_STORE } from '../../rtb/sideStoreConfig'
 import { id32ToText } from '../objectIds'
 import { clearLandedPageForTests } from '../pullCommit'
 import type { SyncWatch, SyncPhase, UploadProgress } from '../syncPush'
+import type { PullDeps } from '../syncPull'
 import type { SweepReply, SyncGap } from '../syncNative'
 import type { SyncAnswer } from '../syncAsk'
 import {
@@ -16,6 +17,7 @@ import {
     rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, useAnswer,
     type PullWorldSpec, type RunWorld,
 } from './syncNativeFake'
+import { MORE_SCENES } from './syncScenes'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -199,7 +201,7 @@ describe('T1-WATCH: the phases of each run, in order, and each one awaited (guar
         await edit(world)
         const seen = await run(world)
         expect(didOf(seen.result).action).toBe('pushed')
-        expect(seen.phases).toEqual(['check', 'pull', 'upload', 'publish'])
+        expect(seen.phases).toEqual(['check', 'pull', 'check', 'upload', 'publish'])
         expect(seen.ranAhead).toEqual([])
     })
 
@@ -468,6 +470,129 @@ describe('T1-CANCEL: what a canceled upload leaves, and what the next Sync does 
         expect(stopOfResult(seen.result).code).toBe('canceled')
         expect([logged(world, 'pushBegin'), logged(world, 'pushPrepare')]).toEqual([2, 0])
         expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+    })
+})
+
+describe('T1-DECLINE: a pull declined at the question about unsaved edits is taken back (mutants: no drop, drop on any stop, drop of a committing pull)', () => {
+    /** The person presses Cancel at the question, so the guard of the hold refuses. */
+    const refusing = (world: RunWorld, refused = true): void => { world.platform.guard = !refused }
+
+    test('"Use": the pending pull and its choice are gone, nothing is replaced, and the next Sync asks again', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        const base = structuredClone(world.native.record?.base)
+        refusing(world)
+        world.native.log.length = 0
+        const seen = await run(world, {}, useAnswer(ask, forged('v')))
+        expect(stopOfResult(seen.result).code).toBe('guard-declined')
+        expect(logged(world, 'pullBegin')).toBeGreaterThan(0)
+        expect(logged(world, 'pullCommitting')).toBe(0)
+        expect(pendingOf(world)).toBeNull()
+        expect(world.native.record?.base).toEqual(base)
+        world.native.log.length = 0
+        refusing(world, false)
+        const next = await run(world)
+        expect(askOfResult(next.result).case).toBe('diverged')
+        expect(logged(world, 'pullBegin')).toBe(0)
+    })
+
+    test('"Use" over an unverified push with packs: the pull goes, and the push it replaced does not come back', async () => {
+        const world = await diverged()
+        const first = askOfResult(await world.sync())
+        world.native.packObjects = 1
+        await run(world, { cancel: () => true }, mineAnswer(first))
+        expect(pendingOf(world)).toMatchObject({ kind: 'push' })
+        expect(pendingOf(world)?.packs.length).toBeGreaterThan(0)
+        const ask = askOfResult(await world.sync())
+        refusing(world)
+        expect(stopOfResult((await run(world, {}, useAnswer(ask, forged('v')))).result).code).toBe('guard-declined')
+        expect(pendingOf(world)).toBeNull()
+    })
+
+    test('a pull without a question: the pending pull goes, and the next Sync begins it again and asks again', async () => {
+        const { world, target } = await targetWorld()
+        refusing(world)
+        expect(stopOfResult((await run(world)).result).code).toBe('guard-declined')
+        expect(pendingOf(world)).toBeNull()
+        expect(world.native.record?.base?.snapId).toBe(world.snapId)
+        expect(stopOfResult((await run(world)).result).code).toBe('guard-declined')
+        refusing(world, false)
+        const done = didOf((await run(world)).result)
+        expect([done.action, done.resumed, world.native.record?.base?.snapId]).toEqual(['pulled', false, target])
+    })
+
+    test('a resumed pull after a crash, then Cancel: it goes, and the next Sync starts over', async () => {
+        const { world } = await targetWorld()
+        await cutSync(world, CUT_AT.pending)
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull' })
+        refusing(world)
+        expect(stopOfResult((await run(world)).result).code).toBe('guard-declined')
+        expect(pendingOf(world)).toBeNull()
+        refusing(world, false)
+        expect(didOf((await run(world)).result).resumed).toBe(false)
+    })
+
+    test('"Finish that sync": the interrupted pull goes, and the next Sync asks without it', async () => {
+        const held = await MORE_SCENES['restored-pull that can finish'].make()
+        const ask = askOfResult(await held.world.sync())
+        expect(ask.case).toBe('restored-pull')
+        refusing(held.world)
+        const seen = await run(held.world, {}, { act: 'finish', fingerprint: ask.fingerprint })
+        expect(stopOfResult(seen.result).code).toBe('guard-declined')
+        expect(pendingOf(held.world)).toBeNull()
+        refusing(held.world, false)
+        const next = askOfResult((await run(held.world)).result)
+        expect(['restored-pull', 'neutral', 'mixed', 'worn']).not.toContain(next.case)
+        expect(next.warnings.restored).toBe('yes')
+    })
+
+    test('any other stop keeps the pull, and so does a crash', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        world.platform.busy = true
+        const seen = await run(world, {}, useAnswer(ask, forged('v')))
+        expect(stopOfResult(seen.result).code).toBe('busy')
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull' })
+        expect(logged(world, 'pullDrop')).toBe(0)
+        const { world: other } = await targetWorld()
+        await cutSync(other, CUT_AT.pending)
+        expect(pendingOf(other)).toMatchObject({ kind: 'pull' })
+    })
+
+    test('a drop that fails ends the run in its own stop, and the pull stays', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        refusing(world)
+        world.native.failAt('pullDrop', 'io')
+        const seen = await run(world, {}, useAnswer(ask, forged('v')))
+        expect(stopOfResult(seen.result).code).toBe('io')
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull' })
+    })
+
+    test.each(['committing', 'landed'] as const)('a pull the record names %s is never dropped', async phase => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        const acquireHold: PullDeps['acquireHold'] = async busy => ({
+            kind: 'held',
+            hold: {
+                busy,
+                guard: {
+                    check: async () => {
+                        const pending = world.native.record?.pending
+                        if (pending?.kind === 'pull') {
+                            pending[phase] = true
+                        }
+                        return false
+                    },
+                },
+                release: async () => { },
+            },
+        })
+        world.native.log.length = 0
+        const result = await world.sync(useAnswer(ask, forged('v')), { acquireHold })
+        expect(stopOfResult(result).code).toBe('guard-declined')
+        expect(logged(world, 'pullDrop')).toBe(0)
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull', [phase]: true })
     })
 })
 

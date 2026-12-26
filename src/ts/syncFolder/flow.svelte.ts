@@ -25,7 +25,7 @@ import { screenOf, type Answered, type Outcome, type Screen } from './screens'
 import { cleanPcName, commitMessage, folderContent, pickWarnings } from './setup'
 import {
     appFormats, folderText, lowSpacePrompt, STATUS_TEXTS, thrownText, unsavedPrompt,
-    type DialogText, type Formats, type PromptText, type StopAction,
+    type DialogText, type Formats, type LowSpaceSide, type PromptText, type StopAction,
 } from './texts'
 
 /** What a press reaches outside itself. */
@@ -122,6 +122,8 @@ class Press {
     /** A screen of the sync needs the page covered, so a card in the background does not uncover it. */
     private needsPage = true
     private pulling = false
+    /** Whose room a low-space question is about: a pull fills this PC, an upload the drive of the sync folder. */
+    private lowSide: LowSpaceSide = 'upload'
     private pendingName: string | null = null
     private last: Outcome | null = null
     /** True while a call of the folder commands or the set-up is the last thing that could throw. */
@@ -224,10 +226,12 @@ class Press {
         phase: async (phase: SyncPhase) => {
             switch (phase) {
                 case 'check':
+                    this.lowSide = 'upload'
                     await this.saveName()
                     this.setStep(1)
                     break
                 case 'upload':
+                    this.lowSide = 'upload'
                     this.closePulling()
                     this.setNeedsPage(false)
                     // A second build of the same upload keeps its card, which may be in the background.
@@ -241,6 +245,7 @@ class Press {
                     this.setStep(3)
                     break
                 case 'pull':
+                    this.lowSide = 'pull'
                     this.closeCard()
                     this.pulling = true
                     showScreen({ kind: 'pulling' })
@@ -448,7 +453,8 @@ class Press {
             quietBusy: true,
             watch: this.watch,
             onLowSpace: async (needBytes, freeBytes) =>
-                (await this.askInRun('low-space', lowSpacePrompt(needBytes, freeBytes, ports.formats)) ? 'continue' : 'cancel'),
+                (await this.askInRun('low-space', lowSpacePrompt(needBytes, freeBytes, ports.formats, this.lowSide))
+                    ? 'continue' : 'cancel'),
             askUnsaved: () => this.askInRun('unsaved', unsavedPrompt()),
         })
         let password = first

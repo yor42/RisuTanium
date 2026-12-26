@@ -466,6 +466,27 @@ describe('the questions of a run', () => {
         expect(taskShown()).toBe(false)
     })
 
+    test.each([
+        ['an upload', ['check'], 'on the drive of the sync folder'],
+        ['a pull', ['check', 'pull'], 'on this PC'],
+        ['an upload after a pull that was dropped', ['check', 'pull', 'check'], 'on the drive of the sync folder'],
+    ] as const)('low space names where the room is missing: %s', async (_name, phases, where) => {
+        const r = rig({
+            script: [async input => {
+                for (const phase of phases) {
+                    await input.deps.watch!.phase(phase)
+                }
+                await input.deps.onLowSpace!(10, 5)
+                return { kind: 'declined' }
+            }],
+        })
+        const run = createSyncFlow(async () => r.ports).press()
+        const asked = await screen('low-space')
+        expect(asked.prompt.lines).toEqual([`This sync needs about 10 B ${where}. 5 B is free.`])
+        press(asked, { kind: 'prompt', confirmed: false })
+        await run
+    })
+
     test('the unsaved question is asked over the pull screen, which comes back', async () => {
         const after = gate()
         let discard: boolean | null = null

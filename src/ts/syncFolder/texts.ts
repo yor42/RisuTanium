@@ -111,6 +111,10 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     },
     damaged: stop => {
         const device = named(stop.device)
+        // A file name this PC cannot store damages nothing, so "Check and repair" is no help for it.
+        if (stop.detail === 'key') {
+            return ok(device === null ? texts().stop.damagedKeyUnnamed : texts().stop.damagedKey(device))
+        }
         return ok(device === null ? texts().stop.damagedUnnamed : texts().stop.damaged(device))
     },
     tooMany: stop => {
@@ -128,7 +132,7 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     },
     restart: () => restart(texts().stop.restart),
     canceled: (_stop, context) => ok(context.afterQuestion
-        ? `${texts().stop.canceled} ${texts().stop.canceledAsksAgain}`
+        ? joined(texts().stop.canceled, texts().stop.canceledAsksAgain)
         : texts().stop.canceled),
 }
 
@@ -223,7 +227,7 @@ export const STATUS_TEXTS: Readonly<Record<SyncFolderState, (() => string) | nul
     none: null,
     bound: null,
     unreadable: () => texts().folder.unreadable,
-    newer: () => texts().stop.newer,
+    newer: () => texts().folder.newerSettings,
 }
 
 export type InitState = Exclude<InitBeginState, 'fresh'> | Exclude<InitCommitState, 'created'> | 'verify'
@@ -233,8 +237,8 @@ export const INIT_TEXTS: Readonly<Record<InitState, (() => string) | null>> = {
     leftoverData: () => texts().folder.leftoverData,
     markerOk: null,
     joinExisting: null,
-    markerNewer: () => texts().stop.newer,
-    markerDamaged: () => texts().stop.identity,
+    markerNewer: () => texts().folder.markerNewer,
+    markerDamaged: () => texts().folder.markerDamaged,
     verify: () => texts().folder.setupFailed,
 }
 
@@ -327,7 +331,10 @@ function storeName(id: string): string {
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
 function itemName(item: PullItem): string {
-    return item.kind === 'side' ? capitalized(storeName(item.ref)) : item.ref
+    if (item.kind === 'side') {
+        return capitalized(storeName(item.ref))
+    }
+    return item.kind === 'asset' ? texts().dialog.itemAsset(item.ref.replace(/^assets\//, '')) : texts().dialog.itemChatMedia(item.ref)
 }
 
 // ---------------------------------------------------------------- results
@@ -380,28 +387,35 @@ function actionLine(did: SyncDid, context: ResultContext): string {
     return device === null || createdAt === null ? result.pulledUnnamed : result.pulled(device, context.formats.time(createdAt))
 }
 
-function noticeLine(did: SyncDid): string | null {
+function noticeLines(did: SyncDid): string[] {
     const { notice } = did
     if (notice === null) {
-        return null
+        return []
     }
     const result = texts().result
     const device = named(notice.device)
     switch (notice.kind) {
         case 'superseded':
-            return device === null ? result.supersededUnnamed : result.superseded(device)
+            return [device === null ? result.supersededUnnamed : result.superseded(device), result.earlierOnlyGone]
         case 'unlinked':
-            return device === null ? result.unlinkedUnnamed : result.unlinked(device)
+            return [device === null ? result.unlinkedUnnamed : result.unlinked(device)]
         case 'interrupted':
-            return result.interrupted
+            return [result.interrupted]
     }
 }
 
-/** A pull leaves units out as `omittedUnits`; its other omissions are what this PC kept. */
+/**
+ * A pull leaves units out as `omittedUnits`; its other omissions are what this PC kept, if it had them. A run that uploaded
+ * nothing of its own reports the omissions of the sync this PC last had, which another PC may have made.
+ */
 function omittedLines(did: SyncDid, context: ResultContext): string[] {
     const result = texts().result
     const lines: string[] = []
     const device = named(context.from?.device) ?? named(did.notice?.device)
+    if (did.action === 'unchanged' || (did.action === 'resolved' && did.superseding === 'published')) {
+        const absent = leftOutList(did.omitted)
+        return absent === null ? [] : [result.notInLastSync(absent.list, absent.total)]
+    }
     if (did.action !== 'pulled') {
         const left = leftOutList(did.omitted.filter(entry => entry.reason !== 'changed'))
         if (left !== null) {
@@ -429,21 +443,21 @@ function omittedLines(did: SyncDid, context: ResultContext): string[] {
 /** The lines of a finished Sync, the quiet line of the cleaning last. */
 export function resultLines(did: SyncDid, context: ResultContext): string[] {
     const result = texts().result
-    const lines = [actionLine(did, context)]
+    // "Up to date" and a step that is still left cannot both be said.
+    const lines = did.action === 'unchanged' && did.superseding === 'pending' ? [] : [actionLine(did, context)]
     if (did.resumed) {
         lines.push(result.resumed)
     }
-    const notice = noticeLine(did)
-    if (notice !== null) {
-        lines.push(notice)
-    }
+    lines.push(...noticeLines(did))
     if (did.superseding === 'pending') {
         lines.push(context.landed ? result.oneStepLeft : result.oneStepLeftNow)
     }
     lines.push(...omittedLines(did, context))
     for (const held of did.held) {
         const store = storeName(held.id)
-        lines.push(held.state === 'restored' ? result.storeRestored(store) : result.storeUnsettled(store))
+        lines.push(held.state === 'restored'
+            ? result.storeRestored(store)
+            : held.state === 'broken' ? result.storeIncomplete(capitalized(store)) : result.storeUndecided(store))
     }
     if (did.repair !== null && did.repair.repaired > 0) {
         lines.push(result.repaired(did.repair.repaired))
@@ -542,6 +556,8 @@ export interface DialogText {
     readonly title: string
     readonly lines: readonly string[]
     readonly stores: readonly StoreText[]
+    /** Under the store choices, or null: what the picks do beside a "Use" or "Finish that sync". */
+    readonly storesNote: string | null
     /** In the order of `optionsFor`, so Cancel is first. */
     readonly choices: readonly ChoiceText[]
     /** Below the choices. */
@@ -559,11 +575,13 @@ function entryOf(device: string | null, createdAt: number | null, context: TextC
     return time === null ? name : dialog.entry(name, context.formats.time(time))
 }
 
-const baseEntry = (tip: TipChoice, context: TextContext): string => texts().dialog.entryBase(entryOf(tip.device, tip.createdAt, context))
+const baseEntry = (tip: TipChoice, context: TextContext): string => {
+    const time = timed(tip.createdAt)
+    return texts().dialog.entryBase(named(tip.device), time === null ? null : context.formats.time(time))
+}
 
-/** The other current syncs of the folder that a "Use" replaces, the sync this PC last had at the end. */
-function othersLine(ask: SyncAsk, snapId: string, context: TextContext): string | null {
-    const others = ask.tips.filter(tip => tip.snapId !== snapId)
+/** The sentence that names what else in the folder is replaced, the sync this PC last had at the end; null for none. */
+function replacedLine(others: readonly TipChoice[], context: TextContext): string | null {
     const entries = [
         ...others.filter(tip => tip.relation !== 'own').map(tip => entryOf(tip.device, tip.createdAt, context)),
         ...others.filter(tip => tip.relation === 'own').map(tip => baseEntry(tip, context)),
@@ -571,11 +589,21 @@ function othersLine(ask: SyncAsk, snapId: string, context: TextContext): string 
     return entries.length === 0 ? null : texts().dialog.others(texts().andList(entries), entries.length)
 }
 
+/** The other current syncs of the folder that a "Use" replaces. */
+const othersLine = (ask: SyncAsk, snapId: string, context: TextContext): string | null =>
+    replacedLine(ask.tips.filter(tip => tip.snapId !== snapId), context)
+
+/** The syncs that finishing an interrupted sync replaces along with this PC's data. */
+function settledLine(ask: SyncAsk, snapId: string, context: TextContext): string | null {
+    const settles = ask.target?.settles ?? []
+    return replacedLine(ask.tips.filter(tip => tip.snapId !== snapId && settles.includes(tip.snapId)), context)
+}
+
 /**
  * The syncs that "Keep this PC's data" replaces. The sync this PC last had is left out, since its data goes on in this PC's,
- * except after a restore, where it is replaced too.
+ * except after a restore and over an interrupted sync whose data is, or may be, already in place of it.
  */
-function mineText(ask: SyncAsk, context: TextContext): string {
+function mineEntries(ask: SyncAsk, context: TextContext): string[] {
     const dialog = texts().dialog
     const target = ask.target?.snapId ?? null
     const others = ask.tips.filter(tip => tip.relation !== 'own')
@@ -591,9 +619,15 @@ function mineText(ask: SyncAsk, context: TextContext): string {
                 : dialog.entryInterrupted(name, context.formats.time(time)))
         }
     }
-    if (ask.warnings.restored !== null) {
+    if (ask.warnings.restored !== null || ask.case === 'mixed' || ask.case === 'worn' || ask.case === 'neutral') {
         entries.push(...ask.tips.filter(tip => tip.relation === 'own').map(tip => baseEntry(tip, context)))
     }
+    return entries
+}
+
+function mineText(ask: SyncAsk, context: TextContext): string {
+    const dialog = texts().dialog
+    const entries = mineEntries(ask, context)
     return entries.length === 0 ? dialog.mineNew : dialog.mine(texts().andList(entries), entries.length)
 }
 
@@ -607,13 +641,14 @@ function halfText(ask: SyncAsk): string | null {
     return device === null ? texts().dialog.halfUnnamed : texts().dialog.half(device)
 }
 
-const joined = (...parts: (string | null)[]): string => parts.filter(part => part !== null && part !== '').join(' ')
+const joined = (...parts: (string | null)[]): string =>
+    texts().joinSentences(parts.filter((part): part is string => part !== null && part !== ''))
 
 function lossText(ask: SyncAsk, device: string | null): string {
     const dialog = texts().dialog
     const name = named(device)
     if (ask.case === 'diverged') {
-        return dialog.lossSince
+        return name === null ? dialog.lossSinceUnnamed : dialog.lossSince(name)
     }
     if (ask.case === 'join') {
         return name === null ? dialog.lossJoinUnnamed : dialog.lossJoin(name)
@@ -636,7 +671,7 @@ function brokenNote(ask: SyncAsk, option: UseOption): string | null {
         case 'record-full':
             return dialog.brokenTooMany(ask.broken?.count ?? 0)
         default:
-            return dialog.brokenDamaged
+            return ask.broken?.snapId === option.snapId && ask.broken.detail === 'key' ? dialog.brokenKey : dialog.brokenDamaged
     }
 }
 
@@ -683,11 +718,12 @@ function useChoice(ask: SyncAsk, option: UseOption, context: TextContext): Choic
 function finishChoice(ask: SyncAsk, option: FinishOption, context: TextContext): ChoiceText {
     const dialog = texts().dialog
     const device = named(option.device)
+    const settled = settledLine(ask, option.snapId, context)
     let consequence: string
     if (ask.case === 'restored-pull') {
-        consequence = device === null ? dialog.finishRestoredUnnamed : dialog.finishRestored(device)
+        consequence = joined(device === null ? dialog.finishRestoredUnnamed : dialog.finishRestored(device), settled)
     } else {
-        consequence = joined(replacesText(device), lossText(ask, device))
+        consequence = joined(replacesText(device), lossText(ask, device), settled)
     }
     return {
         option, label: dialog.finish, sub: syncedSub(option.createdAt, context), consequence, note: null, danger: false,
@@ -743,9 +779,10 @@ function choiceText(ask: SyncAsk, option: AskOption, context: TextContext): Choi
             return {
                 ...plain,
                 label: texts().dialog.useSyncedVersions,
-                consequence: device === null
-                    ? texts().dialog.mixedConsequenceUnnamed(count)
-                    : texts().dialog.mixedConsequence(device, count),
+                consequence: joined(
+                    device === null ? texts().dialog.mixedConsequenceUnnamed(count) : texts().dialog.mixedConsequence(device, count),
+                    settledLine(ask, option.snapId, context),
+                ),
             }
         }
         case 'finish':
@@ -772,7 +809,7 @@ function factLines(ask: SyncAsk, context: TextContext, said: readonly string[]):
     } else if (warnings.restored === 'possible') {
         lines.push(dialog.restoredPossible)
     }
-    if (warnings.table || warnings.recordDamaged) {
+    if ((warnings.table || warnings.recordDamaged) && !said.includes(dialog.recordDamaged)) {
         lines.push(dialog.recordDamaged)
     }
     if (warnings.ownUnreadable) {
@@ -794,19 +831,10 @@ function factLines(ask: SyncAsk, context: TextContext, said: readonly string[]):
     const arriving = ask.unreadable.filter(sync => sync.arriving).length
     const unreadable = ask.unreadable.length - arriving
     if (arriving > 0) {
-        lines.push(said.includes(dialog.wait)
-            ? dialog.unreadableArriving(arriving)
-            : `${dialog.unreadableArriving(arriving)} ${dialog.wait}`)
+        lines.push(joined(dialog.unreadableArriving(arriving), said.includes(dialog.wait) ? null : dialog.wait))
     }
     if (unreadable > 0) {
         lines.push(dialog.unreadableSyncs(unreadable))
-    }
-    const target = ask.target
-    if (target !== null && target.settles.length > 0) {
-        const settled = ask.tips.filter(tip => target.settles.includes(tip.snapId))
-        lines.push(dialog.settles(texts().andList(settled.map(tip => (
-            tip.relation === 'own' ? baseEntry(tip, context) : entryOf(tip.device, tip.createdAt, context)
-        )))))
     }
     return lines
 }
@@ -834,7 +862,7 @@ function countsText(ask: SyncAsk, context: TextContext): string {
             : device === null
                 ? dialog.emptyFromUnnamed(context.formats.time(time))
                 : dialog.emptyFrom(device, context.formats.time(time))
-        return count.characters === null ? dialog.emptyUnknown(from) : dialog.emptyCount(count.characters, from)
+        return count.characters === null ? dialog.emptyUnknown(from) : dialog.emptyCount(count.characters, count.chats, from)
     })
     return dialog.emptyHas(texts().andList(entries))
 }
@@ -848,13 +876,18 @@ interface Frame {
 
 /** One entry for each case, so a new case does not compile until it says what it asks. */
 const FRAMES: { readonly [K in SyncCase]: (ask: SyncAsk, context: TextContext) => Frame } = {
-    join: ask => ({
-        title: texts().dialog.joinTitle,
-        lines: ask.options.use.length === 0
-            ? [texts().dialog.joinUnreadable, texts().dialog.wait]
-            : [texts().dialog.chooseWhose],
-        backup: true,
-    }),
+    join: ask => {
+        const dialog = texts().dialog
+        if (ask.options.use.length === 0 && ask.tips.length === 0 && ask.unreadable.length === 0) {
+            const damaged = ask.warnings.table || ask.warnings.recordDamaged
+            return { title: dialog.noSyncsTitle, lines: [...(damaged ? [dialog.recordDamaged] : []), dialog.wait], backup: true }
+        }
+        return {
+            title: dialog.joinTitle,
+            lines: ask.options.use.length === 0 ? [dialog.joinUnreadable, dialog.wait] : [dialog.chooseWhose],
+            backup: true,
+        }
+    },
     diverged: ask => {
         const device = otherDevice(ask)
         return {
@@ -902,7 +935,9 @@ const FRAMES: { readonly [K in SyncCase]: (ask: SyncAsk, context: TextContext) =
         return { title: texts().dialog.rollbackTitle, lines: [texts().dialog.ownGone, ...newest, texts().dialog.wait], backup: false }
     },
     publish: () => ({ title: texts().dialog.publishTitle, lines: [], backup: false }),
-    'own-unreadable': () => ({ title: texts().dialog.ownUnreadable, lines: [texts().dialog.wait], backup: false }),
+    'own-unreadable': ask => ({
+        title: ask.own === 'absent' ? texts().dialog.ownGone : texts().dialog.ownUnreadable, lines: [texts().dialog.wait], backup: false,
+    }),
     'broken-sync': ask => {
         const dialog = texts().dialog
         const broken = ask.broken
@@ -922,6 +957,9 @@ const FRAMES: { readonly [K in SyncCase]: (ask: SyncAsk, context: TextContext) =
                     backup: false,
                 }
             case 'damaged':
+                if (broken.detail === 'key') {
+                    return { title: device === null ? dialog.keyTitleUnnamed : dialog.keyTitle(device), lines: [], backup: false }
+                }
                 return {
                     title: device === null ? dialog.damagedTitleUnnamed : dialog.damagedTitle(device),
                     lines: [device === null ? dialog.damagedLineUnnamed : dialog.damagedLine(device)],
@@ -989,12 +1027,18 @@ export function askDialog(ask: SyncAsk, context: TextContext, changed = false): 
         const store = ask.stores.find(held => held.id === group.id)
         return store === undefined ? [] : [storeText(ask, store, group.picks, group.initial)]
     })
+    const takes = options.choices.some(option => option.kind === 'use' || option.kind === 'finish')
+    // Where no choice replaces a sync or this PC's data, there is nothing to back up.
+    const replaces = takes || (options.choices.some(option => option.kind === 'mine') && mineEntries(ask, context).length > 0)
     return {
         title: frame.title,
         lines: [...(changed ? [texts().dialog.somethingChanged] : []), ...frame.lines, ...factLines(ask, context, frame.lines)],
         stores,
+        storesNote: stores.length > 0 && takes
+            ? (ask.case === 'mixed' ? texts().dialog.storeChoiceCountsMixed : texts().dialog.storeChoiceCounts)
+            : null,
         choices: options.choices.map(option => choiceText(ask, option, context)),
-        note: frame.backup ? texts().dialog.backup : null,
+        note: frame.backup && replaces ? texts().dialog.backup : null,
     }
 }
 
@@ -1008,10 +1052,14 @@ export interface PromptText {
     readonly danger: boolean
 }
 
-export function lowSpacePrompt(needBytes: number, freeBytes: number, formats: Formats): PromptText {
+/** What runs out of room: this PC for a pull, the drive of the sync folder for an upload. */
+export type LowSpaceSide = 'pull' | 'upload'
+
+export function lowSpacePrompt(needBytes: number, freeBytes: number, formats: Formats, side: LowSpaceSide): PromptText {
+    const line = side === 'pull' ? texts().dialog.lowSpacePull : texts().dialog.lowSpaceUpload
     return {
         title: texts().dialog.lowSpaceTitle,
-        lines: [texts().dialog.lowSpace(formats.size(needBytes), formats.size(freeBytes))],
+        lines: [line(formats.size(needBytes), formats.size(freeBytes))],
         cancel: language.cancel,
         confirm: texts().continueButton,
         danger: false,

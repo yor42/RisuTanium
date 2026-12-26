@@ -223,6 +223,16 @@ export async function baseDiverged(): Promise<LossScene> {
     return held
 }
 
+/** A sync on top of the base that no longer holds `KEPT_CHARACTER`, and this PC has edited since. */
+export async function baseDivergedRemoved(): Promise<LossScene> {
+    const held = await pulledBase()
+    await held.world.pushOnB(async b => {
+        await editShards(b.backend, entries => entries.filter(entry => entry.chaId !== KEPT_CHARACTER))
+    })
+    await laterEdit(held.world)
+    return held
+}
+
 /** The base is gone from the folder, the sync of Office shares no link with it, and this PC has edited since. */
 export async function baseUnlinked(): Promise<LossScene> {
     const held = await pulledBase()

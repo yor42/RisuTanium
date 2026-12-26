@@ -213,8 +213,8 @@ describe('T1-SETUP: from an empty folder', () => {
 
     test.each([
         ['leftoverData', language.syncFolder.folder.leftoverData],
-        ['markerNewer', language.syncFolder.stop.newer],
-        ['markerDamaged', language.syncFolder.stop.identity],
+        ['markerNewer', language.syncFolder.folder.markerNewer],
+        ['markerDamaged', language.syncFolder.folder.markerDamaged],
     ] as const)('a commit that answers %s ends in its message, with nothing run', async (commit, text) => {
         const r = rig({ commit })
         const run = r.flow.press()
@@ -243,8 +243,8 @@ describe('T1-SETUP: a folder that already holds something', () => {
 
     test.each([
         ['leftoverData', language.syncFolder.folder.leftoverData],
-        ['markerNewer', language.syncFolder.stop.newer],
-        ['markerDamaged', language.syncFolder.stop.identity],
+        ['markerNewer', language.syncFolder.folder.markerNewer],
+        ['markerDamaged', language.syncFolder.folder.markerDamaged],
     ] as const)('%s asks for nothing and writes nothing', async (begin, text) => {
         const r = rig({ begin })
         const run = r.flow.press()
@@ -363,7 +363,7 @@ describe('the pick', () => {
 describe('a folder that cannot be used', () => {
     test.each([
         ['unreadable', language.syncFolder.folder.unreadable],
-        ['newer', language.syncFolder.stop.newer],
+        ['newer', language.syncFolder.folder.newerSettings],
     ] as const)('status %s shows its text and nothing else', async (state, text) => {
         const r = rig({ state })
         const run = r.flow.press()

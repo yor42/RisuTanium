@@ -9,7 +9,7 @@ import { clearLandedPageForTests } from '../../drive/sync/pullCommit'
 import type { SyncAsk, SyncCase } from '../../drive/sync/syncAsk'
 import { askOfResult, didOf, editPreset, editShards, manifestBodyOf, runWorld, type RunWorld } from '../../drive/sync/tests/syncNativeFake'
 import {
-    baseAsTip, baseDiverged, baseReplaced, baseRolledBack, baseUnlinked, hasKeptCharacter, KEPT_CHARACTER, LATER_NOTE,
+    baseAsTip, baseDiverged, baseDivergedRemoved, baseReplaced, baseRolledBack, baseUnlinked, hasKeptCharacter, KEPT_CHARACTER, LATER_NOTE,
     type LossScene,
 } from '../../drive/sync/tests/syncScenes'
 import { answerFor } from '../answers'
@@ -54,7 +54,7 @@ async function press(world: RunWorld, asked: SyncAsk, device: string) {
     }
 }
 
-const SINCE = 'This PC loses everything it changed since its last sync.'
+const since = (device: string): string => `This PC loses everything it changed since its last sync, and everything that ${device} removed since then.`
 const all = (device: string): string => `This PC loses everything that isn't in ${device}'s sync, even what it had already synced.`
 const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this PC.`
 const BACK = 'This PC goes back to this sync. Everything that changed on this PC since it last had this sync is lost.'
@@ -64,17 +64,20 @@ const others = (list: string): string => `The other sync in the folder is replac
 type Loss = { readonly character: 'kept' | 'gone', readonly edit: 'kept' | 'gone', readonly sentence: string }
 
 const LOSSES: readonly (readonly [string, () => Promise<LossScene>, string, SyncCase, Loss])[] = [
-    ['newer, diverged', baseDiverged, 'Laptop', 'diverged', { character: 'kept', edit: 'gone', sentence: `${replaces('Laptop')} ${SINCE}` }],
+    ['newer, diverged', baseDiverged, 'Laptop', 'diverged', { character: 'kept', edit: 'gone', sentence: `${replaces('Laptop')} ${since('Laptop')}` }],
+    ['newer, diverged, removed there', baseDivergedRemoved, 'Laptop', 'diverged', {
+        character: 'gone', edit: 'gone', sentence: `${replaces('Laptop')} ${since('Laptop')}`,
+    }],
     ['newer, superseded', baseReplaced, 'Office', 'superseded', { character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')}` }],
     ['separate, unlinked', baseUnlinked, 'Office', 'unlinked', { character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')}` }],
     ['older, rolled-back', baseRolledBack, 'Office', 'rolled-back', {
         character: 'gone', edit: 'gone', sentence: `${OLDER} ${others('Laptop (<1002>)')}`,
     }],
     ['separate, competing, base pulled', () => baseAsTip('pulled'), 'Office', 'competing', {
-        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('Laptop (<1002>), the sync this PC last had')}`,
+        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this PC last had (Laptop, <1002>)')}`,
     }],
     ['separate, competing, base made here', () => baseAsTip('made here'), 'Office', 'competing', {
-        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('Desktop (<1000>), the sync this PC last had')}`,
+        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this PC last had (Desktop, <1000>)')}`,
     }],
     ['own, the base pulled from Laptop', () => baseAsTip('pulled'), 'Laptop', 'competing', {
         character: 'kept', edit: 'gone', sentence: `${BACK} ${others('Office (<1000>)')}`,

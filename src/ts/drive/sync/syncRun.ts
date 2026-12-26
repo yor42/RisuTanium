@@ -50,7 +50,8 @@ import { readView, type SyncView } from './syncView'
  *
  * An answer is matched against the ask the run itself arrives at, is acted on once, and is void when the run finds something
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
- * sync noted, so the next question is formed from facts read after the last write.
+ * sync noted, so the next question is formed from facts read after the last write. A pull the person declined at the question
+ * about unsaved edits is dropped too, with its recorded choice, so the next Sync starts over instead of resuming it.
  */
 
 export type SyncDeps = PullDeps
@@ -444,6 +445,8 @@ class Run {
                 return stopped('restart')
             case 'dropped':
                 this.interrupted = true
+                // The page is told that the pull is over, so a question asked from here on is not taken for the pull's.
+                await this.deps.watch?.phase('check')
                 return await this.tables(null)
             case 'ask':
                 return await this.recoveryQuestion(outcome.ask, outcome.items, outcome.restored, null)
@@ -464,7 +467,7 @@ class Run {
                 // The pull was resumed, so it is dropped however far this run got with it.
                 return PULL_STOPS[outcome.stop.code] === 'broken'
                     ? await this.afterBroken(snapId, outcome.stop, true)
-                    : this.pullStopped(outcome.stop)
+                    : await this.pullStopped(outcome.stop)
             }
             case 'prepared':
             case 'unlock':
@@ -890,7 +893,7 @@ class Run {
         }
         if (prepared.kind === 'stopped') {
             if (PULL_STOPS[prepared.stop.code] !== 'broken') {
-                return this.pullStopped(prepared.stop)
+                return await this.pullStopped(prepared.stop)
             }
             return recovering !== null && prepared.began !== true
                 ? await recovering.unbegun(brokenOf(snapId, prepared.stop))
@@ -909,7 +912,7 @@ class Run {
             case 'stopped':
                 return PULL_STOPS[result.stop.code] === 'broken'
                     ? await this.afterBroken(snapId, result.stop, true)
-                    : this.pullStopped(result.stop)
+                    : await this.pullStopped(result.stop)
             case 'declined':
             case 'prepared':
             case 'unlock':
@@ -917,8 +920,27 @@ class Run {
         }
     }
 
-    private pullStopped(stop: PullStop): SyncResult {
+    private async pullStopped(stop: PullStop): Promise<SyncResult> {
+        // The person kept the unsaved edits instead of the other data: the pull is taken back. A drop that fails ends the run in
+        // the drop's own stop, and the pull stays as it was.
+        if (stop.code === 'guard-declined') {
+            await this.dropUncommittedPull()
+        }
         return stopped(PULL_STOPS[stop.code] === 'internal' ? 'internal' : stop.code, stop)
+    }
+
+    /** Drops the pending pull as the record names it now. False, and nothing dropped, for one that is committing or landed. */
+    private async dropUncommittedPull(): Promise<boolean> {
+        const read = await this.readRecord()
+        const pending = read.kind === 'ok' ? read.record.pending : null
+        if (pending?.kind !== 'pull') {
+            return true
+        }
+        if (pending.committing || pending.landed) {
+            return false
+        }
+        await this.session.native.pullDrop(this.session.token)
+        return true
     }
 
     /**
@@ -927,15 +949,8 @@ class Run {
      * noted as broken.
      */
     private async afterBroken(snapId: string, stop: PullStop, began: boolean): Promise<SyncResult> {
-        if (began) {
-            const read = await this.readRecord()
-            const pending = read.kind === 'ok' ? read.record.pending : null
-            if (pending?.kind === 'pull') {
-                if (pending.committing || pending.landed) {
-                    return this.pullStopped(stop)
-                }
-                await this.session.native.pullDrop(this.session.token)
-            }
+        if (began && !await this.dropUncommittedPull()) {
+            return await this.pullStopped(stop)
         }
         return await this.tables(brokenOf(snapId, stop))
     }
