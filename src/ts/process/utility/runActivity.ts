@@ -20,6 +20,8 @@ export interface RunActivity {
     waiting: number
     /** Open tool calls of the run. */
     tools: number
+    /** A tool round of the streamed reply is running and its next text has not come yet. */
+    round?: boolean
 }
 
 export interface ActivityHolder {
@@ -31,6 +33,8 @@ export interface ActivityHandle {
     wait(): () => void
     /** Opens a counted tool call; the returned function ends it and is idempotent. */
     toolCall(): () => void
+    /** Sets the tool round flag of the streamed reply, only while this handle's owner still holds the activity. */
+    round(on: boolean): void
     /** Clears the holder's activity, only while this handle's owner still holds it. */
     end(): void
 }
@@ -63,12 +67,41 @@ export function beginRunActivity(holder: ActivityHolder, owner: string): Activit
     return {
         wait: () => open('waiting'),
         toolCall: () => open('tools'),
+        round: (on) => {
+            const now = holder.activity
+            if (now !== null && now.owner === owner && (now.round === true) !== on) {
+                now.round = on
+            }
+        },
         end: () => {
             if (holder.activity?.owner === owner) {
                 holder.activity = null
             }
         },
     }
+}
+
+/** The line below a streaming reply: the model is waited for, or a tool is in use. */
+export type ReplyLineKind = 'waiting' | 'tools'
+
+/**
+ * The line a reply shows, or null. Only a streaming turn has one. A reply without text waits, whatever the run does. Below
+ * text the line needs the run's live activity, and there is none while a question waits for the person.
+ */
+export function replyLineOf(turn: { state?: string, content: string }, activity: RunActivity | null): ReplyLineKind | null {
+    if (turn.state !== 'streaming') {
+        return null
+    }
+    if (turn.content === '') {
+        return 'waiting'
+    }
+    if (activity === null || activity.waiting > 0) {
+        return null
+    }
+    if (activity.tools > 0) {
+        return 'tools'
+    }
+    return activity.round === true ? 'waiting' : null
 }
 
 /**

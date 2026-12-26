@@ -14,11 +14,13 @@
     import { findAssistant, resolveAssistantImage } from 'src/ts/process/utility/assistants/assistantModel'
     import { assistantRunStatus } from 'src/ts/process/utility/assistants/assistantStatus'
     import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
+    import { replyLineOf } from 'src/ts/process/utility/runActivity'
     import { parseUtilityLine } from 'src/ts/process/utility/slashUtility'
     import { v4 } from 'uuid'
     import Button from '../UI/GUI/Button.svelte'
     import AllowanceChip from '../Utility/AllowanceChip.svelte'
     import AssistantImage from '../Utility/AssistantImage.svelte'
+    import ReplyLine from '../Utility/ReplyLine.svelte'
     import { utilityDraft } from '../Utility/utilityDraft.svelte'
     import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
 
@@ -77,10 +79,16 @@
         composerElement?.focus()
     })
 
-    // Keeps the newest text in view while a reply streams.
+    const lastLine = $derived.by(() => {
+        const last = turns[turns.length - 1]
+        return last === undefined ? null : replyLineOf(last, utilityConversation.activity)
+    })
+
+    // Keeps the newest text, and the line below it, in view while a reply streams.
     $effect(() => {
         void turns.length
         void turns[turns.length - 1]?.content
+        void lastLine
         if (turnsElement) {
             turnsElement.scrollTop = turnsElement.scrollHeight
         }
@@ -154,8 +162,8 @@
                 </div>
                 <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                 <div class="whitespace-pre-wrap break-words" data-testid="quick-chat-turn-text">{turn.content}</div>
-                {#if turn.state === 'streaming' && turn.content === ''}
-                    <div class="text-textcolor2">{language.utility.waiting}</div>
+                {#if turn.state === 'streaming'}
+                    <ReplyLine {turn} activity={utilityConversation.activity} />
                 {:else if turn.state === 'stopped'}
                     <div class="text-textcolor2" data-testid="quick-chat-turn-stopped">{language.utility.stopped}</div>
                 {:else if turn.state === 'failed'}

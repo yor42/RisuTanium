@@ -9,7 +9,8 @@ vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { se
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { advertisedToolKey, newToolLoop, type ToolLoopFolder, type ToolLoopGrants } from '../../request/toolLoop'
 import { advertisedFor, type AdvertisedTool } from '../advertisedFor'
-import { applyTurnScope, buildTurnScope, streamingPolicy, type TurnScopeInput } from '../turnScope'
+import { applyTurnScope, buildTurnScope, streamingPolicy, streamsWithTools, type ToolStreamRoute, type TurnScopeInput } from '../turnScope'
+import { LLMFormat, LLMProvider } from '../../../model/types'
 
 const SKILL = { label: 's', src: 'user', id: 'u1', name: 's', description: 'd' } as const
 const SCRIPTS: AdvertisedTool[] = [
@@ -150,5 +151,33 @@ describe('the read-only scope of a sub-task', () => {
         expect(marked.readOnly).toBe(true)
         expect(plain.readOnly).toBeUndefined()
         expect(marked.advertised).toBe(readOnly.advertised)
+    })
+})
+
+describe('T2: which routes stream a reply that offers tools', () => {
+    const values = <T extends Record<string, string | number>>(all: T): T[keyof T][] => Object.values(all).filter((value) => typeof value === typeof Object.values(all).at(-1)) as T[keyof T][]
+    const openAI: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.OpenAI, format: LLMFormat.OpenAICompatible } }
+
+    test('exactly one provider and format pair is allowed', () => {
+        const allowed: string[] = []
+        for (const provider of values(LLMProvider)) {
+            for (const format of values(LLMFormat)) {
+                if (streamsWithTools({ pin: null, model: { provider: provider as LLMProvider, format: format as LLMFormat } })) {
+                    allowed.push(`${provider}:${format}`)
+                }
+            }
+        }
+        expect(allowed).toEqual([`${LLMProvider.OpenAI}:${LLMFormat.OpenAICompatible}`])
+    })
+
+    test.each<[string, ToolStreamRoute]>([
+        ['a pin', { ...openAI, pin: {} }],
+        ['an own endpoint', { pin: null, model: { ...openAI.model, endpoint: 'https://other.test/v1' } }],
+        ['Simplified tool usage', { ...openAI, simplifiedToolUse: true }],
+        ['a missing provider', { pin: null, model: { format: LLMFormat.OpenAICompatible } }],
+        ['a missing format', { pin: null, model: { provider: LLMProvider.OpenAI } }],
+    ])('refused: %s', (_name, route) => {
+        expect(streamsWithTools(openAI)).toBe(true)
+        expect(streamsWithTools(route)).toBe(false)
     })
 })

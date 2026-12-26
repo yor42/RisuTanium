@@ -6494,7 +6494,7 @@ export const languageSpanish = {
         continue: "Continuar",
         errorCapped: "Las llamadas a herramientas del modelo fallaron {errors} veces seguidas, por lo que se detuvo la respuesta.",
         builtinTools: "Usar herramientas integradas en el chat",
-        builtinToolsHelp: "Permite que el modelo mantenga una lista de tareas y, en conversaciones sin espacio de trabajo, consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez en lugar de mostrarse en streaming. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
+        builtinToolsHelp: "Permite que el modelo mantenga una lista de tareas y, en conversaciones sin espacio de trabajo, consulte la hora, calcule, tire dados y convierta unidades. Las respuestas llegan de una sola vez, excepto con los modelos de OpenAI usados directamente cuando el streaming de la respuesta está activado y \"Uso simplificado de herramientas\" está desactivado. No se usa con la Custom API ni con modelos personalizados. Desactívalo si tu modelo no admite herramientas.",
         subTasks: "Permitir subtareas",
         subTasksHelp: "En conversaciones sin espacio de trabajo, el modelo puede pasar una parte de una tarea a un ayudante. Requiere herramientas integradas.",
         toolRounds: {
@@ -7043,7 +7043,7 @@ export const languageSpanish = {
             folders: {
                 heading: "Acceso a carpetas",
                 helpSession: "El acceso de sesión termina cuando se recarga la ventana de la aplicación.",
-                helpStreaming: "Las respuestas en conversaciones con acceso a carpetas aparecen de una vez en lugar de mostrarse en streaming.",
+                helpStreaming: "Las respuestas en conversaciones con acceso a carpetas aparecen de una vez, excepto con los modelos de OpenAI usados directamente cuando el streaming de la respuesta está activado y \"Uso simplificado de herramientas\" está desactivado.",
                 helpChatsOnly: "El acceso a carpetas solo funciona en conversaciones.",
                 listFailed: "No se puede mostrar el acceso a carpetas en este momento.",
                 retry: "Reintentar",
@@ -7220,7 +7220,7 @@ export const languageSpanish = {
             levelManual: "Bajo demanda",
             levelAfterReply: "Después de cada respuesta",
             levelStreaming: "Mientras se escribe la respuesta",
-            levelStreamingHelp: "La lectura empieza antes con los modelos de OpenAI, Anthropic y Google usados directamente, si el streaming de la respuesta está activado, la conversación no ofrece herramientas y la respuesta no tiene razonamiento. En los modelos de Google, \"Transmitir pensamientos de Gemini\" también debe estar desactivado. Las demás respuestas se leen cuando terminan.",
+            levelStreamingHelp: "La lectura empieza antes con los modelos de OpenAI, Anthropic y Google usados directamente, si el streaming de la respuesta está activado y la respuesta no tiene razonamiento. En las conversaciones que ofrecen herramientas, esto solo funciona con los modelos de OpenAI, y \"Uso simplificado de herramientas\" debe estar desactivado. En los modelos de Google, \"Transmitir pensamientos de Gemini\" también debe estar desactivado. Las demás respuestas se leen cuando terminan.",
             levelKept: "Otro ajuste (se conserva hasta que lo cambies)",
             quickChat: "Chat rápido",
             quickChatHelp: "El chat rápido nunca lee más de lo que permite este asistente.",

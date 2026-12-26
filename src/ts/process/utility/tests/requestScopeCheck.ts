@@ -5,11 +5,16 @@ type ScopedRequest = {
     tools?: ReadonlyArray<{ name: string, mcpURL: string }>
     toolLoop?: ToolLoopState
     useStreaming?: boolean
+    staticModel?: string
+    connectionPin?: unknown
 }
+
+/** The models of these suites whose reply streams with tools: OpenAI's own, on its own service. */
+const OPENAI_MODELS: ReadonlySet<string> = new Set(['gpt4o'])
 
 /**
  * I1 (D2-0): every captured main request offers exactly the tools its loop's `advertised` set holds, in order, and
- * streams only when it offers none. A request without a tool loop (the compaction summary) is skipped. It reads the
+ * streams only when it offers none or its model is an unpinned OpenAI one. A request without a tool loop (the compaction summary) is skipped. It reads the
  * loop after the run, so it holds only while nothing replaces the scope between requests.
  */
 export function expectScopedRequests(calls: ReadonlyArray<ReadonlyArray<unknown>>): void {
@@ -21,6 +26,7 @@ export function expectScopedRequests(calls: ReadonlyArray<ReadonlyArray<unknown>
         const sent = arg as ScopedRequest
         const tools = sent.tools ?? []
         expect([...(sent.toolLoop?.advertised ?? [])]).toEqual(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL)))
-        expect(sent.useStreaming).toBe(tools.length === 0)
+        const openAI = sent.connectionPin === undefined && OPENAI_MODELS.has(sent.staticModel ?? '')
+        expect(sent.useStreaming).toBe(tools.length === 0 || openAI)
     }
 }

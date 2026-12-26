@@ -4,6 +4,9 @@ import type { StreamResponseChunk } from './request'
 /** The key an OpenAI-compatible stream chunk carries the last finish reason under, beside its numeric generation keys. */
 export const FINISH_REASON_KEY = '__finish_reason'
 
+/** The key a stream chunk carries while a tool round is running and the text after it has not come yet. */
+export const TOOL_ROUND_KEY = '__tool_round'
+
 /** True when the provider cut the generation off at the token limit instead of finishing it. */
 export function isTruncatedFinishReason(reason?: string): boolean {
     return reason === 'length' || reason === 'max_tokens' || reason === 'MAX_TOKENS' || reason === 'max_output_tokens' || reason === 'model_context_window_exceeded'

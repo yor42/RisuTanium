@@ -6527,7 +6527,7 @@ export const languageChineseTraditional = {
         "continue": "繼續",
         "errorCapped": "模型的工具呼叫連續失敗 {errors} 次，因此已停止回覆。",
         "builtinTools": "在聊天中使用內建工具",
-        "builtinToolsHelp": "讓模型可以維護一份清單，並在沒有工作區的對話中查看時間、計算、擲骰子和換算單位。回覆會一次送達，而不是串流輸出。不適用於 Custom API 或自訂模型。如果你的模型不支援工具，請關閉此項。",
+        "builtinToolsHelp": "讓模型可以維護一份清單，並在沒有工作區的對話中查看時間、計算、擲骰子和換算單位。回覆會一次送達，但直接使用 OpenAI 模型且回應串流已開啟、\"簡化工具使用\"已關閉時除外。不適用於 Custom API 或自訂模型。如果你的模型不支援工具，請關閉此項。",
         "subTasks": "允許子任務",
         "subTasksHelp": "在沒有工作區的對話中，模型可以把任務的一部分交給助手處理。需要內建工具。",
         "toolRounds": {
@@ -7072,7 +7072,7 @@ export const languageChineseTraditional = {
             "folders": {
                 "heading": "資料夾存取",
                 "helpSession": "工作階段存取會在應用程式視窗重新載入時結束。",
-                "helpStreaming": "具有資料夾存取權限的對話中，回覆會一次顯示，而不是串流輸出。",
+                "helpStreaming": "具有資料夾存取權限的對話中，回覆會一次顯示，但直接使用 OpenAI 模型且回應串流已開啟、\"簡化工具使用\"已關閉時除外。",
                 "helpChatsOnly": "資料夾存取僅在對話中有效。",
                 "listFailed": "目前無法顯示資料夾存取。",
                 "retry": "重試",
@@ -7249,7 +7249,7 @@ export const languageChineseTraditional = {
             "levelManual": "依需求",
             "levelAfterReply": "每次回覆後",
             "levelStreaming": "回覆生成時",
-            "levelStreamingHelp": "直接使用 OpenAI、Anthropic 和 Google 的模型時，如果回應串流已開啟、聊天未提供工具且回覆不含思考內容，回覆會提早開始朗讀。對於 Google 模型，還需關閉\"串流傳輸 Gemini 思考內容\"。其他回覆在生成完成後朗讀。",
+            "levelStreamingHelp": "直接使用 OpenAI、Anthropic 和 Google 的模型時，如果回應串流已開啟且回覆不含思考內容，回覆會提早開始朗讀。在提供工具的聊天中，僅 OpenAI 模型支援此功能，且必須關閉\"簡化工具使用\"。對於 Google 模型，還需關閉\"串流傳輸 Gemini 思考內容\"。其他回覆在生成完成後朗讀。",
             "levelKept": "其他設定 (變更前保持不變)",
             "quickChat": "快速聊天",
             "quickChatHelp": "快速聊天朗讀的內容不會超出此助手允許的範圍。",
