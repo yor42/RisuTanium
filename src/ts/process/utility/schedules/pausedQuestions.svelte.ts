@@ -14,9 +14,11 @@ export type PausedQuestion = {
     id: string
     /** The name a notice gives the run: from the first line of its message, never a path or content. */
     name: string
-    state: 'waiting' | 'answered' | 'resuming'
+    state: 'waiting' | 'answered' | 'resuming' | 'continuing'
     answer: { d: 'once' | 'deny', at: number } | null
     question: number
+    /** The number `question` had when the current question was first asked. */
+    firstQuestion: number
     expired: boolean
     expires: number
 }
