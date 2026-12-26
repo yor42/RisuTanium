@@ -929,6 +929,8 @@ export const languageVietnamese = {
             `Hiện không thể tải nhân vật đã lưu trữ ${characterName}. Không có gì bị thay đổi. Hãy thử lại.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `Không thể đọc các phản hồi thay thế của những cuộc trò chuyện sau của ${characterName} nên đã bỏ qua chúng: ${chatNames}. Bản thân các cuộc trò chuyện đã được tải nguyên vẹn.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `Không thể đọc bộ nhớ dài hạn được lưu cùng các phản hồi thay thế của những cuộc trò chuyện sau của ${characterName} nên đã bỏ qua: ${chatNames}. Nếu bạn hiển thị một trong các phản hồi này, cuộc trò chuyện vẫn giữ bộ nhớ dài hạn hiện tại.`,
         "chatAltUnreadable": "Không đọc được các câu trả lời thay thế trong cuộc trò chuyện này nên không thể tạo lại câu trả lời hoặc tạo nhánh.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `Không thể mở nhân vật đã lưu trữ ${characterName} trên trang này: trình duyệt này không cung cấp bộ nhớ cho các nhân vật đã lưu trữ ở đây. Không có gì bị thay đổi.`,
@@ -5433,7 +5435,7 @@ export const languageVietnamese = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `Không thể lưu trước các thay đổi mới nhất của bạn nên chúng không có trong bản sao lưu này. Bản sao lưu chứa những gì đã được lưu lúc ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `${count} mục đã lưu (cài đặt trước tác vụ hoặc phản hồi thay thế) bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
+        `${count} mục đã lưu (cài đặt trước tác vụ, phản hồi thay thế hoặc bộ nhớ dài hạn được lưu cùng phản hồi thay thế) bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `${count} cuộc trò chuyện tiện ích và kết hợp đã lưu bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8304,6 +8306,7 @@ export const languageVietnamese = {
         flaggedChatId: (id: string) => `cuộc trò chuyện (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} phần)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: các phản hồi thay thế ${state}; bản thân cuộc trò chuyện vẫn nguyên vẹn`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: bộ nhớ dài hạn được lưu cùng các phản hồi thay thế ${state}; bản thân cuộc trò chuyện vẫn nguyên vẹn`,
         flaggedTaskPresetsHeading: "Cài đặt trước tác vụ",
         flaggedTaskPresetLine: (position: number, state: string) => `cài đặt trước tác vụ ${position}: ${state}; nó bị loại khỏi hồ sơ đã mở`,
         flaggedWorkspaceHeading: (name: string) => `Không gian làm việc "${name}"`,

@@ -14,7 +14,7 @@ import {
 } from 'src/ts/storage/store2/format'
 import { exportClosure } from 'src/ts/storage/store2/rtb/exportClosure'
 import type { ReferencedSet } from 'src/ts/storage/store2/rtb/referencedSet'
-import { damagedFrame, rtbWorld, type RtbWorld } from './rtbFixtures'
+import { damagedFrame, rtbWorld, sharedRtbWorld, SHARED_CHAT, type RtbWorld } from './rtbFixtures'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -294,5 +294,21 @@ describe('lists that cannot be trusted fall back to their owner (T3-9, guard)', 
             expect(inlayFilter(closure.referenced)(id), id).toBe(true)
         }
         expect(closure.referenced.notices).toMatchObject([{ owner: `character ${entry.u}`, list: 'inlay', level: 'owner' }])
+    })
+})
+
+describe('a pool unit left out of an export', () => {
+    test.each([false, true])('the owner is assembled without the memory, so the filters stay exact (inlay list overflowed: %s)', async (overflowed) => {
+        const { world, keys } = await sharedRtbWorld()
+        const replace = overflowed
+            ? plant(world, { character: { il: { v: 1, u: [], h: '', o: [], x: true } } }, entry => entry.chats.some(chat => chat.cid === SHARED_CHAT)).replace
+            : new Map<string, Uint8Array | null>()
+        replace.set(keys[1], damagedFrame(world.store.get(keys[1]) as Uint8Array))
+        const closure = await exportClosure(await world.open(replace), { onUnits: async () => {} })
+        expect(closure.omitted.map(entry => entry.name)).toEqual([keys[1].slice('store2/'.length)])
+        expect(closure.referenced.assets.mode).toBe('filter')
+        expect(closure.referenced.inlays.mode).toBe('filter')
+        expect(closure.referenced.notices.filter(notice => notice.level === 'all')).toEqual([])
+        expect(closure.referenced.stats.fallbackOwners).toBe(overflowed ? 1 : 0)
     })
 })

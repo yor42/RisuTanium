@@ -1,0 +1,650 @@
+[
+ {
+  "tier": {
+   "name": "small",
+   "messages": 200,
+   "rerolls": 20,
+   "user": 200,
+   "reply": 1200,
+   "summary": 700,
+   "vars": 10,
+   "burst": 1
+  },
+  "summaries": 26,
+  "liveMemory": 24785,
+  "liveScriptState": 369,
+  "messages": 157802,
+  "copyBytes": 182179,
+  "copyFields": {
+   "supaMemoryData": 80,
+   "supaMemoryCoveredId": 80,
+   "lastMemory": 80,
+   "scriptstate": 7379,
+   "hypaV2Data": 80,
+   "hypaV3Data": 172100,
+   "scopedMemory": 80
+  },
+  "textRatio": 0.2863884892086331,
+  "copies": {
+   "disk": 423040,
+   "altUnits": 2,
+   "altDisk": 210828,
+   "rtb": 126655,
+   "bin": 61404,
+   "written": {
+    "one reply added": {
+     "bytes": 57361,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 12
+    },
+    "last reply rerolled": {
+     "bytes": 178884,
+     "units": 5,
+     "altBytes": 124384,
+     "encodeMs": 11
+    },
+    "older kept answer shown": {
+     "bytes": 407402,
+     "units": 8,
+     "altBytes": 385507,
+     "encodeMs": 9
+    }
+   }
+  },
+  "once": {
+   "disk": 422130,
+   "altUnits": 2,
+   "altDisk": 209916,
+   "rtb": 126675,
+   "bin": 61404,
+   "written": {
+    "one reply added": {
+     "bytes": 57362,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 10
+    },
+    "last reply rerolled": {
+     "bytes": 178885,
+     "units": 5,
+     "altBytes": 124384,
+     "encodeMs": 11
+    },
+    "older kept answer shown": {
+     "bytes": 406400,
+     "units": 7,
+     "altBytes": 384559,
+     "encodeMs": 9
+    }
+   }
+  },
+  "list": {
+   "disk": 363598,
+   "altUnits": 2,
+   "altDisk": 151385,
+   "rtb": 116972,
+   "bin": 61404,
+   "written": {
+    "one reply added": {
+     "bytes": 57361,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 8
+    },
+    "last reply rerolled": {
+     "bytes": 85216,
+     "units": 5,
+     "altBytes": 30718,
+     "encodeMs": 9
+    },
+    "older kept answer shown": {
+     "bytes": 347868,
+     "units": 7,
+     "altBytes": 326028,
+     "encodeMs": 8
+    }
+   }
+  },
+  "shared": {
+   "disk": 254314,
+   "altUnits": 1,
+   "altDisk": 42153,
+   "rtb": 98928,
+   "bin": 61404,
+   "written": {
+    "one reply added": {
+     "bytes": 57309,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 6
+    },
+    "last reply rerolled": {
+     "bytes": 99342,
+     "units": 5,
+     "altBytes": 44895,
+     "encodeMs": 6
+    },
+    "older kept answer shown": {
+     "bytes": 238582,
+     "units": 6,
+     "altBytes": 216796,
+     "encodeMs": 8
+    }
+   }
+  },
+  "none": {
+   "disk": 240633,
+   "altUnits": 1,
+   "altDisk": 28473,
+   "rtb": 96056,
+   "bin": 61404,
+   "written": {
+    "one reply added": {
+     "bytes": 57309,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 6
+    },
+    "last reply rerolled": {
+     "bytes": 84866,
+     "units": 5,
+     "altBytes": 30419,
+     "encodeMs": 5
+    },
+    "older kept answer shown": {
+     "bytes": 200294,
+     "units": 6,
+     "altBytes": 178509,
+     "encodeMs": 5
+    }
+   }
+  }
+ },
+ {
+  "tier": {
+   "name": "heavy",
+   "messages": 1000,
+   "rerolls": 150,
+   "user": 250,
+   "reply": 1800,
+   "summary": 900,
+   "vars": 50,
+   "burst": 1
+  },
+  "summaries": 159,
+  "liveMemory": 192406,
+  "liveScriptState": 1884,
+  "messages": 1120634,
+  "copyBytes": 12740426,
+  "copyFields": {
+   "supaMemoryData": 600,
+   "supaMemoryCoveredId": 600,
+   "lastMemory": 600,
+   "scriptstate": 282389,
+   "hypaV2Data": 600,
+   "hypaV3Data": 12437787,
+   "scopedMemory": 600
+  },
+  "textRatio": 0.284226442121179,
+  "copies": {
+   "disk": 14394726,
+   "altUnits": 102,
+   "altDisk": 13042825,
+   "rtb": 5874076,
+   "bin": 410681,
+   "written": {
+    "one reply added": {
+     "bytes": 319332,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 196
+    },
+    "last reply rerolled": {
+     "bytes": 512735,
+     "units": 5,
+     "altBytes": 197315,
+     "encodeMs": 218
+    },
+    "older kept answer shown": {
+     "bytes": 1399276,
+     "units": 15,
+     "altBytes": 1360818,
+     "encodeMs": 213
+    }
+   }
+  },
+  "once": {
+   "disk": 14387659,
+   "altUnits": 102,
+   "altDisk": 13035758,
+   "rtb": 5873606,
+   "bin": 410681,
+   "written": {
+    "one reply added": {
+     "bytes": 319332,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 202
+    },
+    "last reply rerolled": {
+     "bytes": 512736,
+     "units": 5,
+     "altBytes": 197315,
+     "encodeMs": 175
+    },
+    "older kept answer shown": {
+     "bytes": 1399276,
+     "units": 15,
+     "altBytes": 1360818,
+     "encodeMs": 180
+    }
+   }
+  },
+  "list": {
+   "disk": 10062247,
+   "altUnits": 79,
+   "altDisk": 8711567,
+   "rtb": 4069821,
+   "bin": 410681,
+   "written": {
+    "one reply added": {
+     "bytes": 519098,
+     "units": 6,
+     "altBytes": 200933,
+     "encodeMs": 118
+    },
+    "last reply rerolled": {
+     "bytes": 328025,
+     "units": 5,
+     "altBytes": 13876,
+     "encodeMs": 126
+    },
+    "older kept answer shown": {
+     "bytes": 2358012,
+     "units": 25,
+     "altBytes": 2320775,
+     "encodeMs": 138
+    }
+   }
+  },
+  "shared": {
+   "disk": 2010893,
+   "altUnits": 6,
+   "altDisk": 664027,
+   "rtb": 665473,
+   "bin": 410681,
+   "written": {
+    "one reply added": {
+     "bytes": 314298,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 33
+    },
+    "last reply rerolled": {
+     "bytes": 335718,
+     "units": 5,
+     "altBytes": 25384,
+     "encodeMs": 34
+    },
+    "older kept answer shown": {
+     "bytes": 1931932,
+     "units": 19,
+     "altBytes": 1898563,
+     "encodeMs": 44
+    }
+   }
+  },
+  "none": {
+   "disk": 1644490,
+   "altUnits": 3,
+   "altDisk": 297785,
+   "rtb": 623764,
+   "bin": 410681,
+   "written": {
+    "one reply added": {
+     "bytes": 314136,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 23
+    },
+    "last reply rerolled": {
+     "bytes": 350624,
+     "units": 5,
+     "altBytes": 40451,
+     "encodeMs": 26
+    },
+    "older kept answer shown": {
+     "bytes": 1384980,
+     "units": 15,
+     "altBytes": 1351824,
+     "encodeMs": 21
+    }
+   }
+  }
+ },
+ {
+  "tier": {
+   "name": "heavy, rerolls in bursts of 5",
+   "messages": 1000,
+   "rerolls": 150,
+   "user": 250,
+   "reply": 1800,
+   "summary": 900,
+   "vars": 50,
+   "burst": 5
+  },
+  "summaries": 159,
+  "liveMemory": 190147,
+  "liveScriptState": 1885,
+  "messages": 1135526,
+  "copyBytes": 14265480,
+  "copyFields": {
+   "supaMemoryData": 600,
+   "supaMemoryCoveredId": 600,
+   "lastMemory": 600,
+   "scriptstate": 282565,
+   "hypaV2Data": 600,
+   "hypaV3Data": 13962665,
+   "scopedMemory": 600
+  },
+  "textRatio": 0.28356345196946103,
+  "copies": {
+   "disk": 15931174,
+   "altUnits": 124,
+   "altDisk": 14564705,
+   "rtb": 6604112,
+   "bin": 413910,
+   "written": {
+    "one reply added": {
+     "bytes": 209123,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 204
+    },
+    "last reply rerolled": {
+     "bytes": 400268,
+     "units": 5,
+     "altBytes": 194544,
+     "encodeMs": 278
+    },
+    "older kept answer shown": {
+     "bytes": 15808534,
+     "units": 136,
+     "altBytes": 15772869,
+     "encodeMs": 276
+    }
+   }
+  },
+  "once": {
+   "disk": 15929806,
+   "altUnits": 124,
+   "altDisk": 14563337,
+   "rtb": 6604201,
+   "bin": 413910,
+   "written": {
+    "one reply added": {
+     "bytes": 209123,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 516
+    },
+    "last reply rerolled": {
+     "bytes": 400268,
+     "units": 5,
+     "altBytes": 194544,
+     "encodeMs": 315
+    },
+    "older kept answer shown": {
+     "bytes": 15807166,
+     "units": 136,
+     "altBytes": 15771501,
+     "encodeMs": 640
+    }
+   }
+  },
+  "list": {
+   "disk": 4455914,
+   "altUnits": 32,
+   "altDisk": 3094269,
+   "rtb": 1713824,
+   "bin": 413910,
+   "written": {
+    "one reply added": {
+     "bytes": 434569,
+     "units": 7,
+     "altBytes": 230166,
+     "encodeMs": 90
+    },
+    "last reply rerolled": {
+     "bytes": 245665,
+     "units": 5,
+     "altBytes": 44818,
+     "encodeMs": 70
+    },
+    "older kept answer shown": {
+     "bytes": 1396402,
+     "units": 16,
+     "altBytes": 1365453,
+     "encodeMs": 80
+    }
+   }
+  },
+  "shared": {
+   "disk": 2024044,
+   "altUnits": 6,
+   "altDisk": 663754,
+   "rtb": 656221,
+   "bin": 413910,
+   "written": {
+    "one reply added": {
+     "bytes": 202944,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 35
+    },
+    "last reply rerolled": {
+     "bytes": 219522,
+     "units": 5,
+     "altBytes": 20031,
+     "encodeMs": 40
+    },
+    "older kept answer shown": {
+     "bytes": 1901499,
+     "units": 19,
+     "altBytes": 1871954,
+     "encodeMs": 48
+    }
+   }
+  },
+  "none": {
+   "disk": 1653949,
+   "altUnits": 3,
+   "altDisk": 293819,
+   "rtb": 623820,
+   "bin": 413910,
+   "written": {
+    "one reply added": {
+     "bytes": 202784,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 31
+    },
+    "last reply rerolled": {
+     "bytes": 233351,
+     "units": 5,
+     "altBytes": 34019,
+     "encodeMs": 32
+    },
+    "older kept answer shown": {
+     "bytes": 1358310,
+     "units": 15,
+     "altBytes": 1328978,
+     "encodeMs": 30
+    }
+   }
+  }
+ },
+ {
+  "tier": {
+   "name": "extreme",
+   "messages": 2000,
+   "rerolls": 400,
+   "user": 300,
+   "reply": 2500,
+   "summary": 1200,
+   "vars": 200,
+   "burst": 1
+  },
+  "summaries": 326,
+  "liveMemory": 485710,
+  "liveScriptState": 7665,
+  "messages": 3010364,
+  "copyBytes": 96398677,
+  "copyFields": {
+   "supaMemoryData": 1600,
+   "supaMemoryCoveredId": 1600,
+   "lastMemory": 1600,
+   "scriptstate": 3064788,
+   "hypaV2Data": 1600,
+   "hypaV3Data": 93279889,
+   "scopedMemory": 1600
+  },
+  "textRatio": 0.28252457312490886,
+  "copies": {
+   "disk": 101053536,
+   "altUnits": 357,
+   "altDisk": 97493563,
+   "rtb": 41188330,
+   "bin": 1067027,
+   "written": {
+    "one reply added": {
+     "bytes": 532488,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 1547
+    },
+    "last reply rerolled": {
+     "bytes": 1024617,
+     "units": 5,
+     "altBytes": 494961,
+     "encodeMs": 1761
+    },
+    "older kept answer shown": {
+     "bytes": 99509575,
+     "units": 371,
+     "altBytes": 99412173,
+     "encodeMs": 2528
+    }
+   }
+  },
+  "once": {
+   "disk": 101051865,
+   "altUnits": 357,
+   "altDisk": 97491891,
+   "rtb": 41188432,
+   "bin": 1067027,
+   "written": {
+    "one reply added": {
+     "bytes": 532489,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 2664
+    },
+    "last reply rerolled": {
+     "bytes": 1024618,
+     "units": 5,
+     "altBytes": 494961,
+     "encodeMs": 2235
+    },
+    "older kept answer shown": {
+     "bytes": 99509577,
+     "units": 371,
+     "altBytes": 99412173,
+     "encodeMs": 1688
+    }
+   }
+  },
+  "list": {
+   "disk": 62228776,
+   "altUnits": 294,
+   "altDisk": 58672194,
+   "rtb": 24888984,
+   "bin": 1067027,
+   "written": {
+    "one reply added": {
+     "bytes": 529096,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 1050
+    },
+    "last reply rerolled": {
+     "bytes": 547332,
+     "units": 5,
+     "altBytes": 21119,
+     "encodeMs": 938
+    },
+    "older kept answer shown": {
+     "bytes": 3839059,
+     "units": 31,
+     "altBytes": 3744995,
+     "encodeMs": 1262
+    }
+   }
+  },
+  "shared": {
+   "disk": 8047216,
+   "altUnits": 36,
+   "altDisk": 4504107,
+   "rtb": 1980372,
+   "bin": 1067027,
+   "written": {
+    "one reply added": {
+     "bytes": 515624,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 244
+    },
+    "last reply rerolled": {
+     "bytes": 523468,
+     "units": 5,
+     "altBytes": 10677,
+     "encodeMs": 212
+    },
+    "older kept answer shown": {
+     "bytes": 7355003,
+     "units": 62,
+     "altBytes": 7274252,
+     "encodeMs": 204
+    }
+   }
+  },
+  "none": {
+   "disk": 4621215,
+   "altUnits": 9,
+   "altDisk": 1079558,
+   "rtb": 1722942,
+   "bin": 1067027,
+   "written": {
+    "one reply added": {
+     "bytes": 514173,
+     "units": 4,
+     "altBytes": 0,
+     "encodeMs": 66
+    },
+    "last reply rerolled": {
+     "bytes": 557951,
+     "units": 5,
+     "altBytes": 46662,
+     "encodeMs": 65
+    },
+    "older kept answer shown": {
+     "bytes": 3850626,
+     "units": 34,
+     "altBytes": 3771536,
+     "encodeMs": 56
+    }
+   }
+  }
+ }
+]

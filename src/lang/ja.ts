@@ -935,6 +935,8 @@ export const languageJapanese = {
             `アーカイブされたキャラクター ${characterName} は現在読み込めません。何も変更されていません。もう一度お試しください。`,
         coldStorageAltRepliesDropped: (characterName: string, chatNames: string) =>
             `${characterName}の次のチャットの別の返信を読み込めなかったため、除外しました：${chatNames}。会話自体は問題なく読み込まれています。`,
+        coldStorageAltMemoryDropped: (characterName: string, chatNames: string) =>
+            `${characterName}の次のチャットの別の返信と一緒に保存された長期メモリを読み込めなかったため、除外しました：${chatNames}。これらの返信を表示しても、チャットの現在の長期メモリはそのまま保たれます。`,
         chatAltUnreadable: "このチャットの別の返信を読み込めないため、返信の再生成やブランチの作成はできません。",
         coldStorageNamedRestoreUnavailable: (characterName: string) =>
             `アーカイブされたキャラクター ${characterName} はこのページでは開けません：このブラウザではアーカイブされたキャラクター用のストレージが提供されていません。何も変更されていません。`,
@@ -5574,7 +5576,7 @@ export const languageJapanese = {
     rtbExportUnsavedExcluded: (savedAt: string) =>
         `最新の変更を先に保存できなかったため、このバックアップには含まれていません。${savedAt} に保存されていた内容が入っています。`,
     rtbExportUnitsLeftOut: (count: number) =>
-        `保存済みの項目 ${count} 件（タスクプリセットまたは代替の返信）が破損していて読み取れなかったため、バックアップに含まれていません。`,
+        `保存済みの項目 ${count} 件（タスクプリセット、代替の返信、または代替の返信と一緒に保存された長期メモリ）が破損していて読み取れなかったため、バックアップに含まれていません。`,
     rtbExportConversationsLeftOut: (count: number) =>
         `保存済みのユーティリティとハイブリッドの会話 ${count} 件が破損していて読み取れなかったため、バックアップに含まれていません。`,
     rtbExportConversationsConfirm: (count: number, names: string[]) =>
@@ -8459,6 +8461,7 @@ export const languageJapanese = {
         flaggedChatId: (id: string) => `チャット (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts}個の部分)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: 代替の返信が${state}しています。会話自体は無事です`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: 代替の返信と一緒に保存された長期メモリが${state}しています。会話自体は無事です`,
         flaggedTaskPresetsHeading: "タスクプリセット",
         flaggedTaskPresetLine: (position: number, state: string) => `タスクプリセット ${position}: ${state}。開いたプロファイルからは除外されます`,
         flaggedWorkspaceHeading: (name: string) => `ワークスペース「${name}」`,
