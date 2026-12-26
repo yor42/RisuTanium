@@ -1268,3 +1268,62 @@ describe('resolve: the dialog of the records both tabs changed (J6)', () => {
         await asked
     })
 })
+
+describe('resolve: the rows of the Utility workspaces (WU5)', () => {
+    const record = (fields: Partial<ConflictRecord> & Pick<ConflictRecord, 'id' | 'label'>): ConflictRecord => ({
+        choices: ['mine', 'theirs', 'both'], keepBoth: 'restore-point', preselect: 'both', fingerprint: { mine: 'm', theirs: 't' }, legacy: 'workspaces', ...fields,
+    })
+
+    async function rowsOf(records: ConflictRecord[]) {
+        const { ui } = newUi()
+        const asked = ui.resolve?.({ conflicts: records })
+        await vi.waitFor(() => expect(shown().type).toBe('peerConflicts'))
+        const rows = shown().peerConflicts ?? []
+        await sleep(ANSWER_GUARD_MS + 40)
+        alertStore.set({ type: 'none', msg: '{}' })
+        await asked
+        return rows
+    }
+
+    const fileRow = (workspace: string, paths: string[], keepBoth: 'copy' | 'restore-point' = 'copy'): ConflictRecord =>
+        record({ id: 'workspace:w1:file:f1', keepBoth, label: { kind: 'workspaceFile', workspace, paths } })
+    const settingsRow = (workspace: string, parts: Array<'name' | 'skills' | 'servers' | 'denyTools' | 'denyPaths' | 'hooks' | 'scripts' | 'memory' | 'preset' | 'other'>): ConflictRecord =>
+        record({ id: 'workspace:w1:settings', label: { kind: 'workspaceSettings', workspace, parts } })
+
+    test('new path: a file row names the workspace and the path, and its note follows what keep both does', async () => {
+        const rows = await rowsOf([fileRow('First', ['notes.md']), fileRow('First', ['keys.txt'], 'restore-point')])
+        expect(rows.map(row => row.label)).toEqual(['Workspace First: notes.md', 'Workspace First: keys.txt'])
+        expect(rows.map(row => row.note)).toEqual([text().peerKeepBothWorkspaceFile, text().peerKeepBothWorkspaceRestore])
+    })
+
+    test('new path: the settings row names every part with the heading of its page, and always has the restore-point note of the workspaces', async () => {
+        const rows = await rowsOf([settingsRow('First', ['name', 'skills', 'servers', 'denyTools', 'denyPaths', 'hooks', 'scripts', 'memory', 'preset', 'other'])])
+        expect(rows.map(row => row.label)).toEqual([
+            'Workspace First, settings that differ: Name, Skills, Servers, Denied tools, Denied paths, Hooks, Scripts, Memory, Remembered task preset, Other settings',
+        ])
+        expect(rows.map(row => row.note)).toEqual([text().peerKeepBothWorkspaceRestore])
+    })
+
+    test('new path: the workspace notes leave the notes of the other rows as they were', async () => {
+        const rows = await rowsOf([record({ id: 'config:zoomsize', label: { kind: 'setting', name: 'zoomsize' } })])
+        expect(rows.map(row => row.note)).toEqual([text().peerKeepBothRestorePoint])
+    })
+
+    test('new path: three paths are shown and the rest is counted', async () => {
+        const rows = await rowsOf([fileRow('First', ['a', 'b', 'c']), fileRow('First', ['a', 'b', 'c', 'd']), fileRow('First', ['a', 'b', 'c', 'd', 'e'])])
+        expect(rows.map(row => row.label)).toEqual([
+            'Workspace First: a, b, c', 'Workspace First: a, b, c (+1)', 'Workspace First: a, b, c (+2)',
+        ])
+    })
+
+    test('new path: names and paths lose control and bidi characters, and a placeholder or "$&" in one stays as written', async () => {
+        const rows = await rowsOf([
+            fileRow('W\u202E{path}\n$&', ['a\u202Eb', '{workspace}']),
+            settingsRow('{parts} \u200Bx', ['hooks']),
+        ])
+        expect(rows.map(row => row.label)).toEqual([
+            'Workspace W{path} $&: ab, {workspace}',
+            'Workspace {parts} x, settings that differ: Hooks',
+        ])
+    })
+})

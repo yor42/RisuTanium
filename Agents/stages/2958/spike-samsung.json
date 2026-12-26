@@ -1,0 +1,462 @@
+[
+ {
+  "e": "REQ /m/repush",
+  "at": 1798237980034
+ },
+ {
+  "m": "repush",
+  "e": "load",
+  "seq": 0,
+  "t": 1197,
+  "layers": 0,
+  "len": 1,
+  "st": null,
+  "cw": true,
+  "secure": true,
+  "ua": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36",
+  "at": 1798237981233
+ },
+ {
+  "e": "REQ /favicon.ico",
+  "at": 1798237981256
+ },
+ {
+  "m": "repush",
+  "e": "tap",
+  "seq": 1,
+  "t": 3868,
+  "layers": 1,
+  "len": 2,
+  "st": {
+   "d": 1
+  },
+  "at": 1798237983918
+ },
+ {
+  "e": "REQ /m/repush",
+  "at": 1798237983944
+ },
+ {
+  "m": "repush",
+  "e": "tap",
+  "seq": 2,
+  "t": 4849,
+  "layers": 2,
+  "len": 2,
+  "st": {
+   "d": 1
+  },
+  "at": 1798237984878
+ },
+ {
+  "m": "repush",
+  "e": "tap",
+  "seq": 3,
+  "t": 5824,
+  "layers": 3,
+  "len": 2,
+  "st": {
+   "d": 1
+  },
+  "at": 1798237985860
+ },
+ {
+  "m": "repush",
+  "e": "KEY-BACK-1",
+  "at": 1798237986181
+ },
+ {
+  "m": "repush",
+  "e": "pop",
+  "seq": 4,
+  "t": 6599,
+  "layers": 2,
+  "len": 2,
+  "st": {
+   "d": 2
+  },
+  "at": 1798237986687
+ },
+ {
+  "m": "repush",
+  "e": "KEY-BACK-2",
+  "at": 1798237987575
+ },
+ {
+  "m": "repush",
+  "e": "vis-hidden",
+  "seq": 5,
+  "t": 8544,
+  "layers": 2,
+  "len": 2,
+  "st": {
+   "d": 2
+  },
+  "at": 1798237988727
+ },
+ {
+  "e": "REQ /m/perlayer",
+  "at": 1798237989307
+ },
+ {
+  "m": "perlayer",
+  "e": "load",
+  "seq": 0,
+  "t": 1641,
+  "layers": 0,
+  "len": 1,
+  "st": null,
+  "cw": true,
+  "secure": true,
+  "ua": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36",
+  "at": 1798237990946
+ },
+ {
+  "m": "perlayer",
+  "e": "tap",
+  "seq": 1,
+  "t": 3421,
+  "layers": 1,
+  "len": 2,
+  "st": {
+   "d": 1
+  },
+  "at": 1798237992737
+ },
+ {
+  "m": "perlayer",
+  "e": "tap",
+  "seq": 2,
+  "t": 4714,
+  "layers": 2,
+  "len": 3,
+  "st": {
+   "d": 2
+  },
+  "at": 1798237994058
+ },
+ {
+  "m": "perlayer",
+  "e": "tap",
+  "seq": 3,
+  "t": 6023,
+  "layers": 3,
+  "len": 4,
+  "st": {
+   "d": 3
+  },
+  "at": 1798237995349
+ },
+ {
+  "m": "perlayer",
+  "e": "KEY-BACK-1",
+  "at": 1798237995662
+ },
+ {
+  "m": "perlayer",
+  "e": "pop",
+  "seq": 4,
+  "t": 6814,
+  "layers": 2,
+  "len": 4,
+  "st": {
+   "d": 2
+  },
+  "at": 1798237996140
+ },
+ {
+  "m": "perlayer",
+  "e": "KEY-BACK-2",
+  "at": 1798237997048
+ },
+ {
+  "m": "perlayer",
+  "e": "pop",
+  "seq": 5,
+  "t": 8186,
+  "layers": 1,
+  "len": 4,
+  "st": {
+   "d": 1
+  },
+  "at": 1798237997518
+ },
+ {
+  "m": "perlayer",
+  "e": "KEY-BACK-3",
+  "at": 1798237998426
+ },
+ {
+  "m": "perlayer",
+  "e": "pop",
+  "seq": 6,
+  "t": 9549,
+  "layers": 0,
+  "len": 4,
+  "st": null,
+  "at": 1798237998875
+ },
+ {
+  "m": "perlayer",
+  "e": "KEY-BACK-4",
+  "at": 1798237999784
+ },
+ {
+  "m": "perlayer",
+  "e": "vis-hidden",
+  "seq": 7,
+  "t": 11431,
+  "layers": 0,
+  "len": 4,
+  "st": null,
+  "at": 1798238000776
+ },
+ {
+  "e": "REQ /m/buffer",
+  "at": 1798238001613
+ },
+ {
+  "m": "buffer",
+  "e": "load",
+  "seq": 0,
+  "t": 1366,
+  "layers": 0,
+  "len": 1,
+  "st": null,
+  "cw": true,
+  "secure": true,
+  "ua": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36",
+  "at": 1798238002983
+ },
+ {
+  "m": "buffer",
+  "e": "tap",
+  "seq": 1,
+  "t": 2935,
+  "layers": 1,
+  "len": 4,
+  "st": {
+   "d": 3
+  },
+  "at": 1798238004592
+ },
+ {
+  "m": "buffer",
+  "e": "tap",
+  "seq": 2,
+  "t": 3921,
+  "layers": 2,
+  "len": 4,
+  "st": {
+   "d": 3
+  },
+  "at": 1798238005530
+ },
+ {
+  "m": "buffer",
+  "e": "tap",
+  "seq": 3,
+  "t": 4906,
+  "layers": 3,
+  "len": 4,
+  "st": {
+   "d": 3
+  },
+  "at": 1798238006512
+ },
+ {
+  "m": "buffer",
+  "e": "KEY-BACK-1",
+  "at": 1798238006848
+ },
+ {
+  "m": "buffer",
+  "e": "pop",
+  "seq": 4,
+  "t": 5707,
+  "layers": 2,
+  "len": 4,
+  "st": {
+   "d": 2
+  },
+  "at": 1798238007329
+ },
+ {
+  "m": "buffer",
+  "e": "KEY-BACK-2",
+  "at": 1798238008251
+ },
+ {
+  "m": "buffer",
+  "e": "pop",
+  "seq": 5,
+  "t": 7091,
+  "layers": 1,
+  "len": 4,
+  "st": {
+   "d": 1
+  },
+  "at": 1798238008704
+ },
+ {
+  "m": "buffer",
+  "e": "KEY-BACK-3",
+  "at": 1798238009643
+ },
+ {
+  "m": "buffer",
+  "e": "pop",
+  "seq": 6,
+  "t": 8598,
+  "layers": 0,
+  "len": 4,
+  "st": null,
+  "at": 1798238010224
+ },
+ {
+  "m": "buffer",
+  "e": "KEY-BACK-4",
+  "at": 1798238011146
+ },
+ {
+  "m": "buffer",
+  "e": "vis-hidden",
+  "seq": 7,
+  "t": 10475,
+  "layers": 0,
+  "len": 4,
+  "st": null,
+  "at": 1798238012131
+ },
+ {
+  "e": "REQ /m/watcher",
+  "at": 1798238012814
+ },
+ {
+  "m": "watcher",
+  "e": "load",
+  "seq": 0,
+  "t": 1368,
+  "layers": 0,
+  "len": 1,
+  "st": null,
+  "cw": true,
+  "secure": true,
+  "ua": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36",
+  "at": 1798238014176
+ },
+ {
+  "m": "watcher",
+  "e": "tap",
+  "seq": 1,
+  "t": 2897,
+  "layers": 1,
+  "len": 1,
+  "st": null,
+  "at": 1798238015706
+ },
+ {
+  "m": "watcher",
+  "e": "tap",
+  "seq": 2,
+  "t": 3888,
+  "layers": 2,
+  "len": 1,
+  "st": null,
+  "at": 1798238016694
+ },
+ {
+  "m": "watcher",
+  "e": "tap",
+  "seq": 3,
+  "t": 4892,
+  "layers": 3,
+  "len": 1,
+  "st": null,
+  "at": 1798238017700
+ },
+ {
+  "m": "watcher",
+  "e": "KEY-BACK-1",
+  "at": 1798238018040
+ },
+ {
+  "m": "watcher",
+  "e": "vis-hidden",
+  "seq": 4,
+  "t": 6164,
+  "layers": 3,
+  "len": 1,
+  "st": null,
+  "at": 1798238019028
+ },
+ {
+  "e": "REQ /m/leave",
+  "at": 1798238019669
+ },
+ {
+  "m": "leave",
+  "e": "load",
+  "seq": 0,
+  "t": 1323,
+  "layers": 0,
+  "len": 1,
+  "st": null,
+  "cw": true,
+  "secure": true,
+  "ua": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36",
+  "at": 1798238020995
+ },
+ {
+  "m": "leave",
+  "e": "tap",
+  "seq": 1,
+  "t": 2880,
+  "layers": 0,
+  "len": 2,
+  "st": {
+   "d": 1
+  },
+  "at": 1798238022554
+ },
+ {
+  "m": "leave",
+  "e": "KEY-BACK-1",
+  "at": 1798238022870
+ },
+ {
+  "m": "leave",
+  "e": "pop-leave",
+  "seq": 2,
+  "t": 3672,
+  "layers": 0,
+  "len": 2,
+  "st": null,
+  "at": 1798238023355
+ },
+ {
+  "m": "leave",
+  "e": "still-here",
+  "seq": 3,
+  "t": 4174,
+  "layers": 0,
+  "len": 2,
+  "st": null,
+  "at": 1798238023855
+ },
+ {
+  "m": "leave",
+  "e": "KEY-BACK-2",
+  "at": 1798238024262
+ },
+ {
+  "m": "leave",
+  "e": "vis-hidden",
+  "seq": 4,
+  "t": 5628,
+  "layers": 0,
+  "len": 2,
+  "st": null,
+  "at": 1798238025423
+ }
+]

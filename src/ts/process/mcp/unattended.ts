@@ -86,6 +86,14 @@ export function tierMissReason(state: TierMissState): UnattendedReason {
     return 'no-row'
 }
 
+/**
+ * Whether a tier miss of a folder write may be put to the run's approver instead of refused. `log-unwritable` never is: a log
+ * that cannot be written cannot record the approval.
+ */
+export function isPausableReason(reason: UnattendedReason): boolean {
+    return reason === 'no-row' || reason === 'change-limit' || reason === 'no-undo-copy' || reason === 'runnable-name'
+}
+
 /** What a refusal looks like to the mapping: a decision of the gate or the tag of an executed call's result. */
 export type RefusalShape = {
     readonly outcome: ToolStepOutcome

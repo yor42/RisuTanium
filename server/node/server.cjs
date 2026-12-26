@@ -27,6 +27,7 @@ const { resolvePeriods, createScheduleLease, installReleaseOnSignals } = require
 const { STATE_LIMIT_BYTES, createScheduleState, parsePutBody, parseReadQuery } = require('./scheduleState.cjs');
 const { createKnownKeys } = require('./knownKeys.cjs');
 const { REQUEST_LIMIT: OUTBOX_REQUEST_LIMIT, createScheduleOutbox } = require('./scheduleOutbox.cjs');
+const { REQUEST_LIMIT: PAUSE_REQUEST_LIMIT, createSchedulePauses } = require('./schedulePauses.cjs');
 const { BindingIoError, createRunnerBinding } = require('./scheduleRunnerBinding.cjs');
 const { createRunnerWriteGuard, RUNNER_TOOL_KEYS } = require('./runnerWriteGuard.cjs');
 const { createLibraryProxy } = require('./libraryProxy.cjs');
@@ -389,6 +390,7 @@ const scheduleOutbox = createScheduleOutbox({
     lease: scheduleLease,
     state: scheduleState,
     log: (message) => console.error(`[Schedule] ${message}`),
+    releaseEntry: (key, landing) => schedulePauses.releaseEntry(key, landing),
 })
 const runnerBinding = createRunnerBinding({
     fs: require('fs'),
@@ -431,6 +433,23 @@ const workspaceState = createWorkspaceState({
     log: workspaceLog,
 })
 workspaceState.load()
+// The grants file's revision and the assistant's switch epoch are what an
+// approval of a waiting call is bound to.
+const GRANTS_KEY_HEX = Buffer.from('consent/workspace-tool-grants.json', 'utf-8').toString('hex')
+const schedulePauses = createSchedulePauses({
+    fs: require('fs'),
+    saveDir: savePath,
+    lease: scheduleLease,
+    state: scheduleState,
+    outbox: scheduleOutbox,
+    transaction: (fn) => withRevisionTransaction(fn),
+    grantsRevision: () => revisions[GRANTS_KEY_HEX] ?? 0,
+    epochOf: (assistant) => {
+        const { epochs } = workspaceState.bound()
+        return Object.hasOwn(epochs, assistant) ? epochs[assistant] : null
+    },
+    log: (message) => console.error(`[Schedule] ${message}`),
+})
 const workspaceEngine = (() => {
     const nodeFs = require('fs')
     const configured = (process.env.RISU_WORKSPACE_ROOT ?? '').trim() || path.join(savePath, '__workspaces')
@@ -2466,7 +2485,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
@@ -2663,6 +2682,45 @@ app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBef
 }));
 app.delete('/api/schedule/outbox/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, scheduleOutbox.consume({ key: req.params.key, as: req.query.as, restoreGen: req.query.restoreGen }));
+}));
+
+// The waiting calls of paused scheduled runs. The binding may have changed while
+// a body was read, so a runner route checks it again inside the synchronous turn
+// that writes.
+function runnerRecheck(req) {
+    return () => {
+        try {
+            return runnerBinding.isRunnerKey(req.scheduleKeyHash)
+                ? null
+                : { status: 403, body: { error: 'Only the schedule runner may use this route.', code: 'schedule-runner-only' } };
+        } catch (error) {
+            if(!(error instanceof BindingIoError)){
+                throw error;
+            }
+            return { status: 500, body: { error: 'The runner binding could not be read.', code: 'schedule-runner-io' } };
+        }
+    };
+}
+app.post('/api/schedule/pauses', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: PAUSE_REQUEST_LIMIT }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, schedulePauses.create(req.body, runnerRecheck(req)));
+}));
+app.get('/api/schedule/pauses', scheduleRouteLimiter, noStore, authBeforeBody(checkAuth), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, schedulePauses.list());
+}));
+app.get('/api/schedule/pauses/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkAuth), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await schedulePauses.readOne(req.params.key));
+}));
+app.post('/api/schedule/pauses/:key/answer', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit: 4096 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await schedulePauses.answer(req.params.key, req.body));
+}));
+app.post('/api/schedule/pauses/:key/claim', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: 4096 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await schedulePauses.claim(req.params.key, req.body, runnerRecheck(req)));
+}));
+app.post('/api/schedule/pauses/:key/finish', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: 128 * 1024 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, schedulePauses.finish(req.params.key, req.body, runnerRecheck(req)));
+}));
+app.delete('/api/schedule/pauses/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, schedulePauses.remove(req.params.key));
 }));
 
 // The assistant workspace routes. `fs/*` take the page's key or the runner's
@@ -3878,6 +3936,13 @@ app.use((error, req, res, next) => {
         res.status(413).send({
             error: 'The reply is too large for the outbox.',
             code: 'schedule-outbox-too-large',
+        });
+        return;
+    }
+    if (error?.type === 'entity.too.large' && req.path === '/api/schedule/pauses') {
+        res.status(413).send({
+            error: 'The call is too large to wait.',
+            code: 'schedule-pause-too-large',
         });
         return;
     }

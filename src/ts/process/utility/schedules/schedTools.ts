@@ -121,13 +121,17 @@ export function fitHeader(build: (tools: ToolsMember | null) => string, tools: T
 }
 
 /**
- * The tokens a record header names, undefined for none: `tool-outcomes` for a tool report, and `external-transfer` for a
- * record that reports picked servers or holds a `services-off` exception, so a page without that reader keeps the record.
+ * The tokens a record header names, undefined for none: `tool-outcomes` for a tool report, `external-transfer` for a record
+ * that reports picked servers or holds a `services-off` exception, and `paused-call` for the landing record of a waiting call,
+ * so a page without that reader keeps the record.
  */
-export function recordNeeds(tools: ToolsMember | null, external: boolean): string[] | undefined {
+export function recordNeeds(tools: ToolsMember | null, external: boolean, pausedCall = false): string[] | undefined {
     const needs = tools === null ? [] : ['tool-outcomes']
     if (external || tools?.exceptions.some((row) => row.reason === 'services-off') === true) {
         needs.push('external-transfer')
+    }
+    if (pausedCall) {
+        needs.push('paused-call')
     }
     return needs.length === 0 ? undefined : needs
 }

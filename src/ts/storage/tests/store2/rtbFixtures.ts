@@ -22,6 +22,7 @@ import {
 import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
 import { buildSmall, bytesOf, type Obj } from './codecFixtures'
 import { committerOf, createClock, parsedCommit, seedStore, testEnv } from './commitFixtures'
+import { installAlt, memoryRecords, sharedUnits, type BuiltUnit } from './sharedAltFixture'
 
 /**
  * The world of the `.rtb` export and restore tests (CHORE-128 S3 and S4): a store written by the real producer
@@ -575,4 +576,35 @@ export function rtbDeps(options: RtbDepsOptions): { deps: RtbExportDeps, writer:
         ...options.over,
     }
     return { deps, writer }
+}
+
+export const SHARED_CHAT = 'chat-shared'
+
+/**
+ * A world whose first chat holds kept rerolls in the shared-memory form (`units`, by default those of `memoryRecords`);
+ * `keys` are the units put, in order.
+ */
+export async function sharedRtbWorld(
+    units: readonly BuiltUnit[] = ((built) => [...built.records, ...built.pools])(sharedUnits(memoryRecords())),
+): Promise<{ world: RtbWorld, keys: string[] }> {
+    const database = JSON.parse(JSON.stringify(buildSmall(2))) as Obj
+    const chat = ((database.characters as Obj[])[0].chats as Obj[])[0]
+    chat.id = SHARED_CHAT
+    chat.alt = [memoryRecords()[2]]
+    const world = await rtbWorld({ layout: 1, database })
+    const replaced = world.keysOfType(UNIT_TYPE.chatAlt)
+    const { keys } = installAlt({
+        snapshot: () => new Map(world.store),
+        poke: (key, bytes) => {
+            if (bytes === null) {
+                world.store.delete(key)
+            } else {
+                world.store.set(key, bytes)
+            }
+        },
+    }, world.manifestKey, SHARED_CHAT, units)
+    for (const key of replaced) {
+        world.store.delete(key)
+    }
+    return { world, keys }
 }

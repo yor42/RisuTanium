@@ -11,6 +11,7 @@ import { createLeafFallback } from 'src/ts/storage/store2/leafFallback'
 import { readTreeBytes, type FlaggedLeaf, type TreeBytesRead } from 'src/ts/storage/store2/treeBytes'
 import { createClock, seedTree, testEnv } from '../store2SaveKit'
 import { chat, dbWithCharacters, fakeLists, loreEntry, message, mulberry32, prosePool, sparseCharacter, type Obj } from './codecFixtures'
+import { chunkItem, installAlt, memoryRecords, sharedUnits, summary, type BuiltUnit } from './sharedAltFixture'
 
 /**
  * The leaf fallback (`store2/leafFallback.ts`): the assembly of an entity whose tree has damaged or missing leaves is the
@@ -437,5 +438,136 @@ describe('new behaviour: workspace files in the fallback', () => {
         expect(() => assembleDatabase(read.tree.manifest, read.tree.source, { character: createLeafFallback([], () => NOW).character })).toThrow(CodecAssembleError)
         const flagged = createLeafFallback(read.flagged, () => NOW)
         expect(() => assembleDatabase(read.tree.manifest, read.tree.source, { character: flagged.character, placeholderWorkspaceFiles: flagged.placeholderWorkspaceFiles })).not.toThrow()
+    })
+})
+
+// ---- the memory the alternatives share ----
+
+const SHARED_CHAT = 'chat-shared'
+
+interface SharedWorld {
+    memory: MemoryBackend
+    manifestKey: string
+    /** The keys of the record units, then those of the pool units, in the order installed. */
+    records: string[]
+    pools: string[]
+}
+
+async function sharedWorld(built: { records: BuiltUnit[], pools: BuiltUnit[] }, omitPools = false): Promise<SharedWorld> {
+    const rng = mulberry32(31)
+    const pool = prosePool(rng, 6, 20, 60)
+    const one = chat(rng, 0, Array.from({ length: 3 }, (_, i) => ({ ...message(rng, pool, i, 40), chatId: `msg-${i}` })))
+    one.id = SHARED_CHAT
+    one.alt = [memoryRecords()[2]]
+    const database = dbWithCharacters([sparseCharacter(mulberry32(5), pool, 'holder', 'Holder', [one], [])])
+    const memory = createMemoryBackend()
+    const seeded = await seedTree(memory, JSON.parse(JSON.stringify(database)) as Database, testEnv(createClock(), 4242), fakeLists)
+    const installed = installAlt(memory, seeded.manifestKey, SHARED_CHAT, [...built.records, ...(omitPools ? [] : built.pools)])
+    return {
+        memory, manifestKey: seeded.manifestKey,
+        records: installed.keys.slice(0, built.records.length), pools: installed.keys.slice(built.records.length),
+    }
+}
+
+interface Opened {
+    flagged: readonly FlaggedLeaf[]
+    chat: Obj
+}
+
+/** `parts` are the flags the boot read must raise; they are checked before the assembly, which throws without them. */
+async function openShared(world: SharedWorld, parts: ('alt' | 'altMemory')[]): Promise<Opened> {
+    const read = await readTreeBytes(world.memory, world.manifestKey)
+    if (read.status !== 'ok') {
+        throw new Error(`The tree read ${read.status}.`)
+    }
+    expect(read.flagged.map(leaf => leaf.kind === 'chat' && leaf.part).sort()).toEqual(parts)
+    const result = await assembled(read.flagged, read)
+    return { flagged: read.flagged, chat: (result.characters[0].chats as Obj[])[0] }
+}
+
+/** The records of `memoryRecords` with the named stores of the given records removed. */
+function without(removals: Record<number, string[]>): Obj[] {
+    return memoryRecords().map((record, index) => {
+        const out = JSON.parse(JSON.stringify(record)) as Obj
+        for (const store of removals[index] ?? []) {
+            delete (out.mem as Obj)[store]
+        }
+        return out
+    })
+}
+
+function flag(part: 'alt' | 'altMemory', key: string, why: 'missing' | 'damaged'): FlaggedLeaf {
+    return { kind: 'chat', chaId: 'holder', chatId: SHARED_CHAT, part, key, why }
+}
+
+const EVERY_STORE = { 0: ['hypaV3Data', 'hypaV2Data'], 1: ['hypaV3Data'] }
+
+describe('new behaviour: the memory the alternatives share', () => {
+    const built = () => sharedUnits(memoryRecords())
+
+    test.each(['flip', 'missing'] as const)('a pool unit that is %s is flagged altMemory, and each record loses only the stores it cannot resolve', async (how) => {
+        const world = await sharedWorld(built())
+        damage(world as unknown as World, [world.pools[0]], how)
+        const opened = await openShared(world, ['altMemory'])
+        expect(opened.flagged).toEqual([flag('altMemory', world.pools[0], how === 'flip' ? 'damaged' : 'missing')])
+        expect(opened.chat.alt).toEqual(without(EVERY_STORE))
+        expect((opened.chat.alt as Obj[])[0]).toHaveProperty('mem.lastMemory', 'msg-2')
+        expect((opened.chat.message as Obj[])).toHaveLength(3)
+    })
+
+    test('a pool Ref that is gone is flagged altMemory on the first record unit that names it, and that unit is still read', async () => {
+        const all = sharedUnits(memoryRecords(), { recordsPerUnit: 1 })
+        const world = await sharedWorld(all, true)
+        const opened = await openShared(world, ['altMemory'])
+        expect(opened.flagged).toEqual([flag('altMemory', world.records[0], 'missing')])
+        expect(opened.chat.alt).toEqual(without(EVERY_STORE))
+    })
+
+    test('a damaged record unit before the unit that cannot resolve does not shift the flag', async () => {
+        const all = sharedUnits([memoryRecords()[2], ...memoryRecords().slice(0, 2)], { recordsPerUnit: 1 })
+        const world = await sharedWorld(all, true)
+        damage(world as unknown as World, [world.records[0]], 'flip')
+        const opened = await openShared(world, ['alt', 'altMemory'])
+        expect(opened.flagged).toEqual([flag('alt', world.records[0], 'damaged'), flag('altMemory', world.records[1], 'missing')])
+    })
+
+    test('a damaged record unit is flagged alt and only its records are lost; the other records keep their memory', async () => {
+        const world = await sharedWorld(sharedUnits(memoryRecords(), { recordsPerUnit: 1 }))
+        damage(world as unknown as World, [world.records[0]], 'flip')
+        const opened = await openShared(world, ['alt'])
+        expect(opened.flagged).toEqual([flag('alt', world.records[0], 'damaged')])
+        expect(opened.chat.alt).toEqual(memoryRecords().slice(1))
+    })
+
+    test('both kinds of damage in one chat', async () => {
+        const world = await sharedWorld(sharedUnits(memoryRecords(), { recordsPerUnit: 1 }))
+        damage(world as unknown as World, [world.records[2], world.pools[0]], 'flip')
+        const opened = await openShared(world, ['alt', 'altMemory'])
+        expect(opened.flagged.map(leaf => leaf.kind === 'chat' && leaf.part).sort()).toEqual(['alt', 'altMemory'])
+        expect(opened.chat.alt).toEqual(without(EVERY_STORE).slice(0, 2))
+    })
+
+    test('when only pool units are left the chat has no alt field', async () => {
+        const world = await sharedWorld(built())
+        damage(world as unknown as World, [world.records[0]], 'flip')
+        const opened = await openShared(world, ['alt'])
+        expect(opened.chat).not.toHaveProperty('alt')
+        expect((opened.chat.message as Obj[])).toHaveLength(3)
+    })
+
+    // HypaV2 keeps two lists in one store: losing either loses the whole store key, and the other list is not put back.
+    const hypaV2 = () => [{
+        m: { role: 'char', data: 'kept', chatId: 'r-1' }, p: 'msg-1', a: 1,
+        mem: { hypaV2Data: { mainChunks: [chunkItem('m1')], chunks: [chunkItem('c1')], lastMainChunkID: 0 }, hypaV3Data: { summaries: [summary('a')] } },
+    }]
+
+    test.each([['mainChunks', 1], ['chunks', 2]] as const)('a HypaV2 record with only %s unresolved loses the whole hypaV2Data key', async (_list, poolIndex) => {
+        // One item per pool unit, in first-use order: the summary, the main chunk, the chunk.
+        const world = await sharedWorld(sharedUnits(hypaV2(), { itemsPerPool: 1 }))
+        expect(world.pools).toHaveLength(3)
+        damage(world as unknown as World, [world.pools[poolIndex]], 'flip')
+        const opened = await openShared(world, ['altMemory'])
+        expect(opened.chat.alt).toEqual([{ ...hypaV2()[0], mem: { hypaV3Data: { summaries: [summary('a')] } } }])
+        expect((opened.chat.alt as Obj[])[0].mem).not.toHaveProperty('hypaV2Data')
     })
 })

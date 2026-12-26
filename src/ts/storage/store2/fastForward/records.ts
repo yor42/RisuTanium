@@ -153,6 +153,9 @@ export interface ConversationSubject {
     name: string | null
 }
 
+/** A part of a workspace's settings that the two tabs' versions differ in, in the order a row lists them. */
+export type WorkspaceSettingsPart = 'name' | 'skills' | 'servers' | 'denyTools' | 'denyPaths' | 'hooks' | 'scripts' | 'memory' | 'preset' | 'other'
+
 /** What a conflict row names, as data: the dialog turns it into text in the person's language. */
 export type ConflictLabel =
     | { kind: 'setting', name: string }
@@ -160,10 +163,13 @@ export type ConflictLabel =
     | { kind: 'core' | 'lore' | 'scripts' | 'whole' | 'deletedThere' | 'deletedHere', character: string }
     | { kind: 'chat' | 'chatDeletedThere' | 'chatDeletedHere', character: string, chat: string }
     | { kind: 'conversation', title: string, subject: ConversationSubject | null }
+    /** `paths`: the paths of the files one row covers, this page's first. */
+    | { kind: 'workspaceFile', workspace: string, paths: string[] }
+    | { kind: 'workspaceSettings', workspace: string, parts: WorkspaceSettingsPart[] }
 
 /** One record both sides changed (or one side removed and the other changed). */
 export interface ConflictRecord {
-    /** `config:<field>`, `presets`, `personas`, `loadouts`, `char:<chaId>:core|lore|scripts|whole|deletedThere|deletedHere`, `char:<chaId>:chat:<cid>[:deletedThere|:deletedHere]`, `conversation:<id>`. */
+    /** `config:<field>`, `presets`, `personas`, `loadouts`, `char:<chaId>:core|lore|scripts|whole|deletedThere|deletedHere`, `char:<chaId>:chat:<cid>[:deletedThere|:deletedHere]`, `conversation:<id>`, `workspace:<id>:settings`, `workspace:<id>:file:<fileId>`. */
     id: string
     label: ConflictLabel
     /** Three choices, or two for a record one side deleted (keep the edited version, or take the deletion). */

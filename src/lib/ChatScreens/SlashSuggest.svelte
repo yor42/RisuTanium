@@ -9,6 +9,8 @@
     import type { Chat } from '../../ts/storage/database.svelte'
     import { DBState } from '../../ts/stores.svelte'
     import { composerWindowFor } from '../../ts/process/generationOwnership.svelte'
+    import { registerBackHandler } from '../../ts/backHandlers'
+    import { sidebarCoversChat } from '../../ts/sidebarCover'
 
     // The slash command list of one composer: a listbox above the composer's field that follows the draft and
     // the caret. It opens from the draft value and caret, never from a key press, and writes only through
@@ -128,6 +130,18 @@
     $effect(() => {
         open = shown !== null
         activeId = shown ? optionId(active) : undefined
+    })
+
+    // Back does what Escape does. It is a plain handler: a blur of the field would already have closed the list.
+    const listShown = $derived(shown !== null)
+    $effect(() => {
+        if (!listShown) return
+        const isOpen = (): boolean => shown !== null && !sidebarCoversChat()
+        return registerBackHandler(() => {
+            if (!shown || !isOpen()) return false
+            dismissedKey = keyOf(shown)
+            return true
+        }, isOpen)
     })
 
     $effect(() => {

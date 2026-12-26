@@ -173,8 +173,12 @@ export function updateSchedule(
     return { ok: true }
 }
 
-/** Pauses or resumes an item. `updatedAt` stays as stored (a pause is not an edit) and no bound is checked. */
-export function setSchedulePaused(view: ScheduleView, paused: boolean, actions: Actions = SCHEDULE_ACTIONS): ScheduleWrite {
+/**
+ * Pauses or resumes an item; no bound is checked. Only pausing a `run` item raises `updatedAt` (as `updateSchedule` does), so a
+ * call of an earlier run that still waits for an answer can tell that the schedule was paused, also after it is resumed. Any
+ * other change here is no edit and `updatedAt` stays as stored: a reminder's ledger keys on it.
+ */
+export function setSchedulePaused(view: ScheduleView, paused: boolean, actions: Actions = SCHEDULE_ACTIONS, now: number = Date.now()): ScheduleWrite {
     const found = editable(view, actions)
     if (typeof found === 'string') {
         return refuse(found)
@@ -183,7 +187,8 @@ export function setSchedulePaused(view: ScheduleView, paused: boolean, actions: 
     if (live.status !== 'readable') {
         return refuse(live.status)
     }
-    assign(replaceAt(found.list, found.at, { ...live.raw, paused }))
+    const raised = paused && live.envelope.action === 'run' ? { updatedAt: Math.max(now, live.envelope.updatedAt + 1) } : {}
+    assign(replaceAt(found.list, found.at, { ...live.raw, paused, ...raised }))
     return { ok: true }
 }
 

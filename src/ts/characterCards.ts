@@ -1079,7 +1079,7 @@ function canAccessRealmCreator(creator?: string): boolean {
 export const getRealmInfo = async (realmPath:string): Promise<'consent'|void> => {
     const url = new URL(location.href);
     url.searchParams.delete('realm');
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
 
     if(!isUpstreamAccepted()){
         // `publishUpstreamAccepted()` (`src/ts/upstreamAgreement.ts`) makes a subscribed
@@ -1191,7 +1191,7 @@ export async function characterURLImport() {
         if(charParams.has('charahub')){
             const url = new URL(location.href);
             url.searchParams.delete('charahub');
-            window.history.replaceState(null, '', url.toString());
+            window.history.replaceState(window.history.state, '', url.toString());
         }
         if(charPath && await alertConfirm(fillLang(language.importLinkConfirm, {host: new URL(CHUB_DOWNLOAD_URL).host}))){
             //The card covers the download too; its busy scope is the runner's.
@@ -1240,7 +1240,7 @@ export async function characterURLImport() {
 
     const hash = location.hash
     if(hash.startsWith('#import=')){
-        window.history.replaceState(null, '', location.pathname + location.search)
+        window.history.replaceState(window.history.state, '', location.pathname + location.search)
         const target = importLinkTarget(hash.replace('#import=', ''))
         if(!target){
             alertError(language.errors.invalidUrl)
@@ -1276,7 +1276,7 @@ export async function characterURLImport() {
     //No outcome of the Chub, #import=, #import_module= or #import_preset= links ends the start-up work below.
     //The inline links are cleared once read, so a reload that keeps the fragment does not import them again.
     if(hash.startsWith('#import_module=') || hash.startsWith('#import_preset=')){
-        window.history.replaceState(null, '', location.pathname + location.search)
+        window.history.replaceState(window.history.state, '', location.pathname + location.search)
     }
     if(hash.startsWith('#import_module=')){
         try {

@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database } from '../../database.svelte'
 import {
     FRAME_OVERHEAD, keyOfRef, readUnit, refOfFrame, UNIT_TYPE,
-    type ChatAltUnit, type ChatChunk, type ChatCore, type ChatEntry, type ContentBody, type ConversationChunk, type ConversationEntry, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard,
+    type ChatAltBody, type ChatChunk, type ChatCore, type ChatEntry, type ContentBody, type ConversationChunk, type ConversationEntry, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard,
     type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
@@ -90,7 +90,7 @@ export function checkUnit(source: UnitSource, ref: Ref, type: UnitType): UnitChe
 export function bodyCountMismatch(type: UnitType, body: UnitBody, ref: Ref): boolean {
     switch (type) {
         case UNIT_TYPE.chatChunk: return (body as ChatChunk).msgs.length !== ref[3]
-        case UNIT_TYPE.chatAlt: return (body as ChatAltUnit).recs.length !== ref[3]
+        case UNIT_TYPE.chatAlt: return (body as ChatAltBody).recs.length !== ref[3]
         case UNIT_TYPE.utilityTurnChunk: return (body as ConversationChunk).turns.length !== ref[3]
         default: return false
     }
@@ -177,7 +177,7 @@ export function assembleChatEntry(chatEntry: ChatEntry, source: UnitSource, chat
         return chunk
     })
     const alt = (chatEntry.alt ?? []).map((ref, altIndex) => {
-        const unit = readChecked(source, ref, UNIT_TYPE.chatAlt, `${chatWhere} alternatives ${altIndex}`) as ChatAltUnit
+        const unit = readChecked(source, ref, UNIT_TYPE.chatAlt, `${chatWhere} alternatives ${altIndex}`) as ChatAltBody
         if (bodyCountMismatch(UNIT_TYPE.chatAlt, unit, ref)) {
             throw new CodecAssembleError(`${chatWhere} alternatives ${altIndex} holds ${unit.recs.length} records, its Ref says ${ref[3]}.`)
         }

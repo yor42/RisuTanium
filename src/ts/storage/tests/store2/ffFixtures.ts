@@ -16,10 +16,12 @@ import { advancePrevious } from 'src/ts/storage/store2/fastForward/advancePrevio
 import { applyVerified, runAfter } from 'src/ts/storage/store2/fastForward/apply'
 import { prepareFastForward, type Prepared } from 'src/ts/storage/store2/fastForward/prepare'
 import { markIdentitySeen } from 'src/ts/storage/dbChangeEffects.svelte'
+import { leavesDenyRule } from 'src/ts/process/utility/workspace/workspacePolicy'
 import { uninstallDbWriteHook, withQuietCharacterInstall } from 'src/ts/storage/dbWriteHook'
 import type { DbWriteMark } from 'src/ts/storage/characterSaveMarks'
 import { resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
 import { createMemoryBackend, createNodeBackend, type MemoryBackend, type Store2Backend } from 'src/ts/storage/store2/backend'
+import { COMMIT_KEY } from 'src/ts/storage/store2/format/keys'
 import { resetStore2BootForTest, type Store2BootNotice } from 'src/ts/storage/store2/bootActive'
 import type { Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -76,6 +78,8 @@ export interface ConversationHostState {
     busy: Set<string>
     /** Ids with a run that has not ended, aborted or not. */
     unwinding: Set<string>
+    /** A reply runs or is prepared somewhere on the page. */
+    replying: boolean
     tombstoned: Set<string>
     /** Every `taken`, `restored`, `dropped` and `copied` call in order, as `taken:<id>`, `restored:<id>`, `dropped:<id>` and `copied:<from>><to>`. */
     events: string[]
@@ -84,7 +88,7 @@ export interface ConversationHostState {
 }
 
 export function conversationHostState(): ConversationHostState {
-    return { busy: new Set(), unwinding: new Set(), tombstoned: new Set(), events: [], throwOn: new Set() }
+    return { busy: new Set(), unwinding: new Set(), replying: false, tombstoned: new Set(), events: [], throwOn: new Set() }
 }
 
 
@@ -120,6 +124,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
         get workspaces() {
             return state.noWorkspaces === true ? undefined : {
                 replaced: (id: string, before: unknown, after: unknown) => { (state.replaced ??= []).push({ id, before, after }) },
+                leavesDenyRule,
             }
         },
         // Read at each prepare, so a test may set `state.conversations` after the host was made.
@@ -137,6 +142,7 @@ export function testHost(state: HostState = { inUse: new Set(), writing: new Set
             return {
                 busy: id => seam.busy.has(id),
                 unwinding: id => seam.unwinding.has(id),
+                replying: () => seam.replying,
                 tombstoned: id => seam.tombstoned.has(id),
                 restored: (id) => {
                     seam.tombstoned.delete(id)
@@ -623,6 +629,34 @@ export async function bootPageOver(backend: Store2Backend): Promise<BootedPage> 
         lastHostState.onMark = chaId => world.mark(chaId)
     }
     return { b, world, run: runSpyOf(b) }
+}
+
+/** A copy of every entry of the memory store the world runs over. */
+export function snapshotOf(w: MergeWorld): Map<string, Uint8Array> {
+    if (!('snapshot' in w.memory) || typeof w.memory.snapshot !== 'function') {
+        throw new Error('The world does not run over a memory store.')
+    }
+    return (w.memory as MemoryBackend).snapshot()
+}
+
+/**
+ * The peer page: a page booted at `atTree`, the tree it had committed, then handed this page's later commits. This page's
+ * loop is stopped first, since the booted-page state is page-global.
+ */
+export async function handOver(w: MergeWorld, atTree: Map<string, Uint8Array>): Promise<BootedPage> {
+    const final = snapshotOf(w)
+    w.world.stop()
+    const memory = createMemoryBackend()
+    for (const [key, bytes] of atTree) {
+        memory.poke(key, bytes)
+    }
+    const peer = await bootPageOver(memory)
+    for (const [key, bytes] of final) {
+        if (key === COMMIT_KEY || !atTree.has(key)) {
+            memory.poke(key, bytes)
+        }
+    }
+    return peer
 }
 
 export interface Resolver {
