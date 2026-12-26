@@ -39,13 +39,11 @@ vi.mock(import('src/ts/storage/store/appStore'), () => ({
 }) as unknown as typeof import('src/ts/storage/store/appStore'))
 
 import type { Database } from 'src/ts/storage/database.svelte'
-import { createMemoryBackend, type MemoryBackend } from 'src/ts/storage/store2/backend'
-import { isColdStub } from 'src/ts/storage/store2/codec'
+import { isColdStub, sameJsonValue } from 'src/ts/storage/store2/codec'
 import type { FastForwardOutcome } from 'src/ts/storage/store2/fastForward'
-import { COMMIT_KEY } from 'src/ts/storage/store2/format/keys'
 import { findOrigin, placeRestored, recordTrashOrigins, releaseTrashOrigin } from 'src/ts/trashOrigin'
 import { chaIdOf, chars, parsedKey, peerPage, until } from './lineFixtures'
-import { bootPageOver, chatsAt, conv, conversationHostState, editTurn, ffSetup, ffTeardown, find, listOf, mergeWorld, peerCommits, personalityOf, resolver, signal, takenBy, turnsOf, type BootedPage, type MergeWorld } from './ffFixtures'
+import { chatsAt, conv, conversationHostState, editTurn, ffSetup, ffTeardown, find, handOver, listOf, mergeWorld, peerCommits, personalityOf, resolver, signal, sleepMs, snapshotOf, takenBy, turnsOf, type BootedPage, type MergeWorld } from './ffFixtures'
 import type { ConflictRecord } from 'src/ts/storage/store2/fastForward'
 
 /**
@@ -116,14 +114,6 @@ function deletePermanently(db: Database, index: number): void {
     ;(db.characters as unknown as Slots).splice(index, 1)
 }
 
-/** A copy of every entry of the memory store the world runs over. */
-function snapshotOf(w: MergeWorld): Map<string, Uint8Array> {
-    if (!('snapshot' in w.memory) || typeof w.memory.snapshot !== 'function') {
-        throw new Error('The world does not run over a memory store.')
-    }
-    return (w.memory as MemoryBackend).snapshot()
-}
-
 const idsOf = (db: Database): string[] => chars(db).map(slot => String(slot.chaId))
 const order = (w: MergeWorld): string[] => idsOf(w.b.db)
 
@@ -141,26 +131,6 @@ async function peerCommitsAt(w: MergeWorld, edit: (db: Database) => void): Promi
     signal(w.world)
     await until(() => w.run.mock.calls.length > before, 'the fast-forward run', 8000)
     return { atTree, outcome: await w.run.mock.results[before].value }
-}
-
-/**
- * The peer page: a page booted at `atTree`, the tree it had committed, then handed this page's later commits. This page's
- * loop is stopped first, since the booted-page state is page-global.
- */
-async function handOver(w: MergeWorld, atTree: Map<string, Uint8Array>): Promise<BootedPage> {
-    const final = snapshotOf(w)
-    w.world.stop()
-    const memory = createMemoryBackend()
-    for (const [key, bytes] of atTree) {
-        memory.poke(key, bytes)
-    }
-    const peer = await bootPageOver(memory)
-    for (const [key, bytes] of final) {
-        if (key === COMMIT_KEY || !atTree.has(key)) {
-            memory.poke(key, bytes)
-        }
-    }
-    return peer
 }
 
 async function hears(peer: BootedPage): Promise<FastForwardOutcome> {
@@ -724,5 +694,334 @@ describe('a conversation both pages changed over several hops (C-L2 to C-L4)', (
             expect(turnsOf(listOf((await w.page.freeze()).db)[0])[1].content).toBe('mine')
         }
         expect(b.peer.asked).toEqual([])
+    })
+})
+
+// ---- Utility workspaces both pages changed (WL2, WL3, WL5, WL7, WL10) ----
+
+type WsFile = { id: string, path: string, text: string, size: number, mtime: number }
+type Ws = { id: string, name: string, createdAt: number, config?: Record<string, unknown>, files: WsFile[] }
+
+const workspacesOf = (db: Database): Ws[] => (db as unknown as { utilityWorkspaces: Ws[] }).utilityWorkspaces
+const wsFile = (id: string, path: string, text: string): WsFile => ({ id, path, text, size: new TextEncoder().encode(text).length, mtime: 5 })
+const fileAt = (db: Database, id: string): WsFile => workspacesOf(db)[0].files.find(file => file.id === id)!
+const configOf = (db: Database): unknown => workspacesOf(db)[0].config
+const filesOf = (db: Database): string[][] => workspacesOf(db)[0].files.map(file => [file.path, file.text])
+const listed = (db: Database): unknown => JSON.parse(JSON.stringify(workspacesOf(db)))
+
+/** What a write of the file tools leaves in an entry: the text, its size and a later `mtime`. */
+function write(db: Database, id: string, text: string): void {
+    Object.assign(fileAt(db, id), { text, size: new TextEncoder().encode(text).length, mtime: fileAt(db, id).mtime + 1 })
+}
+
+const seedWorkspace = (db: Database): void => {
+    ;(db as unknown as Record<string, unknown>).utilityWorkspaces = [{
+        id: 'w1', name: 'First', createdAt: 1, files: [wsFile('f1', 'notes.md', 'note'), wsFile('f2', 'AGENTS.md', 'rules'), wsFile('f3', 'keys.txt', 'secret')],
+    }]
+}
+
+const workspaceWorld = (): Promise<MergeWorld> => mergeWorld({ before: async (page) => { await page.commitEdit(seedWorkspace) } })
+
+/** Records `keepPrevious` of every commit request of this page. */
+function commitSpy(w: MergeWorld, before?: (count: number) => Promise<void>): Array<boolean | undefined> {
+    const committer = w.b.context.session.committer
+    const real = committer.commit.bind(committer)
+    const asked: Array<boolean | undefined> = []
+    vi.spyOn(committer, 'commit').mockImplementation(async (read, request) => {
+        asked.push(request.keepPrevious)
+        await before?.(asked.length)
+        return real(read, request)
+    })
+    return asked
+}
+
+/** What one kind of row is made of: this page's change, the peer's, and what each answer leaves. */
+interface RowKind {
+    rowId: string
+    mine(db: Database): void
+    peer(db: Database): void
+    expected(choice: 'mine' | 'theirs' | 'both'): { files: string[][], config: unknown, restorePoint: boolean }
+}
+
+const seeded = [['notes.md', 'note'], ['AGENTS.md', 'rules'], ['keys.txt', 'secret']]
+const withFile = (index: number, entry: string[]): string[][] => seeded.map((file, at) => at === index ? entry : file)
+
+const ROWS: Record<'a file row' | 'a settings row' | 'a blocked rename', RowKind> = {
+    'a file row': {
+        rowId: 'workspace:w1:file:f1',
+        mine: db => write(db, 'f1', 'mine note'),
+        peer: db => write(db, 'f1', 'peer note'),
+        expected: choice => ({
+            files: choice === 'mine' ? withFile(0, ['notes.md', 'mine note'])
+                : choice === 'theirs' ? withFile(0, ['notes.md', 'peer note'])
+                : [['notes.md', 'peer note'], ['notes (Copy).md', 'mine note'], ...seeded.slice(1)],
+            config: undefined,
+            restorePoint: false,
+        }),
+    },
+    'a settings row': {
+        rowId: 'workspace:w1:settings',
+        mine: db => { workspacesOf(db)[0].config = { v: 1, denyTools: ['mine_tool'] } },
+        peer: db => { workspacesOf(db)[0].config = { v: 1, denyPaths: ['peer.txt'] } },
+        expected: choice => ({
+            files: seeded,
+            config: choice === 'theirs' ? { v: 1, denyPaths: ['peer.txt'] } : { v: 1, denyTools: ['mine_tool'] },
+            restorePoint: choice === 'both',
+        }),
+    },
+    'a blocked rename': {
+        rowId: 'workspace:w1:file:f3',
+        mine: db => { fileAt(db, 'f3').path = 'config/keys.txt' },
+        peer: db => {
+            workspacesOf(db)[0].config = { v: 1, denyPaths: ['keys.txt'] }
+            write(db, 'f3', 'secret 2')
+        },
+        expected: choice => ({
+            files: choice === 'theirs' ? withFile(2, ['keys.txt', 'secret 2']) : withFile(2, ['config/keys.txt', 'secret']),
+            config: { v: 1, denyPaths: ['keys.txt'] },
+            restorePoint: choice === 'both',
+        }),
+    },
+}
+
+describe('a workspace row answered, and the peer page over the result (WL2)', () => {
+    test.each([
+        ['a file row', 'mine'], ['a file row', 'theirs'], ['a file row', 'both'],
+        ['a settings row', 'mine'], ['a settings row', 'theirs'], ['a settings row', 'both'],
+        ['a blocked rename', 'both'],
+    ] as const)('R: WL2 %s, keep %s: nothing is committed while the dialog is held, and the peer page takes the result with no prompt', async (name, choice) => {
+        const kind = ROWS[name]
+        const w = await workspaceWorld()
+        const { b } = w
+        const asked = commitSpy(w)
+        const held = resolver(w, () => choice, { held: true })
+        kind.mine(b.db)
+        const before = listed(b.db)
+
+        const { atTree } = await peerCommitsAt(w, kind.peer)
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        const peerKey = (await parsedKey(w.memory)).current?.key
+        await sleepMs(200)
+        expect(held.calls[0].map(row => row.id)).toEqual([kind.rowId])
+        expect(asked).toEqual([])
+        expect((await parsedKey(w.memory)).current?.key).toBe(peerKey)
+        expect(listed(b.db)).toEqual(before)
+
+        held.release()
+        const expected = kind.expected(choice)
+        await until(() => sameJsonValue(filesOf(b.db), expected.files) && sameJsonValue(configOf(b.db) ?? null, expected.config ?? null), 'the answer applied', 8000)
+        // A later own edit, so there is a commit to hear also when the answer itself wrote nothing.
+        chars(b.db)[0].personality = 'this page\'s next edit'
+        w.world.mark(chaIdOf(b.db, 0))
+        await storeHolds(w, db => personalityOf(db, 0) === 'this page\'s next edit' && JSON.stringify(filesOf(db)) === JSON.stringify(expected.files))
+        const mine = listed(b.db)
+        const key = await parsedKey(w.memory)
+        if (expected.restorePoint) {
+            expect(asked).toContain(true)
+            expect(key.retained.map(entry => entry.key)).toContain(peerKey)
+        } else {
+            expect(asked).not.toContain(true)
+        }
+        expect(b.peer.asked).toEqual([])
+        expect(held.calls).toHaveLength(1)
+
+        const peer = await handOver(w, atTree)
+        expect((await hears(peer)).kind).toBe('applied')
+        expect(listed(peer.b.db)).toEqual(mine)
+        await caughtUp(peer, w)
+        expectQuiet(peer)
+    })
+})
+
+describe('a third page commits while the dialog of a workspace row is open (WL3)', () => {
+    /** A page whose dialog is held until `release`, over a peer and then a third page that both committed. */
+    async function heldDialog(thirdEdit: (db: Database) => void, choice: 'mine' | 'theirs') {
+        const w = await workspaceWorld()
+        const { b } = w
+        const third = peerPage(w.memory, w.clock, 31, 'page-c')
+        const calls: ConflictRecord[][] = []
+        let release: () => void = () => { }
+        const open = new Promise<void>((resolve) => { release = resolve })
+        b.peer.resolve = async ({ conflicts }) => {
+            calls.push([...conflicts])
+            if (calls.length === 1) {
+                await open
+            }
+            return Object.fromEntries(conflicts.map(row => [row.id, choice]))
+        }
+        write(b.db, 'f1', 'mine note')
+        await peerCommitsAt(w, (db) => { write(db, 'f1', 'peer note') })
+        await until(() => calls.length === 1, 'the first dialog', 8000)
+        const reads = vi.spyOn(b.context.session.committer, 'readCommit')
+        await third.commitEdit(thirdEdit)
+        signal(w.world)
+        await until(() => reads.mock.calls.length > 0, 'the loop re-reading the third page\'s commit', 8000)
+        await Promise.all(reads.mock.results.map(result => result.value))
+        await sleepMs(100)
+        expect(calls).toHaveLength(1)
+        release()
+        return { w, b, calls }
+    }
+
+    test('R: WL3 the third page writes the row\'s file: it is asked again with the new fingerprint', async () => {
+        const { b, calls } = await heldDialog(db => write(db, 'f1', 'third note'), 'theirs')
+
+        await until(() => calls.length === 2, 'the second dialog', 8000)
+        expect(calls[1].map(row => row.id)).toEqual(['workspace:w1:file:f1'])
+        expect(calls[1][0].fingerprint.theirs).not.toBe(calls[0][0].fingerprint.theirs)
+        await until(() => fileAt(b.db, 'f1').text === 'third note', 'the answer applied', 8000)
+        expect(b.peer.asked).toEqual([])
+    })
+
+    test('R: WL3 the third page writes another file of the workspace: not asked again, and both are saved', async () => {
+        const { w, b, calls } = await heldDialog(db => write(db, 'f2', 'third rules'), 'mine')
+
+        const expected = [['notes.md', 'mine note'], ['AGENTS.md', 'third rules'], ['keys.txt', 'secret']]
+        await storeHolds(w, db => JSON.stringify(filesOf(db)) === JSON.stringify(expected))
+        expect(filesOf(b.db)).toEqual(expected)
+        expect(calls).toHaveLength(1)
+        expect(b.peer.asked).toEqual([])
+    })
+})
+
+describe('keep both of a workspace row when the own commit loses its race (WL5)', () => {
+    test.each(['a file row', 'a settings row', 'a blocked rename'] as const)('R: WL5 %s: asked once, one result, and a restore point still asked for where keep both is one', async (name) => {
+        const kind = ROWS[name]
+        const w = await workspaceWorld()
+        const { b } = w
+        const asked = commitSpy(w, async (count) => {
+            if (count === 1) {
+                // A peer commit of another file of the workspace lands between this page's read and its compare-and-set.
+                await w.page.commitEdit((db) => { write(db, 'f2', 'second rules') })
+                signal(w.world)
+            }
+        })
+        const held = resolver(w, () => 'both')
+        kind.mine(b.db)
+        w.world.state.dirty = true
+        await peerCommits(w, kind.peer)
+
+        const result = kind.expected('both')
+        const expected = result.files.map(file => file[0] === 'AGENTS.md' ? ['AGENTS.md', 'second rules'] : file)
+        await storeHolds(w, db => JSON.stringify(filesOf(db)) === JSON.stringify(expected))
+        await sleepMs(200)
+
+        expect(asked.length).toBeGreaterThanOrEqual(2)
+        expect(asked.slice(0, 2)).toEqual(result.restorePoint ? [true, true] : [undefined, undefined])
+        expect(filesOf(b.db)).toEqual(expected)
+        expect(filesOf((await w.page.freeze()).db)).toEqual(expected)
+        expect(configOf(b.db)).toEqual(result.config)
+        expect(held.calls).toHaveLength(1)
+        expect(b.peer.asked).toEqual([])
+    })
+})
+
+describe('rows of a file, settings, a conversation and a character in one dialog (WL7)', () => {
+    test('R: WL7 one Apply answers all four', async () => {
+        hostHandle.host.state.conversations = conversationHostState()
+        const w = await mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    seedWorkspace(db)
+                    listOf(db).push(conv('A'), conv('B'))
+                })
+            },
+        })
+        const { b } = w
+        const chaId = chaIdOf(b.db, 3)
+        const held = resolver(w, () => 'mine')
+        write(b.db, 'f1', 'mine note')
+        workspacesOf(b.db)[0].config = { v: 1, denyTools: ['mine_tool'] }
+        editTurn(listOf(b.db), 'A', 'mine')
+        chars(b.db)[3].personality = 'mine card'
+
+        await peerCommits(w, (db) => {
+            write(db, 'f1', 'peer note')
+            workspacesOf(db)[0].config = { v: 1, denyPaths: ['peer.txt'] }
+            editTurn(listOf(db), 'A', 'peer')
+            chars(db)[3].personality = 'peer card'
+        })
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        expect(held.calls[0].map(row => row.id).sort()).toEqual([`char:${chaId}:core`, 'conversation:A', 'workspace:w1:file:f1', 'workspace:w1:settings'])
+        await storeHolds(w, db => fileAt(db, 'f1').text === 'mine note' && personalityOf(db, 3) === 'mine card' && answerOf(db) === 'mine')
+        const saved = (await w.page.freeze()).db
+        expect(configOf(saved)).toEqual({ v: 1, denyTools: ['mine_tool'] })
+        expect(configOf(b.db)).toEqual({ v: 1, denyTools: ['mine_tool'] })
+        expect(held.calls).toHaveLength(1)
+        expect(b.peer.asked).toEqual([])
+    })
+})
+
+describe('a text put back over an earlier take, then answered or merged (WL10)', () => {
+    /** Every park the page told the person about; a page with no mark of its own gets the clean notice. */
+    const promptsOf = (w: MergeWorld) => [...w.b.peer.asked, ...w.b.peer.clean]
+
+    /** The page takes the peer's write of `notes.md`, puts the old text back, and has not saved it. */
+    async function putBack() {
+        const w = await workspaceWorld()
+        const held = resolver(w, () => 'mine')
+        expect(await peerCommits(w, (db) => { write(db, 'f1', 'peer note') })).toEqual({ kind: 'applied' })
+        await sleepMs(200)
+        expect(fileAt(w.b.db, 'f1').text).toBe('peer note')
+        write(w.b.db, 'f1', 'note')
+        return { w, held }
+    }
+
+    test('R: WL10 the peer writes the file again and keep mine is answered: the own commit lands with no prompt', async () => {
+        const { w, held } = await putBack()
+
+        await peerCommits(w, (db) => { write(db, 'f1', 'peer note 2') })
+
+        await until(async () => promptsOf(w).length > 0 || fileAt((await w.page.freeze()).db, 'f1').text === 'note', 'the commit or a prompt', 8000)
+        await sleepMs(200)
+        expect(held.calls).toHaveLength(1)
+        expect(promptsOf(w)).toEqual([])
+        expect(fileAt((await w.page.freeze()).db, 'f1').text).toBe('note')
+        expect(fileAt(w.b.db, 'f1').text).toBe('note')
+    })
+
+    test('N: WL10 the peer writes another file, so nothing is asked: the older entry stays armed and the page parks as ff-revert', async () => {
+        const { w, held } = await putBack()
+
+        await peerCommits(w, (db) => { write(db, 'f2', 'peer rules') })
+
+        await until(() => promptsOf(w).length > 0, 'the prompt', 8000)
+        expect(held.calls).toEqual([])
+        expect(promptsOf(w)[0].reason).toBe('ff-revert')
+        expect(fileAt((await w.page.freeze()).db, 'f1').text).toBe('peer note')
+    })
+})
+
+describe('the encoding the page adopts of a merge, in the real loop', () => {
+    test('R: a workspace kept against a deletion keeps the record fields of a newer build through the own commit', async () => {
+        const w = await workspaceWorld()
+        const acknowledged = w.b.context.encoder.acknowledged()
+        ;(acknowledged.objects!.workspaces!.get('w1') as Record<string, unknown>).future = 'one'
+        write(w.b.db, 'f1', 'mine note')
+
+        expect((await peerCommits(w, (db) => { (db as unknown as Record<string, unknown>).utilityWorkspaces = [] })).kind).toBe('applied')
+
+        await storeHolds(w, db => workspacesOf(db)?.length === 1 && fileAt(db, 'f1').text === 'mine note')
+        await sleepMs(300)
+        expect(w.b.context.encoder.acknowledged().objects!.workspaces!.get('w1')!.future).toBe('one')
+        expect(w.b.peer.asked).toEqual([])
+    })
+
+    test('R: an unread file renamed here and deleted by the peer is saved under its old unit', async () => {
+        const w = await workspaceWorld()
+        // A file this page could not read: no text, and no digest for its unit.
+        const unit = w.b.context.encoder.acknowledged().units.get('wsf:w1:f1') as { key: string, digest?: string }
+        delete unit.digest
+        delete (fileAt(w.b.db, 'f1') as { text?: string }).text
+        fileAt(w.b.db, 'f1').path = 'renamed.md'
+
+        const outcome = await peerCommits(w, (db) => { workspacesOf(db)[0].files = workspacesOf(db)[0].files.filter(file => file.id !== 'f1') })
+
+        expect(outcome.kind).toBe('applied')
+        expect(fileAt(w.b.db, 'f1').path).toBe('renamed.md')
+        await storeHolds(w, db => fileAt(db, 'f1')?.path === 'renamed.md')
+        expect(w.b.context.encoder.acknowledged().units.get('wsf:w1:f1')?.key).toBe(unit.key)
+        expect([...w.b.peer.asked, ...w.b.peer.clean]).toEqual([])
+        expect(w.world.crashed).toEqual([])
     })
 })

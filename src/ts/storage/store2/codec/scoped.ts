@@ -906,7 +906,7 @@ function rekey(tree: EncodedTree, parents: ReadonlyMap<string, ParentBody>, cont
     if (before?.presets !== undefined) {
         objects.presets = before.presets
     }
-    // The record extras hold no Ref, so the rekey leaves them as the plan made them.
+    // The workspace base entries hold no Ref, so the rekey leaves them as the plan made them.
     if (before?.workspaces !== undefined) {
         objects.workspaces = before.workspaces
     }

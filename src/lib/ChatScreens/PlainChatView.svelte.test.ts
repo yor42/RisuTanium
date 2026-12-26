@@ -1064,6 +1064,21 @@ describe('U: the chat list of the view', () => {
         expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-1' })
         expect(document.activeElement).toBe(view()!.querySelector('h1'))
     })
+
+    test.each(SCREENS)('R: Back closes the chat list, then the view (%s)', async (kind) => {
+        await show(kind, [three()])
+        await openList()
+
+        expect(dispatchBack()).toBe(true)
+        await settle()
+        expect(list()).toBeNull()
+        expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-1' })
+        expect(document.activeElement).toBe(view()!.querySelector('h1'))
+
+        expect(dispatchBack()).toBe(true)
+        await settle()
+        expect(plainChatTarget()).toBeNull()
+    })
 })
 
 describe('U T31: New Chat in the view', () => {

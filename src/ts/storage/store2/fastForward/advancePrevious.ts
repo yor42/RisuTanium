@@ -3,7 +3,7 @@ import {
     type ContentBody, type ConversationPage, type Ref, type Shard, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
-    CodecAssembleError, IDENTITY, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT, IDENTITY_CONVERSATION_PAGE, isJsonObject, unitDigest,
+    CodecAssembleError, IDENTITY, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_KEPT, IDENTITY_CONVERSATION_PAGE, isJsonObject, unitDigest, workspaceBaseOf,
     type PreviousEncoding, type PreviousObjects, type ReusableUnit,
 } from '../codec'
 import {
@@ -28,7 +28,7 @@ import { heldWorkspaceRecords } from './read'
  * Everything that is missing (a body to read, the old objects) throws the same way.
  *
  * The utility workspaces are handled when their record list changed: an unchanged record keeps its unit, its file units
- * and its extras, a changed or new one is read and registered as `previousOfTree` registers it, and the units of a
+ * and its base entry, a changed or new one is read and registered as `previousOfTree` registers it, and the units of a
  * removed one are dropped.
  *
  * The saved Utility conversations are handled when their page list changed: every page is read (the read fetches them all)
@@ -118,10 +118,10 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
         }
     }
 
-    /** The workspace units of a changed record list, and the record extras `previousOfTree` of the peer's tree would keep. */
+    /** The workspace units of a changed record list, and the base entries `previousOfTree` of the peer's tree would keep. */
     const registerWorkspaces = (): Map<string, JsonObject> | undefined => {
         const held = heldWorkspaceRecords(old)
-        const extrasById = new Map<string, JsonObject>()
+        const basesById = new Map<string, JsonObject>()
         for (const ref of manifest.fixed.workspaces ?? []) {
             const id = held.get(keyOfRef(ref))
             if (id !== undefined) {
@@ -131,21 +131,18 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
                         units.set(identity, { ...unit })
                     }
                 }
-                const extras = objectsBefore.workspaces?.get(id)
-                if (extras !== undefined) {
-                    extrasById.set(id, extras)
+                const base = objectsBefore.workspaces?.get(id)
+                if (base !== undefined) {
+                    basesById.set(id, base)
                 }
                 continue
             }
             const bytes = checkedBytes(source, ref)
             const record = bodyOf('workspace', UNIT_TYPE.workspace, ref, bytes) as WorkspaceRecord
             registerWorkspaceUnits(ref, record, register)
-            const { v: _v, ws: _ws, files: _files, ...extras } = record
-            if (Object.keys(extras).length > 0) {
-                extrasById.set(String(record.ws.id), extras as JsonObject)
-            }
+            basesById.set(String(record.ws.id), workspaceBaseOf(record))
         }
-        return extrasById.size > 0 ? extrasById : undefined
+        return basesById.size > 0 ? basesById : undefined
     }
 
     const manifestBytes = source.get(manifestKey)
@@ -249,7 +246,7 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     if (conversationsChanged) {
         registerConversations()
     }
-    const workspaceExtras = workspacesChanged ? registerWorkspaces() : objectsBefore.workspaces
+    const workspaceBases = workspacesChanged ? registerWorkspaces() : objectsBefore.workspaces
 
     const shards: Shard[] = []
     const entries = new Map<string, Shard['entries'][number]>()
@@ -283,8 +280,8 @@ export function advancePrevious(old: PreviousEncoding, target: StoredTree, optio
     if (presetsKnown) {
         objects.presets = presets
     }
-    if (workspaceExtras !== undefined) {
-        objects.workspaces = workspaceExtras
+    if (workspaceBases !== undefined) {
+        objects.workspaces = workspaceBases
     }
     return { units, entities, objects }
 }

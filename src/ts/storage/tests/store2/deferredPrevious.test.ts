@@ -123,6 +123,7 @@ describe('createDeferredSaveEncoder: every member forces the build but the exemp
         contentVerdictOf: { probe: (f, c) => f.contentVerdictOf(c.db.characters[0]) },
         frontVerdictOf: { probe: (f, c) => f.frontVerdictOf(c.db) },
         workspacesMatch: { probe: (f, c) => f.workspacesMatch(c.db, previousOfTree(c.tree)) },
+        readWorkspaces: { probe: (f, c) => f.readWorkspaces(c.db, previousOfTree(c.tree)) },
         pruneShadows: { exempt: true, probe: (f) => f.pruneShadows(new Set()) },
         shadowStats: { exempt: true, probe: (f) => f.shadowStats() },
         chunkMemoStats: { exempt: true, probe: (f) => f.chunkMemoStats() },
@@ -157,6 +158,15 @@ describe('createDeferredSaveEncoder: every member forces the build but the exemp
 
         expect(facade.workspacesMatch(db, facade.acknowledged())).toBe(true)
         expect(facade.workspacesMatch({ ...db, utilityWorkspaces: [{ id: 'w9', name: 'n', createdAt: 1, files: [] }] }, facade.acknowledged())).toBe(false)
+    })
+
+    test('readWorkspaces answers what the built encoder answers', async () => {
+        const { tree, db } = await storedTree()
+        const deferred = createDeferredPrevious({ tree, compute: countingCompute().compute, hint: createMemoryPreviousHint() })
+        const facade = createDeferredSaveEncoder(deferred, { lists: fakeLists, env: testEnv(createClock(), 99) })
+        const listed = { ...db, utilityWorkspaces: [{ id: 'w9', name: 'n', createdAt: 1, files: [] }] }
+
+        expect(facade.readWorkspaces(listed, facade.acknowledged())?.map(workspace => workspace.id)).toEqual(['w9'])
     })
 
     test('after a failed build every forcing member throws and the exempt readers still answer', async () => {
