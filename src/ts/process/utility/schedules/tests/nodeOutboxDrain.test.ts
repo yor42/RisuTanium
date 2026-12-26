@@ -3,7 +3,8 @@
 /**
  * The dropped drain of an attended Node page (T3-21 drain part, MC-13930, MC-14632) against the real `server/node/server.cjs`
  * outbox: records appended by the runner key before a restore clear list `dropped`, the drain shows one notice per record and
- * then consumes it with `as=dropped`. The page seams (toast, schedule names) are fakes.
+ * then consumes it with `as=dropped`. The page seams (toast, schedule names) are fakes. The waiting calls a restore dropped are
+ * created by the real entry builder over the real pause routes: one notice per entry, then its delete (D1).
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
@@ -24,11 +25,14 @@ vi.mock('src/ts/storage/store2/saveLoop', () => ({ withCurrentTree: vi.fn() }))
 
 import { language } from 'src/lang'
 import type { PlainToastInit } from 'src/ts/toast/toastHost.svelte'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
 import { createNodeIntakeHost } from '../nodeIntakeHost'
 import { drainDroppedOutbox, resetOutboxDrainForTests } from '../nodeOutboxDrain'
-import { outboxAppend, outboxConsume, outboxList, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { outboxAppend, outboxConsume, outboxList, pauseCreate, pauseList, pauseRemove, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { buildPauseEntry } from '../pausedCall'
 import { schedRecordKey } from '../scheduleRecordKey'
 import { exceptionReportHeader, toolsMember } from '../schedTools'
 
@@ -53,6 +57,9 @@ async function rig(): Promise<{
     posts: PlainToastInit[]
     deps: (over?: Parameters<typeof drainDroppedOutbox>[0]) => Parameters<typeof drainDroppedOutbox>[0]
     listed: (cls: string) => Promise<string[]>
+    pause: (key: string, gen: number, id?: string) => Promise<void>
+    pauses: () => Promise<Array<{ key: string, class: string }>>
+    saveDir: string
 }> {
     fixture = await startNodeServer({ env: { ...FAST_RUNNER_POLL } })
     const live = fixture
@@ -93,6 +100,23 @@ async function rig(): Promise<{
             expect(reply.status).toBe(200)
         },
         posts,
+        saveDir: live.saveDir,
+        pause: async (key, gen, id = 'r1') => {
+            as(() => runner.token())
+            const entry = buildPauseEntry({
+                blob: { v: 1, kind: 'sched', id, slot: SLOT, slotAt: SLOT_AT, conversationId: 'c1', stamp: 's1', text: 'ping' },
+                arm: { hash: 'h'.repeat(64), at: 10 }, itemAt: 20, assistant: '11111111-2222-4333-8444-555555555555',
+                call: { name: 'folder_write', url: 'internal:folder', args: { path: 'notes/a.txt', content: 'hello' }, pre: 'absent' },
+                request: { summary: 'write notes/a.txt', kind: 'mutating', view: { action: [], instructionTarget: false, replacement: null, offerAlways: false } },
+                report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null }, external: null,
+            })
+            if (entry === null) {
+                throw new Error('the entry builder refused')
+            }
+            expect((await pauseCreate({ key, restoreGen: gen, hours: 24, pause: entry })).body).toMatchObject({ stored: true })
+            as(() => live.authHeader())
+        },
+        pauses: async () => ((await pauseList()).body as { items: Array<{ key: string, class: string }> }).items.map((item) => ({ key: item.key, class: item.class })),
         deps: (over = {}) => ({ post: (init) => { posts.push(init) }, nameOf: () => null, ...over }),
         listed: async (cls) => {
             const answer = await outboxList({ cls: cls as 'deliver' | 'dropped' })
@@ -206,5 +230,128 @@ describe('T3-21 the dropped drain', () => {
         await drainDroppedOutbox(r.deps())
         expect(r.posts).toHaveLength(1)
         expect(await r.listed('dropped')).toEqual([])
+    }, 60_000)
+})
+
+const pauseKey = (n: number): string => schedRecordKey('r1', SLOT, SLOT_AT + n, 6)
+
+describe('D1 the waiting calls a restore dropped', () => {
+    test('one notice per dropped entry, named by its schedule, then its delete; a live entry is left alone', async () => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0, 'r1')
+        await r.pause(pauseKey(2), 0, 'gone')
+        await r.restoreClear(1)
+        await r.pause(pauseKey(3), 1)
+        const order: string[] = []
+        const deps = r.deps({
+            post: (init) => { r.posts.push(init); order.push('post') },
+            nameOf: (id) => id === 'r1' ? 'Morning' : null,
+            pauseRemove: async (key) => { order.push('remove'); return await pauseRemove(key) },
+        })
+
+        await drainDroppedOutbox(deps)
+
+        expect(order).toEqual(['post', 'remove', 'post', 'remove'])
+        expect(r.posts.map((post) => post.text)).toEqual([COPY, COPY])
+        expect(r.posts.map((post) => post.sub).sort()).toEqual(['Morning', undefined])
+        expect(await r.pauses()).toEqual([{ key: pauseKey(3), class: 'live' }])
+        await drainDroppedOutbox(deps)
+        expect(r.posts).toHaveLength(2)
+    }, 60_000)
+
+    test('a notice that cannot be shown deletes nothing; the next drain shows it and deletes', async () => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0)
+        await r.restoreClear(1)
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+
+        await drainDroppedOutbox(r.deps({ post: () => { throw new Error('toast host down') } }))
+
+        expect(await r.pauses()).toEqual([{ key: pauseKey(1), class: 'dropped' }])
+        await drainDroppedOutbox(r.deps())
+        expect(r.posts).toHaveLength(1)
+        expect(await r.pauses()).toEqual([])
+    }, 60_000)
+
+    test.each<[string, () => Promise<{ status: number, body: unknown }>]>([
+        ['is not answered', async () => { throw new Error('connection lost') }],
+        ['is answered with a failure', async () => ({ status: 500, body: null })],
+    ])('a delete that %s is tried again by the next drain, with no second notice', async (_label, failing) => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0)
+        await r.pause(pauseKey(2), 0)
+        await r.restoreClear(1)
+        let fail = true
+        const deps = r.deps({ pauseRemove: async (key) => fail ? await failing() : await pauseRemove(key) })
+
+        await drainDroppedOutbox(deps)
+        expect(r.posts).toHaveLength(2)
+        expect(await r.pauses()).toHaveLength(2)
+        fail = false
+        await drainDroppedOutbox(deps)
+
+        expect(r.posts).toHaveLength(2)
+        expect(await r.pauses()).toEqual([])
+    }, 60_000)
+
+    test('an entry of another class is left alone: no notice, no delete request, its bytes kept', async () => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0)
+        const file = join(r.saveDir, '__schedule-pauses', `${pauseKey(2)}.json`)
+        writeFileSync(file, '{"v":2}')
+        const removed: string[] = []
+
+        await drainDroppedOutbox(r.deps({ pauseRemove: async (key) => { removed.push(key); return await pauseRemove(key) } }))
+
+        expect(r.posts).toEqual([])
+        expect(removed).toEqual([])
+        expect((await r.pauses()).map((item) => item.class).sort()).toEqual(['live', 'unreadable'])
+    }, 60_000)
+
+    test('a server without the capability is asked for no waiting calls', async () => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0)
+        await r.restoreClear(1)
+        let lists = 0
+
+        await drainDroppedOutbox(r.deps({ pauseCapable: async () => false, pauseList: async () => { lists += 1; return await pauseList() } }))
+
+        expect(lists).toBe(0)
+        expect(r.posts).toEqual([])
+    }, 60_000)
+
+    test.each<[string, () => Promise<{ status: number, body: unknown }>]>([
+        ['is not answered', async () => { throw new Error('connection lost') }],
+        ['is answered with a failure', async () => ({ status: 500, body: { items: [{ key: pauseKey(1), class: 'dropped' }] } })],
+        ['is answered without a list', async () => ({ status: 200, body: null })],
+    ])('a waiting-call list that %s leaves the outbox drain whole and is read by the next drain', async (_label, failing) => {
+        const r = await rig()
+        await r.append(keyOf(1), 0)
+        await r.pause(pauseKey(1), 0)
+        await r.restoreClear(1)
+        let fail = true
+        const deps = r.deps({ pauseList: async () => fail ? await failing() : await pauseList() })
+
+        await drainDroppedOutbox(deps)
+        expect(r.posts).toHaveLength(1)
+        expect(await r.listed('dropped')).toEqual([])
+        expect(await r.pauses()).toHaveLength(1)
+        fail = false
+        await drainDroppedOutbox(deps)
+
+        expect(r.posts).toHaveLength(2)
+        expect(await r.pauses()).toEqual([])
+    }, 60_000)
+
+    test('a failed outbox list does not stop the waiting calls, and concurrent drains show an entry once', async () => {
+        const r = await rig()
+        await r.pause(pauseKey(1), 0)
+        await r.restoreClear(1)
+        const deps = r.deps({ list: async () => { throw new Error('connection lost') } })
+
+        await Promise.all([drainDroppedOutbox(deps), drainDroppedOutbox(deps), drainDroppedOutbox(deps)])
+
+        expect(r.posts).toHaveLength(1)
+        expect(await r.pauses()).toEqual([])
     }, 60_000)
 })
