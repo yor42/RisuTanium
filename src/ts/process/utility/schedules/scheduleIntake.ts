@@ -6,15 +6,17 @@ import type { StreamReplyBlob } from 'src/ts/nativeReply/blob'
 import { bootBaselineStamp, type BaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from 'src/ts/storage/commitWait'
 import { restoreInProgress } from '../../../drive/restoreInProgress'
+import { escapeBidiControls } from '../../mcp/bidiEscape'
 import { DBState } from '../../../stores.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { RunSubject } from '../../chatOrigin'
 import { readUtilityLimits } from '../conversations/conversationLimits'
-import { readOnlyReason, type Conversation, type RecordPreset, type Turn } from '../conversations/conversationModel'
+import { readOnlyReason, STEP_SUMMARY_MAX, type Conversation, type RecordPreset, type Step, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, importScheduledPair, type WriteResult } from '../conversations/conversationStore'
 import { addUsageTo, reloadOpenConversation, utilityCannotSave, utilityConversation } from '../utilityConversation.svelte'
 import { utilityRunLive } from '../utilityRuns.svelte'
+import type { PausedCallOutcome } from './pausedCall'
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
 import { isReportable, type ScheduleOutcomeReport, type ScheduleRunState } from './scheduleLedger'
 import { runIdsOf } from './scheduleList'
@@ -22,6 +24,7 @@ import { emitScheduleRunEvent, showReport, type ScheduleRunEvent } from './sched
 import { scheduleStateSealed } from './scheduleState'
 import { schedRecordKey } from './scheduleRecordKey'
 import { readExternalMember } from './schedExternal'
+import { clipToolName, TOOL_NAME_MAX } from './schedTools'
 import { attemptVerdict, type ListingState } from './scheduleVerdict'
 
 /**
@@ -32,7 +35,8 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  * `(id, slot, slotAt)` read from each record's ticket blob, never by claim key. Per occurrence:
  * - deferred: no terminal row yet, or a record still being written. Nothing is consumed or acknowledged.
  * - held: a success record whose import is blocked (the conversation is gone, read-only, full or busy; the stamp is unknown or
- *   differs; the id is not a run item; the parse failed), or any record of the occurrence is unreadable (the host refuses to
+ *   differs; the id is not a run item; the parse failed; a record with no text that is not the landing record of a waiting
+ *   call), or any record of the occurrence is unreadable (the host refuses to
  *   consume those, so the occurrence can never be fully consumed). Never consumed, never acknowledged; one `intake-held` event
  *   per page life.
  * - success: a V1 record that imports. Order: import in one synchronous stretch, a commit that covers it, consume the other
@@ -46,6 +50,9 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  * and the occurrence is deferred, so the next pass (the report pass runs one when a listener attaches) offers it again; a report
  * already shown this page life counts as told. The success branch is unaffected: its import is the delivery.
  *
+ * The landing record of a waiting call (`paused-call`) is a success record with no text and a `call` member: it imports as a
+ * reply with one step and no content. It names the tool and the file path only, never the arguments of the call.
+ *
  * The intake is the only caller of `ack`.
  */
 
@@ -53,8 +60,13 @@ const RUN_STATES: readonly string[] = ['claimed', 'done', 'failed', 'skipped', '
 const PAGE_LIMIT = 64
 const RANGE_BYTES = 64 * 1024
 const LISTING_STATES: readonly string[] = ['live', 'unreadable', 'terminal', 'incomplete', 'dead']
+/** The token of the landing record of a waiting call. */
+const PAUSED_CALL_NEED = 'paused-call'
 /** The `needs` tokens this build reads; a record that needs another is kept unread. */
-const KNOWN_NEEDS: readonly string[] = ['tool-outcomes', 'external-transfer']
+const KNOWN_NEEDS: readonly string[] = ['tool-outcomes', 'external-transfer', PAUSED_CALL_NEED]
+const CALL_OUTCOMES: readonly PausedCallOutcome[] = ['ran', 'denied', 'refused', 'stopped', 'error']
+/** A reason is a short token the reader words; free text is not one. */
+const CALL_REASON = /^[a-z][a-z0-9-]{0,63}$/
 const REPORT_KIND = 'exception-report'
 
 const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
@@ -174,6 +186,40 @@ export interface IntakeBlob {
     tools?: unknown
     /** The record's `external` member, opaque here (`readExternalMember` rebuilds it). Present only when the blob carries it. */
     external?: unknown
+    /** The checked `call` of the landing record of a waiting call. Present only when the blob carries one that reads whole. */
+    call?: PausedCallMember
+}
+
+/** What a landing record says of its waiting call. */
+export interface PausedCallMember {
+    name: string
+    summary: string
+    outcome: PausedCallOutcome
+    reason?: string
+}
+
+const isCallOutcome = (value: unknown): value is PausedCallOutcome => CALL_OUTCOMES.some((outcome) => outcome === value)
+
+/**
+ * The `call` of a blob, rebuilt member by member with the text cleaned as the builder writes it, or null when any member is
+ * missing, of another type, over the builder's limit or unknown in value.
+ */
+function readCall(value: unknown): PausedCallMember | null {
+    if (!isRecord(value)) {
+        return null
+    }
+    const { name, summary, outcome, reason } = value
+    if (typeof name !== 'string' || Array.from(name).length > TOOL_NAME_MAX
+        || typeof summary !== 'string' || Array.from(summary).length > STEP_SUMMARY_MAX
+        || !isCallOutcome(outcome)
+        || (reason !== undefined && (typeof reason !== 'string' || !CALL_REASON.test(reason)))) {
+        return null
+    }
+    const shown = clipToolName(name)
+    if (shown === '') {
+        return null
+    }
+    return { name: shown, summary: escapeBidiControls(summary.replace(/[\u0000-\u001F]/g, '')), outcome, ...(reason === undefined ? {} : { reason }) }
 }
 
 type SchedBlob = IntakeBlob
@@ -211,6 +257,10 @@ function readBlob(text: string | null): SchedBlob | null {
     }
     if (Object.hasOwn(parsed, 'external')) {
         blob.external = parsed.external
+    }
+    const call = Object.hasOwn(parsed, 'call') ? readCall(parsed.call) : null
+    if (call !== null) {
+        blob.call = call
     }
     return blob
 }
@@ -486,7 +536,8 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return await ack(occurrence)
     }
 
-    async function importOccurrence(occurrence: Occurrence, successKey: string, blob: SchedBlob, others: readonly string[]): Promise<Outcome> {
+    async function importOccurrence(occurrence: Occurrence, listing: Listing, blob: SchedBlob, others: readonly string[]): Promise<Outcome> {
+        const successKey = listing.key
         const root = seams.root()
         const early = blockedBy(blob, root)
         if ('reason' in early) {
@@ -509,7 +560,14 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         } catch {
             return hold(occurrence, 'parse')
         }
-        if (replayed.modelText === '') {
+        // Only the landing record of a waiting call has no text, and it must be read whole: its step is all it says.
+        let step: Step | null = null
+        if (listing.needs?.includes(PAUSED_CALL_NEED) === true) {
+            if (replayed.modelText !== '' || blob.call === undefined) {
+                return hold(occurrence, 'parse')
+            }
+            step = { ...blob.call }
+        } else if (replayed.modelText === '') {
             return hold(occurrence, 'parse')
         }
         const deps = seams.commitDeps()
@@ -526,6 +584,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             const assistant: Turn = {
                 id: `${successKey}/a`, role: 'assistant', content: replayed.modelText, at: seams.now(), state: 'done',
                 ...(summary === null ? {} : { external: summary }),
+                ...(step === null ? {} : { steps: [step] }),
             }
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset)
             if (written.ok === false && written.reason !== 'exists') {
@@ -616,7 +675,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
                 return hold(occurrence, 'needs')
             }
             const others = verdicts.filter((entry) => entry !== success).map((entry) => entry.listing.key)
-            return await importOccurrence(occurrence, success.listing.key, success.blob, others)
+            return await importOccurrence(occurrence, success.listing, success.blob, others)
         }
         const settled = offerReports(occurrence)
         if (!await consumeAll(verdicts.map((entry) => entry.listing.key))) {

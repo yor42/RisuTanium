@@ -5,6 +5,9 @@
  * and `afterImport` seams (N-8), and the Node host against the real `server/node/server.cjs` outbox (records appended by the
  * runner key through the page's transport, read and consumed by the attended key). The intake core is real; the page seams are
  * fakes whose answers each test scripts.
+ *
+ * The landing record of a waiting call is built by the real entry and header builders, stored by the real pause routes and
+ * imported by the real intake into a real conversation.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -53,13 +56,15 @@ import type { TokenUsage } from 'src/ts/usage/usageTypes'
 import type { Turn } from '../../conversations/conversationModel'
 import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
+import { alertToast } from 'src/ts/alert'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
 import { language } from 'src/lang'
 import { createNodeIntakeHost, goneOfOnPage, nodeIntakeSeams } from '../nodeIntakeHost'
 import { toolReasonText } from '../runCopy'
 import { exceptionReportHeader, schedRunId, toolsMember, type ToolsReport } from '../schedTools'
 import { scheduledReplyRun } from '../scheduleToolReport'
-import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { outboxAppend, pauseCreate, pauseFinish, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { buildPauseEntry, landingHeader, type LandingInput, type PauseEntry } from '../pausedCall'
 import { createScheduleIntake, isNodeTextRule, replayNodeText, type IntakeBlob, type IntakeSeams, type ScheduleIntake } from '../scheduleIntake'
 import { schedRecordKey } from '../scheduleRecordKey'
 import type { ScheduleRunEvent } from '../scheduleRunEvents'
@@ -679,4 +684,239 @@ describe('the Node host against the real server outbox', () => {
         expect(await stranger.outboxConsume(KEY)).toEqual({ kind: 'unavailable' })
         expect(await stranger.outboxList(null, 64)).toEqual({ kind: 'unavailable' })
     }, 60_000)
+})
+
+const LANDED = schedRecordKey('r1', SLOT, SLOT_AT, 6)
+const MARK = 'MARKED-CONTENT-7f3a'
+
+/** The entry the run stores: the arguments, the card summary and the card view all hold the marked content. */
+function pausedEntry(name = 'folder_write', path = 'notes/a.txt'): PauseEntry {
+    const entry = buildPauseEntry({
+        blob: JSON.parse(blobText({ readRule: { kind: 'node-text', v: 1, usage: USAGE } })) as Record<string, unknown>,
+        arm: { hash: 'h'.repeat(64), at: 10 },
+        itemAt: 20,
+        assistant: '11111111-2222-4333-8444-555555555555',
+        call: { name, url: 'internal:folder', args: { path, content: MARK }, pre: 'absent' },
+        request: { summary: `write ${MARK}`, kind: 'mutating', view: { action: [MARK], instructionTarget: false, replacement: null, offerAlways: false } },
+        report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null },
+        external: null,
+    })
+    if (entry === null) {
+        throw new Error('the entry builder refused')
+    }
+    return entry
+}
+
+const headerOf = (over: Partial<LandingInput> = {}): string => landingHeader({
+    key: LANDED, restoreGen: 0, at: SLOT_AT + 2000, stamp: 's1', entry: pausedEntry(), outcome: 'denied', reason: 'expired', ...over,
+})
+
+describe('I1, I3 the landing record of a waiting call, through the real pause routes, intake and conversation', () => {
+    let fixture: NodeServerFixture | null = null
+
+    beforeEach(() => {
+        vi.mocked(alertToast).mockClear()
+    })
+
+    afterEach(async () => {
+        setNodeRunnerTransportForTests(null)
+        await fixture?.stop()
+        fixture = null
+    }, 60_000)
+
+    const runItem = { v: 1, id: 'r1', action: 'run', target: { kind: 'conversation', conversationId: 'c1' }, trigger: { kind: 'daily', at: '08:00' }, createdAt: 1, updatedAt: 1, text: 'ping' }
+    const conversation = (): Record<string, unknown> => ({
+        id: 'c1', record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: 'c1', at: 1 }), mode: 'utility' }, turns: [],
+    })
+    const turnsOf = (): Turn[] => (dbRef.db.utilityConversations as Array<{ turns: Turn[] }>)[0].turns
+
+    /** Stores a waiting call and ends it with `header` as the runner does, so the record in the outbox is the server's own. */
+    async function landedRig(): Promise<{ land: (header: string) => Promise<void>, repeat: (header: string) => Promise<void>, pending: () => Promise<string[]> }> {
+        fixture = await startNodeServer({ env: { ...FAST_RUNNER_POLL } })
+        const live = fixture
+        const runner = await createKeyPair()
+        await loginAndPair(live.baseUrl, live.saveDir, runner)
+        const put = await fetch(`${live.baseUrl}/api/schedule/state`, {
+            method: 'PUT',
+            headers: { 'risu-auth': await live.authHeader(), 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: 'change', ifRev: 0, writeId: 'a'.repeat(32), doc: {} }),
+        })
+        expect(put.status).toBe(200)
+        const as = (token: () => Promise<string>): void => {
+            setNodeRunnerTransportForTests({ fetch: (url, init) => fetch(`${live.baseUrl}${url}`, init), authHeader: token })
+        }
+        return {
+            land: async (header) => {
+                as(() => runner.token())
+                expect((await pauseCreate({ key: LANDED, restoreGen: 0, hours: 24, pause: pausedEntry() })).status).toBe(200)
+                expect((await pauseFinish(LANDED, null, header)).status).toBe(200)
+                as(() => live.authHeader())
+            },
+            repeat: async (header) => {
+                as(() => runner.token())
+                expect((await outboxAppend(header, '')).status).toBe(200)
+                as(() => live.authHeader())
+            },
+            pending: async () => {
+                const host = createNodeIntakeHost()
+                await host.listOutcomes()
+                const page = await host.outboxList(null, 64)
+                return page.kind === 'ok' ? page.value.items.map((item) => String(item.key)) : ['unavailable']
+            },
+        }
+    }
+
+    /** The page's own seams; only the stamp, the save loop, the proof of the tree and the event sink are the test's. */
+    function pageIntake(): ScheduleIntake {
+        const fake = nodeSeams()
+        return createScheduleIntake({
+            ...nodeIntakeSeams(), host: createNodeIntakeHost(), commitDeps: fake.commitDeps, stamp: fake.stamp,
+            proveDead: async (judge) => ({ current: true, value: judge() }), emit: fake.emit,
+        })
+    }
+
+    test('I1 becomes one pair at the tail with one step and no argument text; a repeat adds nothing', async () => {
+        const r = await landedRig()
+        dbRef.db = { utilitySchedules: [runItem], utilityConversations: [conversation()] }
+        const header = headerOf()
+        await r.land(header)
+
+        await pageIntake().start('visible')
+
+        expect(env.events).toEqual([])
+        expect(turnsOf()).toMatchObject([
+            { id: `${LANDED}/u`, role: 'user', content: 'ping' },
+            {
+                id: `${LANDED}/a`, role: 'assistant', content: '', state: 'done',
+                steps: [{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'denied', reason: 'expired' }],
+            },
+        ])
+        expect(Object.keys(turnsOf()[1].steps![0]).sort()).toEqual(['name', 'outcome', 'reason', 'summary'])
+        expect(JSON.stringify(dbRef.db)).not.toContain(MARK)
+        expect(await r.pending()).toEqual([])
+
+        await r.repeat(header)
+        await pageIntake().start('visible')
+
+        expect(turnsOf()).toHaveLength(2)
+        expect(env.events).toEqual([])
+        expect(await r.pending()).toEqual([])
+    }, 60_000)
+
+    test.each<['schedule' | 'conversation']>([['schedule'], ['conversation']])(
+        'I3 a landing whose %s is gone: one discard notice, the record consumed, nothing imported',
+        async (gone) => {
+            const r = await landedRig()
+            dbRef.db = gone === 'schedule'
+                ? { utilitySchedules: [], utilityConversations: [conversation()] }
+                : { utilitySchedules: [runItem], utilityConversations: [] }
+            await r.land(headerOf())
+
+            const intake = pageIntake()
+            await intake.start('visible')
+            await intake.start('visible')
+
+            expect(vi.mocked(alertToast).mock.calls).toEqual([[language.scheduledRuns.replyDiscardedGone]])
+            expect(await r.pending()).toEqual([])
+            expect(env.events).toEqual([])
+            expect(gone === 'schedule' ? turnsOf() : dbRef.db.utilityConversations).toEqual([])
+        }, 60_000)
+})
+
+describe('I2 and the checks of `call`: a record with no text is imported only with a valid call under its token', () => {
+    type Header = { needs?: unknown[], blob: Record<string, unknown> }
+
+    /** A landing record from the real builder, changed the way a hostile or broken producer would. */
+    function record(edit: (header: Header) => void = () => { }, body = ''): void {
+        const header = JSON.parse(headerOf()) as Header
+        edit(header)
+        env.records = [{ key: KEY, blob: JSON.stringify(header.blob), body, ...(header.needs === undefined ? {} : { needs: header.needs }) }]
+    }
+
+    const expectHeld = (): void => {
+        expect(env.turns).toEqual([])
+        expect(consumed()).toEqual([])
+        expect(env.events).toMatchObject([{ kind: 'intake-held' }])
+    }
+
+    const callWith = (over: Record<string, unknown>) => (header: Header): void => {
+        header.blob.call = { ...(header.blob.call as Record<string, unknown>), ...over }
+    }
+
+    test('the builder\'s record is imported (the base of the rows below)', async () => {
+        record()
+        await intake.start('visible')
+        expect(env.turns[1]).toEqual({ id: `${KEY}/a`, role: 'assistant', content: '', at: SLOT_AT + 60_000, state: 'done', steps: [{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'denied', reason: 'expired' }] })
+        expect(env.usage).toMatchObject([{ reported: USAGE }])
+    })
+
+    test('I2 an empty text without the token is held, with or without a call', async () => {
+        record((header) => { delete header.needs })
+        await intake.start('visible')
+        expectHeld()
+    })
+
+    test.each<[string, (header: Header) => void]>([
+        ['no call', (header) => { delete header.blob.call }],
+        ['a call that is no object', (header) => { header.blob.call = 'folder_write' }],
+        ['a call that is null', (header) => { header.blob.call = null }],
+        ['a call that is a list', (header) => { header.blob.call = [header.blob.call] }],
+        ['a name that is no string', callWith({ name: 7 })],
+        ['an empty name', callWith({ name: '' })],
+        ['a name of only control characters', callWith({ name: '\u0001\u0002' })],
+        ['an over-long name', callWith({ name: 'n'.repeat(65) })],
+        ['no summary', callWith({ summary: undefined })],
+        ['a summary that is no string', callWith({ summary: { path: 'a' } })],
+        ['an over-long summary', callWith({ summary: 's'.repeat(124) })],
+        ['an unknown outcome', callWith({ outcome: 'approved' })],
+        ['an outcome that is no string', callWith({ outcome: ['ran'] })],
+        ['a reason that is no string', callWith({ reason: ['user'] })],
+        ['a reason that is not a short token', callWith({ reason: 'The server said no' })],
+        ['an over-long reason', callWith({ reason: 'r'.repeat(65) })],
+        ['an empty reason', callWith({ reason: '' })],
+    ])('I2 an empty text with %s is held', async (_label, edit) => {
+        record(edit)
+        await intake.start('visible')
+        expectHeld()
+    })
+
+    test('a record under the token that has a text is held, not imported without its step', async () => {
+        record(() => { }, 'pong')
+        await intake.start('visible')
+        expectHeld()
+    })
+
+    test('a call is stored member by member: extra members are dropped and control characters cleaned', async () => {
+        record(callWith({ name: 'folder\u202E_write\u0007', summary: 'notes/\u2066a.txt\u0000', args: { content: MARK }, content: MARK, url: 'internal:folder', via: 'run' }))
+        await intake.start('visible')
+        expect(env.turns[1].steps).toEqual([{ name: 'folder\\u202e_write', summary: 'notes/\\u2066a.txt', outcome: 'denied', reason: 'expired' }])
+        expect(JSON.stringify(env.turns)).not.toContain(MARK)
+    })
+
+    test.each<[LandingInput['outcome']]>([['ran'], ['denied'], ['refused'], ['stopped'], ['error']])(
+        'the outcome %s is imported, without a reason when the record has none', async (outcome) => {
+            env.records = [{ key: KEY, blob: JSON.stringify((JSON.parse(headerOf({ outcome, reason: undefined })) as Header).blob), body: '', needs: ['paused-call'] }]
+            await intake.start('visible')
+            expect(env.turns[1].steps).toEqual([{ name: 'folder_write', summary: 'notes/a.txt', outcome }])
+        })
+
+    test.each<[string, string, string, number, number]>([
+        ['name', 'n'.repeat(200), 'notes/a.txt', 64, 0],
+        ['path', 'folder_write', `${Array.from({ length: 8 }, () => 'p'.repeat(40)).join('/')}.txt`, 12, 123],
+    ])('the longest %s the builder writes is imported', async (_label, name, path, nameLength, summaryLength) => {
+        const header = JSON.parse(headerOf({ entry: pausedEntry(name, path) })) as Header
+        env.records = [{ key: KEY, blob: JSON.stringify(header.blob), body: '', needs: header.needs }]
+        await intake.start('visible')
+        const step = env.turns[1].steps![0]
+        expect(Array.from(step.name)).toHaveLength(nameLength)
+        expect(Array.from(step.summary)).toHaveLength(summaryLength)
+        expect(step).toEqual({ ...(header.blob.call as Record<string, unknown>) })
+    })
+
+    test('a call under no token is ignored: a reply with a text imports with no step', async () => {
+        record((header) => { delete header.needs }, 'pong')
+        await intake.start('visible')
+        expect(env.turns[1]).toMatchObject({ content: 'pong' })
+        expect(env.turns[1]).not.toHaveProperty('steps')
+    })
 })

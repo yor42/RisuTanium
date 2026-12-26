@@ -2,17 +2,21 @@
 /**
  * N-11 (start half) and the transport of the Node runner page. REAL: `bootNodeRunner` in `scheduledRunBoot.ts`, the Node backend and
  * the state-file claim port over the real S1 server modules behind a route-shaped fetch, `nodeRunnerTransport.ts`,
- * `nodeRunnerPoll.ts`. MOCKED: the runner module (records `start`/`stop`), the runner-page shell (a state recorder), the save loop's
+ * `nodeRunnerPoll.ts`. MOCKED: the page runner's factory (records `start`/`stop`), the runner-page shell (a state recorder), the save loop's
  * readers and the page's auth. The mutants "isMe false still starts the runner", "a 403 replaced does not stop the runner", "a
  * blocked page still boots", "the poll reads with no ticket held", "a Stop mark of another slot aborts", "the restore generation
  * is not compared" and "the observer does not map stopped" turn these red.
+ *
+ * The `pauses` rows also run the real runner over the seams the boot built (FAKE: the model request): an entry that says
+ * `pause` is a `deny` there. "The boot supplies the seam" and "`pause` is read without it" turn them red.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
+import { rig as runRig } from './scheduledRunRig'
 import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { cleanupTempDirs, createStateRig, writeStateDoc, stateModule, type StateRig } from '../../../../storage/tests/scheduleTestHarness'
 
-const env = vi.hoisted(() => ({ store: null as unknown }))
+const env = vi.hoisted(() => ({ store: null as unknown, kind: 'node' }))
 const runner = vi.hoisted(() => ({ created: [] as unknown[], seams: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn(), trigger: vi.fn(async () => { }) }))
 const loop = vi.hoisted(() => ({ parked: false, replaced: false, stopped: false }))
 const viewerSpies = vi.hoisted(() => ({
@@ -37,7 +41,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
     return {
         AppStoreUnavailableError,
         getAppStore: async (): Promise<ByteStore> => env.store as ByteStore,
-        getAppStoreKind: async () => 'node',
+        getAppStoreKind: async () => env.kind,
         nodeRequestAuth: async () => async () => 'auth',
     }
 })
@@ -45,7 +49,8 @@ vi.mock('../scheduleHostLifecycle', async (importOriginal) => ({ ...(await impor
 vi.mock('../scheduleRunEvents', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleRunEvents')>()), setReportDrain: viewerSpies.setReportDrain }))
 vi.mock('../nodeOutboxDrain', async (importOriginal) => ({ ...(await importOriginal<typeof import('../nodeOutboxDrain')>()), drainDroppedOutbox: viewerSpies.drainDroppedOutbox }))
 vi.mock('../scheduleNoticeViewer', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleNoticeViewer')>()), startNoticeViewer: viewerSpies.startNoticeViewer }))
-vi.mock('../scheduledRun', () => ({
+vi.mock('../scheduledRun', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../scheduledRun')>()),
     createPageScheduledRunner: (port: unknown, seams: unknown) => { runner.created.push(port); runner.seams.push(seams); return { start: runner.start, stop: runner.stop, trigger: runner.trigger } },
 }))
 vi.mock('../runnerPage', () => ({
@@ -62,7 +67,25 @@ vi.mock('src/ts/storage/store2/saveLoop', () => ({
     isSaveLoopTreeReplaced: () => loop.replaced,
     isSaveLoopStopped: () => loop.stopped,
 }))
-vi.mock('../../../../stores.svelte', () => ({ DBState: { db: { utilitySchedules: [] } }, selIdState: { selId: -1 } }))
+vi.mock('../../../../stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: { utilitySchedules: [] } }, CharEmotion: writable({}), selectedCharID: writable(-1), selIdState: { selId: -1 },
+        CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
+        HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''),
+    }
+})
+vi.mock('../../../request/request', () => ({ requestChatDataMain: runRig.request, requestChatData: runRig.outer }))
+vi.mock('../../../../globalApi.svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../globalApi.svelte')>()),
+    afterNextSaveCommit: vi.fn(),
+    getCommittedSaveMarkCount: vi.fn(() => 0),
+    getSaveMarkCount: vi.fn(() => 0),
+    isSavingStopped: vi.fn(() => false),
+    onSavingStopped: vi.fn(() => () => {}),
+    requestSaveNow: vi.fn(),
+}))
+vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
 
 import { makeArm } from '../scheduleArmHash'
 import { resetScheduleClaimsForTests, abortScheduledRuns } from '../scheduleClaimRegistry'
@@ -76,7 +99,8 @@ import {
 } from '../nodeRunnerTransport'
 import { startRunnerPoll, startSaveObserver, type HeldTicket } from '../nodeRunnerPoll'
 import type { NodeDocRead } from '../scheduleStateNode'
-import type { LoopRun, ScheduledRunSeams } from '../scheduledRun'
+import { createScheduledRunner, type LoopRun, type ScheduledRunSeams } from '../scheduledRun'
+import { setup } from './scheduledRunHarness'
 import { nodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
 import { createNodeFolderBackend, setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
 
@@ -89,6 +113,7 @@ const net = {
     isMe: true,
     heartbeatStatus: 204,
     outboxCaps: false,
+    pauseCaps: false,
     /** While set, a state read waits for it (the boot's own start read is held this way). */
     hold: null as Promise<void> | null,
 }
@@ -99,7 +124,10 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
     net.bodies.push(typeof init.body === 'string' ? init.body : '')
     const target = new URL(url, 'http://page.invalid')
     if (target.pathname === '/api/caps') {
-        return json(200, { checkOnly: true, scheduleState: 1, ...(net.outboxCaps ? { scheduleOutbox: 1 } : {}) })
+        return json(200, { checkOnly: true, scheduleState: 1, ...(net.outboxCaps ? { scheduleOutbox: 1 } : {}), ...(net.pauseCaps ? { schedulePause: 1 } : {}) })
+    }
+    if (target.pathname === '/api/schedule/outbox' || target.pathname.startsWith('/api/schedule/pauses')) {
+        return json(200, { stored: true })
     }
     if (target.pathname === '/api/schedule/runner') {
         return net.runnerStatus === 200 ? json(200, { paired: true, isMe: net.isMe, heartbeatAgeMs: null, zone: null, outboxFull: false }) : json(net.runnerStatus, { code: 'schedule-runner-io' })
@@ -139,11 +167,13 @@ beforeEach(() => {
     net.isMe = true
     net.heartbeatStatus = 204
     net.outboxCaps = false
+    net.pauseCaps = false
     net.hold = null
     for (const spy of Object.values(viewerSpies)) {
         spy.mockClear()
     }
     env.store = createMemoryByteStore()
+    env.kind = 'node'
     runner.created.length = 0
     runner.seams.length = 0
     runner.start.mockClear()
@@ -666,5 +696,50 @@ describe('the runner transport', () => {
         const pending = expect(runnerGet()).rejects.toThrow('aborted')
         await vi.advanceTimersByTimeAsync(1000)
         await pending
+    })
+})
+
+describe('the pauses seam of the booted runner', () => {
+    /** Boots the bound runner and answers the seams it built. */
+    async function bootedSeams(): Promise<Partial<ScheduledRunSeams>> {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush()
+        return runner.seams[0] as Partial<ScheduledRunSeams>
+    }
+
+    test('the boot supplies no pauses member', async () => {
+        const booted = await bootedSeams()
+        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'restoreGen'])
+    })
+
+    test('an entry that says pause runs through these seams as deny, with no approver and no pause request', async () => {
+        const booted = await bootedSeams()
+        net.pauseCaps = true
+        const harness = await setup({ itemExtra: { tools: true, onException: 'pause', pauseHours: 5 } })
+        // The claim and the ledger are the harness's own, in its store; the boot's seams keep talking to the server.
+        env.store = harness.store
+        env.kind = 'tauri'
+        const runs: LoopRun[] = []
+        const request = vi.fn(async (_copy: unknown, rest: { previewBody?: boolean }) => rest.previewBody === true
+            ? { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
+            : { type: 'success', result: 'Good morning!' })
+        const scheduled = createScheduledRunner({
+            ...harness.seams,
+            ...booted,
+            storeKind: async () => 'node',
+            request: request as unknown as ScheduledRunSeams['request'],
+            loopFor: (run) => { runs.push(run); return booted.loopFor!(run) },
+            // The stamp is the page load's, which no boot of a store recorded here.
+            nodeRunner: { ...booted.nodeRunner!, baselineStamp: () => ({ known: true, stamp: 'stamp-1' }) },
+        })
+
+        await scheduled.trigger()
+
+        expect(runs.map((run) => [run.policy, run.approve])).toEqual([['deny', undefined]])
+        expect(harness.ledger()).toMatchObject({ state: 'done' })
+        expect(net.urls.filter((line) => line.includes('/api/schedule/pauses'))).toEqual([])
+        expect(net.urls).toContain('POST /api/schedule/outbox')
+        scheduled.stop()
     })
 })

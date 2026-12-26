@@ -20,7 +20,7 @@ import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolder
 import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderChangedContent, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy, type FolderGrantAudit } from './toolAudit'
 import type { FolderCode, FolderResult } from './folder/folderBackend'
-import { exceptionCap, exceptionReasonOf, gateUnattendedCall, policyAnswer, raiseException, tierMissReason } from './unattended'
+import { exceptionCap, exceptionReasonOf, gateUnattendedCall, isPausableReason, policyAnswer, raiseException, tierMissReason } from './unattended'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import type { UnattendedReason } from '../request/toolLoop'
@@ -212,7 +212,9 @@ function denyByPathRefuses(view: WorkspacePolicyView, url: string, name: string,
  * question when the class of the call is the tool's own class and allows "always" (never an instruction file or a
  * move that overwrites); an "always" answer saves a grant only there, and only when the dialog offered it.
  * The run owner's approver, when set on the root, answers in place of the dialog: it can only approve once or deny, and its
- * refusal is `refused`.
+ * refusal is `refused`. An unattended run never opens the dialog: with an approver it asks only about a folder write whose
+ * tier miss is pausable, a refusal takes that miss's reason, and an approval lets the call go only after its log entry is on
+ * disk and the authority has been read again.
  * Returns the content to answer the model with when the call must not run, or null when it may.
  */
 export async function authorizeToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<RPCToolCallContent[] | null> {
@@ -504,6 +506,35 @@ async function askApprover(approve: NonNullable<ToolLoopState['approve']>, ask: 
     } catch {
         return 'refuse'
     }
+}
+
+/** The tier miss of an unattended folder write that its run's approver is asked about, with the previewed binding. */
+type UnattendedAsk = { readonly reason: UnattendedReason, readonly binding: FolderBinding }
+
+/**
+ * Lets the call an unattended run's approver said `once` to go, only with its `once` entry on disk. A stop during the write
+ * takes the entry out of the queue. The arguments and the authority are judged again after the write; a call that does not go
+ * then leaves a `revoked` entry, so the log never shows an approval alone for a call that did not go. Both entries name the
+ * previewed value, which is what was approved.
+ */
+async function letApprovedUnattended(name: string, args: unknown, previewed: unknown, info: ToolCallInfo, run: UnattendedRun, url: string, cap: CapabilityClass, binding: FolderBinding, folderTarget: FolderTarget | null): Promise<ToolDecision> {
+    const signal = info.toolLoop?.signal ?? null
+    const stopped = () => signal?.aborted === true
+    const folderGrant = folderGrantAuditOf(info.toolLoop, folderTarget)
+    const entry = { src: 'dialog' as const, cap, tool: name, url, args: previewed, toolLoop: info.toolLoop, target: null, ...(folderGrant === undefined ? {} : { folderGrant }) }
+    if(!(await appendAuditAwaited({ dec: 'once', ...entry }, signal, { dropOnAbort: true }))) {
+        return stopped() ? stoppedBefore(name, cap) : unattendedRefusal(name, cap, 'log-unwritable')
+    }
+    const gated = await gateUnattendedCall(run, url, cap)
+    const changed = folderArgsJson(args) !== binding.argsJson
+    if(gated === null && !changed && !stopped()) {
+        recordFolderApproval(args, binding)
+        return goVia('dialog')
+    }
+    // Without the run's signal: a stop is one of the reasons the entry is written.
+    await appendAuditAwaited({ dec: 'revoked', ...entry })
+    const decision = stopped() ? stoppedBefore(name, cap) : gated !== null ? unattendedRefusal(name, cap, gated) : folderRefusal(refused(folderArgsChangedText(name)), cap)
+    return { ...decision, audit: undefined }
 }
 
 /** The grant wrappers, loaded on demand like the gate's other folder-grant checks. */
@@ -1049,11 +1080,17 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             return result
         }
     }
-    // An unattended run never reaches the slot or the dialog: a folder write no saved row covered is refused with the tier's own miss.
+    // An unattended run never reaches the slot or the dialog: a folder write no saved row covered is refused with the tier's own
+    // miss, unless the root has an approver and the miss may be put to it.
+    let unattendedAsk: UnattendedAsk | null = null
     if(unattendedRun !== undefined && isFolderWrite) {
         const kept = folderPlan?.ok === true && folderPlan.binding.undo === 'keep'
         const runnable = folderPlan?.ok === true && folderRunnable(folderPlan.binding)
-        return unattendedRefusal(name, cap, tierMissReason({ undoKept: kept, runnable, spent: tierSpent, auditBroken }))
+        const reason = tierMissReason({ undoKept: kept, runnable, spent: tierSpent, auditBroken })
+        if(approverOf(info.toolLoop) === undefined || folderPlan?.ok !== true || !isPausableReason(reason)) {
+            return unattendedRefusal(name, cap, reason)
+        }
+        unattendedAsk = { reason, binding: folderPlan.binding }
     }
     // The approval slot (PLAN G) is consulted last before the dialog, only for a class the capability table marks auto-approvable
     // in a bound workspace, and only after every refusal and cover above. The slot in this build never approves.
@@ -1152,7 +1189,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
     }
     // The last guard against asking in an unattended run: whatever reached this point with no tier miss to name is `class`.
-    if(unattendedRun !== undefined) {
+    if(unattendedRun !== undefined && unattendedAsk === null) {
         return unattendedRefusal(name, cap, 'class')
     }
     // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
@@ -1176,7 +1213,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             const rootStop = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).onStop
             decision = await askToolApproval(request, { signal, ...(rootStop === undefined ? {} : { stop: { label: language.utility.appDataAskStop, onStop: rootStop } }) })
         } else {
-            decision = await askApprover(approve, { kind: 'tool', request, call: { name, url, cap, args } }, signal)
+            decision = await askApprover(approve, { kind: 'tool', request, call: { name, url, cap, args, ...(unattendedAsk === null ? {} : { pre: unattendedAsk.binding.preHash }) } }, signal)
         }
     } finally {
         try {
@@ -1185,6 +1222,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     }
     if(stopped()) {
         return stoppedBefore(name, cap)
+    }
+    // Every answer of an unattended ask ends here; none of the dialog's covers or grants below applies to it.
+    if(unattendedRun !== undefined && unattendedAsk !== null) {
+        if(decision !== 'once') {
+            return unattendedRefusal(name, cap, unattendedAsk.reason)
+        }
+        return await letApprovedUnattended(name, args, folderPlan?.ok === true ? folderPlan.parsed : args, info, unattendedRun, url, cap, unattendedAsk.binding, folderTarget)
     }
     if(decision === 'refuse') {
         return policyRefusal(name, cap)
