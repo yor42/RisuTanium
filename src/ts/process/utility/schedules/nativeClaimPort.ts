@@ -86,7 +86,11 @@ function reportsOf(rows: readonly { id: string, slot: string, slotAt: number, st
     return reports
 }
 
-/** The newer of the host's row and the state file's entry; `'opaque'` on either side makes the result `'opaque'`. */
+/**
+ * The newer of the host's row and the state file's entry; `'opaque'` on either side makes the result `'opaque'`. Of one run
+ * (same slot and time), a state-file `failed` wins over a host `done`: the host cannot change its row once the reply is found
+ * to have failed.
+ */
 function newerEntry(state: ScheduleRunView['entry'], host: ScheduleRunView['entry']): ScheduleRunView['entry'] {
     if (state === 'opaque' || host === 'opaque') {
         return 'opaque'
@@ -95,6 +99,9 @@ function newerEntry(state: ScheduleRunView['entry'], host: ScheduleRunView['entr
         return host
     }
     if (host === null) {
+        return state
+    }
+    if (state.state === 'failed' && host.state === 'done' && state.slot === host.slot && state.slotAt === host.slotAt && state.at === host.at) {
         return state
     }
     return state.slotAt > host.slotAt ? state : host

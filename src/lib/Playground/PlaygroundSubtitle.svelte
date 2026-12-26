@@ -140,14 +140,20 @@
 
         const reader = v.result.getReader()
 
-        while(true){
-            const { done, value } = await reader.read()
-            if(done){
-                break
-            }
-            const firstKey = Object.keys(value)[0]
+        try {
+            while(true){
+                const { done, value } = await reader.read()
+                if(done){
+                    break
+                }
+                const firstKey = Object.keys(value)[0]
 
-            outputText = value[firstKey]
+                outputText = value[firstKey]
+            }
+        } catch (error) {
+            alertError(error instanceof Error ? error.message : String(error))
+            outputText = ''
+            return
         }
 
         const extracted = outputText.matchAll(/```(web)?(vtt)?\n(.*?)\n```/gs)
@@ -361,14 +367,20 @@
 
         const reader = v.result.getReader()
 
-        while(true){
-            const { done, value } = await reader.read()
-            if(done){
-                break
-            }
-            const firstKey = Object.keys(value)[0]
+        try {
+            while(true){
+                const { done, value } = await reader.read()
+                if(done){
+                    break
+                }
+                const firstKey = Object.keys(value)[0]
 
-            outputText = value[firstKey]
+                outputText = value[firstKey]
+            }
+        } catch (error) {
+            alertError(error instanceof Error ? error.message : String(error))
+            outputText = ''
+            return
         }
         if(!outputText.trim().endsWith('```')){
             outputText = outputText.trim() + '\n```'
