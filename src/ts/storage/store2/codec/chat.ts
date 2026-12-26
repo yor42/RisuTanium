@@ -113,21 +113,20 @@ export function sealChunks(messages: readonly JsonObject[], cap: number = CHUNK_
     return [...greedyGroups(messages, cap)].map(({ group }) => group)
 }
 
-/** An alternatives unit of today's form, sealed only when it is asked for, with the strings it was written with. */
+/** An alternatives unit of today's form, sealed only when it is asked for. */
 export interface TodayAltUnit {
     body: ChatAltUnit
-    /** The canonical JSON of `body`, which `prewritten` gives without walking the records again. */
+    /** The canonical JSON of `body`. */
     text: string
-    prewritten: ReadonlyMap<object, string>
 }
 
 /** The units of today's form for `records` (not empty), one at a time, so a caller can stop at the first it needs no more. */
 export function* todayAltUnits(records: readonly AltRecord[]): Generator<TodayAltUnit> {
-    // `sealChunks` keeps the objects it is given, and every record passed `isAltRecord`.
+    // `greedyGroups` keeps the objects it is given, and every record passed `isAltRecord`.
     for (const { group, json } of greedyGroups(records as unknown as JsonObject[], CHUNK_CAP_BYTES)) {
         const body: ChatAltUnit = { v: 1, recs: group as unknown as AltRecord[] }
         const prewritten = new Map<object, string>([[group, '[' + json.join(',') + ']']])
-        yield { body, text: canonicalJson(body, prewritten), prewritten }
+        yield { body, text: canonicalJson(body, prewritten) }
     }
 }
 

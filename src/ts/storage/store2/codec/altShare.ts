@@ -10,8 +10,9 @@ import { defineOwn, isJsonObject, omitFields, utf8Length } from './normalize'
 
 /**
  * Writing of the shared-memory form of the alternatives: each memory item of a chat's kept rerolls is stored once in a pool
- * unit, and the record that holds it names it by content id. The stored form depends only on the records, so the same
- * records give the same bytes, which the verdicts and fast forward rely on. The input records are never written into.
+ * unit, and the record that holds it names it by content id. The bytes of this form depend only on the records, so the same
+ * records give the same units, which the verdicts and fast forward rely on. Whether a chat gets this form is decided by
+ * `altRefsOf`. The input records are never written into.
  */
 
 /**

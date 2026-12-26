@@ -438,6 +438,13 @@ describe('W8: a store in the form of today writes nothing while unchanged (guard
         await expectNothingToWrite(world)
         expect(encodeOver(world.db, world.previous).manifest.req).not.toContain(SHARED)
     }, 60_000)
+
+    test('several units that hold different numbers of records keep the count of each', async () => {
+        const world = await bootToday([chatOf(CONVERT, [...memoryRecords(), ...largeRecords(30)], live())])
+        const counts = world.previous.objects!.shards.flatMap(shard => shard.entries)[0].chats[0].alt!.map(ref => ref[3])
+        expect(new Set(counts).size).toBeGreaterThan(1)
+        await expectNothingToWrite(world)
+    }, 60_000)
 })
 
 describe('W25: a converted chat is clean after a restart', () => {
