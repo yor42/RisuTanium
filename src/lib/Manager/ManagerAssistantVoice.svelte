@@ -429,7 +429,7 @@
         {#if browserMissing && browserPick !== null}
             {@const held = browserPick}
             <div class="mt-2 flex flex-col gap-2" data-testid="manager-voice-browser">
-                <p id="{uid}-voice-not-here" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{text.failVoiceNotHere}</p>
+                <p id="{uid}-voice-not-here" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{held.saved === '' ? text.failVoiceNotHere : text.deviceVoiceMissing(held.voice)}</p>
                 {#key held.voice}
                     <BrowserVoicePicker
                         voiceId={held.voice}

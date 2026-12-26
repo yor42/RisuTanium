@@ -79,8 +79,9 @@ export interface NativeSpeechConfig {
      */
     substitute?: { voice: string | null } | null
     /**
-     * Only a voice installed on this computer is listed or speaks, on a Node page: an online voice counts as missing, and
-     * the default voice is set here, since the engine's own choice may be an online one.
+     * Only a voice installed on this computer is listed or speaks, on a Node page: an online voice counts as missing, and a
+     * list without an installed voice is waited on. While an online voice is listed the default voice is set here, since the
+     * engine's own choice may then be an online one.
      */
     installedOnly?: boolean
 }
@@ -114,40 +115,59 @@ function usable(voice: NativeVoice, installedOnly: boolean): boolean {
     return voice.installed !== false && voice.network !== true && !(installedOnly && voice.localService === false)
 }
 
+/** A voice that may send the text off this computer. */
+function online(voice: NativeVoice): boolean {
+    return voice.localService === false || voice.network === true
+}
+
 function languageTagOf(tag: string | undefined): string {
     return (tag ?? '').toLowerCase().replace(/_/g, '-')
 }
 
-/**
- * The installed voice that stands for the default voice: the locale's, else one of its language, else the one the browser
- * marks as default, else the first. Null when no listed voice is installed.
- */
-function installedDefault(voices: NativeVoice[], locale: string | undefined): NativeVoice | null {
-    const installed = voices.filter((voice) => usable(voice, true))
-    const wanted = languageTagOf(locale)
-    if (wanted !== '') {
-        const primary = wanted.split('-')[0]
-        const match = installed.find((voice) => languageTagOf(voice.lang) === wanted)
-            ?? installed.find((voice) => languageTagOf(voice.lang).split('-')[0] === primary)
-        if (match) return match
-    }
-    return installed.find((voice) => voice.default === true) ?? installed[0] ?? null
+/** The browser's own language, or undefined where there is no `navigator`. */
+function browserLanguage(): string | undefined {
+    return typeof navigator === 'undefined' ? undefined : navigator.language
 }
 
-/** Waits until the engine announces its voices, the signal aborts or the wait time runs out; true only for the last. */
-function waitForVoices(synth: NativeSynth, signal: AbortSignal): Promise<boolean> {
+/**
+ * The installed voice that stands for the default voice where an online one is listed too: one of the first of `languages`
+ * that any has, the exact tag before the primary language, else any. The voice the browser marks as default comes before
+ * the others of a match. Null when no listed voice is installed.
+ */
+function installedDefault(voices: NativeVoice[], languages: (string | undefined)[]): NativeVoice | null {
+    const installed = voices.filter((voice) => usable(voice, true))
+    const markedFirst = (matches: NativeVoice[]) => matches.find((voice) => voice.default === true) ?? matches[0] ?? null
+    for (const language of languages) {
+        const wanted = languageTagOf(language)
+        if (wanted === '') continue
+        const primary = wanted.split('-')[0]
+        const match = markedFirst(installed.filter((voice) => languageTagOf(voice.lang) === wanted))
+            ?? markedFirst(installed.filter((voice) => languageTagOf(voice.lang).split('-')[0] === primary))
+        if (match) return match
+    }
+    return markedFirst(installed)
+}
+
+/**
+ * Waits over the engine's `voiceschanged` announcements until `enough` says one will do, the signal aborts or the wait
+ * time, counted once over all of them, runs out; true only for the last.
+ */
+function waitForVoices(synth: NativeSynth, signal: AbortSignal, enough: () => boolean): Promise<boolean> {
     if (!synth.addEventListener || !synth.removeEventListener || signal.aborted) return Promise.resolve(false)
     return new Promise<boolean>((resolve) => {
         const settle = (ranOut: boolean) => {
             clearTimeout(timer)
             synth.removeEventListener?.('voiceschanged', announced)
-            signal.removeEventListener('abort', announced)
+            signal.removeEventListener('abort', aborted)
             resolve(ranOut)
         }
-        const announced = () => settle(false)
+        const announced = () => {
+            if (enough()) settle(false)
+        }
+        const aborted = () => settle(false)
         const timer = setTimeout(() => settle(true), VOICES_WAIT_MS)
         synth.addEventListener?.('voiceschanged', announced)
-        signal.addEventListener('abort', announced, { once: true })
+        signal.addEventListener('abort', aborted, { once: true })
     })
 }
 
@@ -171,8 +191,23 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
     const voiceId = config.voiceId
     const substitute = config.substitute
     const installedOnly = config.installedOnly === true
-    // Set once a wait ran its full time and the list stayed empty: this engine lists no voices.
-    let listsNone = false
+    // Set once a wait ran its full time without what it waited for: this adapter does not wait for that again.
+    let waitedInVain = false
+
+    /** Whether the list holds what this adapter waits for: with `installedOnly` an installed voice, else any voice. */
+    function listReady(host: NativeHost): boolean {
+        const voices = host.synth.getVoices()
+        return installedOnly ? voices.some((voice) => usable(voice, true)) : voices.length > 0
+    }
+
+    /**
+     * Waits for the engine's list. Without `installedOnly` the first announcement ends the wait; with it, the first that
+     * brings an installed voice, or that comes after `stopped` turns true.
+     */
+    async function waitForList(host: NativeHost, signal: AbortSignal, stopped: () => boolean = () => false): Promise<void> {
+        const ranOut = await waitForVoices(host.synth, signal, () => !installedOnly || stopped() || listReady(host))
+        if (ranOut && !listReady(host)) waitedInVain = true
+    }
 
     function findVoice(host: NativeHost, id: string): NativeVoice | null {
         return host.synth.getVoices().find((candidate) => voiceIdOf(candidate) === id && usable(candidate, installedOnly)) ?? null
@@ -211,11 +246,8 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
             if (!host) return []
             try {
                 if (host.ready && (await host.ready(signal)) === 'no-engine') return []
-                let voices = host.synth.getVoices()
-                if (voices.length === 0) {
-                    await waitForVoices(host.synth, signal)
-                    voices = host.synth.getVoices()
-                }
+                if (!listReady(host) && !(installedOnly && waitedInVain)) await waitForList(host, signal)
+                const voices = host.synth.getVoices()
                 // Each id once: a choice stores only the id, which finds the first voice that has it.
                 const listed = new Map<string, VoiceChoice>()
                 for (const voice of voices) {
@@ -249,11 +281,11 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                     if (state === 'no-engine') return { ok: false, failure: failure('engine-unavailable') }
                 }
                 let voice: NativeVoice | null = null
-                // An empty list may only be one that is still loading: a saved voice would read as missing, and no installed
-                // voice could be set for the default.
+                // An empty list, or with `installedOnly` one without an installed voice, may only be one that is still loading:
+                // a saved voice would read as missing, and no installed voice could be set for the default.
                 const needsList = installedOnly || (voiceId !== null && substitute !== undefined)
-                if (needsList && !listsNone && host.synth.getVoices().length === 0) {
-                    if (await waitForVoices(host.synth, signal) && host.synth.getVoices().length === 0) listsNone = true
+                if (needsList && !waitedInVain && !listReady(host)) {
+                    await waitForList(host, signal, () => era.aborted || host.hidden?.() === true)
                     if (signal.aborted) return { ok: false, failure: failure('aborted') }
                     if (era.aborted) return { ok: false, failure: failure('stopped') }
                     if (host.hidden?.()) return { ok: false, failure: failure('hidden') }
@@ -271,10 +303,10 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                     }
                 }
                 if (installedOnly && voice === null) {
-                    // A list that stays empty names no voice to set, so the engine is asked with its default.
+                    // With no online voice listed, or no voice at all, the engine chooses: it knows the user's default.
                     const voices = host.synth.getVoices()
-                    if (voices.length > 0) {
-                        voice = installedDefault(voices, request.options?.locale)
+                    if (voices.some(online)) {
+                        voice = installedDefault(voices, [request.options?.locale, browserLanguage()])
                         if (voice === null) return { ok: false, failure: failure('engine-unavailable') }
                     }
                 }

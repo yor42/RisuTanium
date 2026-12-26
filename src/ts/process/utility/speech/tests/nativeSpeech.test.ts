@@ -464,3 +464,223 @@ describe('device engines behind the bridge: failure kinds, readiness and voices'
         }
     })
 })
+
+describe('installed voices only: a list that loads in steps, and the default voice (MC-16698)', () => {
+    // A browser can list its online voices first; the installed ones come with a later `voiceschanged`.
+    const ONLINE: NativeVoice[] = [
+        { name: 'Cloud English', voiceURI: 'cloud-en', lang: 'en-US', localService: false, default: true },
+        { name: 'Cloud Korean', voiceURI: 'cloud-ko', lang: 'ko-KR', localService: false },
+    ]
+    const INSTALLED: NativeVoice[] = [
+        { name: 'Heami', voiceURI: 'Heami', lang: 'ko-KR', localService: true, default: true },
+        { name: 'Zira', voiceURI: 'Zira', lang: 'en-US', localService: true },
+    ]
+    const ALL = [...INSTALLED, ...ONLINE]
+    const installed = (name: string, lang: string, marked = false): NativeVoice => ({ name, voiceURI: name, lang, localService: true, ...(marked ? { default: true } : {}) })
+
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.stubGlobal('navigator', { language: 'ja-JP' })
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    function arrive(host: FakeHost, voices: NativeVoice[]): void {
+        host.voices = voices
+        host.listeners.slice().forEach((listener) => listener())
+    }
+
+    /** Starts a reading and records its outcome once `start` has answered. */
+    function reading(adapter: SpeechAdapter, host: FakeHost, locale?: string, signal: AbortSignal = live()) {
+        const seen: { outcome: string | null, voice: string | null, lang: string } = { outcome: null, voice: null, lang: '' }
+        void adapter.start({ text: 'Hi.', ...(locale === undefined ? {} : { options: { locale } }) }, signal).then((result) => {
+            if (result.ok && result.output.kind === 'native') {
+                void result.output.handle.play()
+                const utterance = host.spoken[host.spoken.length - 1]
+                seen.voice = utterance.voice?.name ?? null
+                seen.lang = utterance.lang
+                seen.outcome = 'spoken'
+            } else if (!result.ok) {
+                seen.outcome = result.failure.kind
+            }
+        })
+        return seen
+    }
+
+    const adapterFor = (host: FakeHost, config: Partial<Parameters<typeof createNativeSpeechAdapter>[0]> = {}) =>
+        createNativeSpeechAdapter({ voiceId: null, installedOnly: true, ...config }, { host: () => host })
+
+    /** The online voices are announced first, the installed ones a moment later. */
+    async function inTwoSteps(host: FakeHost): Promise<void> {
+        await vi.advanceTimersByTimeAsync(5)
+        arrive(host, ONLINE)
+        await vi.advanceTimersByTimeAsync(150)
+        arrive(host, ALL)
+        await vi.advanceTimersByTimeAsync(0)
+    }
+
+    it.each([
+        ['the default voice without a language', {}, undefined, 'Heami'],
+        ['the default voice with a language', {}, 'en-US', 'Zira'],
+        ['a saved voice that is installed', { voiceId: 'Heami', substitute: null }, undefined, 'Heami'],
+    ])('%s waits for the installed voices', async (_name, config, locale, expected) => {
+        const host = fakeHost([])
+        const seen = reading(adapterFor(host, config), host, locale)
+        await inTwoSteps(host)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: expected })
+        expect(host.listeners).toHaveLength(0)
+    })
+
+    it('the list for the pickers waits for the installed voices', async () => {
+        const host = fakeHost([])
+        const pending = adapterFor(host).listVoices!(live())
+        await inTwoSteps(host)
+        expect((await pending).map((voice) => voice.id)).toEqual(['Heami', 'Zira'])
+        expect(host.listeners).toHaveLength(0)
+    })
+
+    it('a list that already holds only online voices is waited past too', async () => {
+        const host = fakeHost(ONLINE)
+        const seen = reading(adapterFor(host), host)
+        let listed: string[] | null = null
+        void adapterFor(host).listVoices!(live()).then((voices) => { listed = voices.map((voice) => voice.id) })
+        await vi.advanceTimersByTimeAsync(100)
+        expect(seen.outcome).toBeNull()
+        expect(listed).toBeNull()
+        arrive(host, ALL)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: 'Heami' })
+        expect(listed).toEqual(['Heami', 'Zira'])
+    })
+
+    it('without installed voices only, the first announcement ends the wait, whatever it lists', async () => {
+        const host = fakeHost([])
+        const adapter = adapterFor(host, { installedOnly: false })
+        let listed: string[] | null = null
+        void adapter.listVoices!(live()).then((voices) => { listed = voices.map((voice) => voice.id) })
+        await vi.advanceTimersByTimeAsync(5)
+        arrive(host, ONLINE)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(listed).toEqual(['cloud-en', 'cloud-ko'])
+
+        const slow = fakeHost([])
+        const seen = reading(adapterFor(slow, { installedOnly: false, voiceId: 'cloud-ko', substitute: null }), slow)
+        await vi.advanceTimersByTimeAsync(5)
+        arrive(slow, ONLINE)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: 'Cloud Korean' })
+    })
+
+    it.each([
+        ['the default voice', {}, 'engine-unavailable'],
+        ['a saved voice', { voiceId: 'Heami', substitute: null }, 'voice-not-here'],
+    ])('a list that keeps only online voices ends %s after 2 s in all, and the next reading does not wait', async (_name, config, kind) => {
+        const host = fakeHost([])
+        const adapter = adapterFor(host, config)
+        const first = reading(adapter, host)
+        for (let step = 0; step < 3; step++) {
+            await vi.advanceTimersByTimeAsync(500)
+            arrive(host, ONLINE)
+        }
+        await vi.advanceTimersByTimeAsync(499)
+        expect(first.outcome).toBeNull()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(first.outcome).toBe(kind)
+        expect(host.listeners).toHaveLength(0)
+        const second = reading(adapter, host)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(second.outcome).toBe(kind)
+        let listed: number | null = null
+        void adapter.listVoices!(live()).then((voices) => { listed = voices.length })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(listed).toBe(0)
+        expect(host.spoken).toHaveLength(0)
+    })
+
+    it('an abort during the second part of the wait ends it at once', async () => {
+        const host = fakeHost([])
+        const adapter = adapterFor(host)
+        const controller = new AbortController()
+        const seen = reading(adapter, host, undefined, controller.signal)
+        await vi.advanceTimersByTimeAsync(5)
+        arrive(host, ONLINE)
+        await vi.advanceTimersByTimeAsync(100)
+        expect(seen.outcome).toBeNull()
+        controller.abort()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen.outcome).toBe('aborted')
+        expect(host.listeners).toHaveLength(0)
+        // An aborted wait is not a full one: the next reading waits again.
+        const next = reading(adapter, host)
+        await vi.advanceTimersByTimeAsync(100)
+        expect(next.outcome).toBeNull()
+        arrive(host, ALL)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(next.outcome).toBe('spoken')
+    })
+
+    it.each([
+        ['Stop all speech', 'stopped'],
+        ['a hidden page', 'hidden'],
+    ])('after %s the next announcement ends the wait', async (name, kind) => {
+        let hidden = false
+        const host = fakeHost([])
+        host.hidden = () => hidden
+        const seen = reading(adapterFor(host), host)
+        await vi.advanceTimersByTimeAsync(5)
+        arrive(host, ONLINE)
+        if (name === 'a hidden page') hidden = true
+        else cancelTTSPlayback()
+        arrive(host, ONLINE)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen.outcome).toBe(kind)
+        expect(host.spoken).toHaveLength(0)
+    })
+
+    it('with no online voice listed the engine chooses, and the language still goes with the request', async () => {
+        // A browser may mark every voice as the default one.
+        const host = fakeHost([installed('Majed', 'ar-001', true), installed('Samantha', 'en-US', true), installed('Yuna', 'ko-KR', true)])
+        const plain = reading(adapterFor(host), host)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(plain).toEqual({ outcome: 'spoken', voice: null, lang: '' })
+        const spoken = reading(adapterFor(host), host, 'ko-KR')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(spoken).toEqual({ outcome: 'spoken', voice: null, lang: 'ko-KR' })
+    })
+
+    it.each([
+        ['the exact tag', 'ko-KR', 'Yuna'],
+        ['the primary language', 'ko', 'Seoul'],
+    ])('with an online voice listed and no language, the browser language (%s) comes before the marked voice', async (_name, language, expected) => {
+        vi.stubGlobal('navigator', { language })
+        const host = fakeHost([installed('Marked', 'en-US', true), installed('Seoul', 'ko-KP'), installed('Yuna', 'ko_KR'), ONLINE[0]])
+        const seen = reading(adapterFor(host), host)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: expected })
+    })
+
+    it.each([
+        ['the request language, exact tag', 'en-US', 'ja-JP', 'Marked US'],
+        ['the request language, primary', 'en', 'ja-JP', 'Marked GB'],
+        ['the browser language where no voice has the request language', 'fr-FR', 'ko-KR', 'Marked KR'],
+        ['the browser language without a request language', undefined, 'ko-KR', 'Marked KR'],
+    ])('within a language the marked voice comes first: %s', async (_name, locale, language, expected) => {
+        vi.stubGlobal('navigator', { language })
+        const host = fakeHost([
+            installed('Plain GB', 'en-GB'), installed('Marked GB', 'en-GB', true),
+            installed('Plain US', 'en-US'), installed('Marked US', 'en-US', true),
+            installed('Plain KR', 'ko-KR'), installed('Marked KR', 'ko-KR', true),
+            ONLINE[0],
+        ])
+        const seen = reading(adapterFor(host), host, locale)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: expected })
+    })
+
+    it('without a navigator the marked voice stands for the default', async () => {
+        vi.stubGlobal('navigator', undefined)
+        const host = fakeHost([installed('Plain', 'en-US'), installed('Marked', 'de-DE', true), ONLINE[0]])
+        const seen = reading(adapterFor(host), host)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(seen).toMatchObject({ outcome: 'spoken', voice: 'Marked' })
+    })
+})

@@ -461,7 +461,7 @@ describe('a device voice this browser lacks on a Node page (T18 to T22)', () => 
 
     it('T18: a stored default speaks with an installed voice of this browser', async () => {
         choices(chosen(null))
-        const rigged = device(['Sam'])
+        const rigged = device(['Sam', { name: 'Cloud', voiceURI: 'Cloud', lang: 'en-US', localService: false }])
         expect((await speak(rigged)).ok).toBe(true)
         expect(rigged.spoken.map((utterance) => utterance.voice?.name)).toEqual(['Sam'])
     })
@@ -698,8 +698,10 @@ describe('installed voices only on a Node page (MC-16698)', () => {
         ['the default voice without a locale', ORDER, null, 'Marked'],
         ['the first voice where none is marked', [local('First', 'fr-FR'), local('Second', 'de-DE')], 'ja-JP', 'First'],
         ['the first voice without a locale or a mark', [local('First', ''), local('Second', 'de-DE')], null, 'First'],
-    ])('G: the default voice is %s', async (_name, voices, locale, expected) => {
-        const rigged = device(voices)
+    ])('G: with an online voice listed, the default voice is %s', async (_name, voices, locale, expected) => {
+        // A browser language that no listed voice has, so the order below is what decides.
+        vi.stubGlobal('navigator', { language: 'xx' })
+        const rigged = device([...voices, online('Cloud')])
         expect((await speak(rigged, null, locale)).ok).toBe(true)
         expect(said(rigged)).toEqual([expected])
     })
@@ -709,7 +711,7 @@ describe('installed voices only on a Node page (MC-16698)', () => {
         const pending = speak(rigged, null, null)
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(rigged.spoken).toHaveLength(0)
-        rigged.arrive([local('Sam')])
+        rigged.arrive([local('Sam'), online('Cloud')])
         expect((await pending).ok).toBe(true)
         expect(said(rigged)).toEqual(['Sam'])
     })

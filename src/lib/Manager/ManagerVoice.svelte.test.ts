@@ -1374,6 +1374,20 @@ describe('a voice for this browser in the Voice section (T27)', () => {
     const use = (root: HTMLElement) => byId(root, 'browser-voice-use') as HTMLButtonElement
     const idle = (root: HTMLElement) => use(root).getAttribute('aria-disabled')
     const listed = (root: HTMLElement) => vi.waitFor(() => expect(select(root)?.querySelector('option[value="voice:Zed"]')).not.toBeNull())
+    const textAbove = (root: HTMLElement) => byId(root, 'manager-voice-browser')!.querySelector('p')!
+
+    /** Replaces the page's storage with one whose writes go to `setItem`: in jsdom a spy on the real object only stores an item named after the method. */
+    function writesThrough(setItem: (real: Storage, key: string, value: string) => void) {
+        const real = localStorage
+        const spy = vi.fn((key: string, value: string) => setItem(real, key, value))
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => real.getItem(key),
+            setItem: spy,
+            removeItem: (key: string) => real.removeItem(key),
+            clear: () => real.clear(),
+        })
+        return spy
+    }
 
     test('an absent device voice shows the picker with the stored choice; the button stores and speaks nothing', async () => {
         rig.node = true
@@ -1388,7 +1402,8 @@ describe('a voice for this browser in the Voice section (T27)', () => {
         expect(byId(root, 'manager-voice-browser')!.textContent).toContain(t.browserVoiceHelp)
         expect(select(root).getAttribute('data-part')).toBe('manager-field')
         expect(idle(root)).toBe('true')
-        const missing = Array.from(byId(root, 'manager-voice-browser')!.querySelectorAll('p')).find((line) => line.textContent === t.failVoiceNotHere)!
+        const missing = textAbove(root)
+        expect(missing.textContent).toBe(t.deviceVoiceMissing('Gone voice'))
         expect(missing.compareDocumentPosition(select(root)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(missing.id)
 
@@ -1404,12 +1419,29 @@ describe('a voice for this browser in the Voice section (T27)', () => {
         // A disabled button drops keyboard focus in a browser, so the idle button stays focusable and ignores the press.
         expect(use(root).disabled).toBe(false)
         expect(document.activeElement).toBe(use(root))
-        const stores = vi.spyOn(localStorage, 'setItem')
+        const stores = writesThrough((real, key, value) => real.setItem(key, value))
         await click(use(root))
         expect(stores).not.toHaveBeenCalled()
         expect(speech.spoken).toEqual([])
         expect(voiceWrites()).toBe(writes)
         expect(byId(root, 'manager-voice-browser-unsaved')).toBeNull()
+    })
+
+    test('the text above the picker asks for a voice until one is chosen, then only names the missing one', async () => {
+        rig.node = true
+        installVoices(NAMES)
+        const root = await section('Gone voice')
+        await vi.waitFor(() => expect(select(root)).not.toBeNull())
+        await listed(root)
+        await tick()
+        expect(textAbove(root).textContent).toBe(t.failVoiceNotHere)
+        expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(textAbove(root).id)
+        await setValue(select(root), 'voice:Zed')
+        expect(textAbove(root).textContent).toBe(t.failVoiceNotHere)
+        await click(use(root))
+        await tick()
+        expect(textAbove(root).textContent).toBe(t.deviceVoiceMissing('Gone voice'))
+        expect(select(root).getAttribute('aria-describedby')!.split(' ')).toContain(textAbove(root).id)
     })
 
     test('a stored voice that is gone too is shown as missing and cannot be used again', async () => {
@@ -1447,10 +1479,11 @@ describe('a voice for this browser in the Voice section (T27)', () => {
         const root = await section('Refused voice')
         await vi.waitFor(() => expect(select(root)).not.toBeNull())
         await listed(root)
-        vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('quota') })
+        const refused = writesThrough(() => { throw new Error('quota') })
         await setValue(select(root), 'voice:Zed')
         await click(use(root))
         await tick()
+        expect(refused).toHaveBeenCalled()
         expect(byId(root, 'manager-voice-browser-unsaved')!.textContent).toBe(t.statusSessionOnly)
         expect(idle(root)).toBe('true')
     })
