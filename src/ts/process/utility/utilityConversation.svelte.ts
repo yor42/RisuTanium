@@ -16,7 +16,7 @@ import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
-import { applyTurnScope, buildTurnScope } from './turnScope'
+import { applyTurnScope, buildTurnScope, streamingPolicy, streamsWithTools } from './turnScope'
 import { assembleRunScope, resolveRunScopeFolders, type RunFolder } from './runScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
 import { PARKING_PROMPTS } from './utilityParkedQuestions.svelte'
@@ -28,6 +28,7 @@ import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
+import { TOOL_ROUND_KEY } from '../request/finishReason'
 import { raceAbort } from '../abortRace'
 import { fillLang } from 'src/lang/fill'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopGrants, type ToolLoopState, type ToolStep } from '../request/toolLoop'
@@ -650,15 +651,28 @@ function failedTurn(turn: UtilityTurn, message: string): void {
     turn.error = message
 }
 
-/** Reads the cumulative text of a streamed reply into `turn`; the first key of each chunk holds the whole text so far. */
-async function readStream(stream: ReadableStream<Record<string, string>>, turn: UtilityTurn, signal: AbortSignal): Promise<void> {
+/** The longest a stopped reply waits for its stream to finish cancelling. */
+const STOP_CANCEL_WAIT_MS = 1000
+
+/**
+ * Reads the cumulative text of a streamed reply into `turn`; the first key of each chunk holds the whole text so far. A
+ * chunk's tool round mark goes to the run's activity. After a Stop the line below the text ends at once, and the read
+ * returns when the stream has cancelled, so that a tool step it still reports is stored with the reply.
+ */
+async function readStream(stream: ReadableStream<Record<string, string>>, turn: UtilityTurn, signal: AbortSignal, activity: ActivityHandle): Promise<void> {
     const reader = stream.getReader()
-    let cancelled = null as Promise<void> | null
+    let cancelling: Promise<void> | null = null
     const cancelReader = () => {
-        cancelled = reader.cancel().catch(() => {})
+        activity.end()
+        // A stream that has already failed rejects its cancel: the reply still ends as stopped.
+        cancelling ??= reader.cancel().catch(() => {})
     }
     signal.addEventListener('abort', cancelReader, { once: true })
     try {
+        // A signal that has already fired never calls the listener.
+        if (signal.aborted) {
+            cancelReader()
+        }
         while (!signal.aborted) {
             let read: ReadableStreamReadResult<Record<string, string>>
             try {
@@ -673,6 +687,7 @@ async function readStream(stream: ReadableStream<Record<string, string>>, turn: 
             if (read.value) {
                 const key = Object.keys(read.value)[0]
                 turn.content = read.value[key] ?? ''
+                activity.round(TOOL_ROUND_KEY in read.value)
             }
             if (read.done) {
                 break
@@ -681,19 +696,17 @@ async function readStream(stream: ReadableStream<Record<string, string>>, turn: 
     }
     finally {
         signal.removeEventListener('abort', cancelReader)
-    }
-    // A cancel after a Stop may still be recording what the stream was doing. A cancel that never settles must not hold
-    // the run.
-    if (cancelled !== null) {
-        await raceAbort(null, cancelled, { label: 'The stopped reply stream', timeoutMs: 1000 })
+        if (cancelling !== null) {
+            await raceAbort(null, cancelling, { label: 'The stopped reply did not finish cancelling.', timeoutMs: STOP_CANCEL_WAIT_MS })
+        }
     }
 }
 
 /** Settles `turn` from the request's result. A stop wins over anything that arrives after it. */
-async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal: AbortSignal): Promise<void> {
+async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal: AbortSignal, activity: ActivityHandle): Promise<void> {
     if (result.type === 'streaming') {
         try {
-            await readStream(result.result, turn, signal)
+            await readStream(result.result, turn, signal, activity)
         }
         catch (error) {
             failedTurn(turn, errorText(error))
@@ -2259,7 +2272,11 @@ async function runSendWith(
             // one this build cannot read; sub-tasks and reminders only where the pure tools are.
             const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()), checklistAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
             const delegate = scopeInput.delegate === true
-            const scope = buildTurnScope(scopeInput)
+            const scope = buildTurnScope({
+                ...scopeInput,
+                streamingPolicy: (tools) => streamingPolicy(tools)
+                    || streamsWithTools({ pin: preset.connectionPin, model: getModelInfo(preset.model), simplifiedToolUse: db.simplifiedToolUse }),
+            })
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.
@@ -2576,6 +2593,7 @@ async function runSendWith(
                 toolLoop,
                 noMultiGen: true,
                 useStreaming: scope.useStreaming,
+                liveRunStream: true,
                 maxTokens: preset.maxTokens,
                 temperatureOverride: preset.temperature,
                 extractJson: '',
@@ -2589,7 +2607,7 @@ async function runSendWith(
                 },
             }, run.signal)
             announceStream(result, typed, preset, shown, run.signal)
-            await settleTurn(result, turn, run.signal)
+            await settleTurn(result, turn, run.signal, activity)
             // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
             if (turn.state === 'failed' && toolLoop.capped === true) {
                 if (toolLoop.errorCapped === true) {

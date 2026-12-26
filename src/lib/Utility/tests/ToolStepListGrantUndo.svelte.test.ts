@@ -45,7 +45,7 @@ import { FOLDER_WRITE_ARGS_HEADER } from 'src/ts/process/mcp/folder/folderBacken
 import { unbindFolder } from 'src/ts/process/mcp/folder/folderConsent'
 import { folderGrantRunEnded, folderGrantRunStarted, type GrantSubject } from 'src/ts/process/mcp/folder/folderGrants'
 import { folderGrantWrite, folderRootKey, grantReplyUndoAvailable, journaledWrite, precheckFolderUndo, precheckGrantFolderUndo } from 'src/ts/process/mcp/folder/folderUndo'
-import { createRig, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
+import { createRig, readIndexOf, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
 import { FolderWriteFake } from 'src/ts/process/mcp/folder/tests/folderWriteFake'
 import { defaultFolderReply } from 'src/ts/process/mcp/folder/tests/folderWire'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
@@ -426,6 +426,26 @@ describe('a grant reply that lost older changes (#2888)', () => {
         expect(fileText('f1.md')).toBe('old')
         await until(() => expect(commands('folder_run_close')).toBe(2))
         expect(commands('folder_run_open')).toBe(2)
+    })
+})
+
+describe('a grant reply with a file that can\'t be restored (MC-16639)', () => {
+    test('(RR) T63 Undo the rest restores the other file through an undo run of its own', async () => {
+        rig.fake.file('a.md', 'a0').file('b.md', 'b0')
+        const ids = [await grantEdit(1, 'a.md', 'a0', 'a1'), await grantEdit(1, 'b.md', 'b0', 'b1')]
+        const { root } = open(ids.map((id) => grantStep(id, 1)))
+        await settleList(root, 2, 1)
+        rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.id === ids[0])!.preKey as string)
+        replyUndos(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        await until(() => expect(one(root, 'folder-undo-rest')?.disabled).toBe(false))
+        expect(one(root, 'folder-undo-panel')!.textContent).toContain('Some files can\'t be restored')
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(one(root, 'folder-undo-status')).not.toBeNull())
+        expect(statusText(root)).toContain('Restored 1 of 1 file.')
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['a1', 'b0'])
+        await until(() => expect(wireCalls.filter((cmd) => cmd === 'folder_run_close')).toHaveLength(2))
+        expect(wireCalls.filter((cmd) => cmd === 'folder_run_open')).toHaveLength(2)
     })
 })
 

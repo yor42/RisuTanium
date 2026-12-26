@@ -1,3 +1,4 @@
+import { LLMFormat, LLMProvider } from '../../model/types'
 import type { ToolLoopFolder, ToolLoopGrants, ToolLoopState } from '../request/toolLoop'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
 
@@ -20,9 +21,31 @@ export type TurnScope = {
     readonly readOnly: boolean
 }
 
-/** The default streaming rule: a request streams only when it offers no tool. */
+/** The default streaming rule: a request streams only when it offers no tool. A caller replaces it through `streamingPolicy`. */
 export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
     return tools.length === 0
+}
+
+/** The routes whose streamed reply runs tools: the tool loop of each listed one is known to work while it streams. */
+const STREAMS_WITH_TOOLS: ReadonlyArray<{ provider: LLMProvider, format: LLMFormat }> = [
+    { provider: LLMProvider.OpenAI, format: LLMFormat.OpenAICompatible },
+]
+
+export interface ToolStreamRoute {
+    /** The preset's connection pin; null when it has none. */
+    pin: object | null
+    /** The model entry the request resolves to. */
+    model: { provider?: LLMProvider, format?: LLMFormat, endpoint?: string }
+    /** The "Simplified tool usage" setting: with it on, text written before a tool call is taken back. */
+    simplifiedToolUse?: boolean
+}
+
+/** Whether a reply that offers tools may stream. A pin or an own endpoint means another server, whose loop is unknown. */
+export function streamsWithTools({ pin, model, simplifiedToolUse }: ToolStreamRoute): boolean {
+    if (pin !== null || model.endpoint !== undefined || simplifiedToolUse === true) {
+        return false
+    }
+    return STREAMS_WITH_TOOLS.some((route) => route.provider === model.provider && route.format === model.format)
 }
 
 /**

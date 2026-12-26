@@ -45,7 +45,7 @@
         hash: string
         name: string
         host: string
-        signIn: boolean
+        signInNeeded: boolean
         keyMissing: boolean
         privateBlocked: boolean
     }
@@ -59,20 +59,20 @@
         }
     }
 
+    function holdsKey(slotId: string): boolean {
+        const carrier = vaultCarriers(DBState.db).find((candidate) => candidate.id === slotId)
+        return carrier !== undefined && connectionHasKey(carrier)
+    }
+
     function rowOf(record: McpServerRecord): ServerRow {
-        const keyMissing = (record.secrets ?? []).some((slot) => {
-            if (slot.use !== 'header' && slot.use !== 'bearer') {
-                return false
-            }
-            const carrier = vaultCarriers(DBState.db).find((candidate) => candidate.id === slot.id)
-            return carrier === undefined || !connectionHasKey(carrier)
-        })
+        const keyMissing = (record.secrets ?? []).some((slot) => (slot.use === 'header' || slot.use === 'bearer') && !holdsKey(slot.id))
+        const refresh = (record.secrets ?? []).find((slot) => slot.use === 'oauth-refresh')
         return {
             id: record.id,
             hash: defHash(record),
             name: escapeBidiControls(record.name),
             host: escapeBidiControls(hostOf(record.http?.url ?? '')),
-            signIn: oauthBoundShape(record),
+            signInNeeded: oauthBoundShape(record) && (refresh === undefined || !holdsKey(refresh.id)),
             keyMissing,
             privateBlocked: rowRunState(record, { desktop: true, lanAllowed: privateAllowed, hasKey: () => true, onNodePage: true }) === 'needsServerLan',
         }
@@ -84,9 +84,9 @@
         : [])
 
     const pickOf = (id: string): ScheduleServicePick | undefined => picks.find((pick) => pick.id === id)
-    // A sign-in server cannot run, so an earlier tick shows as it is, to be taken off; any other tick counts for one definition.
-    const isTicked = (row: ServerRow): boolean => row.signIn ? pickOf(row.id) !== undefined : pickOf(row.id)?.hash === row.hash
-    const isChanged = (row: ServerRow): boolean => !row.signIn && pickOf(row.id) !== undefined && pickOf(row.id)?.hash !== row.hash
+    // A tick counts for one definition; signing in is no part of it.
+    const isTicked = (row: ServerRow): boolean => pickOf(row.id)?.hash === row.hash
+    const isChanged = (row: ServerRow): boolean => pickOf(row.id) !== undefined && pickOf(row.id)?.hash !== row.hash
 
     const deletedCount = $derived(picks.length - keptPicks(DBState.db.utilityMcpServers, picks).length)
     const hiddenCount = $derived(list.ok
@@ -110,21 +110,19 @@
             {#each rows as row, index (row.id)}
                 {@const ticked = isTicked(row)}
                 {@const changed = isChanged(row)}
-                {@const locked = row.signIn && !ticked}
                 {@const noteIds = [
                     `${uid}-${index}-host`,
-                    row.signIn ? `${uid}-${index}-signin` : '',
+                    row.signInNeeded ? `${uid}-${index}-signin` : '',
                     changed ? `${uid}-${index}-changed` : '',
                     row.keyMissing ? `${uid}-${index}-key` : '',
                     row.privateBlocked ? `${uid}-${index}-private` : '',
                 ].filter((id) => id !== '').join(' ')}
                 <li class="flex flex-col" data-testid="schedule-run-server">
-                    <label class="relative flex min-h-11 items-center gap-2 {locked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}">
+                    <label class="relative flex min-h-11 cursor-pointer items-center gap-2">
                         <input
                             class="peer sr-only"
                             type="checkbox"
                             checked={ticked}
-                            disabled={locked}
                             aria-label={row.name}
                             aria-describedby={noteIds}
                             onchange={(event) => { toggle(row, event.currentTarget.checked) }}
@@ -141,7 +139,7 @@
                             <span id="{uid}-{index}-host" class="break-all text-sm text-textcolor2" data-testid="schedule-run-server-host">{row.host}</span>
                         </span>
                     </label>
-                    {#if row.signIn}
+                    {#if row.signInNeeded}
                         <span id="{uid}-{index}-signin" class="text-sm text-textcolor2" data-testid="schedule-run-server-signin">{language.scheduledRuns.cardExternalSignIn}</span>
                     {/if}
                     {#if changed}

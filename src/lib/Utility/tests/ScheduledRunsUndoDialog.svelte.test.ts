@@ -57,7 +57,7 @@ vi.mock('src/ts/process/mcp/folder/folderUndo', async (importOriginal) => {
 
 import { language } from 'src/lang'
 import { cancelFolderUndo, executeFolderUndo, journaledWrite, precheckFolderUndo } from 'src/ts/process/mcp/folder/folderUndo'
-import { createRig, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
+import { createRig, putIndex, readIndexOf, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
 import { FOLDER_UNDO_BLOB_PREFIX } from 'src/ts/process/mcp/folder/folderUndoPlan'
 import { closeHeldRuns, heldRuns, holdRun, resetHeldRunsForTests } from 'src/ts/process/utility/schedules/heldRunChanges.svelte'
 import { schedRunId } from 'src/ts/process/utility/schedules/schedTools'
@@ -307,6 +307,30 @@ describe('T8 the choice runs on the pre-check the person saw', () => {
     })
 })
 
+describe('a run with a file that can\'t be restored (MC-16639)', () => {
+    test('(RR) T64 Undo the rest works in its own row, and the row then says that Undo is gone for what is left', async () => {
+        const [copy] = await copiesAdded(() => edit('a.md', RUN_A))
+        await edit('a2.md', RUN_A)
+        await edit('b.md', RUN_B)
+        hold(RUN_A)
+        hold(RUN_B)
+        await openDialog()
+        await untilUndoButtons(2)
+        rig.store.files.set(copy, enc('damaged'))
+        byId(rows()[0], 'scheduled-reply-undo-button')!.click()
+        await until(() => expect(byId(rows()[0], 'folder-undo-panel')).not.toBeNull())
+        await until(() => expect((byId(rows()[0], 'folder-undo-rest') as HTMLButtonElement | null)?.disabled).toBe(false))
+        expect(byId(rows()[0], 'folder-undo-panel')?.textContent).toContain('Some files can\'t be restored')
+        expect(byId(rows()[1], 'folder-undo-panel')).toBeNull()
+        byId(rows()[0], 'folder-undo-rest')!.click()
+        await until(() => expect(byId(rows()[0], 'folder-undo-status')?.textContent).toContain('Restored 1 of 1 file.'))
+        expect([fileText('a.md'), fileText('a2.md'), fileText('b.md')]).toEqual(['a.md-1', 'a2.md-0', 'b.md-1'])
+        await until(() => expect(byId(rows()[0], 'scheduled-reply-undo-gone')?.textContent).toBe(text.runUndoGoneSub('')))
+        await closeDialog()
+        expect(heldRuns.runs.map((entry) => entry.run)).toEqual([RUN_B])
+    })
+})
+
 describe('T9 closing never waits for an undo', () => {
     async function conflictRow(): Promise<void> {
         await edit('a.md', RUN_A)
@@ -481,5 +505,34 @@ describe('older changes gone in the dialog (#2888)', () => {
         finally {
             Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
         }
+    })
+})
+
+describe('a run whose changes are removed while its panel is open (#2951)', () => {
+    test('(RR) T30 the answer restores nothing, says why, and the run leaves the held runs', async () => {
+        await edit('a.md', RUN_A)
+        await edit('b.md', RUN_B)
+        hold(RUN_A)
+        hold(RUN_B)
+        await openDialog()
+        await untilUndoButtons(2)
+        rig.fake.file('a.md', enc('external'))
+        byId(rows()[0], 'scheduled-reply-undo-button')!.click()
+        await until(() => expect(byId(rows()[0], 'folder-undo-restore-anyway')).not.toBeNull())
+        const entries = readIndexOf(rig.store).entries
+        putIndex(rig.store, entries.filter((entry) => entry.run !== RUN_A))
+        for (const entry of entries) {
+            if (entry.run === RUN_A && entry.preKey !== null) {
+                rig.store.files.delete(entry.preKey)
+            }
+        }
+        byId(rows()[0], 'folder-undo-restore-anyway')!.click()
+        await until(() => expect(byId(rows()[0], 'folder-undo-status')).not.toBeNull())
+        expect(byId(rows()[0], 'folder-undo-status')!.textContent?.trim()).toBe('Nothing was restored. Changes this Undo needs are no longer kept.')
+        expect(fileText('a.md')).toBe('external')
+        await until(() => expect(byId(rows()[0], 'scheduled-reply-undo-button')).toBeNull())
+        expect(rows()).toHaveLength(2)
+        await closeDialog()
+        expect(heldRuns.runs.map((entry) => entry.run)).toEqual([RUN_B])
     })
 })

@@ -55,7 +55,7 @@ vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mo
 import { language } from '../../lang'
 import { resetVaultStoreForTest } from '../../ts/connections/keyVaultStore.svelte'
 import { defHash } from '../../ts/process/mcp/library/mcpServerHash'
-import { addServerRecord, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
+import { addServerRecord, writeOAuthSlotValue, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
 import { addHttp, originOf, pickOf, recordOf } from '../../ts/process/utility/schedules/tests/runServicesRig'
 import { DBState } from '../../ts/stores.svelte'
 import ScheduleRunCard from './ScheduleRunCard.svelte'
@@ -885,36 +885,53 @@ describe('T35 the External services switch', () => {
         expect(byId(root, 'schedule-run-services-none')).toBeNull()
     })
 
-    test('a sign-in server is listed with the reason and cannot be ticked', async () => {
+    const emptySlot = (id: string): void => {
+        expect(writeOAuthSlotValue(id, { url: recordOf(id).http!.url, clientId: 'client-1', tokenUrl: 'https://auth.example.invalid/token', at: 5 }, 'oauth-refresh', '')).toBeNull()
+    }
+
+    test('C1 a signed-in server can be ticked, is saved with its hash and shows no sign-in note', async () => {
         addHttp('one', 'First')
         signIn('one')
         const root = await openOn()
         const input = serverBox(root, 'First')
 
-        expect(input.disabled).toBe(true)
-        expect(input.checked).toBe(false)
-        expect(described(input)).toBe(`one.example.invalid | ${text.cardExternalSignIn}`)
+        expect(input.disabled).toBe(false)
+        expect(byId(root, 'schedule-run-server-signin')).toBeNull()
+        expect(described(input)).toBe('one.example.invalid')
         await toggle(input)
-        expect(await savedServices(root)).toBeUndefined()
+        expect(await savedServices(root)).toEqual([pickOf('one')])
     })
 
-    test('a sign-in server ticked earlier is kept while untouched and can be taken off, also after its definition changed', async () => {
+    test('C2 a tick made before the sign-in shows ticked, and after a changed address as changed', async () => {
         addHttp('one', 'First')
         const old = pickOf('one')
-        changeAddress('one')
         signIn('one')
         const root = await openFull(editingWith(old))
         const input = serverBox(root, 'First')
 
         expect(input.checked).toBe(true)
-        expect(input.disabled).toBe(false)
         expect(byId(root, 'schedule-run-server-changed')).toBeNull()
         expect(await savedServices(root)).toEqual([old])
 
+        changeAddress('one')
+        await settle()
+        expect(serverBox(root, 'First').checked).toBe(false)
+        expect(byId(root, 'schedule-run-server-changed')!.textContent).toBe(text.cardExternalChanged)
+    })
+
+    test('C3 a sign-in with an empty refresh slot shows the note, and the box still works', async () => {
+        addHttp('one', 'First')
+        signIn('one')
+        const root = await openOn()
+        expect(byId(root, 'schedule-run-server-signin')).toBeNull()
+
+        emptySlot('one')
+        await settle()
+        const input = serverBox(root, 'First')
+        expect(input.disabled).toBe(false)
+        expect(described(input)).toBe(`one.example.invalid | ${text.cardExternalSignIn}`)
         await toggle(input)
-        expect(input.checked).toBe(false)
-        expect(input.disabled).toBe(true)
-        expect(await savedServices(root)).toBeUndefined()
+        expect(await savedServices(root)).toEqual([pickOf('one')])
     })
 
     test('a server without its key can be ticked and carries a warning', async () => {

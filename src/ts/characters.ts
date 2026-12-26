@@ -26,7 +26,7 @@ import { getAvatarThumbSrc, isThumbEligible, THUMB_ABORTED, type ThumbAborted, t
 import { awaitQueuedWholeRead } from "./media/queuedWholeRead";
 import { markCharacterForSave } from "./storage/characterSaveMarks";
 import { applyCharacterDefaults } from "./storage/characterDefaults";
-import { createSendSubject, hasWorkIn, originOf, stopWorkIn } from "./process/chatOrigin";
+import { createSendSubject, hasWorkIn, originOf, readAt, stopWorkIn } from "./process/chatOrigin";
 import { beginBusy } from "./process/memory/busyActions";
 import { queueInlayCleanupForChat, queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
 import { forgetChatDrafts, reconcileChatDraftsNow } from "./chatDraftStore";
@@ -2142,19 +2142,46 @@ export function changeCharGeneration(): number {
 export type ChangeCharOutcome = 'selected' | 'superseded' | 'gone' | { failed: ColdRestoreFailure }
 
 /**
- * Ends a `changeChar` whose character's current chat did not finish opening, or returns null where it did and the
- * call goes on. `'stop'` ends it without asking. Otherwise the user is asked: "open normally" runs `select` on the
- * slot the character holds then, "open as plain text" shows it without selecting. The action runs while the question
- * is stored, so the character stays in memory until it is done.
+ * The chat `changeChar` was told to open `owner` on; null means its current chat. Null too for the selected
+ * character, whose chat only `changeChatTo` switches, and for a chat or a character id that is gone or held twice.
+ */
+function namedChatOf(owner: character | groupChat | undefined, chatId: string | undefined): Chat | null {
+    if(!chatId || !owner?.chaId || isSelectedOwner(owner)){
+        return null
+    }
+    let named: Chat | null = null
+    readAt({ chaId: owner.chaId, chatId }, (context) => { named = context.chat })
+    return named
+}
+
+/**
+ * Selects the character at `at` on the chat `chatId` names. The page moves before the selection, whose subscribers
+ * read the current chat at once, so the chat it was on is never shown.
+ */
+function selectOnChat(at: number, chatId: string | undefined): void {
+    const owner = DBState.db.characters[at]
+    const named = namedChatOf(owner, chatId)
+    if(named){
+        keepChatPageOf(owner, named)
+    }
+    selectedCharID.set(at)
+}
+
+/**
+ * Ends a `changeChar` whose chat to open, the one `named` names or else the current one, did not finish opening, or
+ * returns null where it did and the call goes on. `'stop'` ends it without asking. Otherwise the user is asked:
+ * "open normally" runs `select` on the slot the character holds then, "open as plain text" shows it without
+ * selecting. The action runs while the question is stored, so the character stays in memory until it is done.
  */
 function askBeforeOpening(
     character: character | groupChat | undefined,
+    named: string | undefined,
     unfinished: 'open' | 'stop' | undefined,
     callId: number,
     select: (index: number) => ChangeCharOutcome,
 ): Promise<ChangeCharOutcome> | null {
     const chaId = character?.chaId
-    const chatId = character?.chats?.[character.chatPage]?.id
+    const chatId = (namedChatOf(character, named) ?? character?.chats?.[character.chatPage])?.id
     if(unfinished === 'open' || !chaId || !chatId || !openingUnfinished(chaId, chatId)){
         return null
     }
@@ -2189,7 +2216,12 @@ export async function changeChar(index: number, arg:{
     /** The caller has already restored this group's archived members (and told the user of any it could not load), so the group is selected without waiting. */
     membersHandled?: boolean,
     /**
-     * What to do when the character's current chat did not finish opening: `'open'` selects without asking,
+     * The chat to open the character on, and the one the user is asked about, instead of its current chat. Ignored
+     * for the character already selected and for a chat or a character id that is gone or held twice.
+     */
+    chatId?: string,
+    /**
+     * What to do when the chat to open did not finish opening: `'open'` selects without asking,
      * `'stop'` ends as `superseded` without asking. Without it the user is asked.
      */
     unfinished?: 'open' | 'stop',
@@ -2238,10 +2270,10 @@ export async function changeChar(index: number, arg:{
             if(updateInteraction){
                 DBState.db.characters[at].lastInteraction = Date.now()
             }
-            selectedCharID.set(at);
+            selectOnChat(at, arg.chatId)
             return 'selected'
         }
-        return askBeforeOpening(outcome.character, arg.unfinished, callId, select) ?? select(selectedIndex)
+        return askBeforeOpening(outcome.character, arg.chatId, arg.unfinished, callId, select) ?? select(selectedIndex)
     }
     if(clicked?.type === 'group' && !arg.membersHandled && archivedMemberIds(clicked).length > 0){
         // Members are restored before the group is selected; the group is
@@ -2259,18 +2291,18 @@ export async function changeChar(index: number, arg:{
             characterFormatUpdate(at, {
               updateInteraction,
             });
-            selectedCharID.set(at);
+            selectOnChat(at, arg.chatId)
             return 'selected'
         }
-        return askBeforeOpening(clicked, arg.unfinished, callId, select) ?? select(groupIndex)
+        return askBeforeOpening(clicked, arg.chatId, arg.unfinished, callId, select) ?? select(groupIndex)
     }
     const select = (at: number): ChangeCharOutcome => {
         characterFormatUpdate(at, {
           updateInteraction,
         });
-        selectedCharID.set(at);
+        selectOnChat(at, arg.chatId)
         return 'selected'
     }
     // Asked before the format update and the selection, so a question left unanswered changes nothing.
-    return askBeforeOpening(clicked, arg.unfinished, callId, select) ?? select(index)
+    return askBeforeOpening(clicked, arg.chatId, arg.unfinished, callId, select) ?? select(index)
 }

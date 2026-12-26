@@ -2,8 +2,8 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat } from '../../database.svelte'
 import { characterCreator, stubDescription, stubTags } from '../../../process/coldCharacter'
 import {
-    carryUnknownFields, encodeCanonicalJson, KNOWN_FIELDS, keyOfRef, keyOfTail, parseStore2Key, randomId26, UNIT_TYPE,
-    type ChatEntry, type ContentBody, type InlayList, type ListRef, type ModuleEntry, type ModuleIndex, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
+    carryUnknownFields, encodeCanonicalJson, isAltPoolRef, KNOWN_FIELDS, keyOfRef, keyOfTail, parseStore2Key, randomId26, UNIT_TYPE,
+    type AltRecord, type ChatEntry, type ChunkRef, type ContentBody, type InlayList, type ListRef, type ModuleEntry, type ModuleIndex, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
     chatDraftsBody, CONFIG_PARTITIONED_FIELDS, DERIVED_COLD_FIELDS, ENTRY_MOVED_FIELDS, ENTRY_REQUIRED_MOVED_FIELDS, LORE_FIELDS, PLUGIN_LISTS,
@@ -11,7 +11,8 @@ import {
     type CharacterCoreBody, type ConfigBody, type FieldBagBody, type LoadoutsBody, type OrderBody, type PluginBody,
     type PluginList, type PluginValueBody, type PresetBody, type StaticsBody, type WorkspaceFileBody,
 } from './bodies'
-import { assembleChat, chunkMessageJson, splitChat } from './chat'
+import { assembleChat, chunkMessageJson, splitChat, todayAltUnits } from './chat'
+import { hasSharedList, shareAlt, sharedAltUnits } from './altShare'
 import { emitConversations, normalizeConversations, type NormalizedConversations } from './conversations'
 import { overflowInlayList } from '../lists/inlayList'
 import { buildManifest, carryManifest } from './manifest'
@@ -232,6 +233,8 @@ export class Encoder {
     readonly carriedModuleNames: string[] = []
     /** Whether a character this encode wrote has a chat with alternatives; `finishTree` turns it into the manifest's `chat-alt` token. */
     chatAlt = false
+    /** Whether a chat of this encode is named with a pool unit; `finishTree` turns it into the manifest's `chat-alt-shared` token. */
+    chatAltShared = false
     /** The identity of every unit a narrowed entry of this encode names (carried chats included); `finishTree`'s index must hold each. */
     readonly narrowedIdentities: string[] = []
     /** The items of the database this encode could not read and went on without; the scoped encode reports them. */
@@ -273,6 +276,11 @@ export class Encoder {
 
     putReusing(identity: string, type: UnitType, body: object, family: string, prewritten?: ReadonlyMap<object, string>): EncodedUnit {
         return this.sink.putReusing(identity, type, body, family, prewritten)
+    }
+
+    /** See `UnitSink.reuseAll`. */
+    reuseAll(family: string, type: UnitType, units: Iterable<{ text: string }>): EncodedUnit[] | null {
+        return this.sink.reuseAll(family, type, units)
     }
 
     /** `put` for a unit whose body is `{ v: 1, text }`, taken through the workspace memo when there is one. */
@@ -451,6 +459,7 @@ function emitCarriedChat(kept: CarriedChat, encoder: Encoder): ChatEntry {
     if (kept.entry.alt !== undefined) {
         entry.alt = kept.entry.alt.map((ref, k) => chunkRefTuple(rest[chunkCount + k].ref, ref[3]))
         encoder.chatAlt = true
+        encoder.chatAltShared ||= entry.alt.some(isAltPoolRef)
     }
     return entry
 }
@@ -835,12 +844,41 @@ export function chatUnitsOf(one: SplitChat, cid: string, u: string, encoder: Enc
     const entry: ChatEntry = { cid, core: refTuple(coreUnit.ref), chunks }
     if (one.alt.length > 0) {
         encoder.chatAlt = true
-        entry.alt = one.alt.map((unitBody, k) => {
-            const unit = encoder.put(`${IDENTITY.chat}${u}:${cid}:alt:${k}`, UNIT_TYPE.chatAlt, unitBody)
-            return chunkRefTuple(unit.ref, unitBody.recs.length)
-        })
+        entry.alt = altRefsOf(one.alt.flatMap(unit => unit.recs), `${IDENTITY.chat}${u}:${cid}:alt:`, encoder)
     }
     return entry
+}
+
+/**
+ * The puts of the alternatives of one chat. A chat whose previous units are today's form of these records keeps them;
+ * otherwise a chat with a list to share is written in the shared-memory form, unless two items give one id, and every other
+ * chat in today's form. The choice depends only on the records and the previous units.
+ */
+function altRefsOf(records: AltRecord[], family: string, encoder: Encoder): ChunkRef[] {
+    if (hasSharedList(records)) {
+        const counts: number[] = []
+        const kept = encoder.reuseAll(family, UNIT_TYPE.chatAlt, (function* () {
+            for (const unit of todayAltUnits(records)) {
+                counts.push(unit.body.recs.length)
+                yield unit
+            }
+        })())
+        if (kept !== null) {
+            return kept.map((unit, k) => chunkRefTuple(unit.ref, counts[k]))
+        }
+        const shared = shareAlt(records)
+        if (shared !== null) {
+            encoder.chatAltShared = true
+            return sharedAltUnits(shared).map(({ body, count, prewritten }, k) => {
+                const unit = encoder.putReusing(`${family}${k}`, UNIT_TYPE.chatAlt, body, family, prewritten)
+                return chunkRefTuple(unit.ref, count)
+            })
+        }
+    }
+    return [...todayAltUnits(records)].map(({ body }, k) => {
+        const unit = encoder.put(`${family}${k}`, UNIT_TYPE.chatAlt, body)
+        return chunkRefTuple(unit.ref, body.recs.length)
+    })
 }
 
 /**
@@ -2472,6 +2510,7 @@ export function finishTree(
     const manifestStarted = MEASURE && split !== undefined ? split.now() : 0
     const manifest = carryManifest(encoder.previous?.objects?.manifest, buildManifest({
         chatAlt: encoder.chatAlt,
+        chatAltShared: encoder.chatAltShared,
         seq: options.seq,
         createdAt: options.createdAt,
         shardCount,

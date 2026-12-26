@@ -1,30 +1,42 @@
-import { connectionKey } from '../../../connections/keyAccess'
+import { connectionKey, connectionKeyForUi } from '../../../connections/keyAccess'
 import { storedConnections } from '../../../connections/connections'
-import { VaultKeyUnavailableError } from '../../../connections/keyVaultStore.svelte'
+import { VaultKeyUnavailableError, wrappedOf } from '../../../connections/keyVaultStore.svelte'
+import { restoreInProgress } from '../../../drive/restoreInProgress'
 import { DBState } from '../../../stores.svelte'
+import { getPageStorageMode } from '../../../storage/pageStorageMode'
+import { isRunnerPage } from '../../utility/schedules/runnerPage'
 import { isPlainObject } from '../../utility/workspace/workspacePolicy'
 import { createOAuthEgress, type BearerOutcome, type BearerSource } from '../libraryTransport'
 import { onServerInvalidated, readServerStamp } from '../runServerClients'
 import { parseTokenResponse, refreshForm } from './mcpOAuthFlow'
 import {
+    forgetNodeTokens, nodeTokensAvailable, requestNodeSync, requestNodeToken, type NodeSignInItem,
+} from './mcpOAuthNode'
+import {
     oauthWriteRefusal, writeOAuthSlotValue, writeServerRecord,
     type ModelRefusalReason, type ModelResult, type OAuthBinding, type OAuthSlotUse, type OAuthValues,
 } from './mcpServerModel.svelte'
-import { oauthBoundShape, readServerList, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
+import { oauthBoundShape, readServerList, SERVER_LIMITS, vaultCarriers, type McpServerRecord } from './mcpServerRecord'
 
 /**
  * The one owner of a library server's OAuth state at run time. The access token lives here, in memory, per entry; the
- * refresh token and the client secret stay in their vault slots and are read only by a refresh. A refresh goes only to the
- * stored token address, through `createOAuthEgress` (no slot, no bearer, no fetch log), single-flight per entry, and its
- * result is applied only if, in one synchronous step, nothing moved since it started: the entry's counters, the live
- * binding and the restore and read-only guard (`oauthWriteRefusal`). Every slot value write goes through
- * `writeOAuthSlotValue`. Nothing here opens a browser, a dialog or a helper, and nothing is logged.
+ * refresh token and the client secret stay in their vault slots and are read only by a refresh and by the copy of the
+ * newest tokens. A refresh is single-flight per entry and its result is applied only if, in one synchronous step, nothing
+ * moved since it started: the entry's counters, the live binding and the restore and read-only guard
+ * (`oauthWriteRefusal`). Where the Node server keeps sign-ins it renews (`mcpOAuthNode`); otherwise the request goes only
+ * to the stored token address, through `createOAuthEgress` (no slot, no bearer, no fetch log). The runner page never
+ * renews by itself and never writes a slot. Every slot value write goes through `writeOAuthSlotValue`. Nothing here opens
+ * a browser, a dialog or a helper, and nothing is logged.
  */
 
 const EXPIRY_MARGIN_MS = 30_000
 
 const FAIL_AUTH: BearerOutcome = { fail: 'auth-required' }
 const FAIL_SECRET: BearerOutcome = { fail: 'secret-unavailable' }
+/** The attempt failed and may succeed later: nothing about the sign-in is changed. */
+const FAIL_RETRY: BearerOutcome = { fail: 'auth-required', retry: true }
+/** The most sign-ins one copy request may name. */
+const SYNC_ITEM_LIMIT = 64
 
 type CachedToken = {
     binding: OAuthBinding
@@ -127,11 +139,73 @@ function unmoved(entryId: string, flight: Flight): boolean {
         && oauthWriteRefusal(entryId, flight.binding) === null
 }
 
-async function runRefresh(entryId: string, flight: Flight): Promise<BearerOutcome> {
+/**
+ * Puts `value` in the live refresh slot only while it still holds exactly `sent`, in one synchronous step. The runner page
+ * writes nothing.
+ */
+function adoptSlot(entryId: string, binding: OAuthBinding, sent: string, value: string): void {
+    if (isRunnerPage()) {
+        return
+    }
+    const slot = slotCarrier(entryId, 'oauth-refresh')
+    if (slot === null || connectionKeyForUi(slot) !== sent) {
+        return
+    }
+    writeOAuthSlotValue(entryId, binding, 'oauth-refresh', value)
+}
+
+/** The server renews and keeps the newest refresh token; this page takes what it is given. */
+async function refreshThroughServer(entryId: string, flight: Flight, refreshToken: string, clientSecret: string, stale: string | undefined): Promise<BearerOutcome> {
+    const { binding } = flight
+    const answer = await requestNodeToken({
+        id: entryId,
+        url: binding.url,
+        clientId: binding.clientId,
+        tokenUrl: binding.tokenUrl,
+        at: binding.at,
+        refresh: refreshToken,
+        secret: clientSecret,
+        ...(stale === undefined ? {} : { stale }),
+    }, flight.controller.signal)
+    if (!unmoved(entryId, flight)) {
+        return FAIL_AUTH
+    }
+    if (answer.kind === 'retry') {
+        return FAIL_RETRY
+    }
+    if (answer.kind === 'dead') {
+        // Only the value the provider refused is cleared.
+        cache.delete(entryId)
+        adoptSlot(entryId, binding, refreshToken, '')
+        return FAIL_AUTH
+    }
+    if (answer.kind === 'refused') {
+        return FAIL_AUTH
+    }
+    // A refused slot write keeps the token: the server holds the refresh token.
+    if (answer.refresh !== undefined && answer.refresh !== refreshToken) {
+        adoptSlot(entryId, binding, refreshToken, answer.refresh)
+    }
+    cache.set(entryId, {
+        binding,
+        token: answer.token,
+        expiresAt: answer.expiresInMs === null ? null : Date.now() + answer.expiresInMs,
+        lifetimeMs: answer.lifetimeMs,
+        fromRefresh: answer.minted,
+        proven: false,
+    })
+    return { token: answer.token }
+}
+
+async function runRefresh(entryId: string, flight: Flight, stale: string | undefined): Promise<BearerOutcome> {
     const { binding } = flight
     // The app never spends a refresh token it could not save: a restore, a read-only page or a moved binding ends it here.
     if (!unmoved(entryId, flight)) {
         return FAIL_AUTH
+    }
+    const onServer = await nodeTokensAvailable()
+    if (!onServer && isRunnerPage()) {
+        return FAIL_RETRY
     }
     const refreshCarrier = slotCarrier(entryId, 'oauth-refresh')
     const secretCarrier = slotCarrier(entryId, 'oauth-client-secret')
@@ -148,6 +222,9 @@ async function runRefresh(entryId: string, flight: Flight): Promise<BearerOutcom
     }
     if (refreshToken === '' || !unmoved(entryId, flight)) {
         return FAIL_AUTH
+    }
+    if (onServer) {
+        return await refreshThroughServer(entryId, flight, refreshToken, clientSecret, stale)
     }
 
     let tokenOrigin: string
@@ -202,8 +279,11 @@ async function runRefresh(entryId: string, flight: Flight): Promise<BearerOutcom
     return { token: parsed.accessToken }
 }
 
-/** Joins the entry's pending refresh for this binding or starts one. A run Stop does not abort it. */
-function refreshFor(entryId: string, binding: OAuthBinding): Promise<BearerOutcome> {
+/**
+ * Joins the entry's pending refresh for this binding or starts one. A run Stop does not abort it. `stale` is an access
+ * token the server rejected.
+ */
+function refreshFor(entryId: string, binding: OAuthBinding, stale?: string): Promise<BearerOutcome> {
     const pending = flights.get(entryId)
     if (pending !== undefined && sameBindingFields(pending.binding, binding)) {
         return pending.promise
@@ -215,7 +295,7 @@ function refreshFor(entryId: string, binding: OAuthBinding): Promise<BearerOutco
         controller: new AbortController(),
         promise: Promise.resolve(FAIL_AUTH),
     }
-    const finished = runRefresh(entryId, flight).finally(() => {
+    const finished = runRefresh(entryId, flight, stale).finally(() => {
         if (flights.get(entryId) === flight) {
             flights.delete(entryId)
         }
@@ -282,7 +362,7 @@ export function bearerFor(entryId: string, boundUrl: string): BearerSource | nul
                 }
             }
             cache.delete(entryId)
-            return await raceSignal(refreshFor(entryId, binding), signal)
+            return await raceSignal(refreshFor(entryId, binding, stale), signal)
         },
         markProven(token) {
             const cached = cache.get(entryId)
@@ -343,6 +423,8 @@ export function completeSignIn(entryId: string, start: SignInStart, result: Sign
         return { ok: false, reason: written.reason }
     }
     dropEntry(entryId)
+    // The server's older sign-ins end; `at` keeps this one.
+    void forgetNodeTokens(entryId, result.binding.at, true)
     cache.set(entryId, {
         binding: { ...result.binding },
         token: result.accessToken,
@@ -360,11 +442,98 @@ export function signOutServer(entryId: string): ModelResult {
     return writeServerRecord(entryId, {}, 'sign-out')
 }
 
-// An unscoped invalidation (a definition change, a removal, a sign-out) ends the cached token and any pending refresh; a
-// scoped one (a workspace disabling the server) changes nothing here.
+type SentSignIn = { binding: OAuthBinding, refresh: string }
+
+/** The copy request's item for one OAuth record, or null when the page cannot say what it holds. */
+async function signInItem(record: McpServerRecord): Promise<NodeSignInItem | null> {
+    const binding = record.oauth
+    if (binding === undefined || !oauthBoundShape(record)) {
+        return null
+    }
+    const slot = slotCarrier(record.id, 'oauth-refresh')
+    if (slot === null) {
+        return null
+    }
+    let refresh: string
+    try {
+        refresh = await connectionKey(slot)
+    } catch {
+        return null
+    }
+    // A sealed value this page cannot read is not an empty slot.
+    if (refresh === '' && slot.key === '' && wrappedOf(slot) !== undefined) {
+        return null
+    }
+    if (binding.url.length > SERVER_LIMITS.url || binding.clientId.length > 1024
+        || binding.tokenUrl.length > SERVER_LIMITS.slotValue || refresh.length > SERVER_LIMITS.slotValue) {
+        return null
+    }
+    return { id: record.id, url: binding.url, clientId: binding.clientId, tokenUrl: binding.tokenUrl, at: binding.at, refresh }
+}
+
+async function copyTokens(limitMs: number, sweep: boolean): Promise<void> {
+    if (isRunnerPage() || restoreInProgress() || getPageStorageMode().kind === 'read-only' || !(await nodeTokensAvailable())) {
+        return
+    }
+    const list = readServerList(DBState.db.utilityMcpServers)
+    if (list.ok === false) {
+        return
+    }
+    const items: NodeSignInItem[] = []
+    const sent = new Map<string, SentSignIn>()
+    let skipped = false
+    for (const entry of list.entries) {
+        if (entry.read.ok === false || entry.shared) {
+            skipped = true
+            continue
+        }
+        const record = entry.read.record
+        if (record.oauth === undefined) {
+            continue
+        }
+        const item = items.length < SYNC_ITEM_LIMIT ? await signInItem(record) : null
+        if (item === null) {
+            skipped = true
+            continue
+        }
+        items.push(item)
+        sent.set(item.id, { binding: { ...record.oauth }, refresh: item.refresh })
+    }
+    // A sweep drops every sign-in that is not named, so it is asked only with every record named.
+    for (const change of await requestNodeSync(items, sweep && !skipped, limitMs)) {
+        const from = sent.get(change.id)
+        if (from === undefined) {
+            continue
+        }
+        if ('dead' in change) {
+            cache.delete(change.id)
+            adoptSlot(change.id, from.binding, from.refresh, '')
+        } else {
+            adoptSlot(change.id, from.binding, from.refresh, change.refresh)
+        }
+    }
+}
+
+/**
+ * Copies the newest refresh token of each sign-in from the Node server into its slot, and clears a slot whose value the
+ * provider refused. `sweep` also lets the server drop sign-ins the page no longer has. Does nothing on the runner page, a
+ * read-only page, during a restore or without the route. Never rejects.
+ */
+export async function copyNodeTokens(limitMs: number, sweep: boolean): Promise<void> {
+    try {
+        await copyTokens(limitMs, sweep)
+    } catch {
+        // The slots keep what they hold; the server still has the newest token.
+    }
+}
+
+// An unscoped invalidation (a definition change, a removal, a sign-out) ends the cached token and any pending refresh, and
+// the server's copy of any sign-in the live record no longer has; a scoped one (a workspace disabling the server) changes
+// nothing here.
 onServerInvalidated((entryId, scope) => {
     if (scope === undefined) {
         dropEntry(entryId)
+        void forgetNodeTokens(entryId, liveShape(entryId)?.binding.at)
     }
 })
 

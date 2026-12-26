@@ -87,6 +87,10 @@ interface requestDataArgument{
     temperatureOverride?: number
     // Set only by a Utility run. Keeps the global JSON schema out of the request body.
     noJsonSchema?: boolean
+    // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: a server
+    // error fails the stream with its text kept, the OpenAI-compatible tool loop keeps the text already shown unchanged
+    // and marks its tool rounds. Never handed to a plugin: the plugin provider builds its own argument.
+    liveRunStream?: boolean
     // One per user turn: shared by every tool round, retry, fallback and nested internal:aiaccess call of the turn.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     toolLoop?: ToolLoopState

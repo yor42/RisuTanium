@@ -1,10 +1,12 @@
 import {
-    canonicalJson, encodeFrame, encodeUnit, newManifestKey, newShardKey, newUnitKey, readRef, refOfFrame, UNIT_TYPE, type KeyEnv, type Ref, type UnitType,
+    canonicalJson, encodeFrame, encodeUnit, FRAME_OVERHEAD, newManifestKey, newShardKey, newUnitKey, readRef, refOfFrame, UNIT_TYPE, type KeyEnv,
+    type Ref, type UnitType,
 } from '../format'
 import { Sha256 } from '../../../assetHash'
 import { MEASURE } from '../../../process/memory/measureFlag'
 import type { KeyMint } from '../commit'
 import type { ChunkMemo } from './chunkMemo'
+import { utf8Length } from './normalize'
 import {
     CodecError, isWrittenUnit,
     type ContentIndex, type EncodedTree, type EncodedUnit, type PreviousEncoding, type ReusableUnit, type SplitRecorder, type WrittenUnit,
@@ -230,7 +232,8 @@ export class UnitSink {
         const started = MEASURE && this.split !== undefined ? this.split.now() : 0
         let bytes: Uint8Array
         let digest: string
-        const memo = this.chunkMemo
+        // Alternatives skip the memo: it charges their whole text against the message chunks of the same character.
+        const memo = type === UNIT_TYPE.chatAlt ? undefined : this.chunkMemo
         if (memo === undefined) {
             bytes = encodeUnit(type, body, prewritten)
             digest = this.digestFramed(started, bytes)
@@ -281,6 +284,39 @@ export class UnitSink {
         }
         this.noteDiverged(identity)
         return this.record(identity, type, this.freshKey('unit'), bytes, digest, false)
+    }
+
+    /**
+     * The previous encoding's units `<family>0` to `<family>n-1` as reused units, when the `n` units of `units` are exactly
+     * those and the previous encoding has no `<family>n`; otherwise null with nothing recorded, claimed or listed as
+     * diverged, so the caller may put other units under the same identities. `text` is the canonical JSON of a unit's body.
+     * The sequence is read up to the first difference only.
+     */
+    reuseAll(family: string, type: UnitType, units: Iterable<{ text: string }>): EncodedUnit[] | null {
+        const previous = this.previous
+        if (previous === null) {
+            return null
+        }
+        const matched: ReusableUnit[] = []
+        for (const { text } of units) {
+            const prior = previous.units.get(`${family}${matched.length}`)
+            // The length is compared before the text is framed and digested.
+            if (prior === undefined || this.claimedKeys.has(prior.key) || prior.ref[1] !== FRAME_OVERHEAD + utf8Length(text)) {
+                return null
+            }
+            const started = MEASURE && this.split !== undefined ? this.split.now() : 0
+            const bytes = encodeFrame(type, new TextEncoder().encode(text))
+            const digest = this.digestFramed(started, bytes)
+            if (!isSameUnit(prior, type, bytes, digest)) {
+                return null
+            }
+            matched.push(prior)
+        }
+        if (previous.units.has(`${family}${matched.length}`)) {
+            return null
+        }
+        // `isSameUnit` proved each prior has a digest.
+        return matched.map((prior, k) => this.recordUnit(`${family}${k}`, type, prior.key, [prior.ref[0], prior.ref[1], prior.ref[2]], prior.digest!, null))
     }
 
     /**

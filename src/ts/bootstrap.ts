@@ -690,6 +690,15 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+                // The newest MCP sign-in tokens the Node server holds go into the saved data. It must follow saveDb(), so
+                // the write is marked as a change. Never awaited, and a throw never reaches the outer catch.
+                try {
+                    if (isNodeServer && !isRunnerPage()) {
+                        void import('./process/mcp/library/mcpOAuthStore').then((store) => store.copyNodeTokens(10_000, true)).catch(console.error)
+                    }
+                } catch (error) {
+                    console.error(error)
+                }
                 // After saving has started: the reconcile appends replies the native side received while this page
                 // could not see them, and their saves are waited for through the commits saveDb makes.
                 startNativeReply()

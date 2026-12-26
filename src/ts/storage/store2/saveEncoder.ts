@@ -10,7 +10,7 @@ import {
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
 import { isModuleStub } from '../moduleStub'
-import { defaultKeyEnv, type KeyEnv, type ShardEntry } from './format'
+import { defaultKeyEnv, isAltPoolRef, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { recordCaughtError } from '../../caughtErrors'
 import {
@@ -483,30 +483,49 @@ export const SHADOW_CHARACTER_CAP = 64 * 1024 * 1024
 export const SHADOW_TOTAL_BUDGET = 64 * 1024 * 1024
 
 /**
- * What a shadow is charged: an upper bound of the heap its tree pins, from the acknowledged framed bytes of the
- * character (twice that for text V8 keeps at two bytes per unit, plus a margin), a header per string and a cost per
- * object or array. The tree can outlive its character's residency until the next prune, so bytes are charged in full.
+ * What a shadow is charged: an upper bound of the heap its tree pins, from a count of the character's text (twice that
+ * for text V8 keeps at two bytes per unit, plus a margin), a header per string and a cost per object or array. The count
+ * is the acknowledged framed bytes, except for a character with a chat whose memory is shared between kept rerolls: the
+ * stored form is then much smaller than the tree, so `admitShadow` counts the text and the other values of the tree
+ * itself. The tree can outlive its character's residency until the next prune, so bytes are charged in full.
  */
 export function shadowChargeOf(acknowledgedBytes: number, strings: number, containers: number): number {
     return Math.ceil(acknowledgedBytes * 2.2 + strings * 32 + containers * 200)
 }
 
-/** The strings and containers (objects and arrays) of a plain tree; one pass, only run when a shadow is admitted. */
-function weighPlain(root: JsonValue): { strings: number, containers: number } {
+/** An object with more keys than this is kept by V8 as a hash table, which costs memory per key. */
+const HASH_TABLE_KEYS = 1_000
+
+/**
+ * The strings and containers (objects and arrays) of a plain tree, the summed length of its string values, the count of
+ * its values that are neither (numbers, booleans and nulls) and the keys of its objects with more than
+ * `HASH_TABLE_KEYS`; one pass, only run when a shadow is admitted.
+ */
+function weighPlain(root: JsonValue): { strings: number, containers: number, text: number, scalars: number, wideKeys: number } {
     let strings = 0
     let containers = 0
+    let text = 0
+    let scalars = 0
+    let wideKeys = 0
     const pending: JsonValue[] = [root]
     for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
         if (typeof value === 'string') {
             strings++
+            text += value.length
         } else if (typeof value === 'object' && value !== null) {
             containers++
-            for (const child of Array.isArray(value) ? value : Object.values(value)) {
+            const children = Array.isArray(value) ? value : Object.values(value)
+            if (!Array.isArray(value) && children.length > HASH_TABLE_KEYS) {
+                wideKeys += children.length
+            }
+            for (const child of children) {
                 pending.push(child)
             }
+        } else {
+            scalars++
         }
     }
-    return { strings, containers }
+    return { strings, containers, text, scalars, wideKeys }
 }
 
 type PrimitiveValue = string | number | boolean | bigint | symbol | null | undefined
@@ -963,8 +982,13 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         }
         let outcome: 'refused' | 'unfit' = 'unfit'
         if (isPrimitive(type)) {
-            const { strings, containers } = weighPlain(plain)
-            const charged = shadowChargeOf(acknowledgedBytesOf(previous, base.acknowledged), strings, containers)
+            const { strings, containers, text, scalars, wideKeys } = weighPlain(plain)
+            // A shared memory item is one copy in the store and one per kept reroll in the tree, and a number in a list
+            // costs up to 28 bytes (13 units give 28.6). Other characters are charged from their stored bytes alone.
+            const shared = base.acknowledged.chats.some(chat => chat.alt?.some(isAltPoolRef) === true)
+            const stored = acknowledgedBytesOf(previous, base.acknowledged)
+            const bytes = shared ? Math.max(stored, text + 13 * scalars) : stored
+            const charged = shadowChargeOf(bytes, strings, containers) + (shared ? 64 * wideKeys : 0)
             if (charged <= shadowCharacterCap && shadowsCharged + charged <= shadowTotalBudget) {
                 shadows.set(base.chaId, { plain, type, charged })
                 shadowsCharged += charged

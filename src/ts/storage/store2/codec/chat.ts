@@ -13,10 +13,10 @@ import { CodecAssembleError, CodecInputError } from './types'
  */
 
 /**
- * Writer parameter, not format: the cap of an alternatives unit (and the default
- * cap of `sealChunks`), sealed once adding the next record would take the
- * canonical JSON of its list above this many bytes. Message chunks are sealed by
- * `MESSAGE_CHUNKING`.
+ * Writer parameter, not format: the cap of an alternatives unit of today's form (and the default cap of `sealChunks`),
+ * sealed once adding the next record would take the canonical JSON of its list above this many bytes. Message chunks
+ * are sealed by `MESSAGE_CHUNKING`, the units of the shared-memory form by `ALT_SEALING`. This value is frozen: it
+ * decides whether the stored units of an unconverted chat are recognised, so changing it converts every such chat.
  */
 export const CHUNK_CAP_BYTES = 131_072
 
@@ -81,6 +81,28 @@ export function messageListBytes(messages: readonly JsonObject[]): number {
     return bytes
 }
 
+/** The groups of a greedy sealing, one at a time, each with its items' canonical strings. */
+function* greedyGroups<T>(items: readonly T[], cap: number): Generator<{ group: T[], json: string[] }> {
+    let current: T[] = []
+    let json: string[] = []
+    let size = 2
+    for (const item of items) {
+        const text = canonicalJson(item)
+        const length = utf8Length(text)
+        const added = length + (current.length > 0 ? 1 : 0)
+        if (current.length > 0 && size + added > cap) {
+            yield { group: current, json }
+            current = []
+            json = []
+            size = 2
+        }
+        size += length + (current.length > 0 ? 1 : 0)
+        current.push(item)
+        json.push(text)
+    }
+    yield { group: current, json }
+}
+
 /**
  * Splits `messages` into chunks, oldest first, in order and without splitting a
  * message. A chunk is sealed before the message that would take its list above
@@ -88,22 +110,24 @@ export function messageListBytes(messages: readonly JsonObject[]): number {
  * chat gives one empty chunk, so every chat has at least one.
  */
 export function sealChunks(messages: readonly JsonObject[], cap: number = CHUNK_CAP_BYTES): JsonObject[][] {
-    const chunks: JsonObject[][] = []
-    let current: JsonObject[] = []
-    let size = 2
-    for (const message of messages) {
-        const length = utf8Length(canonicalJson(message))
-        const added = length + (current.length > 0 ? 1 : 0)
-        if (current.length > 0 && size + added > cap) {
-            chunks.push(current)
-            current = []
-            size = 2
-        }
-        size += length + (current.length > 0 ? 1 : 0)
-        current.push(message)
+    return [...greedyGroups(messages, cap)].map(({ group }) => group)
+}
+
+/** An alternatives unit of today's form, sealed only when it is asked for. */
+export interface TodayAltUnit {
+    body: ChatAltUnit
+    /** The canonical JSON of `body`. */
+    text: string
+}
+
+/** The units of today's form for `records` (not empty), one at a time, so a caller can stop at the first it needs no more. */
+export function* todayAltUnits(records: readonly AltRecord[]): Generator<TodayAltUnit> {
+    // `greedyGroups` keeps the objects it is given, and every record passed `isAltRecord`.
+    for (const { group, json } of greedyGroups(records as unknown as JsonObject[], CHUNK_CAP_BYTES)) {
+        const body: ChatAltUnit = { v: 1, recs: group as unknown as AltRecord[] }
+        const prewritten = new Map<object, string>([[group, '[' + json.join(',') + ']']])
+        yield { body, text: canonicalJson(body, prewritten) }
     }
-    chunks.push(current)
-    return chunks
 }
 
 /**
@@ -121,14 +145,26 @@ export function sealAnchored(messages: readonly JsonObject[], p: { min: number, 
 
 /** The groups `sealAnchored` forms, with each group's messages' canonical strings (parallel arrays). */
 function sealAnchoredJson(messages: readonly JsonObject[], p: { min: number, target: number, max: number }): { groups: JsonObject[][], json: string[][] } {
-    const chunks: JsonObject[][] = []
+    return sealByAnchor(messages, message => canonicalJson(message), anchorKey, p)
+}
+
+/**
+ * The anchored sealing rule shared by messages and alternatives: items go into a group until the next would take it above
+ * `max`, and a group also ends after an item past `min` whose anchor key is a boundary. `textOf` gives the canonical text
+ * an item counts for, `anchorOf` the key that decides the boundary. The result holds at least one group.
+ */
+export function sealByAnchor<T>(
+    items: readonly T[], textOf: (item: T) => string, anchorOf: (item: T, text: string) => string,
+    p: { min: number, target: number, max: number },
+): { groups: T[][], json: string[][] } {
+    const chunks: T[][] = []
     const chunksJson: string[][] = []
-    let current: JsonObject[] = []
+    let current: T[] = []
     let currentJson: string[] = []
     let size = 2
     let sealNext = false
-    for (const message of messages) {
-        const text = canonicalJson(message)
+    for (const item of items) {
+        const text = textOf(item)
         const length = utf8Length(text)
         if (current.length > 0 && size + length + 1 > p.max) {
             chunks.push(current)
@@ -146,10 +182,10 @@ function sealAnchoredJson(messages: readonly JsonObject[], p: { min: number, tar
             sealNext = false
         }
         size += length + (current.length > 0 ? 1 : 0)
-        current.push(message)
+        current.push(item)
         currentJson.push(text)
         sealNext = p.target > 0 && size >= p.min
-            && crc32(new TextEncoder().encode(anchorKey(message, text))) * p.target < length * 0x1_0000_0000
+            && crc32(new TextEncoder().encode(anchorOf(item, text))) * p.target < length * 0x1_0000_0000
     }
     chunks.push(current)
     chunksJson.push(currentJson)
@@ -170,11 +206,11 @@ export function chunkMessageJson(chunk: ChatChunk): readonly string[] | undefine
 export interface SplitChat {
     core: ChatCore
     chunks: ChatChunk[]
-    /** The alternatives units, oldest record first; none when the chat has no alternatives. */
+    /** The alternatives records in one unsealed unit, oldest first; none when the chat has no alternatives. The writer seals them. */
     alt: ChatAltUnit[]
 }
 
-/** The chat core, chunk bodies and alternatives units of `chat` (a plain JSON object). `st` is written in the last chunk only. */
+/** The chat core, chunk bodies and alternatives of `chat` (a plain JSON object). `st` is written in the last chunk only. */
 export function splitChat(chat: JsonObject, where: string, cap?: number): SplitChat {
     const { groups, json } = sealAnchoredJson(chatMessages(chat, where), {
         min: MESSAGE_CHUNKING.min, target: MESSAGE_CHUNKING.target, max: cap ?? MESSAGE_CHUNKING.max,
@@ -188,17 +224,16 @@ export function splitChat(chat: JsonObject, where: string, cap?: number): SplitC
         messageJsonOf.set(body, json[index])
         return body
     })
-    return { core: { v: 1, f: chatCoreFields(chat) }, chunks, alt: splitAlt(chat, cap ?? CHUNK_CAP_BYTES) }
+    return { core: { v: 1, f: chatCoreFields(chat) }, chunks, alt: splitAlt(chat) }
 }
 
-/** The alternatives of `chat` sealed like its messages, in list order; a missing, empty or malformed `alt` gives none. */
-function splitAlt(chat: JsonObject, cap: number): ChatAltUnit[] {
+/** The alternatives of `chat` in one unit, in list order; a missing, empty or malformed `alt` gives none. */
+function splitAlt(chat: JsonObject): ChatAltUnit[] {
     if (!isWellFormedAlt(chat.alt) || chat.alt.length === 0) {
         return []
     }
-    const records = chat.alt.map(record => omitFields(record, []))
-    // Every record passed `isAltRecord`, and `sealChunks` keeps the objects it is given.
-    return sealChunks(records, cap).map((recs): ChatAltUnit => ({ v: 1, recs: recs as AltRecord[] }))
+    // Every record passed `isAltRecord`.
+    return [{ v: 1, recs: chat.alt.map(record => omitFields(record, [])) as AltRecord[] }]
 }
 
 /**

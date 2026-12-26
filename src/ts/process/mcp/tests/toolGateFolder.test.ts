@@ -284,7 +284,7 @@ describe('F26a and G-S1 the root check', () => {
         const result = await call('folder_read', { path: 'a.txt' }, loopFor(steps))
 
         expect(result).toEqual(folderMissingToolContent('folder_read'))
-        expect(textOf(result)).toBe("Tool folder_read was not run: this workspace's folder can't be found on this computer.")
+        expect(textOf(result)).toBe("Tool folder_read was not run: this workspace's folder can't be found.")
         expect(steps.map((step) => [step.outcome, step.reason])).toEqual([['refused', 'folder-missing']])
         expect(h.asked).toHaveLength(0)
         await flushAudit()
@@ -352,7 +352,7 @@ describe('F26a and G-S1 the root check', () => {
         fw.reply = (cmd) => cmd === 'folder_check_root' ? new RejectWith(code) : { ok: true }
         const steps: ToolStep[] = []
 
-        expect(textOf(await call('folder_read', { path: 'a.txt' }, loopFor(steps)))).toBe("Tool folder_read was not run: this workspace's folder can't be found on this computer.")
+        expect(textOf(await call('folder_read', { path: 'a.txt' }, loopFor(steps)))).toBe("Tool folder_read was not run: this workspace's folder can't be found.")
 
         expect(steps.map((step) => step.reason)).toEqual(['folder-missing'])
         expect(fw.callsOf('folder_read_many')).toEqual([])

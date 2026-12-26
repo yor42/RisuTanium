@@ -383,7 +383,7 @@ describe('the caps (J2)', () => {
         expect(indexHadVictim).toEqual([false])
     })
 
-    test('(d) an append on one root never evicts another root\'s in-flight entry or a pinned reply', async () => {
+    test('(d) an append on one root never evicts another root\'s in-flight entry, and a waiting panel is not protected', async () => {
         const fakeC = addRoot(rig, canonC)
         addRoot(rig, canonB)
         await rig.bind('wsC', canonC)
@@ -406,9 +406,10 @@ describe('the caps (J2)', () => {
         expect(onB).toMatchObject({ ok: true })
         await settleFolderJournalForTests()
         const ids = readIndexOf(rig.store).entries.map((entry) => entry.id)
-        expect(ids).toHaveLength(52)
+        expect(ids).toHaveLength(51)
         expect(ids).toContain(inFlightId)
-        for (const entry of pinned) {
+        expect(ids).not.toContain(pinned[0].id)
+        for (const entry of pinned.slice(1)) {
             expect(ids).toContain(entry.id)
         }
         hold.release()

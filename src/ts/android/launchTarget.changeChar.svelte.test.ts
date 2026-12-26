@@ -100,6 +100,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         botMakerMode: writable(false),
         PlaygroundStore: writable(0),
         CustomGUISettingMenuStore: writable(false),
+        hypaV3ModalOpen: writable(false),
+        bookmarkListOpen: writable(false),
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -211,7 +213,9 @@ vi.mock(import('src/ts/caughtErrors'), () => ({
 
 import { flushSync } from 'svelte'
 import { DBState, selectedCharID, settingsOpen, OpenRealmStore, PlaygroundStore, CustomGUISettingMenuStore, botMakerMode } from 'src/ts/stores.svelte'
-import { alertError } from 'src/ts/alert'
+import { alertError, alertSelect } from 'src/ts/alert'
+import { CHAT_OPENING_KEY, openingUnfinished } from 'src/ts/chatOpening'
+import { pendingChatQuestion, plainChatTarget, setPlainChatTarget } from 'src/ts/chatOpeningState.svelte'
 import { coldUnitCharacter } from 'src/ts/process/coldCharacter'
 import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
 import { resetRetainedForTest } from 'src/ts/process/coldRetained'
@@ -323,6 +327,8 @@ beforeEach(() => {
     readSpy.mockReset()
     changeChatToMock.mockReset()
     vi.mocked(alertError).mockClear()
+    vi.mocked(alertSelect).mockReset()
+    setPlainChatTarget(null)
     resetLaunchTargetForTests()
     resetRetainedForTest()
     resetChatOnScreenForTests()
@@ -407,6 +413,175 @@ describe('a tap and the last-character restore, through the real changeChar', ()
 
         expect(get(selectedCharID)).toBe(0)
         expect(alertError).not.toHaveBeenCalled()
+        expect(changeChatToMock).not.toHaveBeenCalled()
+        warn.mockRestore()
+    })
+})
+
+describe('a tap that names another chat than the current one, through the real changeChar', () => {
+    const PLAIN = '0'
+    const NORMAL = '1'
+    const CANCEL = '2'
+
+    /** Leaves the entry an opening that never finished leaves behind. */
+    function markUnfinished(...pairs: Array<[chaId: string, chatId: string]>): void {
+        localStorage.setItem(CHAT_OPENING_KEY, JSON.stringify(pairs.map(([chaId, chatId]) => ({ chaId, chatId }))))
+    }
+
+    /** Answers every question with `choice` and returns the ids of the chats the questions were about. */
+    function answerQuestions(choice: string): string[] {
+        const asked: string[] = []
+        vi.mocked(alertSelect).mockImplementation(async () => {
+            asked.push(pendingChatQuestion()?.chatId ?? 'none')
+            return choice
+        })
+        return asked
+    }
+
+    /** The current chat of each character at the moment it is selected. */
+    function pagesAtSelection(): number[] {
+        const pages: number[] = []
+        selectedCharID.subscribe((index) => {
+            if (index >= 0) {
+                pages.push(slot(index).chatPage)
+            }
+        })
+        return pages
+    }
+
+    async function tap(chaId: string, chatId: string): Promise<void> {
+        installHostAnswering({ chaId, chatId })
+        await startLaunchNavigation()
+        await drain()
+    }
+
+    function addGroup(): number {
+        DBState.db.characters.push(fullCharacter('group', { type: 'group', characters: ['zero', 'alpha'] }))
+        return DBState.db.characters.length - 1
+    }
+
+    test('T1: the named chat opens without a question, although the current chat did not finish opening', async () => {
+        markUnfinished(['zero', 'zero-chat'])
+        const asked = answerQuestions(CANCEL)
+        const pages = pagesAtSelection()
+
+        await tap('zero', 'zero-chat2')
+
+        expect(asked).toEqual([])
+        expect(get(selectedCharID)).toBe(0)
+        expect(pages).toEqual([1])
+    })
+
+    test('T2: a named chat that did not finish opening is asked about once, and "open normally" opens it', async () => {
+        markUnfinished(['zero', 'zero-chat'], ['zero', 'zero-chat2'])
+        const asked = answerQuestions(NORMAL)
+        const pages = pagesAtSelection()
+        const asksAgain: boolean[] = []
+        changeChatToMock.mockImplementation(() => { asksAgain.push(openingUnfinished('zero', 'zero-chat2')) })
+
+        await tap('zero', 'zero-chat2')
+
+        expect(asked).toEqual(['zero-chat2'])
+        expect(get(selectedCharID)).toBe(0)
+        expect(pages).toEqual([1])
+        expect(asksAgain).toEqual([false])
+    })
+
+    test('T3: Cancel changes neither the selection nor the current chat', async () => {
+        markUnfinished(['zero', 'zero-chat2'])
+        const asked = answerQuestions(CANCEL)
+
+        await tap('zero', 'zero-chat2')
+
+        expect(asked).toEqual(['zero-chat2'])
+        expect(get(selectedCharID)).toBe(-1)
+        expect(slot(0).chatPage).toBe(0)
+        expect(slot(0).lastInteraction).toBe(LONG_AGO)
+        expect(changeChatToMock).not.toHaveBeenCalled()
+    })
+
+    test('T4: "open as plain text" shows the named chat and leaves the current chat as it was', async () => {
+        markUnfinished(['zero', 'zero-chat2'])
+        answerQuestions(PLAIN)
+
+        await tap('zero', 'zero-chat2')
+
+        expect(plainChatTarget()).toEqual({ chaId: 'zero', chatId: 'zero-chat2' })
+        expect(get(selectedCharID)).toBe(-1)
+        expect(slot(0).chatPage).toBe(0)
+    })
+
+    test('T5: an archived character opens on the named chat without a question about its current one', async () => {
+        markUnfinished(['alpha', 'alpha-chat'])
+        const asked = answerQuestions(CANCEL)
+        const pages = pagesAtSelection()
+
+        await tap('alpha', 'alpha-chat2')
+        await landAlpha()
+
+        expect(asked).toEqual([])
+        expect(get(selectedCharID)).toBe(1)
+        expect(pages).toEqual([1])
+    })
+
+    test('T5: an archived character whose named chat did not finish opening asks about that chat', async () => {
+        markUnfinished(['alpha', 'alpha-chat2'])
+        const asked = answerQuestions(NORMAL)
+        const pages = pagesAtSelection()
+
+        await tap('alpha', 'alpha-chat2')
+        await landAlpha()
+
+        expect(asked).toEqual(['alpha-chat2'])
+        expect(pages).toEqual([1])
+    })
+
+    test('T6: a group with an archived member opens on the named chat without a question about its current one', async () => {
+        const group = addGroup()
+        markUnfinished(['group', 'group-chat'])
+        const asked = answerQuestions(CANCEL)
+        const pages = pagesAtSelection()
+
+        await tap('group', 'group-chat2')
+        await landAlpha()
+
+        expect(asked).toEqual([])
+        expect(get(selectedCharID)).toBe(group)
+        expect(pages).toEqual([1])
+    })
+
+    test('T7: for the character already open, the switch of its chat is left to the chat switch itself', async () => {
+        installHostAnswering(null)
+        await startLaunchNavigation()
+        selectedCharID.set(0)
+        markUnfinished(['zero', 'zero-chat2'])
+        const asked = answerQuestions(CANCEL)
+        const pageAtSwitch: number[] = []
+        changeChatToMock.mockImplementation(() => { pageAtSwitch.push(slot(0).chatPage) })
+
+        window.__risuTaniumLaunchTarget?.({ chaId: 'zero', chatId: 'zero-chat2' })
+        await drain()
+
+        expect(asked).toEqual([])
+        expect(changeChatToMock).toHaveBeenCalledWith(1)
+        expect(pageAtSwitch).toEqual([0])
+    })
+
+    test.each<[string, string, () => void]>([
+        ['is gone', 'deleted-chat', () => {}],
+        ['has an id two chats hold', 'twice', () => { slot(0).chats.push({ ...slot(0).chats[1], id: 'twice' }, { ...slot(0).chats[1], id: 'twice' }) }],
+        ['belongs to an id two characters hold', 'zero-chat2', () => { DBState.db.characters.push(fullCharacter('zero')) }],
+    ])('T8: a named chat that %s leaves the question about the current chat', async (_name, chatId, arrange) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { })
+        arrange()
+        markUnfinished(['zero', 'zero-chat'])
+        const asked = answerQuestions(NORMAL)
+
+        await tap('zero', chatId)
+
+        expect(asked).toEqual(['zero-chat'])
+        expect(get(selectedCharID)).toBe(0)
+        expect(slot(0).chatPage).toBe(0)
         expect(changeChatToMock).not.toHaveBeenCalled()
         warn.mockRestore()
     })
