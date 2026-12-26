@@ -945,7 +945,7 @@ describe('caps per workspace on the shared journal', () => {
         expect(await copyExists(pageA.store, seeded[3].preKey as string)).toBe(true)
     }, LONG)
 
-    test('an entry pinned by an open Undo choice survives the caps link as the oldest of its full workspace', async () => {
+    test('an entry an open Undo choice names is not protected: the caps link removes it as the oldest of its full workspace', async () => {
         fake.file('a.md', 'old').file('b.md', 'old')
         const page = await newPage()
         expect((await page.run(() => page.consent.bindFolder('ws1', CANON))).ok).toBe(true)
@@ -956,16 +956,16 @@ describe('caps per workspace on the shared journal', () => {
         if (pre.kind !== 'choose') {
             return
         }
-        const pinned = entryOn(await indexOf(page.store), 'a.md') as FolderUndoEntry
+        const shown = entryOn(await indexOf(page.store), 'a.md') as FolderUndoEntry
         const now = await serverNow()
         const seeded = Array.from({ length: 49 }, (_, n) => planted('ws1', `seed${n}.md`, now + n))
         seeded[0] = await withCopy(page.store, seeded[0])
         await plantEntries(page.store, seeded)
         expect(await page.run(() => page.undo.journaledWrite(replaceInput('b.md', 'old', 'new', 'r2')))).toMatchObject({ ok: true })
         const index = await indexOf(page.store)
-        expect(idsOfWorkspace(index, 'ws1')).toEqual([pinned.id, ...seeded.slice(1).map((entry) => entry.id), entryOn(index, 'b.md')?.id])
-        expect(await blobPresent(page.store, pinned)).toBe(true)
-        expect(await copyExists(page.store, seeded[0].preKey as string)).toBe(false)
+        expect(idsOfWorkspace(index, 'ws1')).toEqual([...seeded.map((entry) => entry.id), entryOn(index, 'b.md')?.id])
+        expect(await blobPresent(page.store, shown)).toBe(false)
+        expect(await copyExists(page.store, seeded[0].preKey as string)).toBe(true)
         await page.run(async () => page.undo.cancelFolderUndo(pre.ticket))
     }, LONG)
 })
@@ -1226,5 +1226,29 @@ describe('older changes lost to another page (#2888)', () => {
         expect(entries).toHaveLength(1)
         expect(entries[0].preKey).toBe(blobKeyOf(entries[0].id))
         expect((await reply(page, 'r1')).kind).toBe('done')
+    }, LONG)
+})
+
+describe('a panel whose changes another page removes (#2951)', () => {
+    test('(RR) T6 the answer restores nothing when another page\'s write removed a change the panel needs', async () => {
+        fake.file('a.md', 'v0').file('b.md', 'old')
+        const pageA = await newPage()
+        const pageB = await newPage()
+        expect((await pageA.run(() => pageA.consent.bindFolder('ws1', CANON))).ok).toBe(true)
+        expect(await pageA.run(() => pageA.undo.journaledWrite(replaceInput('a.md', 'v0', 'v1', 'r1')))).toMatchObject({ ok: true })
+        expect(await pageA.run(() => pageA.undo.journaledWrite(replaceInput('a.md', 'v1', 'v2', 'r1')))).toMatchObject({ ok: true })
+        const steps = (await indexOf(pageA.store)).entries
+        const now = await serverNow()
+        await plantEntries(pageA.store, Array.from({ length: 48 }, (_, n) => planted('ws1', `seed${n}.md`, now + n)))
+        fake.file('a.md', 'mine')
+        const pre = await pageA.run(() => pageA.undo.precheckFolderUndo('ws1', CANON, { kind: 'reply', run: 'r1' }))
+        if (pre.kind !== 'choose') {
+            throw new Error(`expected choose, got ${pre.kind}`)
+        }
+        expect(await pageB.run(() => pageB.undo.journaledWrite(replaceInput('b.md', 'old', 'new', 'r2')))).toMatchObject({ ok: true })
+        expect((await indexOf(pageA.store)).entries.map((entry) => entry.id)).not.toContain(steps[0].id)
+        const answer = await pageA.run(() => pageA.undo.executeFolderUndo(pre.ticket, 'restore-anyway'))
+        expect(fake.dump().files['a.md'].text).toBe('mine')
+        expect(answer).toEqual({ refused: 'changes-gone' })
     }, LONG)
 })

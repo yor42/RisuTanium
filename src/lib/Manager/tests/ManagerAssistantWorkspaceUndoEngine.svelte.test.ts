@@ -145,6 +145,25 @@ describe('one change left of a reply or run whose older changes are gone', () =>
         expect(all(root, 'manager-node-undo-reply')).toHaveLength(0)
     })
 
+    test('(RR) T65 a scheduled run that lost older changes and a copy: both panels say Undo the rest, and the notice says run (MC-16639, MC-16313)', async () => {
+        await edit('kept.md', SCHEDULED)
+        await trimmed(SCHEDULED, 'a')
+        rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.rel === 'kept.md')!.preKey as string)
+        const root = open()
+        await until(() => expect(all(root, 'manager-node-undo-reply')).toHaveLength(1))
+        one(root, 'manager-node-undo-reply')!.click()
+        await until(() => expect(one(root, 'folder-undo-rest')?.disabled).toBe(false))
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')?.textContent).toContain('Some files can\'t be restored'))
+        await until(() => expect(one(root, 'folder-undo-rest')?.disabled).toBe(false))
+        const sentence = 'Older changes of this run are no longer kept, so they can\'t be undone. Some files may not return to how they were before the run.'
+        expect(one(root, 'folder-undo-older-gone')?.textContent).toBe(sentence)
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(fileText('a-kept.md')).toBe('v0'))
+        await until(() => expect(one(root, 'folder-undo-status')?.textContent).toContain(sentence))
+        expect(fileText('kept.md')).toBe('v1')
+    })
+
     test('(CG) U4c a new reply leaves a conflict panel open with its buttons off, and Cancel releases it once', async () => {
         await edit('a.md', 'r1')
         await edit('b.md', 'r1')

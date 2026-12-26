@@ -207,7 +207,7 @@ describe('FOLDER_GRANT_TOOLS', () => {
             expect(tool.inputSchema.required[0], tool.name).toBe(FOLDER_GRANT_ARG)
             expect(Object.keys(tool.inputSchema.properties)[0], tool.name).toBe(FOLDER_GRANT_ARG)
             expect(tool.description, tool.name).not.toContain('Undo')
-            expect(tool.description, tool.name).not.toContain('real folder on this computer')
+            expect(tool.description, tool.name).not.toContain('real folder')
         }
     })
 })

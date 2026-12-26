@@ -877,7 +877,8 @@ describe('the Android folder on this phone', () => {
         test.each([
             ['store-write-failed', text.folderPickLinkNotSaved],
             ['not-saved', text.folderStoreUnreadable],
-            ['io', text.folderStoreReadRetry],
+            ['io', "Couldn't link a folder. Try again."],
+            ['unverifiable', "Couldn't get read and write access. Try again or choose a different folder."],
             ['provider-unsupported', text.folderProviderUnsupported],
             ['drive-root', text.folderRefusedPhoneRoot],
             ['overlap', text.folderOverlapWorkspace],

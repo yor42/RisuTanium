@@ -119,7 +119,7 @@ On a phone the app writes over the existing file itself instead of swapping in a
 
 ## Undo
 
-A tool step for a write that has a saved copy shows an **Undo** button, and **Undo this reply** takes back the changes of one reply that have a saved copy. These buttons on the steps are there only until the app restarts; after that, use **Recent folder changes**. For one file the result reads "Restored 1 of 1 file." **Recent folder changes** in the workspace manager lists earlier changes with their own **Undo** buttons while the folder is linked and available.
+A tool step for a write that has a saved copy shows an **Undo** button, and **Undo this reply** takes back the changes of one reply. If one of its changes to a file can't be undone, that file stays as it is, and so does a file it was moved to or from. These buttons on the steps are there only until the app restarts; after that, use **Recent folder changes**. For one file the result reads "Restored 1 of 1 file." **Recent folder changes** in the workspace manager lists earlier changes with their own **Undo** buttons while the folder is linked and available.
 
 Limits:
 
@@ -127,7 +127,9 @@ Limits:
 - A file over 5 MiB cannot be restored ("{name} is over 5 MiB, so it can't be restored.").
 - Directories the assistant created stay.
 - If the app cannot save the copy, the change is not made: "The AI's change was not made: a copy of the file for Undo could not be saved."
-- If a file changed after the AI edited it, you see "Files changed after the AI's edit" with **Restore anyway** and **Skip changed files**.
+- If a file changed after the AI edited it, you see "Files changed after the AI's edit" with **Restore anyway** and **Skip changed files**. **Restore anyway** is missing if none of the changed files can be restored.
+- If no file changed but some can't be restored, for example because their copy is missing, **Undo this reply** shows "Some files can't be restored" and lists them. **Undo the rest** restores the other files.
+- If nothing can be restored, you see the reasons and **Close**.
 - After **Remove folder**, the undo history stays on this device for up to 30 days and comes back if you choose the same folder again.
 - **Delete workspace** removes its folder link and its undo history. The folder and its files stay.
 - On Android, if the folder access was removed, Undo answers "Folder access was removed. Pick the folder again to undo."

@@ -26,6 +26,7 @@ export type WorkspacePickWords = {
 export type AndroidPickWords = {
     folderStoreUnreadable: string
     folderStoreReadRetry: string
+    folderPickNoAccess: string
     folderPickLinkNotSaved: string
     folderProviderUnsupported: string
     folderRefusedPhoneRoot: string
@@ -124,6 +125,7 @@ export function androidPickRefusal(code: string, words: AndroidPickWords): strin
     switch (code) {
         case 'not-saved': return words.folderStoreUnreadable
         case 'io': return words.folderStoreReadRetry
+        case 'unverifiable': return words.folderPickNoAccess
         case 'store-write-failed': return words.folderPickLinkNotSaved
         case 'provider-unsupported': return words.folderProviderUnsupported
         case 'drive-root': return words.folderRefusedPhoneRoot
