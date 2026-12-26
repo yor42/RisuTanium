@@ -31,6 +31,7 @@ vi.mock('../../ts/stores.svelte', async () => {
     const selIdState = $state({ selId: 0 })
     return {
         DBState, selIdState, HideIconStore: writable(false), CurrentTriggerIdStore: writable(null),
+        DynamicGUI: writable(false), sideBarStore: writable(false),
         ReloadChatPointer: { update: trigger.update, subscribe: writable({}).subscribe },
     }
 })

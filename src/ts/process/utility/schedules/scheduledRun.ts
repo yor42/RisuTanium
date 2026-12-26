@@ -13,7 +13,7 @@ import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from '../../
 import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
 import { suppressInterceptorsFor } from '../../request/interceptorSuppression'
-import type { ToolLoopState } from '../../request/toolLoop'
+import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
 import { boundAssistantTurn, readCompaction, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
@@ -30,7 +30,7 @@ import {
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
-import type { ScheduleClaimPort, ScheduleSnapshotRead } from './scheduleClaimPort'
+import type { ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from './scheduleClaimPort'
 import { exceptionReportHeader, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, type ExternalMember } from './schedExternal'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
@@ -40,12 +40,18 @@ import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleR
 import { readSchedules, type ScheduleView } from './scheduleList'
 import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
-import { runOnExceptionOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
+import { runOnExceptionOf, runPauseOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
 import { createRunServices, type RunServices } from './runServices'
 import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
 import { schedRecordKey } from './scheduleRecordKey'
+import {
+    buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, readFullPause, readPauseListing, resumeOutcome, triedRead,
+    type FullRead, type ListedPause, type LivePause, type PauseCreateBody, type PauseEntry, type PausedCallOutcome, type ResumeFacts,
+} from './pausedCall'
+import type { NodePauseSeams } from './nodePauses'
+import type { RunnerAnswer } from './nodeRunnerTransport'
 import { carriesSecretReference, parsePreviewRequest } from './schedulePrepare'
 import { isPluginModel } from '../../../model/pluginModel'
 import type { BaselineStamp } from '../../../storage/store2/baselineStamp'
@@ -70,12 +76,23 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * run did (`tools`) and what went to the picked servers (`external`). A run that ends without a reply reports, in an
  * `exception-report` record, best effort, the calls it refused under a `deny` or `notify` policy and, whatever the policy, its
  * picked servers.
+ *
+ * On a runner that can hold a call (`NodeRunnerSeams.pauses`), an entry that says `pause` may end a run at a folder write no
+ * saved permission covers: the call is stored on the server as a waiting call (`pausedCall.ts`), the run ends `failed: paused`
+ * and it sends neither a reply nor an `exception-report`.
+ *
+ * Such a runner also ends waiting calls, before the due slots of a pass. An entry that was denied, expired or whose schedule
+ * changed lands without running. An approved one is claimed, runs the recorded call once through the normal gate with no model
+ * request and lands what came of it. The claim is stored before the call is sent, and after it the entry ends in the same
+ * try: nothing claims it again.
  */
 
 export { SCHEDULE_GRACE_MS }
 const PASS_TIMER_MS = 60 * 1000
 const RETRY_DELAYS_MS: readonly number[] = [20_000, 60_000]
 const MAX_ATTEMPTS = 3
+/** The attempt of a waiting call's key: runs use 1 to 3 and pages know 1 to 8, so it never equals a run record's key. */
+const PAUSE_ATTEMPT = 6
 
 export interface ScheduledRunSeams {
     now: () => number
@@ -129,6 +146,10 @@ export type LoopRun = {
     usage: (entry: UsageSinkEntry) => void
     /** Ends the run keeping what it did; the run settles `failed: cap-tokens`. */
     end: (cause: 'day-tokens') => void
+    /** Put on the loop: what a call no saved permission covers is asked of. Absent, such a call is refused. */
+    approve?: ToolLoopState['approve']
+    /** Put on the loop: what takes a saved permission away from its calls. Absent, saved permissions apply. */
+    authorityCeiling?: ToolLoopState['authorityCeiling']
 }
 
 /**
@@ -159,6 +180,11 @@ export interface NodeRunnerSeams {
     /** The state doc's restore generation as this runner reads it now; null when it cannot be read. */
     restoreGen: () => Promise<number | null>
     baselineStamp: () => BaselineStamp
+    /**
+     * The server's waiting calls, asked for once per run of an entry that says `pause`; null when the server holds none. Without
+     * this member `pause` is not read and such an entry runs as `deny`.
+     */
+    pauses?: () => Promise<NodePauseSeams | null>
 }
 
 /** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
@@ -166,7 +192,7 @@ const DELIVERY_WINDOW_MS = 240_000
 const DELIVERY_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 15_000]
 
 /** The usage a Node reply carries in its record: what the provider reported, summed over every attempt; null when nothing was reported. */
-function sumReported(entries: readonly UsageSinkEntry[]): TokenUsage | null {
+function sumReported(entries: readonly Pick<UsageSinkEntry, 'reported'>[]): TokenUsage | null {
     const sum: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     let any = false
     for (const entry of entries) {
@@ -201,6 +227,7 @@ type Item = {
     id: string
     raw: JsonObject
     createdAt: number
+    updatedAt: number
     paused: boolean
     conversationId: string
     text: string
@@ -220,7 +247,7 @@ type Item = {
 }
 
 type RunContext = {
-    cause: ScheduleAbortCause | 'timeout' | 'day-tokens' | null
+    cause: ScheduleAbortCause | 'timeout' | 'day-tokens' | 'paused' | 'pause-unclear' | null
     run: UtilityRun | null
     settleWait: AbortController
     /** Node runner: the time the delivery window (append and settle) ends; set when the reply is complete. */
@@ -229,6 +256,8 @@ type RunContext = {
     restoreGen: number
     /** The arm hash the claim was made under; the tool authority is read against it for every call. */
     armHash: string | null
+    /** When that arm was made; null for an item with no arm. */
+    armAt: number | null
     /** The day's tokens left at the claim; null when the claim could not say. */
     tokensLeft: number | null
     /** The attempt the run is on (the final one when it ends); its record key names the `exception-report`. */
@@ -239,6 +268,10 @@ type RunContext = {
     report: (() => ToolsReport) | null
     /** The run's server connections; kept here so a loop that cannot be built never loses them. */
     services: RunServices | null
+    /** Whether a call of the run is being stored or is stored: at most one is, and such a run sends no `exception-report`. */
+    pausePosted: boolean
+    /** The work of the latest create, which outlives the request a Stop ends; the run waits for it before it ends. */
+    pauseWork: Promise<void> | null
 }
 
 type Attempt =
@@ -247,6 +280,14 @@ type Attempt =
     | { kind: 'failed', reason: string, transient: boolean, tokens: number }
 
 type Verdict = { state: Exclude<ScheduleRunState, 'claimed'>, reason?: string, tokens: number }
+
+/** What one pass read of the schedule a waiting call came from: the item's input then, its hash and the arm that confirms it. */
+type ResumeRead = { input: string | null, armHash: string | null, view: ScheduleRunView | undefined }
+
+/** A waiting call as one pass sees it: its key, the claim id the listing shows and its members. */
+type Waiting = { key: string, claim: string | null, live: LivePause }
+
+type ResumeContext = { cause: ScheduleAbortCause | 'timeout' | 'day-tokens' | null, run: UtilityRun | null }
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -276,7 +317,7 @@ function readItem(db: Database, view: ScheduleView): Item | null {
     const resolved = presetRead.ok ? resolvePresetCopy(db, presetRead.presetId, { kind: 'mode', mode, assistant }) : null
     const model = resolved !== null && resolved.ok ? scheduleRunModel(db, resolved.found) : null
     return {
-        id: envelope.id, raw, createdAt: envelope.createdAt, paused: envelope.paused, conversationId: target.conversationId, text: envelope.text,
+        id: envelope.id, raw, createdAt: envelope.createdAt, updatedAt: envelope.updatedAt, paused: envelope.paused, conversationId: target.conversationId, text: envelope.text,
         trigger, saved, mode, assistantId: assistant === undefined ? null : assistant.id, assistantRefused: !presetRead.ok, copy: resolved !== null && resolved.ok ? resolved.copy : null,
         input: model === null ? null : scheduleArmHashInput(raw, model),
         tools: runToolsOf(raw),
@@ -325,6 +366,455 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     let passTimed = false
     /** Whether the last pass found an item changed between its read and its claim. */
     let stale = false
+    /** The landing records of waiting calls the server has not answered yet, by entry key; `claim` is the entry's claim id or null. */
+    const pendingFinishes = new Map<string, { claim: string | null, header: string }>()
+
+    /** One try of a kept landing record. It is forgotten once the server answered it, or can never take it. */
+    async function deliverFinish(pauses: NodePauseSeams, key: string): Promise<void> {
+        const held = pendingFinishes.get(key)
+        if (held === undefined) {
+            return
+        }
+        let answer: RunnerAnswer
+        try {
+            answer = await pauses.finish(key, held.claim, held.header)
+        } catch {
+            return
+        }
+        const body = answer.body
+        if (answer.status === 200 || (answer.status === 409 && isObject(body) && body.code === 'schedule-outbox-stale')) {
+            pendingFinishes.delete(key)
+        }
+    }
+
+    async function retryFinishes(): Promise<void> {
+        const factory = seams.nodeRunner?.pauses
+        if (factory === undefined) {
+            return
+        }
+        const pauses = await factory().catch(() => null)
+        if (pauses === null) {
+            return
+        }
+        for (const key of [...pendingFinishes.keys()]) {
+            await deliverFinish(pauses, key)
+        }
+    }
+
+    /** The approver of a run that may hold a call: it stores the call from the run's state at that moment and ends the run. */
+    function pauseApprover(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, hours: number, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext,
+        run: UtilityRun, copy: PresetCopy, usageSoFar: () => TokenUsage | null,
+    ): NonNullable<ToolLoopState['approve']> {
+        /** The stamp of the latest entry, which a landing record carries should the runner no longer know its own. */
+        let entryStamp = ''
+        const build = (ask: LoopAsk): PauseCreateBody | null => {
+            const stamp = node.baselineStamp()
+            const view = ask.request.view
+            if (!stamp.known || ask.call.pre === undefined || view === undefined || item.assistantId === null || ctx.armHash === null || ctx.armAt === null) {
+                return null
+            }
+            entryStamp = stamp.stamp
+            const entry = buildPauseEntry({
+                blob: schedBlob(item, due, stamp.stamp, copy, usageSoFar()),
+                arm: { hash: ctx.armHash, at: ctx.armAt },
+                itemAt: item.updatedAt,
+                assistant: item.assistantId,
+                call: { name: ask.call.name, url: ask.call.url, args: ask.call.args, pre: ask.call.pre },
+                request: ask.request,
+                report: ctx.report?.() ?? { ran: 0, policy: item.policy, rows: [], overflow: 0, undo: null },
+                external: ctx.services?.report() ?? null,
+            })
+            return entry === null ? null : { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause: entry }
+        }
+        return createPauseApprover({
+            posted: () => ctx.pausePosted,
+            setPosted: (posted) => { ctx.pausePosted = posted },
+            cut: () => {
+                if (ctx.cause === 'restore' || scheduleStateSealed()) {
+                    return 'restore'
+                }
+                return ctx.cause !== null || run.signal.aborted ? 'stopped' : null
+            },
+            build,
+            create: pauses.create,
+            // Never aborted: the tries of a create go on after the run was stopped.
+            sleep: (ms) => seams.sleep(ms, new AbortController().signal),
+            end: (cause) => {
+                ctx.cause = cause === 'restore' ? 'restore' : (ctx.cause ?? cause)
+                abortUtilityRun(run.id)
+            },
+            endStopped: async (body) => {
+                const stamp = node.baselineStamp()
+                const header = landingHeader({
+                    key: body.key, restoreGen: body.restoreGen, at: seams.now(), stamp: stamp.known ? stamp.stamp : entryStamp, entry: body.pause, outcome: 'stopped',
+                })
+                // Kept before the first try, so a try that fails is repeated by later passes.
+                pendingFinishes.set(body.key, { claim: null, header })
+                await deliverFinish(pauses, body.key)
+            },
+            track: (work) => { ctx.pauseWork = work },
+        })
+    }
+
+    /** The ids of this runner's claims of waiting calls that got no clear answer, by entry key. */
+    const openClaims = new Map<string, string>()
+
+    /** The schedule's item as it reads now: `later` when this page cannot read it, `gone` only when it is known not to exist. */
+    function scheduleNow(db: Database, id: string): { kind: 'item', item: Item } | { kind: 'later' } | { kind: 'gone' } {
+        const list = readSchedules(db.utilitySchedules)
+        if (list.kind === 'absent') {
+            return { kind: 'gone' }
+        }
+        if (list.kind !== 'list') {
+            return { kind: 'later' }
+        }
+        const view = list.items.find((candidate) => candidate.status !== 'unreadable' && candidate.envelope.id === id)
+        if (view === undefined) {
+            const maybe = list.items.some((candidate) => candidate.status === 'unreadable' && (!isObject(candidate.raw) || typeof candidate.raw.id !== 'string' || candidate.raw.id === id))
+            return { kind: maybe ? 'later' : 'gone' }
+        }
+        if (view.status !== 'unreadable' && view.envelope.action !== 'run') {
+            return { kind: 'gone' }
+        }
+        const item = readItem(db, view)
+        return item === null ? { kind: 'later' } : { kind: 'item', item }
+    }
+
+    /**
+     * Whether the recorded call may still run, from the page's memory and the arm this pass read. It answers `later` first:
+     * while saving is parked or stopped, or a restore is under way, memory may be out of date.
+     */
+    function resumeCheck(waiting: LivePause, read: ResumeRead, stamp: string): { kind: 'ok', item: Item } | { kind: 'refused' } | { kind: 'later' } {
+        if (scheduleStateSealed() || restoreInProgress() || utilityCannotSave() !== null) {
+            return { kind: 'later' }
+        }
+        const found = scheduleNow(DBState.db, waiting.id)
+        if (found.kind !== 'item') {
+            return { kind: found.kind === 'gone' ? 'refused' : 'later' }
+        }
+        const { item } = found
+        const arm = read.view?.arm
+        if (item.paused || arm === undefined || arm === null || arm.auth?.tools !== true || !arm.auth.files
+            || arm.at !== waiting.arm.at || read.armHash !== waiting.arm.hash || item.updatedAt !== waiting.itemAt
+            || item.assistantId !== waiting.assistant || item.input !== read.input || item.assistantRefused || item.copy === null
+            || item.saved === undefined || readOnlyReason(item.saved) !== null || typeof item.saved.record.workspaceId === 'string'
+            || stamp !== waiting.stamp) {
+            return { kind: 'refused' }
+        }
+        return { kind: 'ok', item }
+    }
+
+    /** Ends an entry that was not claimed. Nothing is kept: nothing ran, so a later pass decides again. */
+    async function endWaiting(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, outcome: PausedCallOutcome, reason: string,
+    ): Promise<void> {
+        const full = await pauses.read(waiting.key).then(readFullPause, () => null)
+        if (full === null || full.kind !== 'entry' || full.pause === null) {
+            return
+        }
+        const stamp = node.baselineStamp()
+        if (!stamp.known) {
+            return
+        }
+        const header = landingHeader({ key: waiting.key, restoreGen: full.restoreGen, at: seams.now(), stamp: stamp.stamp, entry: full.pause, outcome, reason })
+        await pauses.finish(waiting.key, waiting.claim, header).catch(() => { })
+    }
+
+    /** Delivers a kept landing record for at most the delivery window, at least once. */
+    async function deliverLanding(pauses: NodePauseSeams, key: string, startedAt: number, minutes: number, ctx: ResumeContext): Promise<void> {
+        const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + minutes * 60_000)
+        for (let step = 0; ; step++) {
+            await deliverFinish(pauses, key)
+            if (!pendingFinishes.has(key) || ctx.cause === 'restore' || scheduleStateSealed() || seams.now() >= windowEnd) {
+                return
+            }
+            // Never aborted: a Stop or a minutes end after the try must not cut the wait short.
+            await seams.sleep(DELIVERY_RETRY_MS[Math.min(step, DELIVERY_RETRY_MS.length - 1)], new AbortController().signal)
+            if (seams.now() >= windowEnd) {
+                return
+            }
+        }
+    }
+
+    /**
+     * The one try of a claimed call. Every way out, a throw included, ends the entry: the landing record is built once, kept
+     * until the server answers it, and nothing here claims.
+     */
+    async function runResume(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
+        read: ResumeRead, stamp: string, ctx: ResumeContext, caps: ScheduleCaps,
+    ): Promise<void> {
+        const { key, live } = waiting
+        const startedAt = seams.now()
+        const facts = newResumeFacts()
+        const recorded = entry.ask
+        let missing = false
+        let run: UtilityRun | null = null
+        let minutesTimer: ReturnType<typeof setTimeout> | null = null
+        let keepAlive: RunKeepAlive | null = null
+
+        const aborted = (): boolean => ctx.cause !== null || run?.signal.aborted === true
+        const sleep = (ms: number): Promise<void> => seams.sleep(ms, run?.signal ?? new AbortController().signal)
+
+        const readAuth = async (): Promise<ScheduleArmAuth | null> => {
+            const got = await triedRead(async () => {
+                const snapshot = await port.snapshot([{ id: live.id, armHash: live.arm.hash }])
+                return snapshot.ok ? snapshot : null
+            }, aborted, sleep)
+            if (got === null) {
+                facts.unavailable = true
+                return null
+            }
+            if (!got.switchOn) {
+                facts.switchOff = true
+                return null
+            }
+            const arm = got.views.get(live.id)?.arm
+            if (arm === undefined || arm === null || arm.at !== live.arm.at || arm.auth?.tools !== true || !arm.auth.files) {
+                facts.changed = true
+                return null
+            }
+            return arm.auth
+        }
+
+        const call = async (item: Item, copy: PresetCopy, current: UtilityRun): Promise<void> => {
+            const approve = createResumeApprover({
+                recorded,
+                claim,
+                read: () => triedRead<FullRead>(() => pauses.read(key).then(readFullPause), aborted, sleep),
+                refuse: (why) => { facts.approver = why },
+            })
+            const loop = seams.loopFor === undefined ? null : await seams.loopFor({
+                id: item.id, slot: live.slot, slotAt: live.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
+                tokensLeft: null, policy: item.policy, signal: current.signal, copy,
+                // A resume makes no model request: nothing here sends one.
+                request: async () => ({ type: 'fail', result: 'A waiting call makes no request.', noRetry: true }),
+                readAuth,
+                usage: () => { },
+                end: (cause) => {
+                    ctx.cause ??= cause
+                    abortUtilityRun(current.id)
+                },
+                approve,
+                // No saved permission applies: the recorded call reaches the approver or is refused.
+                authorityCeiling: () => false,
+            })
+            if (loop === null || loop.tools?.some((tool) => tool.name === recorded.tool && tool.mcpURL === 'internal:folder') !== true) {
+                missing = true
+                facts.unavailable = true
+                return
+            }
+            const state = loop.state
+            state.onStep = (step) => { facts.step = step.outcome }
+            const unattended = state.unattended
+            if (unattended !== undefined) {
+                state.unattended = {
+                    ...unattended,
+                    onException: (row) => {
+                        facts.gate = row.reason
+                        unattended.onException(row)
+                    },
+                }
+            }
+            const { callTool } = await import('../../mcp/mcp')
+            try {
+                await callTool(recorded.tool, JSON.parse(recorded.args), { mcpURL: 'internal:folder', toolLoop: state })
+            } finally {
+                facts.dispatched = loop.executedTool()
+            }
+        }
+
+        try {
+            // The synchronous stretch: nothing here awaits, so no other code runs between the re-checks and the run slot.
+            if (ctx.cause !== null) {
+                facts.aborted = true
+            } else {
+                const now = resumeCheck(live, read, stamp)
+                if (now.kind === 'refused') {
+                    facts.changed = true
+                } else if (now.kind === 'later' || now.item.copy === null || busyOn(now.item.conversationId)) {
+                    facts.unavailable = true
+                } else {
+                    const started = startUtilityRun(now.item.conversationId)
+                    if (started === null) {
+                        facts.unavailable = true
+                    } else {
+                        run = started
+                        ctx.run = started
+                        keepAlive = createPageRunKeepAlive()
+                        keepAlive.start()
+                        minutesTimer = setTimeout(() => {
+                            ctx.cause ??= 'timeout'
+                            abortUtilityRun(started.id)
+                        }, caps.minutes * 60_000)
+                        // Every wait of the call ends by its own limit, and no request of it is left behind.
+                        await call(now.item, now.item.copy, started)
+                    }
+                }
+            }
+        } catch (error) {
+            console.error('Schedules: A waiting call could not be run:', error)
+            facts.unavailable = true
+        }
+        facts.aborted = facts.aborted || aborted()
+        if (minutesTimer !== null) {
+            clearTimeout(minutesTimer)
+        }
+        run?.end()
+        keepAlive?.settled()
+        try {
+            let record = resumeOutcome(facts)
+            // A folder that was turned off after the claim is a revoke, whatever else it looks like.
+            if ((missing && record.reason === 'unavailable') || record.reason === 'workspace-off') {
+                const full = await pauses.read(key).then(readFullPause, () => null)
+                if (full !== null && full.kind === 'entry' && full.voided) {
+                    record = { outcome: 'refused', reason: 'revoked' }
+                }
+            }
+            const current = node.baselineStamp()
+            const landed = facts.dispatched ? { ...entry, tools: { ...entry.tools, ran: entry.tools.ran + 1 } } : entry
+            const header = landingHeader({
+                key, restoreGen, at: seams.now(), stamp: current.known ? current.stamp : live.stamp, entry: landed, outcome: record.outcome,
+                ...(record.reason === undefined ? {} : { reason: record.reason }),
+            })
+            // Kept before the first try, so a try that fails is repeated by later passes.
+            pendingFinishes.set(key, { claim, header })
+            await deliverLanding(pauses, key, startedAt, caps.minutes, ctx)
+        } finally {
+            keepAlive?.finish()
+        }
+    }
+
+    /**
+     * One live entry, taking the first step that applies. True when it was claimed, so it was tried and the pass claims no
+     * other.
+     */
+    async function stepWaiting(
+        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
+        outboxFull: () => Promise<boolean | null>,
+    ): Promise<boolean> {
+        const { key, live } = waiting
+        if (live.state === 'resuming' && waiting.claim !== openClaims.get(key)) {
+            await endWaiting(node, pauses, waiting, 'error', 'interrupted')
+            return false
+        }
+        if (live.answer?.d === 'deny') {
+            await endWaiting(node, pauses, waiting, 'denied', 'user')
+            return false
+        }
+        if (live.expired) {
+            await endWaiting(node, pauses, waiting, 'denied', 'expired')
+            return false
+        }
+        if (live.state === 'resuming' && live.voided) {
+            await endWaiting(node, pauses, waiting, 'refused', 'revoked')
+            return false
+        }
+        const check = resumeCheck(live, read, stamp)
+        if (check.kind === 'refused') {
+            await endWaiting(node, pauses, waiting, 'refused', 'schedule')
+            return false
+        }
+        if (live.state === 'waiting' || check.kind === 'later' || busyOn(live.conversationId) || await outboxFull() === true) {
+            return false
+        }
+        const full = await pauses.read(key).then(readFullPause, () => null)
+        if (full === null || full.kind !== 'entry' || full.pause === null) {
+            return false
+        }
+        const claim = openClaims.get(key) ?? randomUuid()
+        const ticket = { id: live.id, slot: live.slot, slotAt: live.slotAt }
+        const ctx: ResumeContext = { cause: null, run: null }
+        // Held before the claim is sent, so no reload comes between a stored claim and its answer.
+        pauses.hold(ticket, (cause) => {
+            ctx.cause = cause === 'restore' ? 'restore' : (ctx.cause ?? cause)
+            if (ctx.run !== null) {
+                abortUtilityRun(ctx.run.id)
+            }
+        })
+        try {
+            openClaims.set(key, claim)
+            const answer = await pauses.claim(key, claim).catch(() => null)
+            const body = answer?.body
+            if (answer?.status !== 200 || !isObject(body) || (body.stored !== true && body.exists !== true)) {
+                return false
+            }
+            openClaims.delete(key)
+            await runResume(node, pauses, waiting, full.pause, full.restoreGen, claim, read, stamp, ctx, caps)
+            return true
+        } finally {
+            pauses.release(ticket)
+        }
+    }
+
+    /**
+     * The waiting calls, before the due slots. Each live entry takes one step; at most one is claimed. Kept landing records
+     * were tried at the start of the pass and their entries are left alone.
+     */
+    async function resumeWaiting(node: NodeRunnerSeams, factory: () => Promise<NodePauseSeams | null>): Promise<void> {
+        const stamp = node.baselineStamp()
+        if (!stamp.known) {
+            return
+        }
+        const pauses = await factory().catch(() => null)
+        if (pauses === null) {
+            return
+        }
+        const listing = await pauses.list().then(readPauseListing, () => null)
+        if (listing === null) {
+            return
+        }
+        const listed = new Map<string, ListedPause>(listing.map((entry) => [entry.key, entry]))
+        for (const key of [...openClaims.keys()]) {
+            if (!listed.has(key)) {
+                openClaims.delete(key)
+            }
+        }
+        for (const [key, held] of [...pendingFinishes]) {
+            const now = listed.get(key)
+            if (now === undefined) {
+                pendingFinishes.delete(key)
+            } else {
+                // A landing record is always sent with the claim id the listing shows.
+                held.claim = now.claim
+            }
+        }
+        const waiting: Waiting[] = listing.flatMap((entry) => (entry.live === null || pendingFinishes.has(entry.key) ? [] : [{ key: entry.key, claim: entry.claim, live: entry.live }]))
+        if (waiting.length === 0) {
+            return
+        }
+        const db = DBState.db
+        const reads = new Map<string, ResumeRead>()
+        for (const { live } of waiting) {
+            if (reads.has(live.id)) {
+                continue
+            }
+            const found = scheduleNow(db, live.id)
+            const input = found.kind === 'item' ? found.item.input : null
+            reads.set(live.id, { input, armHash: input === null ? null : await sha256Hex(new TextEncoder().encode(input)), view: undefined })
+        }
+        const snapshot = await port.snapshot([...reads].map(([id, read]) => ({ id, armHash: read.armHash })))
+        if (!snapshot.ok || !snapshot.switchOn) {
+            return
+        }
+        for (const [id, read] of reads) {
+            read.view = snapshot.views.get(id)
+        }
+        let full: Promise<boolean | null> | null = null
+        const outboxFull = (): Promise<boolean | null> => (full ??= node.outboxFull().catch(() => null))
+        // In the order of their answers, so the oldest approval is tried first.
+        waiting.sort((a, b) => (a.live.answer?.at ?? Number.MAX_SAFE_INTEGER) - (b.live.answer?.at ?? Number.MAX_SAFE_INTEGER))
+        for (const entry of waiting) {
+            if (stopped) {
+                return
+            }
+            const read = reads.get(entry.live.id)
+            if (read !== undefined && await stepWaiting(node, pauses, entry, read, stamp.stamp, snapshot.caps, outboxFull)) {
+                return
+            }
+        }
+    }
 
     /** Records `skipped` or `missed` for a slot; only a settled outcome is reported, and a refusal that leaves the slot due changes nothing. */
     async function record(item: Item, due: { slot: string, slotAt: number }, state: 'skipped' | 'missed', reason: string): Promise<void> {
@@ -448,7 +938,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         return captured !== null && carriesSecretReference(captured, undefined) ? 'key-reference' : null
     }
 
-    async function handleDue(item: Item, snapshot: Extract<ScheduleSnapshotRead, { ok: true }>, due: Extract<DueResult, { kind: 'due' }>, armHash: string | null, armed: boolean, staleBefore: boolean): Promise<boolean> {
+    async function handleDue(item: Item, snapshot: Extract<ScheduleSnapshotRead, { ok: true }>, due: Extract<DueResult, { kind: 'due' }>, armHash: string | null, armAt: number | null, staleBefore: boolean): Promise<boolean> {
+        const armed = armAt !== null
         const key = waitKey(item.id, due.slotAt)
         const reason = await staticReason(item, armed)
         if (reason !== null) {
@@ -496,8 +987,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return false
         }
         const ctx: RunContext = {
-            cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, tokensLeft: null, attempt: 1,
-            reachedDelivery: false, report: null, services: null,
+            cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, armAt, tokensLeft: null, attempt: 1,
+            reachedDelivery: false, report: null, services: null, pausePosted: false, pauseWork: null,
         }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
@@ -639,7 +1130,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         try {
-            const verdict = await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes)
+            let verdict = await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes)
+            if (ctx.pauseWork !== null) {
+                // The claim stays held until the create has ended, and a restore that met it wins over the request's own end.
+                await ctx.pauseWork
+                if (ctx.cause === 'restore') {
+                    verdict = { state: 'failed', reason: 'interrupted', tokens: verdict.tokens }
+                }
+            }
             ctx.services?.close()
             if (verdict.state === 'failed') {
                 await reportWithoutReply(item, due, ctx, copy)
@@ -666,6 +1164,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const reportedEntries: UsageSinkEntry[] = []
         // Settled usage of the run's sub-task requests; only a dispatched call makes one, and a run that dispatched is never retried.
         const childEntries: UsageSinkEntry[] = []
+        // The running total of the attempt under way, which its settled entries do not hold yet.
+        let inFlight: TokenUsage | null = null
+        const usageSoFar = (): TokenUsage | null => sumReported([...reportedEntries, ...childEntries, { reported: inFlight }])
+        let approve: ToolLoopState['approve']
         if (suppressesInterceptors(item.mode, null, item.assistantId)) {
             suppressInterceptorsFor(run.signal)
         }
@@ -679,12 +1181,19 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const sched = last?.sched
             return last !== undefined && last.role === 'user' && isObject(sched) && sched.id === item.id && sched.slot === due.slot
         }
-        const interruptedCause = (): 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | null => {
+        const interruptedCause = (): 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | 'paused' | 'not-delivered' | null => {
             if (ctx.cause === 'timeout') {
                 return 'timeout'
             }
             if (ctx.cause === 'restore' || scheduleStateSealed()) {
                 return 'interrupted'
+            }
+            if (ctx.cause === 'paused') {
+                return 'paused'
+            }
+            // The create got no clear answer, so the run can neither wait for the call nor go on as if it was refused.
+            if (ctx.cause === 'pause-unclear') {
+                return 'not-delivered'
             }
             // The day's token limit ended the run itself; it keeps what it did and is no Stop.
             if (ctx.cause === 'day-tokens') {
@@ -715,6 +1224,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             // The first read defines the run's servers, so they are reported even when the loop cannot be built.
             await readAuth().catch(() => null)
+            const factory = node?.pauses
+            const pause = factory === undefined ? null : runPauseOf(item.raw)
+            if (node !== undefined && factory !== undefined && pause !== null) {
+                const pauses = await factory().catch(() => null)
+                if (pauses !== null) {
+                    approve = pauseApprover(node, pauses, pause.hours, item, due, ctx, run, copy, usageSoFar)
+                }
+            }
             try {
                 runLoop = await seams.loopFor({
                     id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
@@ -727,6 +1244,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         ctx.cause ??= cause
                         abortUtilityRun(run.id)
                     },
+                    ...(approve === undefined ? {} : { approve }),
                 })
             } catch (error) {
                 console.error('Schedules: The tool loop of a run could not be built:', error)
@@ -743,6 +1261,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.report = runLoop.report ?? null
 
         const attemptOnce = async (): Promise<Attempt> => {
+            inFlight = null
             const entries: UsageSinkEntry[] = []
             const seen: { arg: PresetRequestArg | null } = { arg: null }
             const saved = getSavedConversation(item.conversationId)
@@ -764,7 +1283,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         reportedEntries.push(entry)
                     }
                 },
-                usageProgress: toolRun.usageProgress,
+                usageProgress: approve === undefined ? toolRun.usageProgress : (soFar) => {
+                    inFlight = soFar
+                    toolRun.usageProgress?.(soFar)
+                },
                 tools: toolRun.tools,
             })
             const done = (partial: { kind: 'text', text: string } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
@@ -1004,7 +1526,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const report = ctx.report?.() ?? null
         const external = ctx.services?.report() ?? null
         const refused = report !== null && report.policy !== 'skip' && report.rows.length > 0
-        if (node === undefined || ctx.reachedDelivery || (!refused && external === null)) {
+        // A run with a waiting call sends none: the call's landing record carries what the run did, and an occurrence has one record.
+        if (node === undefined || ctx.reachedDelivery || ctx.pausePosted || (!refused && external === null)) {
             return
         }
         try {
@@ -1066,6 +1589,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (kind !== 'tauri' && !(kind === 'node' && seams.nodeRunner !== undefined)) {
             return
         }
+        // Before anything that can end the pass early: a kept landing record needs no schedule state.
+        if (pendingFinishes.size > 0) {
+            await retryFinishes()
+        }
         if (!abandonedResolved) {
             // The boot pass may have been refused (a seal, a failed read or write); no claim is made before it has run.
             const resolved = await port.resolveAbandonedClaims()
@@ -1076,6 +1603,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
             } else if (resolved.reason === 'sealed' || resolved.reason === 'failed') {
                 return
+            }
+        }
+        const node = seams.nodeRunner
+        if (node?.pauses !== undefined) {
+            try {
+                await resumeWaiting(node, node.pauses)
+            } catch (error) {
+                console.error('Schedules: The waiting calls could not be read:', error)
             }
         }
         const db = DBState.db
@@ -1121,7 +1656,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     nextAt = due.nextAt
                 }
             } else {
-                if (await handleDue(item, snapshot, due, armHash, view.arm !== null, staleBefore)) {
+                if (await handleDue(item, snapshot, due, armHash, view.arm === null ? null : view.arm.at, staleBefore)) {
                     // One claimed run per pass, whatever its outcome: everything the pass read is stale after it, so a fresh pass reads it again.
                     again = true
                     return

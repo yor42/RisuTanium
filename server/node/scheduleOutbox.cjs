@@ -35,7 +35,7 @@ const MAX_RECORD_BYTES = OUTBOX_LIMITS.headMax + OUTBOX_LIMITS.bodyBytes;
 const REQUEST_LIMIT = 6 * 1024 * 1024;
 // Header `needs` tokens this build understands; a record naming any other is
 // kept unread (an additive path for later record kinds).
-const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer'];
+const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer', 'paused-call'];
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -152,7 +152,9 @@ function parseDecimal(value) {
     return null;
 }
 
-function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS }) {
+// `releaseEntry(key, landing)` removes a waiting call whose record is about to be
+// consumed; false keeps the record. `landing` says the record names a paused call.
+function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS, releaseEntry = () => true }) {
     const dir = path.join(saveDir, OUTBOX_DIR);
     const maxRecordBytes = limits.headMax + limits.bodyBytes;
     const loggedCodes = new Set();
@@ -238,6 +240,18 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         } catch (error) {
             log(`Could not sync the schedule outbox directory: ${describeError(error)}`);
             return { failure: failure(500, 'schedule-outbox-flush-failed', 'The outbox change was applied but could not be flushed.', { applied: true }) };
+        }
+    }
+
+    function has(key) {
+        try {
+            fs.statSync(recordPath(key));
+            return true;
+        } catch (error) {
+            if (error?.code === 'ENOENT') {
+                return false;
+            }
+            throw new OutboxIoError(error?.code ?? 'EIO', `Could not stat an outbox record: ${describeError(error)}`);
         }
     }
 
@@ -733,6 +747,10 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
             if (as === 'dropped' && classified.class === 'deliver') {
                 return failure(409, 'schedule-outbox-deliverable', 'The record is still deliverable.');
             }
+            // The record never leaves while its waiting call stays.
+            if (!releaseEntry(key, classified.header.needs?.includes('paused-call') === true)) {
+                return failure(500, 'schedule-outbox-write-failed', 'The outbox record could not be removed.');
+            }
             try {
                 fs.unlinkSync(recordPath(key));
             } catch (error) {
@@ -759,6 +777,9 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         list,
         readBody,
         consume,
+        has,
+        // Throws on a real failure; false where the platform cannot do it.
+        syncDir: () => syncDirectory(dir),
         full,
         totals: () => {
             const { count, bytes } = totals();

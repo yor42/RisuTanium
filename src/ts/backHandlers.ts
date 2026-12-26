@@ -17,10 +17,14 @@ declare global {
 /** A second unhandled Back within this long after the first quits instead of warning again. */
 export const QUIT_WINDOW_MS = 2000
 
-export type BackHandler = () => boolean
+export type BackHandler = (() => boolean) & {
+    /** Whether the handler's surface is open now; a handler without one counts as open while registered. */
+    isOpen?: () => boolean
+}
 
 interface Entry {
     run: BackHandler
+    isOpen: () => boolean
 }
 
 export interface BackGuardOptions {
@@ -61,14 +65,12 @@ function disarm(): void {
 }
 
 /**
- * Handles one Back press. Handlers run newest first and the first that returns true ends the
- * press. When none does, the quit guard warns on the first press and lets the second one
- * through (false), which the host turns into the default Back. While a dialog covers the page the
- * press is consumed by the page: the dialog is cancelled when it has a cancel, otherwise it stays,
- * no handler runs, and the arm is dropped so the next press after the dialog starts the guard
- * fresh. The host still runs the default Back if the page does not answer within its timeout.
+ * Handles one Back press for what is open, and returns whether anything took it. Handlers run newest
+ * first and the first that returns true ends the press. While a dialog covers the page the press is
+ * consumed by the page: the dialog is cancelled when it has a cancel, otherwise it stays, and no
+ * handler runs. A press that is taken drops the quit guard's arm.
  */
-export function dispatchBack(): boolean {
+export function dispatchLayers(): boolean {
     if (pageCovered()) {
         disarm()
         try {
@@ -92,7 +94,33 @@ export function dispatchBack(): boolean {
             recordCaughtError('back.handler', error)
         }
     }
-    return unhandledPress()
+    return false
+}
+
+/**
+ * The Android hook's answer to one Back press: the open layers first. When none takes it, the quit
+ * guard warns on the first press and lets the second one through (false), which the host turns into
+ * the default Back. A dialog that takes the press drops the arm, so the next press after it starts
+ * the guard fresh. The host still runs the default Back if the page does not answer within its timeout.
+ */
+export function dispatchBack(): boolean {
+    return dispatchLayers() || unhandledPress()
+}
+
+/** How many layers are open now: a covering dialog counts as one, and so does every open registration. */
+export function openLayerCount(): number {
+    let count = pageCovered() ? 1 : 0
+    for (const entry of entries) {
+        try {
+            if (entry.isOpen()) {
+                count++
+            }
+        } catch (error) {
+            console.error('Back open check failed', error)
+            recordCaughtError('back.openCheck', error)
+        }
+    }
+    return count
 }
 
 function scheduleFlush(flush: (() => void) | undefined): void {
@@ -148,11 +176,12 @@ export function ensureBackHook(): void {
 
 /**
  * Adds a Back handler and returns its unregister. Unregistering is idempotent and removes only
- * this registration, whatever else was registered since.
+ * this registration, whatever else was registered since. `isOpen` defaults to the handler's own, and
+ * a handler without one counts as open while registered.
  */
-export function registerBackHandler(handler: BackHandler): () => void {
+export function registerBackHandler(handler: BackHandler, isOpen?: () => boolean): () => void {
     ensureBackHook()
-    const entry: Entry = { run: handler }
+    const entry: Entry = { run: handler, isOpen: isOpen ?? handler.isOpen ?? (() => true) }
     entries.push(entry)
     return () => {
         const at = entries.indexOf(entry)
@@ -183,7 +212,7 @@ export interface BackCloseOptions {
  * so an older handler never closes a second surface on the same press.
  */
 export function backCloseHandler(options: BackCloseOptions): BackHandler {
-    return () => {
+    const handler: BackHandler = () => {
         if (!options.isOpen()) {
             return false
         }
@@ -204,6 +233,8 @@ export function backCloseHandler(options: BackCloseOptions): BackHandler {
         }
         return options.snapshot() !== before
     }
+    handler.isOpen = options.isOpen
+    return handler
 }
 
 /**
