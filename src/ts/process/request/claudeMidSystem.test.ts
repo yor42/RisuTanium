@@ -73,12 +73,12 @@ describe('midSystemPlacement', () => {
 const MODEL = (flags: LLMFlags[], format: LLMFormat = LLMFormat.Anthropic): LLMModel => ({
     id: 'm', name: 'm', internalID: 'm', provider: LLMProvider.Anthropic, format, flags, parameters: [], tokenizer: LLMTokenizer.Claude,
 })
-const DEFAULTS = { systemContentReplacement: '', systemRoleReplacement: 'user', claudeBatching: false }
+const DEFAULTS = { systemContentReplacement: '', systemRoleReplacement: 'user' }
 
 describe('claudeMidSystemOn', () => {
     test('needs the flag', () => {
-        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), DEFAULTS)).toBe(true)
-        expect(claudeMidSystemOn(MODEL([]), DEFAULTS)).toBe(false)
+        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), DEFAULTS, false)).toBe(true)
+        expect(claudeMidSystemOn(MODEL([]), DEFAULTS, false)).toBe(false)
     })
 
     test.each([
@@ -90,7 +90,7 @@ describe('claudeMidSystemOn', () => {
         ['GoogleCloud', LLMFormat.GoogleCloud, false],
         ['Ollama', LLMFormat.Ollama, false],
     ])('format %s', (_name, format, expected) => {
-        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem], format), DEFAULTS)).toBe(expected)
+        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem], format), DEFAULTS, false)).toBe(expected)
     })
 
     test.each([
@@ -101,11 +101,11 @@ describe('claudeMidSystemOn', () => {
         ['', 'assistant', false],
         [undefined, 'system', false],
     ])('replacement settings %j / %j', (content, role, expected) => {
-        const db = { systemContentReplacement: content, systemRoleReplacement: role, claudeBatching: false }
-        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), db)).toBe(expected)
+        const db = { systemContentReplacement: content, systemRoleReplacement: role }
+        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), db, false)).toBe(expected)
     })
 
-    test('batching turns the gate off', () => {
-        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), { ...DEFAULTS, claudeBatching: true })).toBe(false)
+    test('a batched attempt turns the gate off', () => {
+        expect(claudeMidSystemOn(MODEL([LLMFlags.claudeMidSystem]), DEFAULTS, true)).toBe(false)
     })
 })

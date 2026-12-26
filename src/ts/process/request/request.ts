@@ -22,7 +22,7 @@ import { createRunSubject, type RunSubject } from "../chatOrigin";
 import { moduleLoadFailedText, unloadedModulesOf } from "../moduleRefList";
 import { requestClaude } from './anthropic';
 import { claudeMidSystemOn, midSystemPlacement } from './claudeMidSystem';
-import { newToolLoop, type ToolLoopState } from './toolLoop';
+import { newToolLoop, rootOf, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
@@ -77,6 +77,12 @@ interface requestDataArgument{
     subject?: RunSubject
     // Set only by the main chat send. Never handed to a plugin: the plugin provider builds its own argument.
     mainSend?: boolean
+    // Set by a caller, other than the main chat send, that shows the reply in a chat and reads a stream. Claude Batching
+    // may then send it as a batch, and an unstreamed Claude reply keeps the text written before a tool.
+    shownReply?: boolean
+    // Set only by a scheduled run with tools, whose reply lands in a conversation: an unstreamed Claude reply keeps the
+    // text written before a tool. Unlike `shownReply` it asks for no batch.
+    keepToolText?: boolean
     // Set only by a Utility run. Replaces the configured temperature for the allowlisted providers' bodies.
     temperatureOverride?: number
     // Set only by a Utility run. Keeps the global JSON schema out of the request body.
@@ -135,6 +141,8 @@ export interface RequestDataArgumentExtended extends requestDataArgument{
     saveSignatures?:boolean
     // Whether this attempt sends placed system messages. Set once per attempt, before the prompt is reformatted, and read by requestClaude.
     claudeMidSystem?:boolean
+    // Whether this attempt is sent as a Claude batch. Set once per attempt, from the caller's own wish for a stream.
+    claudeBatched?:boolean
 }
 
 export type requestDataResponse = {
@@ -151,6 +159,10 @@ export type requestDataResponse = {
     // The provider answered 429 or 402 before streaming: the leased line of the field the request sent is limited, not the request.
     keyLimited?: KeyFieldId
     model?: string
+    // On a failure: the text and remembered tool calls of the rounds finished before it. A chat stores it, any other
+    // caller ignores it. A follow-up that stays refused always sets it, also when it is empty (the Responses tool loop
+    // reads its presence); a failure before any tool round never has it.
+    keptText?: string
 }|{
     type: "streaming",
     result: ReadableStream<StreamResponseChunk>,
@@ -308,6 +320,9 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     const db = getDatabase()
     const fallBackModels:string[] = safeStructuredClone(db?.fallbackModels?.[model] ?? [])
     arg.toolLoop ??= newToolLoop(abortSignal)
+    // A turn may already have spent rounds (a nested call starts with the outer turn's), so only a change counts.
+    const loopRoot = rootOf(arg.toolLoop)
+    const roundsBefore = loopRoot.rounds
     let tools = arg.tools
     if(!tools){
         let listed:RaceOutcome<Awaited<ReturnType<typeof getTools>>>
@@ -506,6 +521,13 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 }
             }
 
+            // A tool of this call ran: another request would run it again, so this attempt's answer is final.
+            const toolRan = loopRoot.rounds !== roundsBefore
+
+            if(da.type === 'fail' && da.keptText !== undefined && arg.escape){
+                da.keptText = risuEscape(da.keptText)
+            }
+
             if(da.type === 'fail' && da.endsTurn){
                 return da
             }
@@ -516,7 +538,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 return reloadEndedResult()
             }
 
-            if(da.type === 'fail' && da.keyLimited){
+            if(!toolRan && da.type === 'fail' && da.keyLimited){
                 const freshValue = await readKeyField(db, da.keyLimited)
                 const lineCount = splitKeys(freshValue).length
                 const next = afterLimit(keyRotation, da.keyLimited, freshValue)
@@ -564,7 +586,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 }
             }
     
-            if(da.type === 'success' && db.banCharacterset?.length > 0){
+            if(!toolRan && da.type === 'success' && db.banCharacterset?.length > 0){
                 let failed = false
                 for(const set of db.banCharacterset){
                     console.log(set)
@@ -582,13 +604,13 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 }
             }
     
-            if(da.type === 'success' && fallbackIndex !== fallBackModels.length-1 && db.fallbackWhenBlankResponse){
+            if(!toolRan && da.type === 'success' && fallbackIndex !== fallBackModels.length-1 && db.fallbackWhenBlankResponse){
                 if(da.result.trim() === ''){
                     break
                 }
             }
     
-            if(da.type !== 'fail' || (da.noRetry && fallbackIndex === fallBackModels.length-1)){
+            if(toolRan || da.type !== 'fail' || (da.noRetry && fallbackIndex === fallBackModels.length-1)){
                 const usedModel = fallBackModels[fallbackIndex] || da.model
                 return usedModel ? {
                     ...da,
@@ -819,6 +841,8 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.temperature = arg.temperature ?? (db.temperature / 100)
     targ.bias = arg.bias
     targ.currentChar = arg.currentChar
+    // Read before the setting replaces the caller's own value: whether this caller wants a stream at all.
+    const wantsStream = arg.mainSend === true || arg.shownReply === true || arg.useStreaming === true
     targ.useStreaming = arg.forceStreaming ? true : db.useStreaming && arg.useStreaming
     targ.continue = arg.continue ?? false
     targ.biasString = arg.biasString ?? []
@@ -863,8 +887,9 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
         targ.nativeReplyGrant = undefined
     }
 
-    // One value per attempt: reformater and requestClaude both follow it, so they cannot disagree.
-    targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase())
+    // One value per attempt each: reformater and requestClaude follow them, so they cannot disagree.
+    targ.claudeBatched = db.claudeBatching === true && wantsStream
+    targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
     targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
 
     switch(format){

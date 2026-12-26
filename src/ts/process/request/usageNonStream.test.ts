@@ -384,7 +384,7 @@ describe('non-stream finish reasons', () => {
                 if (u.endsWith('/batches')) { return new Response(JSON.stringify({ id: 'b1' }), { status: 200 }) }
                 return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
             })
-            const result = await requestClaude(claudeArg())
+            const result = await requestClaude(claudeArg({ claudeBatched: true }))
             expect(result.type).toBe('streaming')
             if (result.type !== 'streaming') { throw new Error('not streaming') }
             const read = result.result.getReader().read()
@@ -404,7 +404,7 @@ describe('non-stream finish reasons', () => {
                 return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
             })
             const meter = createUsageMeter()
-            const result = await requestClaude(claudeArg({ usageMeter: meter }))
+            const result = await requestClaude(claudeArg({ claudeBatched: true, usageMeter: meter }))
             if (result.type !== 'streaming') { throw new Error('not streaming') }
             const read = result.result.getReader().read()
             await vi.advanceTimersByTimeAsync(3000)
