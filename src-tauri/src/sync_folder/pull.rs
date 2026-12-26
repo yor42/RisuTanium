@@ -154,6 +154,8 @@ pub(super) fn parse_pull_begin(body: &[u8]) -> Result<(BeginBody, Id26, Option<O
 /// The body's `snapId` is not looked up in the view: the page sends only a target it found.
 pub(crate) fn run_pull_begin<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8], now: u64) -> Result<PullBeginReply, SessionCode> {
     lease.checkpoint()?;
+    // Every begin ends the right of a sweep to delete.
+    lease.session_mut().set_published(None);
     let (body, snap, over) = parse_pull_begin(body)?;
     let found = match &over {
         None => stop_stale(lease, ops)?.map_or(BaseState::Missing, BaseState::Ok),

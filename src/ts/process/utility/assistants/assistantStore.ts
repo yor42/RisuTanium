@@ -10,6 +10,7 @@ import {
     type UtilityAssistantRecord,
 } from './assistantModel'
 import { clearAssistantConversationGrants } from '../../mcp/appdata/appDataSessionGrants'
+import { forgetAssistantReadGrants } from '../../mcp/appdata/appDataReadGrants'
 import { BUILTIN_IRIS_ID, BUILTIN_IRIS_NAME, BUILTIN_IRIS_PERSONA, BUILTIN_IRIS_PRESET_ID, isBuiltinIris } from './builtinIris'
 import { mintReadsEpoch, withReadsSwitch } from './readsEpoch'
 
@@ -344,6 +345,9 @@ export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrit
     if (!on) {
         clearAssistantConversationGrants(id)
     }
+    // The remembered permissions go in both directions, whether or not the write lands: a landed write mints a new epoch, which
+    // spends them anyway, and after a refused one the assistant asks again.
+    void forgetAssistantReadGrants(id)
     const list = liveList()
     if (list === null) {
         return { ok: false, reason: 'container' }
@@ -414,6 +418,7 @@ export function removeAssistantRecord(id: string): void {
         delete DBState.db.sideChatAssistantId
     }
     clearAssistantConversationGrants(id)
+    void forgetAssistantReadGrants(id)
 }
 
 function carriesId(entry: unknown, id: string): boolean {

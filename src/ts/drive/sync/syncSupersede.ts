@@ -1,5 +1,5 @@
 import { readBase, type BaseRead } from './baseRecord'
-import { encodeRoot, LINEAGE_CAP, type RootBody } from './snapshotRoot'
+import { DELETE_RULES, encodeRoot, LINEAGE_CAP, type RootBody, type RootMax } from './snapshotRoot'
 import { parseChoice, type SyncChoice } from './syncAsk'
 import { rootSupersedes } from './syncCases'
 import { stopFromError } from './syncPull'
@@ -41,6 +41,16 @@ function okRootOf(view: SyncView, snapId: string | null): RootBody | null {
 }
 
 /**
+ * The `max` of S: the pulled root's, with a delete-rules number that is missing or lower raised to this build's. A higher
+ * or malformed number stays as it is, because S carries that build's tree.
+ */
+function supersededMax(max: RootMax): RootMax {
+    const rules: unknown = max.deleteRules
+    const older = rules === undefined || (typeof rules === 'number' && Number.isSafeInteger(rules) && rules >= 0 && rules < DELETE_RULES)
+    return older ? { ...max, deleteRules: DELETE_RULES } : max
+}
+
+/**
  * Publishes S for the recorded `choice`: the push of S, its root, the verify over t's closure and the advance. The state it
  * records is `base.state`, never one computed now; `table` is the table of the base. A failure is thrown, and leaves the
  * choice recorded under the id last begun.
@@ -72,6 +82,7 @@ export async function publishSuperseding(
     const now = deps.now()
     const root: RootBody = {
         ...target,
+        max: supersededMax(target.max),
         snapId,
         parent: target.snapId,
         lineage: [target.snapId, ...target.lineage].slice(0, LINEAGE_CAP),

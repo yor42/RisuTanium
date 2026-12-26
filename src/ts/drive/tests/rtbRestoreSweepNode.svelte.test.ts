@@ -252,6 +252,7 @@ async function install(ready: ReturnType<typeof readyOf>, page: Page): Promise<R
         clearFolderConsent: async () => ({ ok: true, release: () => { } }),
         clearGrantHistory: async () => ({ ok: true, release: () => { } }),
         clearScriptApprovals: async () => ({ ok: true, release: () => { } }),
+        clearReadGrants: async () => ({ ok: true, release: () => { } }),
         error: (text) => { page.errors.push(text) },
         wait: () => { },
     })
@@ -442,6 +443,7 @@ describe('another operation\'s marker met while the restore opens its own (Wait 
             clearFolderConsent: async () => ({ ok: true, release: () => { } }),
             clearGrantHistory: async () => ({ ok: true, release: () => { } }),
             clearScriptApprovals: async () => ({ ok: true, release: () => { } }),
+            clearReadGrants: async () => ({ ok: true, release: () => { } }),
             error: (text) => { page.errors.push(text) },
             wait: () => { },
         })
