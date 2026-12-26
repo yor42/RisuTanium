@@ -117,8 +117,9 @@ function stillOut(done: readonly Step[], from: number, qid: string, back: (k: nu
             // step. No state there (a removal older than the option's, or one history no longer has) counts as back.
             if (restored === from) out = false
             else if (holdsId(end, qid) && !holdsId(start, qid)) out = outAfter.get(restored) ?? false
-        } else if (touches && (label.kind === 'revert' || label.kind === 'restorePoint')) {
-            // A state from before the removal, or one history no longer has, counts as back.
+        } else if (label.kind === 'revert' || (touches && label.kind === 'restorePoint')) {
+            // A revert stores only its net change, so it is judged by its target even when it holds no op on the
+            // question list. A state from before the removal, or one history no longer has, counts as back.
             out = outAfter.get(back(k)) ?? false
         }
         outAfter.set(k, out)

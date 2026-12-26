@@ -7,14 +7,14 @@ import { selIdState } from 'src/ts/stores.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
-import { buildAddOption, buildQuestionText, buildRemoveOption, buildRemoveQuestion } from '../../edit/onboardingOps'
+import { buildAddOption, buildOnboardingText, buildOptionText, buildQuestionText, buildRemoveOption, buildRemoveQuestion } from '../../edit/onboardingOps'
 import { parseOwnerRecord, type OwnerRecord, type Step } from '../historyModel'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../ownerHistory.svelte'
 import { characterOwnerKey, SAVE_MAX_WAIT_MS } from '../ownerPhase'
 import { removedOnboardingOf } from '../removedOnboarding'
 import { createFakeClock, type FakeClock } from './historyTestKit.test-helpers'
 import { createClaimDouble, createMemoryStudioStore } from './studioStoreDoubles'
-import { clone, liveCharacter, makeCharacter, putCharacter } from './objService.test-helpers'
+import { clone, liveCharacter, makeCharacter, putCharacter, rows, textEdit } from './objService.test-helpers'
 
 const h = vi.hoisted(() => ({ marks: 0 }))
 
@@ -253,6 +253,61 @@ describe('the walk over later steps', () => {
         act(() => service.restore(A, new Set(), {}))
         expect(steps().at(-1)!.label.kind).toBe('restorePoint')
         expect(opts(0)).toEqual(['r'])
+        expect(listed()).toEqual([`option ${removal}`])
+    })
+})
+
+// A revert is judged by the state it went back to, also when its step holds no change of the question list.
+describe('a revert whose question list nets out', () => {
+    async function removeAndType(): Promise<{ zero: string; removal: string }> {
+        await open(q('q1', 'One', 'r', 'g'))
+        edit(buildOnboardingText('title', 'before'))
+        const zero = lastId()
+        edit(buildRemoveOption(ref(0), 1))
+        const removal = lastId()
+        edit(buildAddOption(ref(0)))
+        edit(buildOptionText(ref(0), 1, 'label', 'g'))
+        edit(buildOnboardingText('title', 'after'))
+        expect(listed()).toEqual([`option ${removal}`])
+        return { zero, removal }
+    }
+
+    test('A10 the option typed again is not listed after a revert past both that changes the title', async () => {
+        const { zero } = await removeAndType()
+        revertTo(zero)
+        expect(opts(0)).toEqual(['r', 'g'])
+        expect(listed()).toEqual([])
+        expect(derive(steps().slice(1))).toEqual([])
+    })
+
+    test('a revert that stays after the removal leaves the option listed', async () => {
+        await open(q('q1', 'One', 'r', 'g'))
+        edit(buildRemoveOption(ref(0), 1))
+        const removal = lastId()
+        edit(buildOnboardingText('title', 'after'))
+        revertTo(removal)
+        expect(listed()).toEqual([`option ${removal}`])
+    })
+
+    test('a revert older than the removal leaves it listed when its target has left history', async () => {
+        await open(q('q1', 'One', 'r', 'g'))
+        edit(buildOnboardingText('title', 'before'))
+        const zero = lastId()
+        edit(buildOnboardingText('title', 'after'))
+        revertTo(zero)
+        edit(buildRemoveOption(ref(0), 1))
+        expect(derive(steps().slice(1))).toEqual([`option ${lastId()}`])
+    })
+
+    test('a restore line of another list leaves the option listed', async () => {
+        await open(q('q1', 'One', 'r', 'g'))
+        liveCharacter().globalLore = rows(1)
+        edit(buildRemoveOption(ref(0), 1))
+        const removal = lastId()
+        visitId = 'v2'
+        edit(textEdit(0, 'comment', 'x'))
+        act(() => service.restore(A, new Set(), { lines: ['lore'] }))
+        expect(steps().at(-1)!.label.kind).toBe('restorePoint')
         expect(listed()).toEqual([`option ${removal}`])
     })
 })

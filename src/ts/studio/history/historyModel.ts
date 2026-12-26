@@ -42,6 +42,7 @@ import { OBJ_LIST_ASSET_PREFIX, OBJ_LIST_FIELDS, OBJ_LIST_HOLDERS, OBJ_PROPS, ty
 import { triggerRestoreRule } from './triggerRestore'
 import { parseStoredOwnerKey, type OwnerKey, type ParsedOwnerKey, type StoredOwnerKey } from './ownerPhase'
 import { isModeStep } from './modeStep'
+import { cancelInverses, netObjOps } from './netOps'
 import { isRemoval, removedOnboardingOf, withRestored } from './removedOnboarding'
 import { SESSION_OWNER_KINDS, type SessionOwnerKind, type SessionOwnerKindSpec } from './sessionKinds'
 
@@ -992,8 +993,8 @@ export interface RestoreWrite {
     after: RestoreValue
 }
 
-// `unchanged` is returned by planRevert only: the revert's net effect is nothing. It is an in-memory
-// result and is never stored or posted. `pairSplit`: a step that changed the first message together with the alternate
+// `unchanged`: the net effect of a revert or a restore is nothing. It is an in-memory result and is never stored or
+// posted. `pairSplit`: a step that changed the first message together with the alternate
 // first messages would land only one of the two, so it stops whole (the bound-step rule).
 export type ModelRefusal = 'empty' | 'unknown' | 'precondition' | 'unchanged' | 'pairSplit'
 
@@ -1053,7 +1054,7 @@ export interface StepPlan {
     notRestored?: string[]
     // The deleted items an object-list plan lists and consumes, net of the plan. In memory only, never stored or posted.
     objEffect?: ObjEffect
-    // The obj-family ops as applied, in application order, for the visit journal. In memory only.
+    // The net obj-family ops the step stores, in application order, for the visit journal. In memory only.
     objExecuted?: ObjFamilyOp[]
     // Restore point only: the lists whose line applied and the lists whose line was refused. In memory only.
     linesApplied?: ObjListName[]
@@ -1070,8 +1071,9 @@ export interface ObjRefusal {
 
 export type PlanResult =
     | StepPlan
-    | { ok: false; reason: Exclude<ModelRefusal, 'unchanged'>; listReason?: ListSkipReason; obj?: ObjRefusal; linesRefused?: ObjListName[] }
-    | { ok: false; reason: 'unchanged'; listSkipped?: number; listReason?: ListSkipReason; pairSkipped?: number; modeSkipped?: number; fmNotRestored?: boolean; goneRows?: string[]; gonePortrait?: true }
+    // `linesEmpty` names the restore lines that planned cleanly and came to nothing. In memory only.
+    | { ok: false; reason: Exclude<ModelRefusal, 'unchanged'>; listReason?: ListSkipReason; obj?: ObjRefusal; linesRefused?: ObjListName[]; linesEmpty?: ObjListName[] }
+    | { ok: false; reason: 'unchanged'; linesEmpty?: ObjListName[]; listSkipped?: number; listReason?: ListSkipReason; pairSkipped?: number; modeSkipped?: number; fmNotRestored?: boolean; goneRows?: string[]; gonePortrait?: true }
 
 // ---------------------------------------------------------------- portrait values
 
@@ -2539,7 +2541,7 @@ export function planRevert(
     // The obj half of every step above is planned once, newest first, all or nothing: the steps' other ops run in the
     // loop below. A range that also holds a merge text edit under a list's asset prefix is refused whole.
     const objOrder = above.flatMap((step) => [...step.ops].reverse().filter(isObjFamilyOp).map(invertObjOp))
-    let objPlanned: { writes: ObjWrite[]; executed: ObjFamilyOp[]; effect: ObjEffect } | null = null
+    let objPlanned: Extract<ReturnType<typeof planObjStep>, { ok: true }> | null = null
     if (objOrder.length > 0) {
         const mixed = mixedListOf(above, objOrder)
         if (mixed !== null) {
@@ -2551,7 +2553,12 @@ export function planRevert(
         }
         objPlanned = planned
     }
-    const objExecuted = objPlanned === null ? [] : objPlanned.executed
+    // The full plan decides what is accepted and written; the step stores only its net ops. A half that nets to nothing
+    // is treated as absent: no writes, effect or ops.
+    const objExecuted = objPlanned === null ? [] : netObjOps(objPlanned.executed, objPlanned.propEnds)
+    if (objExecuted.length === 0) {
+        objPlanned = null
+    }
     const working = makeWorking(live)
     const greetingsBefore = working.list ? [...working.list] : null
     const ops: Op[] = []
@@ -2787,7 +2794,11 @@ export function planRevert(
     }
     const gone = goneSeen.size > 0 ? { goneRows: [...goneSeen].sort(), ...gonePortraitMark(goneSeen, goneByRow) } : {}
     const reason = hashStop !== null && skippedBeforeHashStop === 0 && listSkipped > 0 ? { listReason: hashStop } : {}
-    if (ops.length === 0 && objExecuted.length === 0) {
+    // An object half that nets to nothing counts as applied: with a notice to give, or nothing else failed, the
+    // net-nothing result below is the answer.
+    const noticed = listSkipped + pairSkipped + modeSkipped + goneSeen.size > 0 || fmNotRestored
+    const objNetsOut = objOrder.length > 0 && objExecuted.length === 0
+    if (ops.length === 0 && objExecuted.length === 0 && !(objNetsOut && (noticed || failedOther === 0))) {
         // Nothing applied: a pair stop with no other failure refuses with its own reason, which wins over the
         // gone-rows note (nothing was changed). A revert whose only failures are re-inserts of gone rows lands
         // nothing but names them; any other failure refuses.
@@ -2815,7 +2826,9 @@ export function planRevert(
             }
         })
         writes.length = 0
-        writes.push(...kept)
+        for (const write of kept) {
+            writes.push(write)
+        }
     }
     // Item effects are the change of the deleted set: an id consumed and produced again, or produced
     // while already listed, leaves the set as it was.
@@ -2938,7 +2951,8 @@ function editHunks(a: readonly string[], b: readonly string[], start: number, aE
     return hunks
 }
 
-// The ops a revert stores: its net change, not the chain of inverses it applied. One value op per
+// The ops a revert stores: its net change, not the chain of inverses it applied. A target's chain drops every op
+// directly followed by its inverse. One value op per
 // restore slot (the paths on one holder property are one) and per chat; the list as the differing runs between the
 // common prefix and suffix; each consumed or produced item as an insert and a removal of its value at the end of the list, a
 // slot no equal value can occupy. Applied in order from `before` every op applies and the result is
@@ -2991,7 +3005,9 @@ function revertStepOps(
             }
         }
         for (const key of order) {
-            chains.push(...(byTarget.get(key) ?? []))
+            for (const op of cancelInverses(byTarget.get(key) ?? [], invertOp)) {
+                chains.push(op)
+            }
         }
     }
     chainFor()
@@ -3178,7 +3194,9 @@ export interface RestoreLine {
 
 // A restore point plus the visit's object-list lines. The field half is `planRestorePoint`; each line reverts one
 // list's journal, newest entry first, as one all-or-nothing plan against the listing the earlier lines left. A refused
-// line is named in `linesRefused` and the others proceed. With no field op and no applied line the restore is refused.
+// line is named in `linesRefused` and the others proceed. A line stores its net ops; one that comes to nothing is
+// applied without ops, writes or effect. With no field op and no line op the restore is `unchanged` when lines were
+// asked for and none was refused, else refused.
 export function planRestoreWithLines(
     restore: RestorePoint | null,
     live: LiveReader,
@@ -3207,8 +3225,16 @@ export function planRestoreWithLines(
             continue
         }
         linesApplied.push(line.list)
-        lineOps.push(...planned.executed)
-        lineWrites.push(...planned.writes)
+        const net = netObjOps(planned.executed, planned.propEnds)
+        if (net.length === 0) {
+            continue
+        }
+        for (const op of net) {
+            lineOps.push(op)
+        }
+        for (const write of planned.writes) {
+            lineWrites.push(write)
+        }
         effect = mergeObjEffects(effect, planned.effect)
         for (const item of planned.effect.list) {
             listing.add(item.id)
@@ -3217,8 +3243,12 @@ export function planRestoreWithLines(
             listing.delete(id)
         }
     }
-    if (fieldPlan.ok === false && linesApplied.length === 0) {
-        return { ok: false, reason: 'precondition', ...(linesRefused.length > 0 ? { linesRefused } : {}) }
+    if (fieldPlan.ok === false && lineOps.length === 0) {
+        const linesEmpty = linesApplied.length > 0 ? { linesEmpty: linesApplied } : {}
+        if (lines.length > 0 && linesRefused.length === 0) {
+            return { ok: false, reason: 'unchanged', ...linesEmpty }
+        }
+        return { ok: false, reason: 'precondition', ...(linesRefused.length > 0 ? { linesRefused } : {}), ...linesEmpty }
     }
     const base: RestorePlan = fieldPlan.ok === true
         ? fieldPlan
