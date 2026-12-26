@@ -10,7 +10,8 @@
  *  - A failed or cancelled run adds no notice here: the S7 shell has already said what became of the file.
  */
 import { language } from 'src/lang'
-import { isTauri } from 'src/ts/platform'
+import { isNodeServer, isTauri } from 'src/ts/platform'
+import { withinLimit } from '../storage/requestLimit'
 import type { SavedVectorsSummary } from '../process/memory/chroMemory/vectorSummary'
 import { alertClear, alertConfirm, alertError, alertNormal } from '../alert'
 import { shownPromptNames } from './backupUpstreamSizes'
@@ -28,6 +29,8 @@ export interface RtbEntryDeps {
     confirm(msg: string): Promise<boolean>
     /** The saved search vectors the file would carry; absent reads as none. Never rejects. */
     vectors?(): Promise<SavedVectorsSummary>
+    /** Puts the newest MCP sign-in tokens into the saved data before the file is taken; the export goes on without them. */
+    newestTokens?(): Promise<void>
     run(options: RtbExportOptions): Promise<RtbExportResult>
     error(msg: string): void
     normal(msg: string): void
@@ -143,6 +146,25 @@ async function liveSavedVectors(): Promise<SavedVectorsSummary> {
     }
 }
 
+/** The longest the export waits for the newest sign-in tokens. */
+const NEWEST_TOKENS_LIMIT_MS = 3_000
+
+async function liveNewestTokens(): Promise<void> {
+    if (!isNodeServer) {
+        return
+    }
+    const store = await import('../process/mcp/library/mcpOAuthStore')
+    await store.copyNodeTokens(NEWEST_TOKENS_LIMIT_MS, false)
+}
+
+async function newestTokensWithin(deps: RtbEntryDeps): Promise<void> {
+    try {
+        await withinLimit(NEWEST_TOKENS_LIMIT_MS, async () => { await deps.newestTokens?.() })
+    } catch {
+        // The export carries the tokens already saved.
+    }
+}
+
 /** The confirm text: the fixed question, then, when search vectors are saved, how many chats and about how much they add. */
 export function rtbConfirmText(vectors: SavedVectorsSummary): string {
     // A .rtb carries saved Utility and Hybrid conversations, including quoted file text; this confirm is the only notice the classic button gives before saving.
@@ -162,6 +184,7 @@ export function liveRtbEntryDeps(): RtbEntryDeps {
         refusal: () => rtbExportRefusal(),
         confirm: alertConfirm,
         vectors: liveSavedVectors,
+        newestTokens: liveNewestTokens,
         run: exportRtb,
         error: alertError,
         normal: alertNormal,
@@ -184,7 +207,12 @@ export async function startRtbExport(deps: RtbEntryDeps = liveRtbEntryDeps(), op
             deps.error(rtbRefusalText(reason))
             return null
         }
+        // Before the confirm, so the click that opens the file dialog is not spent on the wait; the run saves them.
+        const newest = deps.newestTokens === undefined ? undefined : newestTokensWithin(deps)
         const vectors = deps.vectors === undefined ? { chats: 0, bytes: 0 } : await deps.vectors()
+        if (newest !== undefined) {
+            await newest
+        }
         if (!await deps.confirm(rtbConfirmText(vectors))) {
             return null
         }

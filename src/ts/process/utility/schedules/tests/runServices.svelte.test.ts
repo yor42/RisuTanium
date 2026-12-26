@@ -4,6 +4,8 @@
  *
  * Real: the object, the address and key checks, the transport, `MCPClient`, the record writers. MOCKED: the platform flags,
  * `nodeCaps` and the library route's capability read, the scripted `fetch` that stands in for the server route, the vault, the alert and global API modules.
+ * A sign-in server also has: the runner-page check, a scripted page `fetch` standing in for the server's sign-in route, and a
+ * stored key read that can be made to fail.
  */
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -18,7 +20,7 @@ vi.mock(import('../../../../stores.svelte'), () => {
     } as typeof import('../../../../stores.svelte')
 })
 
-const h = vi.hoisted(() => ({ privateProxy: false, libraryProxy: true, vaultReads: 0, dialogs: [] as string[] }))
+const h = vi.hoisted(() => ({ privateProxy: false, libraryProxy: true, vaultReads: 0, dialogs: [] as string[], runner: false, sealed: false }))
 
 // The real capability read imports the platform and the node storage modules on every request; two servers connecting side by
 // side race those imports past their mocks under this test runner, so the two reads are answered here.
@@ -45,10 +47,24 @@ vi.mock('../../../../alert', () => ({
 vi.mock('../../../../util', () => ({ sleep: async () => {} }))
 vi.mock('../../../../platform', () => ({ isTauri: false, isNodeServer: true }))
 vi.mock('../../../../storage/nodeStorage', () => ({
-    nodeCaps: async () => ({ ok: true, workspace: true, libraryProxy: h.libraryProxy, privateProxy: h.privateProxy, serverClockOffset: 0 }),
+    nodeCaps: async () => ({ ok: true, workspace: true, libraryProxy: h.libraryProxy, privateProxy: h.privateProxy, serverClockOffset: 0, mcpTokens: true }),
     nodeServerAuthHeader: async () => 'auth',
 }))
 vi.mock('../../../../storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
+vi.mock(import('../runnerPage'), async (importOriginal) => ({ ...await importOriginal(), isRunnerPage: () => h.runner }))
+vi.mock(import('../../../../connections/keyAccess'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        connectionKey: async (carrier: Parameters<typeof actual.connectionKey>[0]) => {
+            if (h.sealed) {
+                const { VaultKeyUnavailableError } = await import('../../../../connections/keyVaultStore.svelte')
+                throw new VaultKeyUnavailableError('synthetic')
+            }
+            return await actual.connectionKey(carrier)
+        },
+    }
+})
 vi.mock('src/ts/android/keyVault', () => ({
     wrapKey: vi.fn((plain: string) => Promise.resolve({ ok: true as const, value: Buffer.from('ENV:' + Buffer.from(plain).toString('hex')).toString('base64') })),
     unwrapKey: vi.fn((envelope: string) => {
@@ -60,6 +76,7 @@ vi.mock('src/ts/android/keyVault', () => ({
 
 import { DBState } from '../../../../stores.svelte'
 import { NativeDestinationError } from '../../../../network/untrustedFetch'
+import { openURL } from '../../../../globalApi.svelte'
 import { resetVaultStoreForTest } from '../../../../connections/keyVaultStore.svelte'
 import { writeServerRecord, type OAuthBinding } from '../../../mcp/library/mcpServerModel.svelte'
 import { resetOAuthStoreForTests } from '../../../mcp/library/mcpOAuthStore'
@@ -97,6 +114,8 @@ beforeEach(() => {
     h.libraryProxy = true
     h.vaultReads = 0
     h.dialogs.length = 0
+    h.runner = false
+    h.sealed = false
     controller = new AbortController()
     current = null
     made = []
@@ -416,21 +435,306 @@ describe('T19 each listing reason, with a healthy second server listed', () => {
     })
 })
 
-describe('T20 a sign-in server', () => {
-    test('is skipped with no send and no token or key read', async () => {
+describe('a sign-in server on the runner page', () => {
+    type TokenRequest = Record<string, unknown>
+    const tokens = {
+        calls: [] as TokenRequest[],
+        handler: (() => new Response('')) as (request: TokenRequest) => Response | Promise<Response>,
+    }
+    const issued = (token: string, extra: Record<string, unknown> = {}): Response => (
+        json({ token, minted: true, expiresInMs: 3_600_000, lifetimeMs: 3_600_000, ...extra })
+    )
+    const dead = (): Response => json({ error: 'gone', code: 'mcp-oauth-dead' }, 409)
+    const unavailable = (): Response => json({ error: 'down', code: 'mcp-oauth-unavailable' }, 502)
+    const never = (): Promise<Response> => new Promise<Response>(() => { })
+
+    const bindingOf = (id: string, at = 5): OAuthBinding => ({ url: recordOf(id).http!.url, clientId: 'client-1', tokenUrl: 'https://auth.invalid/token', at })
+
+    function signIn(id: string, at = 5, refresh = 'REFRESH-1'): void {
+        expect(writeServerRecord(id, { oauth: bindingOf(id, at), values: { refresh, clientSecret: 'SECRET-1' } }, 'oauth-write').ok).toBe(true)
+    }
+
+    function addSignedIn(id: string, name: string): void {
+        addHttp(id, name)
+        signIn(id)
+    }
+
+    const authOf = (id: string): Array<string | undefined> => callsTo(id).map((call) => call.headers['Authorization'])
+    const afterExpiry = (): void => {
+        const later = Date.now() + 2 * 3_600_000
+        vi.spyOn(Date, 'now').mockReturnValue(later)
+    }
+
+    beforeEach(() => {
+        h.runner = true
+        tokens.calls.length = 0
+        tokens.handler = () => issued(`ACCESS-${tokens.calls.length}`)
+        vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+            if (url !== '/api/mcp-oauth/token') {
+                throw new TypeError('not scripted')
+            }
+            const request = JSON.parse(String(init.body)) as TokenRequest
+            tokens.calls.push(request)
+            return await tokens.handler(request)
+        })
+    })
+
+    test('R1 is listed and called with the bearer the server gives, and the page saves nothing', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        current = armOf('one')
+        const before = JSON.stringify(DBState.db)
+        const services = make()
+
+        expect(toolNames(await services.open(readAuth))).toEqual(['a_tool'])
+        expect(await services.call(urlOf('one'), 'a_tool', {})).toEqual({ content: [{ type: 'text', text: 'ok' }] })
+
+        expect(authOf('one')).toEqual(callsTo('one').map(() => 'Bearer ACCESS-1'))
+        expect(sentMethods('one')).toContain('tools/call')
+        expect(tokens.calls).toEqual([{ id: 'one', url: `${originOf('one')}/mcp`, clientId: 'client-1', tokenUrl: 'https://auth.invalid/token', at: 5, refresh: 'REFRESH-1', secret: 'SECRET-1' }])
+        expect(rowsOf(services)[0]).toMatchObject({ calls: 1, failed: 0 })
+        expect(rowsOf(services)[0].why).toBeUndefined()
+        expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    test('R1 the sign-in is bound to the stored address as written, not to its normalised form', async () => {
         addHttp('one', 'Alpha')
-        const binding: OAuthBinding = { url: `${originOf('one')}/mcp`, clientId: 'client-1', tokenUrl: 'https://auth.invalid/token', at: 5 }
-        expect(writeServerRecord('one', { oauth: binding, values: { refresh: 'REFRESH-1', clientSecret: 'SECRET-1' } }, 'oauth-write').ok).toBe(true)
+        recordOf('one').http = { url: 'https://ONE.example.invalid:443/mcp' }
+        signIn('one')
+        wire.handlers.set(originOf('one'), streamable())
+        current = armOf('one')
+
+        expect(toolNames(await make().open(readAuth))).toEqual(['a_tool'])
+        expect(authOf('one')).toContain('Bearer ACCESS-1')
+    })
+
+    test.each([
+        ['ended at the provider', dead],
+        ['refused by the provider', () => json({ error: 'no', code: 'mcp-oauth-refused' }, 409)],
+    ])('R2 a sign-in %s is sign-in: nothing is sent to it and the other server is used', async (_label, answer) => {
+        addHttp('good', 'Good')
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('good'), streamable({ tools: [tool('good_tool')] }))
+        wire.handlers.set(originOf('one'), streamable())
+        tokens.handler = answer
+        current = armOf('good', 'one')
+        const services = make()
+
+        expect(toolNames(await services.open(readAuth))).toEqual(['good_tool'])
+        expect(whyOf(services, 'Alpha')).toBe('sign-in')
+        expect(callsTo('one')).toEqual([])
+        expect(tokens.calls).toHaveLength(1)
+    })
+
+    test('R2 a sign-in with an empty slot is sign-in and asks for no token', async () => {
+        addHttp('one', 'Alpha')
+        signIn('one', 5, '')
         wire.handlers.set(originOf('one'), streamable())
         current = armOf('one')
         const services = make()
-        h.vaultReads = 0
 
         expect(await services.open(readAuth)).toEqual([])
         expect(whyOf(services, 'Alpha')).toBe('sign-in')
-        expect(wire.calls).toHaveLength(0)
-        expect(wire.keyReads).toEqual([])
-        expect(h.vaultReads).toBe(0)
+        expect(tokens.calls).toEqual([])
+        expect(callsTo('one')).toEqual([])
+    })
+
+    test('R3 a failed attempt before the listing is unreachable and nothing is sent', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        tokens.handler = unavailable
+        current = armOf('one')
+        const services = make()
+
+        expect(await services.open(readAuth)).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('unreachable')
+        expect(callsTo('one')).toEqual([])
+    })
+
+    test('R3 a failed renewal after a 401 in the middle of a run is unreachable', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable({ call: () => new Response('no', { status: 401 }) }))
+        tokens.handler = () => (tokens.calls.length === 1 ? issued('ACCESS-1', { minted: false }) : unavailable())
+        current = armOf('one')
+        const services = make()
+        expect(toolNames(await services.open(readAuth))).toEqual(['a_tool'])
+
+        expect(await services.call(urlOf('one'), 'a_tool', {})).toMatchObject({ outcome: 'refused' })
+
+        expect(tokens.calls[1]).toMatchObject({ stale: 'ACCESS-1' })
+        expect(whyOf(services, 'Alpha')).toBe('unreachable')
+    })
+
+    test('R3 an expired token that cannot be renewed in the middle of a run is unreachable', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        current = armOf('one')
+        const services = make()
+        await services.open(readAuth)
+        afterExpiry()
+        tokens.handler = unavailable
+        const sent = callsTo('one').length
+
+        expect(await services.call(urlOf('one'), 'a_tool', {})).toMatchObject({ outcome: 'refused' })
+
+        expect(whyOf(services, 'Alpha')).toBe('unreachable')
+        expect(callsTo('one')).toHaveLength(sent)
+    })
+
+    test('R3 a token that does not come within the listing budget is timed-out', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        tokens.handler = never
+        current = armOf('one')
+        const services = make({ listingBudgetMs: 50 })
+
+        expect(await services.open(readAuth)).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('timed-out')
+        expect(callsTo('one')).toEqual([])
+    })
+
+    test('a stored key that cannot be read now is key-missing, with no request', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        h.sealed = true
+        current = armOf('one')
+        const services = make()
+
+        expect(await services.open(readAuth)).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('key-missing')
+        expect(tokens.calls).toEqual([])
+        expect(callsTo('one')).toEqual([])
+    })
+
+    test('a note left by an earlier request does not name a later call that was never refused', async () => {
+        addSignedIn('one', 'Alpha')
+        const sse = sseServer()
+        wire.handlers.set(originOf('one'), sse.handler)
+        current = armOf('one')
+        const services = make({ callBudgetMs: 50 })
+        expect(toolNames(await services.open(readAuth))).toEqual(['a_tool'])
+        afterExpiry()
+        tokens.handler = dead
+        const asked = tokens.calls.length
+        sse.push('message', { jsonrpc: '2.0', id: 'ping-1', method: 'ping' })
+        await vi.waitFor(() => expect(tokens.calls).toHaveLength(asked + 1))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(services.ready(urlOf('one'))).toBe(true)
+        tokens.handler = never
+
+        expect(await services.call(urlOf('one'), 'a_tool', {})).toMatchObject({ outcome: 'refused' })
+
+        expect(whyOf(services, 'Alpha')).toBe('timed-out')
+    })
+
+    test('R4 a freshly minted token the server rejects is sign-in without a second renewal', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), () => new Response('no', { status: 401 }))
+        current = armOf('one')
+        const services = make()
+
+        expect(await services.open(readAuth)).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('sign-in')
+        expect(tokens.calls).toHaveLength(1)
+    })
+
+    test('R4 a cached token the server rejects is renewed once, then sign-in', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), () => new Response('no', { status: 401 }))
+        tokens.handler = () => issued(`ACCESS-${tokens.calls.length}`, { minted: tokens.calls.length > 1 })
+        current = armOf('one')
+        const services = make()
+
+        expect(await services.open(readAuth)).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('sign-in')
+        expect(tokens.calls).toHaveLength(2)
+        expect(authOf('one')).toEqual(['Bearer ACCESS-1', 'Bearer ACCESS-2'])
+    })
+
+    test('R5 no dialog or page opens, and no token, address or id is in the report or the console', async () => {
+        const ids = ['zzok', 'zzdead', 'zzdown']
+        for (const id of ids) {
+            addHttp(id, `Name ${id.length}`)
+            signIn(id, 5, 'ZZREFRESH')
+            wire.handlers.set(originOf(id), streamable({ tools: [tool(`${id.slice(2)}_tool`)] }))
+        }
+        tokens.handler = (request) => (request.id === 'zzok' ? issued('ZZACCESS') : request.id === 'zzdead' ? dead() : unavailable())
+        current = armOf(...ids)
+        const services = make()
+
+        await services.open(readAuth)
+        await services.call(urlOf('zzok'), 'ok_tool', {})
+
+        const printed = (spies: Array<typeof console.log>): string => (
+            spies.flatMap((spy) => vi.mocked(spy).mock.calls.map((args) => args.map(String).join(' '))).join('\n')
+        )
+        const written = `${JSON.stringify(services.report())}\n${printed([console.warn, console.error])}`
+        for (const hidden of ['ZZACCESS', 'ZZREFRESH', 'SECRET-1', 'auth.invalid', 'example.invalid', ...ids]) {
+            expect(written).not.toContain(hidden)
+        }
+        // The client's handshake line names the server's address; no token or secret is printed.
+        for (const hidden of ['ZZACCESS', 'ZZREFRESH', 'SECRET-1', 'auth.invalid']) {
+            expect(printed([console.log])).not.toContain(hidden)
+        }
+        expect(h.dialogs).toEqual([])
+        expect(openURL).not.toHaveBeenCalled()
+    })
+
+    test('R6 a pick removed while a token is awaited in the listing is turned-off and nothing is sent', async () => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        const held = gate()
+        tokens.handler = async () => { await held.wait; return issued('ACCESS-1') }
+        current = armOf('one')
+        const services = make()
+        const opening = services.open(readAuth)
+        await vi.waitFor(() => expect(tokens.calls).toHaveLength(1))
+
+        current = { tools: true, files: false }
+        services.sync(current)
+        held.open()
+
+        expect(await opening).toEqual([])
+        expect(whyOf(services, 'Alpha')).toBe('turned-off')
+        expect(callsTo('one')).toEqual([])
+    })
+
+    test.each(['stopped', 'unticked'] as const)('R6 a call %s while its token is awaited sends no tool call', async (how) => {
+        addSignedIn('one', 'Alpha')
+        wire.handlers.set(originOf('one'), streamable())
+        current = armOf('one')
+        const services = make()
+        await services.open(readAuth)
+        afterExpiry()
+        const held = gate()
+        tokens.handler = async () => { await held.wait; return issued('ACCESS-2') }
+        const calling = services.call(urlOf('one'), 'a_tool', {})
+        await vi.waitFor(() => expect(tokens.calls).toHaveLength(2))
+
+        if (how === 'stopped') {
+            controller.abort()
+        } else {
+            services.sync({ tools: true, files: false })
+        }
+        const answered = await calling
+        held.open()
+
+        // Unticked, the call had already reached the client, so it may read as a closed connection.
+        expect(how === 'stopped' ? ['stopped'] : ['refused', 'error']).toContain(answered.outcome)
+        expect(sentMethods('one')).not.toContain('tools/call')
+        expect(whyOf(services, 'Alpha')).toBe(how === 'stopped' ? undefined : 'turned-off')
+    })
+
+    test('R7 a pick made before the sign-in works, and still after a second sign-in', async () => {
+        addHttp('one', 'Alpha')
+        current = armOf('one')
+        wire.handlers.set(originOf('one'), streamable())
+        signIn('one')
+        expect(toolNames(await make().open(readAuth))).toEqual(['a_tool'])
+
+        signIn('one', 9, 'REFRESH-9')
+        expect(toolNames(await make().open(readAuth))).toEqual(['a_tool'])
+        expect(tokens.calls.at(-1)).toMatchObject({ at: 9, refresh: 'REFRESH-9' })
     })
 })
 

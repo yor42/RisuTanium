@@ -26,7 +26,8 @@ export type LibrarySend = (url: string, init: LibrarySendInit) => Promise<Respon
 
 export type TransportFailure = 'closed' | 'origin-refused' | 'redirect-refused' | 'blocked-private' | 'auth-required' | 'secret-unavailable' | 'network'
 
-export type BearerOutcome = { token: string } | { fail: 'auth-required' | 'secret-unavailable' }
+/** `retry` marks a failure that says nothing about the sign-in. */
+export type BearerOutcome = { token: string } | { fail: 'auth-required' | 'secret-unavailable', retry?: true }
 
 /**
  * Where a transport gets an OAuth access token. The transport never sees a refresh token: it asks for the current

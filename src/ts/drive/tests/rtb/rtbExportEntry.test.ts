@@ -18,12 +18,15 @@ import {
     rtbExportRefusal, runRtbExportGuarded,
     type RtbExportOptions, type RtbExportRefusal, type RtbExportReport, type RtbExportResult,
 } from 'src/ts/drive/rtbExport'
-import { rtbProgressText, rtbRefusalText, rtbSavedNotice, startRtbExport, type RtbEntryDeps } from 'src/ts/drive/rtbExportEntry'
+import { liveRtbEntryDeps, rtbProgressText, rtbRefusalText, rtbSavedNotice, startRtbExport, type RtbEntryDeps } from 'src/ts/drive/rtbExportEntry'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 
-vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
+const page = vi.hoisted(() => ({ isNodeServer: false }))
+vi.mock('src/ts/platform', () => ({ isTauri: false, get isNodeServer() { return page.isNodeServer }, isIOS: () => false }))
+const copyNodeTokens = vi.hoisted(() => vi.fn(async (_limitMs: number, _sweep: boolean) => { }))
+vi.mock('src/ts/process/mcp/library/mcpOAuthStore', () => ({ copyNodeTokens }))
 vi.mock('src/ts/globalApi.svelte', () => {
     class TauriWriter {
         touchedFile = true
@@ -181,6 +184,60 @@ ${language.settingsShellDataScopeFullRtbHint}`)
         await startRtbExport(deps)
         expect(deps.calls.error).toHaveBeenCalledWith(language.rtbExportRefusedReadOnly(bin))
         expect(deps.calls.normal).not.toHaveBeenCalled()
+    })
+})
+
+describe('the newest sign-in tokens (P10, E4)', () => {
+    test('they are copied, and the copy has ended, before the confirm and the run', async () => {
+        const order: string[] = []
+        let release = () => { }
+        const deps = entryDeps({
+            newestTokens: () => new Promise<void>((resolve) => { release = () => { order.push('copied'); resolve() } }),
+            confirm: async () => { order.push('confirm'); return true },
+        })
+        deps.calls.run.mockImplementation(async () => { order.push('run'); return savedResult(reportOf()) })
+        const pending = startRtbExport(deps)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(order).toEqual([])
+        release()
+        await pending
+        expect(order).toEqual(['copied', 'confirm', 'run'])
+    })
+
+    test('a copy that rejects does not stop the export', async () => {
+        const deps = entryDeps({ newestTokens: async () => { throw new Error('no') } })
+        await startRtbExport(deps)
+        expect(deps.calls.run).toHaveBeenCalledTimes(1)
+    })
+
+    test('a copy that never ends does not stop the export', async () => {
+        vi.useFakeTimers()
+        try {
+            const deps = entryDeps({ newestTokens: () => new Promise<void>(() => { }) })
+            const pending = startRtbExport(deps)
+            await vi.advanceTimersByTimeAsync(2_900)
+            expect(deps.calls.run).not.toHaveBeenCalled()
+            await vi.advanceTimersByTimeAsync(200)
+            await pending
+            expect(deps.calls.run).toHaveBeenCalledTimes(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('the live deps copy the tokens on a Node page only, without the sweep', async () => {
+        copyNodeTokens.mockClear()
+        await liveRtbEntryDeps().newestTokens?.()
+        expect(copyNodeTokens).not.toHaveBeenCalled()
+        page.isNodeServer = true
+        try {
+            const newest = liveRtbEntryDeps().newestTokens
+            expect(newest).toBeDefined()
+            await newest?.()
+            expect(copyNodeTokens.mock.calls).toEqual([[3_000, false]])
+        } finally {
+            page.isNodeServer = false
+        }
     })
 })
 

@@ -151,7 +151,7 @@ describe('T1: the run holds a utility token while its request is pending', () =>
         expect(inFlightKinds()).toEqual([])
     })
 
-    test('(RR) a workspace run, whose request is not streamed', async () => {
+    test('(RR) a workspace run, whose request offers tools', async () => {
         setUtilityWorkspace('w1')
         const seen: Array<{ streaming: boolean, live: boolean }> = []
         h.request.mockImplementation(async (arg: Arg) => {
@@ -161,7 +161,7 @@ describe('T1: the run holds a utility token while its request is pending', () =>
 
         await sendUtility('p1', 'hello')
 
-        expect(seen).toEqual([{ streaming: false, live: true }])
+        expect(seen).toEqual([{ streaming: true, live: true }])
         expect(inFlightKinds()).toEqual([])
     })
 

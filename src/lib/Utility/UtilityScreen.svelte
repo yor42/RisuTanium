@@ -118,6 +118,7 @@
     import { openManager } from 'src/ts/manager/managerOpen'
     import { isPluginModel } from 'src/ts/model/pluginModel'
     import ToolStepList from './ToolStepList.svelte'
+    import ReplyLine from './ReplyLine.svelte'
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import { holdUtilityQuestions } from './utilityQuestions.svelte'
@@ -794,8 +795,8 @@
                     {#if turn.truncated}
                         <div class="text-sm text-textcolor2" data-testid="utility-turn-truncated">{language.utility.savedCopyShortened}</div>
                     {/if}
-                    {#if turn.state === 'streaming' && turn.content === ''}
-                        <div class="text-textcolor2">{language.utility.waiting}</div>
+                    {#if turn.state === 'streaming'}
+                        <ReplyLine {turn} activity={utilityConversation.activity} />
                     {:else if turn.state === 'stopped'}
                         <div class="text-textcolor2" data-testid="utility-turn-stopped">{language.utility.stopped}</div>
                     {:else if turn.state === 'failed'}

@@ -159,6 +159,29 @@ describe('prepareFastForward', () => {
         expect(Reflect.get(both.db, 'utilityMcpServers')).toEqual(mineServers)
     })
 
+    // A page takes the sign-in token another page copied from the server without a question.
+    test.each([
+        ['only the peer changed a slot key: it is taken with no wait', false],
+        ['both pages set the same new slot key: nothing is written and nothing parks', true],
+    ])('F1 compatibility guard: %s', async (_name, both) => {
+        const world = await ffWorld()
+        const renewed = (db: Database) => {
+            const servers = Reflect.get(db, 'utilityMcpServers') as { secrets: { key: string }[] }[]
+            servers[0].secrets[0].key = 'REFRESH-2'
+        }
+        await world.page.commitEdit((db) => { Reflect.set(db, 'utilityMcpServers', [cloned(WRITER_SHAPED)]) })
+        const { prepared, db } = await decide(world, both ? renewed : () => { }, renewed)
+        const plan = ready(prepared)
+        expect(plan.waits).toBeNull()
+        const before = Reflect.get(db, 'utilityMcpServers')
+        expect(realApply(plan.steps)).toBe('applied')
+        const servers = Reflect.get(db, 'utilityMcpServers') as { secrets: { key: string }[] }[]
+        expect(servers[0].secrets[0].key).toBe('REFRESH-2')
+        if (both) {
+            expect(servers).toBe(before)
+        }
+    })
+
     test('P3 a character body the peer changed is swapped for its stub when this page\'s copy is clean, and deferred as D2', async () => {
         const world = await ffWorld()
         const { prepared, db } = await decide(world, () => { }, (peerDb) => { chars(peerDb)[3].personality = 'peer edit' })
