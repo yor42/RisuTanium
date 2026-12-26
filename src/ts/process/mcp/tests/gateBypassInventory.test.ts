@@ -151,6 +151,18 @@ describe('routes to an MCP client', () => {
         expect(text, path).not.toMatch(/XMLHttpRequest|WebSocket/)
     })
 
+    test('P9 mcpOAuthNode.ts requests only the server sign-in routes and names no slot writer', () => {
+        const text = readFileSync(join(ROOT, 'ts/process/mcp/library/mcpOAuthNode.ts'), 'utf8')
+        const addresses = [...text.matchAll(/\/(?:api|proxy)[\w/-]*/g)].map((match) => match[0])
+        expect(addresses.length).toBeGreaterThan(0)
+        for (const address of addresses) {
+            expect(address.startsWith('/api/mcp-oauth/'), address).toBe(true)
+        }
+        expect(text).not.toMatch(/https?:/)
+        expect(text).not.toMatch(/\b(writeOAuthSlotValue|writeServerRecord|setConnectionKey|writeConnectionKey|connectionKey)\b/)
+        expect(text).not.toMatch(/\b(fetchNative|globalFetch|untrustedNativeFetch|untrustedGlobalFetch|libraryNativeFetch|createOAuthEgress)\b/)
+    })
+
     // The script host is reachable only along one chain: scriptTool, called from the script branch of the gated dispatcher.
     describe('the script host', () => {
         const MCP_TEXT = () => readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')

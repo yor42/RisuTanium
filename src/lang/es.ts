@@ -5181,7 +5181,7 @@ export const languageSpanish = {
         "cardExternalNoneTicked": "No hay ningún servidor marcado, así que \"Servicios externos\" se guardará como desactivado.",
         "cardExternalNoServers": "La biblioteca de servidores no tiene servidores HTTP. Para añadir uno, elige \"Gestionar espacios de trabajo\" en Utilidad, abre un espacio de trabajo y elige \"Biblioteca de servidores\".",
         "cardExternalListUnreadable": "Esta versión de la aplicación no puede leer la lista de servidores. Los servidores que marcaste antes siguen guardados mientras \"Servicios externos\" esté activado.",
-        "cardExternalSignIn": "Requiere iniciar sesión, algo que las ejecuciones programadas no pueden usar.",
+        "cardExternalSignIn": "Requiere iniciar sesión. Las ejecuciones continúan sin este servidor hasta que inicies sesión en él en la biblioteca de servidores.",
         "cardExternalKeyMissing": "Falta su clave. Las ejecuciones continúan sin este servidor hasta que la introduzcas.",
         "cardExternalPrivate": "Está en una red local. Las ejecuciones continúan sin él a menos que el operador del servidor de esta aplicación establezca RISU_PROXY_ALLOW_PRIVATE=1.",
         "cardExternalChanged": "Cambió desde que lo marcaste. Márcalo de nuevo para permitirlo.",

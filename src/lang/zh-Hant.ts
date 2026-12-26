@@ -5221,7 +5221,7 @@ export const languageChineseTraditional = {
         "cardExternalNoneTicked": "未勾選任何伺服器，因此「外部服務」將儲存為關閉。",
         "cardExternalNoServers": "伺服器庫中沒有 HTTP 伺服器。若要新增，請在「工具」中選擇「管理工作區」，開啟一個工作區，然後選擇「伺服器庫」。",
         "cardExternalListUnreadable": "此版本的應用程式無法讀取伺服器清單。在「外部服務」開啟期間，你先前勾選的伺服器仍會保存。",
-        "cardExternalSignIn": "需要登入，排程執行無法使用。",
+        "cardExternalSignIn": "需要登入。在你於伺服器庫中登入此伺服器之前，執行將不使用此伺服器繼續進行。",
         "cardExternalKeyMissing": "其金鑰遺失。在你輸入金鑰之前，執行將不使用此伺服器繼續進行。",
         "cardExternalPrivate": "位於區域網路。除非本應用程式伺服器的營運者設定 RISU_PROXY_ALLOW_PRIVATE=1，否則執行將不使用它繼續進行。",
         "cardExternalChanged": "在你勾選之後已變更。重新勾選即可允許。",

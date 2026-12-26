@@ -5174,7 +5174,7 @@ export const languageKorean = {
         "cardExternalNoneTicked": "선택한 서버가 없어 '외부 서비스'는 꺼짐으로 저장됩니다.",
         "cardExternalNoServers": "서버 라이브러리에 HTTP 서버가 없습니다. 추가하려면 유틸리티에서 '워크스페이스 관리'를 선택하고 워크스페이스를 연 다음 '서버 라이브러리'를 선택하세요.",
         "cardExternalListUnreadable": "이 버전의 앱은 서버 목록을 읽을 수 없습니다. 이전에 선택한 서버는 '외부 서비스'가 켜져 있는 동안 저장된 상태로 유지됩니다.",
-        "cardExternalSignIn": "로그인이 필요하며, 예약 실행에서는 로그인을 사용할 수 없습니다.",
+        "cardExternalSignIn": "로그인이 필요합니다. 서버 라이브러리에서 이 서버에 로그인할 때까지 실행은 이 서버 없이 진행됩니다.",
         "cardExternalKeyMissing": "키가 없습니다. 키를 입력할 때까지 실행은 이 서버 없이 진행됩니다.",
         "cardExternalPrivate": "로컬 네트워크에 있습니다. 이 앱의 서버 운영자가 RISU_PROXY_ALLOW_PRIVATE=1을 설정하지 않으면 실행은 이 서버 없이 진행됩니다.",
         "cardExternalChanged": "선택한 이후 변경되었습니다. 허용하려면 다시 선택하세요.",

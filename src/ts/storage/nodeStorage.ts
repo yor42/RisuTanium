@@ -488,6 +488,8 @@ export type NodeCaps = {
      * may be removed because of a limit.
      */
     readonly workspaceUndo: NodeUndoLimits | 'default' | null
+    /** Whether the server keeps and renews MCP sign-ins; only the JSON value `1` counts, and a failed read has no flag. */
+    readonly mcpTokens?: boolean
 }
 
 /** Where `nodeCaps` reads; the defaults are the page's own. */
@@ -552,6 +554,7 @@ async function readNodeCaps(signal: AbortSignal | undefined): Promise<NodeCaps> 
             scheduleRunner: fields.scheduleRunner === true,
             serverClockOffset: offset,
             workspaceUndo: parseWorkspaceUndo(fields.workspaceUndo),
+            mcpTokens: fields.mcpTokens === 1,
         }
     } catch {
         return NO_CAPS
