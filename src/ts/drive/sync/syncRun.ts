@@ -50,8 +50,9 @@ import { readView, type SyncView } from './syncView'
  *
  * An answer is matched against the ask the run itself arrives at, is acted on once, and is void when the run finds something
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
- * sync noted, so the next question is formed from facts read after the last write. A pull the person declined at the question
- * about unsaved edits is dropped too, with its recorded choice, so the next Sync starts over instead of resuming it.
+ * sync noted, so the next question is formed from facts read after the last write. A pull the person declined, at the question
+ * about unsaved edits or about low space, is dropped too, with its recorded choice, so the next Sync starts over instead of
+ * resuming it.
  */
 
 export type SyncDeps = PullDeps
@@ -451,8 +452,7 @@ class Run {
             case 'ask':
                 return await this.recoveryQuestion(outcome.ask, outcome.items, outcome.restored, null)
             case 'declined':
-                this.session.discardOnClose()
-                return { kind: 'declined' }
+                return await this.declinedPull()
             case 'pulled':
                 return this.done({
                     action: 'pulled', resumed: true, omitted: linksOfRoot(seen.view, snapId)?.omitted.counts ?? [],
@@ -532,6 +532,8 @@ class Run {
             return stopped('internal', { message: 'The answer records no choice.' })
         }
         if (answer.act === 'mine') {
+            // An upload follows, over a pull that is not resumed: the page is told that no pull is under way.
+            await this.deps.watch?.phase('check')
             return await this.keepMineOverPull(standing, pending, pull.phase, decided.choice, answer.stores ?? {})
         }
         // The begin records the entries as they stand, so a pull dropped later still asks.
@@ -888,8 +890,7 @@ class Run {
         }
         const prepared = await pullPrepare(this.session, this.deps, snapId, { ...options, ...over })
         if (prepared.kind === 'declined') {
-            this.session.discardOnClose()
-            return { kind: 'declined' }
+            return await this.declinedPull()
         }
         if (prepared.kind === 'stopped') {
             if (PULL_STOPS[prepared.stop.code] !== 'broken') {
@@ -929,6 +930,17 @@ class Run {
         return stopped(PULL_STOPS[stop.code] === 'internal' ? 'internal' : stop.code, stop)
     }
 
+    /**
+     * The person canceled at the low-space question, before this pull was begun. A pull still pending from before (a resumed
+     * one, or one a question was answered over) is taken back with its choice; a drop that fails ends the run in its own stop.
+     * With no pull pending nothing is written.
+     */
+    private async declinedPull(): Promise<SyncResult> {
+        await this.dropUncommittedPull()
+        this.session.discardOnClose()
+        return { kind: 'declined' }
+    }
+
     /** Drops the pending pull as the record names it now. False, and nothing dropped, for one that is committing or landed. */
     private async dropUncommittedPull(): Promise<boolean> {
         const read = await this.readRecord()
@@ -952,6 +964,8 @@ class Run {
         if (began && !await this.dropUncommittedPull()) {
             return await this.pullStopped(stop)
         }
+        // The page is told that the pull is over, so what follows is not taken for the pull's.
+        await this.deps.watch?.phase('check')
         return await this.tables(brokenOf(snapId, stop))
     }
 

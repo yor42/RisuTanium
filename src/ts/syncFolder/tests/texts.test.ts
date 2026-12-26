@@ -187,7 +187,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
         })
     })
 
-    test('diverged: only what changed since the last sync is lost', async () => {
+    test('diverged: what changed here, and what is no longer in the other sync, is lost', async () => {
         expect(await dialogOf('diverged')).toEqual({
             title: 'This PC and Test PC both changed.',
             lines: [CHOOSE],
@@ -195,7 +195,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
                 CANCEL,
                 [
                     'Use Test PC\'s data', 'Synced <1002>',
-                    `${replaces('Test PC')} This PC loses everything it changed since its last sync, and everything that Test PC removed since then.`,
+                    `${replaces('Test PC')} This PC loses everything it changed since its last sync, and everything that is no longer in Test PC\'s sync.`,
                 ],
                 ['Keep this PC\'s data', null, keepMine('Test PC (<1002>)')],
             ],
@@ -635,8 +635,14 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
         expect(linesOf({ ...did, notice: { kind: 'superseded', device: null } }).slice(1)).toEqual([
             'Other data was chosen over the sync this PC last had.', 'What only the earlier sync had is no longer on this PC.',
         ])
-        expect(linesOf({ ...did, notice: { kind: 'unlinked', device: 'Laptop' } })[1])
-            .toBe('Laptop\'s sync doesn\'t continue from the one this PC last had.')
+        expect(linesOf({ ...did, notice: { kind: 'unlinked', device: 'Laptop' } }).slice(1)).toEqual([
+            'Laptop\'s sync doesn\'t continue from the one this PC last had.', 'What only the earlier sync had is no longer on this PC.',
+        ])
+        expect(linesOf({ ...did, notice: { kind: 'unlinked', device: null } }).slice(1)).toEqual([
+            'That sync doesn\'t continue from the one this PC last had.', 'What only the earlier sync had is no longer on this PC.',
+        ])
+        // Finishing the step left by a "Use" says nothing about an upload.
+        expect(linesOf({ ...did, action: 'resolved', resumed: true, superseding: 'published' })).toEqual(['An interrupted sync was finished.'])
         expect(linesOf({ ...did, notice: { kind: 'interrupted', device: null } })[1])
             .toBe('An earlier sync was interrupted before it changed anything.')
         expect(linesOf({ ...did, superseding: 'pending' }, { landed: true })[1]).toBe('One step is left. Sync again after the restart.')
@@ -664,7 +670,7 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
             .toBe('1 item changed during the upload. The next Sync sends it.')
     })
 
-    test('what a pull left out: units are missing here, the other parts were kept', async () => {
+    test('what a pull left out: units are missing here, the other parts were kept if this PC had them', async () => {
         const did: SyncDid = {
             ...await realDid(), action: 'pulled',
             omitted: [{ kind: 'unit', reason: 'unreadable', count: 2 }, { kind: 'asset', reason: 'changed', count: 2 }],
@@ -815,7 +821,7 @@ const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, 'ok' | 'choose-
     missing: ['The latest sync isn\'t complete in this folder yet. If your sync app is still working, wait, then sync again.', 'ok'],
     damaged: ['Part of the latest sync is damaged. On the PC that made it, open Sync folder and choose "Check and repair".', 'ok'],
     'record-full': ['The latest sync replaces too many files at once for this PC.', 'ok'],
-    'guard-declined': ['Sync canceled. Nothing on this PC was replaced.', 'ok'],
+    'guard-declined': ['Sync canceled. Nothing was replaced on this PC this time.', 'ok'],
     'replace-failed': ['Some files couldn\'t be replaced. Sync again to finish.', 'ok'],
     restart: ['Restart the app, then sync again.', 'restart'],
     canceled: ['Upload canceled. The parts already uploaded are kept for the next Sync.', 'ok'],
@@ -998,7 +1004,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
             'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything that isn\'t in that sync.',
         )
         expect(of({ case: 'diverged' }).choices[1].consequence).toBe(
-            'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything it changed since its last sync, and everything that the other PC removed since then.',
+            'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything it changed since its last sync, and everything that is no longer in the other PC\'s sync.',
         )
         const rolled = [tip('a', '', 0, 'older')]
         expect(of({ case: 'rolled-back', tips: rolled, options: { use: rolled, finish: null, mine: true } }).choices[1].label)
@@ -1025,7 +1031,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
 
 // ---------------------------------------------------------------- a sync with omissions, pulled and then synced again
 
-test('T1-RESULT: after a pull of a sync that left files out, the next Sync says they are only on the PC that made it', async () => {
+test('T1-RESULT: after a pull of a sync that left files out, the next Sync says where they can be', async () => {
     const world = await syncedWorld()
     // The other PC cannot read one of its files, so its sync leaves it out.
     const hash = world.native.hashAssets.bind(world.native)
@@ -1043,8 +1049,10 @@ test('T1-RESULT: after a pull of a sync that left files out, the next Sync says 
     expect(again.action).toBe('unchanged')
     const lines = linesOf(again)
     expect(lines).toEqual([
-        'Up to date.', 'The sync this PC last had doesn\'t include 1 file. It is only on the PC that made it, unless this PC has its own copy.',
+        'Up to date.', 'The sync this PC last had doesn\'t include 1 file. If that sync was made here, it is still on this PC. Otherwise it may be only on the PC that made it.',
     ])
+    expect(linesOf({ ...again, omitted: [{ kind: 'asset', reason: 'unreadable', count: 2 }] }).at(-1))
+        .toBe('The sync this PC last had doesn\'t include 2 files. If that sync was made here, they are still on this PC. Otherwise they may be only on the PC that made it.')
     expect(linesOf({ ...again, action: 'resolved', superseding: 'published' }).at(-1)).toBe(lines.at(-1))
     expect(lines.join(' ')).not.toMatch(/Not uploaded|stays? on this PC/)
 })

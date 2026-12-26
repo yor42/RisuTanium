@@ -17,7 +17,7 @@ import {
     rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, useAnswer,
     type PullWorldSpec, type RunWorld,
 } from './syncNativeFake'
-import { MORE_SCENES } from './syncScenes'
+import { MORE_SCENES, SCENES } from './syncScenes'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -205,6 +205,20 @@ describe('T1-WATCH: the phases of each run, in order, and each one awaited (guar
         expect(seen.ranAhead).toEqual([])
     })
 
+    test('a pull that broke is followed by check, and Keep over an unfinished pull sends it before the upload', async () => {
+        const held = await SCENES['broken-sync'].make()
+        const asked = await run(held.world)
+        expect(askOfResult(asked.result).case).toBe('broken-sync')
+        expect(asked.phases).toEqual(['check', 'pull', 'check'])
+        const answered = await run(held.world, {}, mineAnswer(askOfResult(asked.result)))
+        expect(answered.phases).toEqual(['check', 'pull', 'check', 'upload', 'publish'])
+        const unfinished = await MORE_SCENES['restored-pull whose sync is gone'].make()
+        const ask = askOfResult((await run(unfinished.world)).result)
+        const kept = await run(unfinished.world, {}, mineAnswer(ask))
+        expect(kept.phases).toEqual(['check', 'pull', 'check', 'upload', 'publish'])
+        expect(kept.ranAhead).toEqual([])
+    })
+
     test('a finished old pull: pull before the items are read, replace before the first write', async () => {
         const world = await runWorld(REPLACING)
         await cutPull(world, 'after:pullLanded')
@@ -273,7 +287,7 @@ describe('T1-WATCH: the phases of each run, in order, and each one awaited (guar
         const answered = await run(world, {}, mineAnswer(ask))
         expect(didOf(answered.result).held).toEqual([{ id: 'side.iris', state: 'broken' }])
         // The recovery tries the failed store once more before it asks, so it sends `replace`; the upload follows.
-        expect(answered.phases).toEqual(['check', 'pull', 'replace', 'upload', 'publish', 'store'])
+        expect(answered.phases).toEqual(['check', 'pull', 'replace', 'check', 'upload', 'publish', 'store'])
         expect(answered.ranAhead).toEqual([])
         failing = false
         const atStore: number[] = []
@@ -593,6 +607,121 @@ describe('T1-DECLINE: a pull declined at the question about unsaved edits is tak
         expect(stopOfResult(result).code).toBe('guard-declined')
         expect(logged(world, 'pullDrop')).toBe(0)
         expect(pendingOf(world)).toMatchObject({ kind: 'pull', [phase]: true })
+    })
+})
+
+describe('T1-LOWSPACE: a pull canceled at the low-space question takes back what was pending (mutants: no drop, drop without the guard, drop at an upload\'s Cancel)', () => {
+    const noRoom = (world: RunWorld): void => { world.native.freeBytes = { appDir: 0, stage: 0, folder: null } }
+    const roomAgain = (world: RunWorld): void => { world.native.freeBytes = { appDir: null, stage: null, folder: null } }
+    const cancel: Partial<PullDeps> = { onLowSpace: async () => 'cancel' }
+
+    test('a resumed "Use": the pull and its choice are gone, and the next Sync asks again', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        await cutSync(world, CUT_AT.pending, useAnswer(ask, forged('v')))
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull', choice: expect.anything() })
+        const base = structuredClone(world.native.record?.base)
+        noRoom(world)
+        world.native.log.length = 0
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect(logged(world, 'pullBegin')).toBe(0)
+        expect(pendingOf(world)).toBeNull()
+        expect(world.native.record?.base).toEqual(base)
+        expect(world.native.record?.flushOwed).toBe(true)
+        roomAgain(world)
+        world.native.log.length = 0
+        expect(askOfResult(await world.sync()).case).toBe('diverged')
+        expect(logged(world, 'pullBegin')).toBe(0)
+    })
+
+    test('a resumed pull without a question: it goes, and the next Sync begins it anew', async () => {
+        const { world, target } = await targetWorld()
+        await cutSync(world, CUT_AT.pending)
+        noRoom(world)
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect(pendingOf(world)).toBeNull()
+        expect(world.native.record?.base?.snapId).toBe(world.snapId)
+        roomAgain(world)
+        const done = didOf(await world.sync())
+        expect([done.action, done.resumed, world.native.record?.base?.snapId]).toEqual(['pulled', false, target])
+    })
+
+    test('"Finish that sync": the interrupted pull goes, and the next Sync asks without it', async () => {
+        const held = await MORE_SCENES['restored-pull that can finish'].make()
+        const ask = askOfResult(await held.world.sync())
+        noRoom(held.world)
+        expect(await held.world.sync({ act: 'finish', fingerprint: ask.fingerprint }, cancel)).toEqual({ kind: 'declined' })
+        expect(pendingOf(held.world)).toBeNull()
+        roomAgain(held.world)
+        const next = askOfResult(await held.world.sync())
+        expect(['restored-pull', 'neutral', 'mixed', 'worn']).not.toContain(next.case)
+        expect(next.warnings.restored).toBe('yes')
+    })
+
+    test('"Finish that sync" over a pull that was committing keeps it', async () => {
+        const held = await MORE_SCENES['neutral that can finish'].make()
+        const ask = askOfResult(await held.world.sync())
+        expect(pendingOf(held.world)).toMatchObject({ kind: 'pull', committing: true })
+        noRoom(held.world)
+        held.world.native.log.length = 0
+        expect(await held.world.sync({ act: 'finish', fingerprint: ask.fingerprint }, cancel)).toEqual({ kind: 'declined' })
+        expect(logged(held.world, 'pullDrop')).toBe(0)
+        expect(pendingOf(held.world)).toMatchObject({ kind: 'pull', committing: true })
+    })
+
+    test.each(['committing', 'landed'] as const)('a pull the record names %s is never dropped', async phase => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        await cutSync(world, CUT_AT.pending, useAnswer(ask, forged('v')))
+        noRoom(world)
+        world.native.log.length = 0
+        const result = await world.sync(undefined, {
+            onLowSpace: async () => {
+                const pending = world.native.record?.pending
+                if (pending?.kind === 'pull') {
+                    pending[phase] = true
+                }
+                return 'cancel'
+            },
+        })
+        expect(result).toEqual({ kind: 'declined' })
+        expect(logged(world, 'pullDrop')).toBe(0)
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull', [phase]: true })
+    })
+
+    test('a drop that fails ends the run in its own stop, and the pull stays', async () => {
+        const { world } = await targetWorld()
+        await cutSync(world, CUT_AT.pending)
+        noRoom(world)
+        world.native.failAt('pullDrop', 'io')
+        expect(stopOfResult(await world.sync(undefined, cancel)).code).toBe('io')
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull' })
+    })
+
+    test('a first pull that recorded nothing: nothing is written, and a push that was pending stays', async () => {
+        const world = await diverged()
+        const first = askOfResult(await world.sync())
+        world.native.packObjects = 1
+        await run(world, { cancel: () => true }, mineAnswer(first))
+        const ask = askOfResult(await world.sync())
+        const before = structuredClone(pendingOf(world))
+        expect(before).toMatchObject({ kind: 'push' })
+        noRoom(world)
+        world.native.log.length = 0
+        expect(await world.sync(useAnswer(ask, forged('v')), cancel)).toEqual({ kind: 'declined' })
+        expect([logged(world, 'pullBegin'), logged(world, 'pullDrop')]).toEqual([0, 0])
+        expect(pendingOf(world)).toEqual(before)
+    })
+
+    test('the upload of "Keep" over an unfinished pull: the pull stays', async () => {
+        const held = await MORE_SCENES['restored-pull that can finish'].make()
+        const ask = askOfResult(await held.world.sync())
+        const before = structuredClone(pendingOf(held.world))
+        held.world.native.freeBytes = { appDir: null, stage: null, folder: 0 }
+        held.world.native.log.length = 0
+        expect(await held.world.sync(mineAnswer(ask), cancel)).toEqual({ kind: 'declined' })
+        expect([logged(held.world, 'pushBegin'), logged(held.world, 'pullDrop')]).toEqual([0, 0])
+        expect(pendingOf(held.world)).toEqual(before)
     })
 })
 

@@ -398,7 +398,7 @@ function noticeLines(did: SyncDid): string[] {
         case 'superseded':
             return [device === null ? result.supersededUnnamed : result.superseded(device), result.earlierOnlyGone]
         case 'unlinked':
-            return [device === null ? result.unlinkedUnnamed : result.unlinked(device)]
+            return [device === null ? result.unlinkedUnnamed : result.unlinked(device), result.earlierOnlyGone]
         case 'interrupted':
             return [result.interrupted]
     }
@@ -443,8 +443,11 @@ function omittedLines(did: SyncDid, context: ResultContext): string[] {
 /** The lines of a finished Sync, the quiet line of the cleaning last. */
 export function resultLines(did: SyncDid, context: ResultContext): string[] {
     const result = texts().result
-    // "Up to date" and a step that is still left cannot both be said.
-    const lines = did.action === 'unchanged' && did.superseding === 'pending' ? [] : [actionLine(did, context)]
+    // "Up to date" and a step that is still left cannot both be said. A run that only finished the step of an earlier "Use"
+    // uploaded this PC's data as that choice left it, and saying so would read as the opposite of the choice.
+    const silent = (did.action === 'unchanged' && did.superseding === 'pending')
+        || (did.action === 'resolved' && did.superseding === 'published')
+    const lines = silent ? [] : [actionLine(did, context)]
     if (did.resumed) {
         lines.push(result.resumed)
     }

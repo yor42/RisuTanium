@@ -17,7 +17,7 @@ import type { SyncResult, SyncRunInput } from '../../drive/sync/syncRun'
 import {
     askOfResult, cheapKdf, folderSnapshot, PUSH_PASSWORD, type RunWorld,
 } from '../../drive/sync/tests/syncNativeFake'
-import { emptyJoinWithStore, SCENES } from '../../drive/sync/tests/syncScenes'
+import { emptyJoinWithStore, MORE_SCENES, SCENES } from '../../drive/sync/tests/syncScenes'
 import {
     alertTask, backgroundTask, backgroundTaskCount, requestTaskCancel, resetTaskHostForTests, setTaskClockForTests,
     setTaskToastPresenter, taskHostView, taskShown,
@@ -655,6 +655,22 @@ describe('the flow over the real engine', () => {
         const result = await screen('result', confirm.id)
         expect(answers[2]).toMatchObject({ act: 'mine', confirmedEmpty: true, stores: { [store.id]: 'mine' } })
         press(result, { kind: 'ok' })
+        await run
+    })
+
+    test.each([
+        ['a sync that broke', () => SCENES['broken-sync'].make()],
+        ['an unfinished pull', () => MORE_SCENES['restored-pull whose sync is gone'].make()],
+    ])('low space at "Keep" after %s names the drive of the sync folder', async (_name, make) => {
+        const held = await make()
+        held.world.native.freeBytes = { appDir: null, stage: null, folder: 1 }
+        const r = rig({ world: held.world, typed: [new TextDecoder().decode(PUSH_PASSWORD)] })
+        const run = createSyncFlow(async () => r.ports).press()
+        const question = await screen('question')
+        press(question, { kind: 'choice', option: { kind: 'mine' } })
+        const low = await screen('low-space', question.id)
+        expect(low.prompt.lines[0]).toContain('on the drive of the sync folder')
+        press(low, { kind: 'prompt', confirmed: false })
         await run
     })
 

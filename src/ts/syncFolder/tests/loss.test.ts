@@ -9,7 +9,7 @@ import { clearLandedPageForTests } from '../../drive/sync/pullCommit'
 import type { SyncAsk, SyncCase } from '../../drive/sync/syncAsk'
 import { askOfResult, didOf, editPreset, editShards, manifestBodyOf, runWorld, type RunWorld } from '../../drive/sync/tests/syncNativeFake'
 import {
-    baseAsTip, baseDiverged, baseDivergedRemoved, baseReplaced, baseRolledBack, baseUnlinked, hasKeptCharacter, KEPT_CHARACTER, LATER_NOTE,
+    baseAsTip, baseDiverged, baseDivergedRemoved, baseDivergedThirdRemoved, baseReplaced, baseRolledBack, baseUnlinked, hasKeptCharacter, KEPT_CHARACTER, LATER_NOTE,
     type LossScene,
 } from '../../drive/sync/tests/syncScenes'
 import { answerFor } from '../answers'
@@ -54,7 +54,7 @@ async function press(world: RunWorld, asked: SyncAsk, device: string) {
     }
 }
 
-const since = (device: string): string => `This PC loses everything it changed since its last sync, and everything that ${device} removed since then.`
+const since = (device: string): string => `This PC loses everything it changed since its last sync, and everything that is no longer in ${device}'s sync.`
 const all = (device: string): string => `This PC loses everything that isn't in ${device}'s sync, even what it had already synced.`
 const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this PC.`
 const BACK = 'This PC goes back to this sync. Everything that changed on this PC since it last had this sync is lost.'
@@ -66,6 +66,9 @@ type Loss = { readonly character: 'kept' | 'gone', readonly edit: 'kept' | 'gone
 const LOSSES: readonly (readonly [string, () => Promise<LossScene>, string, SyncCase, Loss])[] = [
     ['newer, diverged', baseDiverged, 'Laptop', 'diverged', { character: 'kept', edit: 'gone', sentence: `${replaces('Laptop')} ${since('Laptop')}` }],
     ['newer, diverged, removed there', baseDivergedRemoved, 'Laptop', 'diverged', {
+        character: 'gone', edit: 'gone', sentence: `${replaces('Laptop')} ${since('Laptop')}`,
+    }],
+    ['newer, diverged, removed by a third PC', baseDivergedThirdRemoved, 'Laptop', 'diverged', {
         character: 'gone', edit: 'gone', sentence: `${replaces('Laptop')} ${since('Laptop')}`,
     }],
     ['newer, superseded', baseReplaced, 'Office', 'superseded', { character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')}` }],

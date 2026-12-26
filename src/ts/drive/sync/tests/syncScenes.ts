@@ -233,6 +233,21 @@ export async function baseDivergedRemoved(): Promise<LossScene> {
     return held
 }
 
+/** As `baseDivergedRemoved`, with a third PC: Office removed `KEPT_CHARACTER`, and Laptop has synced on top of that since. */
+export async function baseDivergedThirdRemoved(): Promise<LossScene> {
+    const held = await pulledBase()
+    const removal = await held.world.pushOnB(async b => {
+        await editShards(b.backend, entries => entries.filter(entry => entry.chaId !== KEPT_CHARACTER))
+    })
+    await held.world.advanceB('one')
+    const theirs = rootOf(held.world.b, removal)
+    forgeRoot(held.world, theirs, removal, { lineage: theirs.lineage, supersedes: theirs.supersedes }, root => {
+        root.device = { ...root.device, label: 'Office' }
+    })
+    await laterEdit(held.world)
+    return held
+}
+
 /** The base is gone from the folder, the sync of Office shares no link with it, and this PC has edited since. */
 export async function baseUnlinked(): Promise<LossScene> {
     const held = await pulledBase()
