@@ -468,3 +468,129 @@ describe('workspace rows', () => {
         expect(entry).toMatchObject({ src: 'settings', cap: 'stdio-call', ws: 'w1', srv: `wsmcp:stdio/secret1/${M.hash.defHash(recordOf('secret1'))}` })
     })
 })
+
+describe('on a Node server page', () => {
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+    })
+
+    /** The server of a Node page: it remembers what is approved with `remember`, lists it and revokes it. */
+    async function nodeServer(options: { revokeStatus?: number } = {}) {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const rows: Array<{ owner: string, hash: string, at: number }> = []
+        const programs = await import('../nodePrograms')
+        programs.setNodeProgramsSourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                const route = url.slice(url.lastIndexOf('/') + 1)
+                const body = JSON.parse(init.body as string) as { owner: string, hash: string, choice: string }
+                const reply = (value: object) => new Response(JSON.stringify(value), { status: 200 })
+                if (route === 'approved') {
+                    return reply({ approved: false })
+                }
+                if (route === 'approve' && body.choice === 'remember') {
+                    rows.push({ owner: body.owner, hash: body.hash, at: rows.length + 1 })
+                }
+                if (route === 'list') {
+                    return reply({ rows, unreadable: false })
+                }
+                if (route === 'revoke') {
+                    if (options.revokeStatus !== undefined) {
+                        return new Response('{}', { status: options.revokeStatus })
+                    }
+                    const at = rows.findIndex((row) => row.owner === body.owner && row.hash === body.hash)
+                    if (at >= 0) {
+                        rows.splice(at, 1)
+                    }
+                }
+                return reply({ ok: true })
+            },
+        })
+        return rows
+    }
+
+    test('the server\'s module and workspace rows are named by the current record, and no secret value is shown', async () => {
+        const rows = await nodeServer()
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        addStdio('secret1', ['w1'], { secret: true })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { stdioSpecHash } = M.spec
+        const resolved = await M.tools.resolveWorkspaceStdio({
+            workspaceId: 'w1', entryId: 'secret1', hash: M.hash.defHash(recordOf('secret1')), signal: null, readKey: fixtureKey,
+        })
+        if (resolved.kind !== 'ready') {
+            throw new Error('fixture not ready')
+        }
+        const env = Object.fromEntries([...resolved.spec.plainEnv, ...resolved.spec.secretEnv])
+        rows.push({ owner: 'ws:w1', hash: await stdioSpecHash({ command: resolved.spec.command, args: resolved.spec.args, env }), at: 9 })
+
+        const groups = await listing()
+
+        expect(groups.map((group) => [group.ownerKey, group.kind, group.ownerName, group.rows[0].status, group.rows[0].ownerKey])).toEqual([
+            ['m1', 'module', 'Mod One', 'current', 'mod:m1'],
+            ['ws:w1', 'workspace', 'WS One', 'current', 'ws:w1'],
+        ])
+        expect(groups[1].rows[0].serverName).toBe('Server secret1')
+        expect(JSON.stringify(groups)).not.toContain(CANARY)
+    })
+
+    /** The section mounted with the real engine and listing, after the last `boot`. */
+    async function openSection() {
+        const { mount, unmount, flushSync } = await import('svelte')
+        const { default: RememberedPrograms } = await import('../../../../lib/Setting/Pages/Advanced/RememberedPrograms.svelte')
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const instance = mount(RememberedPrograms, { target })
+        flushSync()
+        return { target, close: async () => { await unmount(instance); target.remove() } }
+    }
+
+    const revokedEntries = async () => (await M.audit.listAudit()).filter((entry) => entry.dec === 'revoked')
+
+    test('Revoke in the section asks the server, then writes one revoked entry, and shows no secret value', async () => {
+        const rows = await nodeServer()
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { language } = await import('../../../../lang')
+        const { target, close } = await openSection()
+        await vi.waitFor(() => expect(target.textContent).toContain('Mod One'))
+        expect(target.textContent).toContain(language.utility.rememberedPrograms.helpHost)
+
+        target.querySelector('button')!.click()
+        await vi.waitFor(() => expect(target.textContent).toContain(language.utility.rememberedPrograms.empty))
+
+        expect(rows).toEqual([])
+        await M.audit.flushAudit()
+        expect(await revokedEntries()).toEqual([expect.objectContaining({ src: 'settings', cap: 'stdio-call' })])
+        expect(target.textContent).not.toContain(CANARY)
+        await close()
+    })
+
+    test('a revoke the server refuses says so and writes no entry', async () => {
+        const rows = await nodeServer({ revokeStatus: 500 })
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { language } = await import('../../../../lang')
+        const { target, close } = await openSection()
+        await vi.waitFor(() => expect(target.querySelector('button')).not.toBeNull())
+
+        target.querySelector('button')!.click()
+        await vi.waitFor(() => expect(target.textContent).toContain(language.utility.rememberedPrograms.revokeFailed))
+
+        expect(rows).toHaveLength(1)
+        await M.audit.flushAudit()
+        expect(await revokedEntries()).toEqual([])
+        await close()
+    })
+
+    test('a server without the route lists nothing, and any other failure rejects', async () => {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        const programs = await import('../nodePrograms')
+        let status = 404
+        programs.setNodeProgramsSourceForTests({ authHeader: async () => 'auth', fetch: async () => new Response('', { status }) })
+
+        expect(await M.list.listRememberedPrograms(setReader())).toEqual({ mode: 'loaded', groups: [] })
+        status = 500
+        await expect(M.list.listRememberedPrograms(setReader())).rejects.toThrow()
+    })
+})

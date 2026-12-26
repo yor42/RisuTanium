@@ -21,7 +21,8 @@ import type { WorkspaceStdioResolution } from "../utility/runServerTools";
 import type { MCPClient, MCPTool, RPCToolCallContent } from "./mcplib";
 import { onServerInvalidated, readServerStamp, runWorkspaceOf, type ServerStamp } from "./runServerClients";
 import { admitWorkspaceStdio, onWorkspaceStdioSealed, workspaceStdioSealed } from "./stdioApproval";
-import { commandEnvOf, consentViewOf, type WorkspaceStdioSpec } from "./stdioSpec";
+import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink } from "./nodePrograms";
+import { commandEnvOf, consentViewOf, stdioSpecHash, type WorkspaceStdioSpec } from "./stdioSpec";
 import { spawnStdioClient, StdioStartCancelled, stdioSpawnRefusal, type ShellModule } from "./stdioSpawn";
 import { parseWorkspaceServerUrl } from "./workspaceServerUrl";
 
@@ -29,12 +30,20 @@ import { parseWorkspaceServerUrl } from "./workspaceServerUrl";
 export const WORKSPACE_STDIO_START_MS = 20_000;
 /** A still-enabled program with no call or listing in flight ends after this long; the next use starts it again under the stored approval. */
 export const WORKSPACE_STDIO_IDLE_MS = 30 * 60 * 1000;
+/** A live program on a Node server not heard from for this long is asked about before a run uses it. */
+const NODE_PROGRAM_QUIET_MS = 15_000;
 
 type Timer = ReturnType<typeof setTimeout>;
 
 type End = 'killed' | 'closed' | 'expired' | 'stopped' | 'changed' | 'failed' | 'idle' | 'sealed';
 
+type Refusal = 'notInstalled' | 'notAllowed' | 'hostBusy';
+
 type Life = {
+    /** The connection to the program on a Node server; null on the desktop. */
+    link: NodeProgramLink | null;
+    /** Why the Node server refused the start, when the refusal has its own notice. */
+    refused: Refusal | null;
     key: string;
     ctl: AbortController;
     end: End | null;
@@ -67,14 +76,14 @@ const entries = new Map<string, Pending | Live>();
 
 export type WorkspaceStdioOutcome =
     | 'desktop' | 'changed' | 'needsSecret' | 'secretUnavailable' | 'declined' | 'declinedEarlier' | 'stopped' | 'sealed'
-    | 'failed' | 'timedOut' | 'ended' | 'threw';
+    | 'failed' | 'timedOut' | 'ended' | 'threw' | Refusal;
 
 export type WorkspaceStdioUse<T> = { ok: true, value: T } | { ok: false, why: WorkspaceStdioOutcome };
 
 export type WorkspaceStdioListing = { kind: 'tools', tools: MCPTool[] } | { kind: WorkspaceStdioOutcome };
 
 export type WorkspaceStdioSeams = {
-    /** Whether programs can run here; the default is the desktop app. */
+    /** Whether this build can start programs itself; the default is the desktop app. Otherwise a Node server page asks its server. */
     desktop?: boolean;
     connectionKey?: (carrier: { id: string }) => Promise<string>;
     loadShell?: () => Promise<ShellModule>;
@@ -154,6 +163,9 @@ function endOutcome(phase: 'join' | 'use', run: Run, life: Life, budgetFired: bo
         return 'stopped';
     }
     const calling = run.purpose === 'call';
+    if (life.refused !== null) {
+        return calling ? 'failed' : life.refused;
+    }
     switch (life.end) {
         case 'killed':
         case 'changed':
@@ -175,11 +187,24 @@ function endOutcome(phase: 'join' | 'use', run: Run, life: Life, budgetFired: bo
 
 type Rst = typeof import('../utility/runServerTools');
 
+function refusalOutcome(code: string): Refusal | null {
+    switch (code) {
+        case 'not-installed': return 'notInstalled';
+        case 'not-allowed': return 'notAllowed';
+        case 'too-many': return 'hostBusy';
+        default: return null;
+    }
+}
+
 function createEntry(
     key: string, wsId: string, url: string, entryId: string, hash: string, spawnHash: string,
-    spec: WorkspaceStdioSpec, rst: Rst, loadShell: (() => Promise<ShellModule>) | undefined,
+    spec: WorkspaceStdioSpec, rst: Rst, loadShell: (() => Promise<ShellModule>) | undefined, node: boolean,
 ): Pending {
-    const life: Life = { key, ctl: new AbortController(), end: null, bound: null, idle: null };
+    const life: Life = { key, ctl: new AbortController(), end: null, bound: null, idle: null, link: null, refused: null };
+    if (node) {
+        // Stopped for every page only when the server record changed; `kill()` reads this.
+        life.link = createNodeProgramLink({ owners: [`ws:${wsId}`], endForAll: () => life.end === 'killed' || life.end === 'changed' });
+    }
     const waiters: AbortSignal[] = [];
     const pending: Pending = { state: 'pending', key, wsId, url, entryId, spawnHash, life, waiters, promise: Promise.resolve() };
     entries.set(key, pending);
@@ -189,7 +214,7 @@ function createEntry(
             const client = await spawnStdioClient(url, spec.command, spec.args, commandEnvOf(spec), {
                 client: { oauth: 'off' },
                 signal: life.ctl.signal,
-                loadShell,
+                loadShell: loadShell ?? life.link?.loadShell,
                 beforeCreate: () => {
                     const waitersGone = !waiters.some((signal) => !signal.aborted);
                     const ok = entries.get(key)?.life === life && !waitersGone && rst.stdioDefHashNow(entryId) === hash;
@@ -210,6 +235,9 @@ function createEntry(
             armIdle(live);
         }
         catch (error) {
+            if (error instanceof NodeProgramRefusal) {
+                life.refused = refusalOutcome(error.code);
+            }
             if (!(error instanceof StdioStartCancelled)) {
                 console.warn('MCP: a workspace server program did not start:', error);
             }
@@ -273,14 +301,17 @@ async function useEntry<T>(live: Live, run: Run, waitSignal: AbortSignal, budget
 
 /**
  * Runs `fn` on the program of the workspace server `url`, starting it when the run's workspace has none.
- * a. Off the desktop nothing is asked or read. b. The run binding: a call needs the workspace of its run and the
+ * a. Off the desktop and off a Node server with programs on, nothing is asked or read. b. The run binding: a call needs the workspace of its run and the
  * advertised tool, a listing its own workspace. c. The record, the enable, the stamp and the secrets are resolved.
  * d. The workspace admits the spawn. e. The run, the stamp, the definition and the restore seal are rechecked in one
  * synchronous step with f, which hands out, joins or creates the entry. No entry is read before d.
  */
 async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, fn: (client: MCPClient) => Promise<T>): Promise<WorkspaceStdioUse<T>> {
     const toolLoop = run.toolLoop;
-    if (!(seams.desktop ?? stdioSpawnRefusal() === null)) {
+    const native = seams.desktop ?? stdioSpawnRefusal() === null;
+    // Asked only where this build cannot start programs itself, so the desktop gets no await here.
+    const node = !native && await nodeProgramState() === 'on';
+    if (!native && !node) {
         return fail('desktop');
     }
     const parsed = parseWorkspaceServerUrl(url);
@@ -310,10 +341,22 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
         return fail(resolved.kind);
     }
 
+    // The Node server can compute only the hash of what it starts, so that hash is the admission key there.
+    const spawnHash = node
+        ? await stdioSpecHash({ command: resolved.spec.command, args: resolved.spec.args, env: commandEnvOf(resolved.spec) })
+        : resolved.spawnHash;
+    if (node) {
+        // A program that ended while nothing was awaited is replaced by a new start.
+        const known = entries.get(entryKey(workspaceId, url));
+        if (known?.state === 'live' && known.life.link !== null && known.life.link.quietFor() >= NODE_PROGRAM_QUIET_MS) {
+            await known.life.link.check();
+        }
+    }
+
     const runSignal = toolLoop.signal ?? new AbortController().signal;
     const admission = await admitWorkspaceStdio({
         workspaceId, workspaceName: resolved.workspaceName, entryId: parsed.id, serverName: resolved.serverName,
-        url, consent: consentViewOf(resolved.spec), spawnHash: resolved.spawnHash, signal: runSignal, toolLoop,
+        url, consent: consentViewOf(resolved.spec), spawnHash, signal: runSignal, toolLoop,
     });
     if (admission !== 'admitted') {
         return fail(admission);
@@ -345,7 +388,7 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
     try {
         const key = entryKey(workspaceId, url);
         let current = entries.get(key);
-        if (current !== undefined && current.spawnHash !== resolved.spawnHash) {
+        if (current !== undefined && current.spawnHash !== spawnHash) {
             endEntry(current.life, 'changed');
             current = undefined;
         }
@@ -354,7 +397,7 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
             live = current;
         }
         else {
-            const pending = current ?? createEntry(key, workspaceId, url, parsed.id, parsed.hash, resolved.spawnHash, resolved.spec, rst, seams.loadShell);
+            const pending = current ?? createEntry(key, workspaceId, url, parsed.id, parsed.hash, spawnHash, resolved.spec, rst, seams.loadShell, node);
             const joined = await join(pending, waitLink.signal);
             if (joined === null) {
                 return fail(endOutcome('join', run, pending.life, budgetFired()));

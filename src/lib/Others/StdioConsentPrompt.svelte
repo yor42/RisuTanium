@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import type { StdioConsentAnswer, StdioConsentView } from 'src/ts/alert'
+    import { isNodeProgramsPage } from 'src/ts/process/mcp/nodePrograms'
 
     /**
      * The dialog asking whether a program may start for MCP tools. The details (who asks, the program, each argument and
@@ -18,6 +19,9 @@
 
     let { view, messageId, onanswer }: Props = $props()
 
+    // A Node server keeps the "This session" answer for this page load, so it ends with the server too.
+    const sessionHelp = $derived(isNodeProgramsPage() ? language.alerts.mcpHostStdioConsentSessionHelp : language.alerts.mcpStdioConsentSessionHelp)
+
     const detailsId = $derived(`${messageId}-details`)
     const sessionHelpId = $derived(`${messageId}-session-help`)
     const onceHelpId = $derived(`${messageId}-once-help`)
@@ -33,7 +37,7 @@
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-stdio-consent-default data-stdio-consent-remember onclick={() => onanswer('remember')}>{language.alerts.mcpStdioConsentRemember}</button>
         <div class="flex flex-col gap-1">
             <button type="button" class="pattern-button w-full min-h-[44px]" aria-describedby={sessionHelpId} data-stdio-consent-session onclick={() => onanswer('session')}>{language.alerts.mcpStdioConsentSession}</button>
-            <span id={sessionHelpId} class="px-1 text-sm text-textcolor2" data-stdio-consent-session-help>{language.alerts.mcpStdioConsentSessionHelp}</span>
+            <span id={sessionHelpId} class="px-1 text-sm text-textcolor2" data-stdio-consent-session-help>{sessionHelp}</span>
         </div>
         <div class="flex flex-col gap-1">
             <button type="button" class="pattern-button w-full min-h-[44px]" aria-describedby={onceHelpId} data-stdio-consent-once onclick={() => onanswer('once')}>{language.alerts.mcpStdioConsentOnce}</button>

@@ -102,7 +102,7 @@ export function editChange(stored: McpServerRecord, draft: ServerDraft): EditCha
 export type RowRunState = 'desktopOnly' | 'needsSecret' | 'needsLan' | 'needsServerLan' | 'needsSignIn' | 'signedIn' | 'ok'
 
 export interface RunStateContext {
-    /** Whether this host runs programs (the desktop app). */
+    /** Whether programs run for this page: the desktop app, or a Node page whose server has them on. */
     desktop: boolean
     /** Whether the page's LAN permission or this server's own consent covers the stored URL. */
     lanAllowed: boolean
@@ -112,13 +112,13 @@ export interface RunStateContext {
     onNodePage?: boolean
 }
 
-/** Whether this page reaches MCP servers through its own Node server: programs do not exist here. */
+/** Whether this page reaches MCP servers through its own Node server: programs run there only if that server has them on. */
 export function libraryOnNodePage(): boolean {
     return isNodeServer && !isTauri
 }
 
 /**
- * The state a server row shows. A program server off the desktop is `desktopOnly`; a slot with no key is `needsSecret`; a
+ * The state a server row shows. A program server where programs do not run is `desktopOnly`; a slot with no key is `needsSecret`; a
  * private-address http URL without consent is `needsLan`, or `needsServerLan` on a Node page whose server does not allow
  * private addresses. A record with an `oauth` binding is `needsSignIn` while its refresh
  * slot holds no key and `signedIn` otherwise; a record without one shows neither.

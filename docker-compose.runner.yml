@@ -24,10 +24,15 @@ services:
     environment:
       # The browser's time zone. Unset or empty, the browser uses the container's own.
       RISU_RUNNER_TZ: "${RISU_RUNNER_TZ-}"
+      # `1` lets signed-in pages start local MCP programs on this server (see "MCP programs" in
+      # server/node/readme.md). Unset or empty, none start.
+      RISU_MCP_PROGRAMS: "${RISU_MCP_PROGRAMS-}"
     volumes:
       - risutanium-save:/app/save
       # The browser's profile holds the runner's key and its pairing, so it lives on its own volume.
       - risutanium-runner-profile:/app/runner-profile
+      # npm's cache: the root is read-only, and npx of an MCP program writes here.
+      - risutanium-npm-cache:/root/.npm
     security_opt:
       # The default profile plus one rule that lets Chromium build its own namespace sandbox. The browser keeps
       # its sandbox; no capability is added.
@@ -42,3 +47,4 @@ services:
 volumes:
   risutanium-save:
   risutanium-runner-profile:
+  risutanium-npm-cache:
