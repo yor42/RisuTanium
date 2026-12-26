@@ -6,6 +6,7 @@ import { get } from 'svelte/store'
 import { BUILT_HOME_MODES, availableHomeModes } from 'src/lib/UI/Home/homeSwitcher'
 import { switchHomeMode } from 'src/lib/UI/Home/homeMode.svelte'
 import { showHomeLanding } from 'src/lib/UI/Home/homeView.svelte'
+import { closePlainChat } from 'src/ts/plainChat'
 import { utilityOpen, utilityVisible } from 'src/lib/Utility/utilityGate'
 import { charGridOpen } from 'src/ts/charGridOpen'
 import { abandonPendingSwitch } from 'src/ts/chatShell/switchTarget.svelte'
@@ -107,6 +108,8 @@ export function pageTrayNavigationDeps(): TrayNavigationDeps {
             selectedCharID.set(-1)
             PlaygroundStore.set(0)
             OpenRealmStore.set(false)
+            // With Home's stores already at rest these writes notify nobody, so the plain view of a chat ends here.
+            closePlainChat()
             showHomeLanding()
             switchHomeMode(mode)
         },

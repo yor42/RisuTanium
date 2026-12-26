@@ -103,6 +103,17 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         expect(currentManualReading()).toBe(result.reading)
     })
 
+    it('T-R1: gives the voice the answer only, never the thoughts', async () => {
+        await seed()
+        const { env, spoken } = makeRig()
+        const content = '<Thoughts>\nThe user greets me.\n</Thoughts>\n\nHello there.'
+        const result = await readAloudTurn({ assistantId: 'a1', content, context: CONTEXT }, env)
+        if (result.kind !== 'reading') throw new Error(result.kind)
+        expect(result.skipped).toBe(false)
+        await flush()
+        expect(spoken.map((utterance) => utterance.text)).toEqual(['Hello there.'])
+    })
+
     it('T-R1: refreshes the voice file first, so an edit made by another page is honoured', async () => {
         await seed()
         const { env, spoken } = makeRig()

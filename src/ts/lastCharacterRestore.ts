@@ -1,5 +1,6 @@
 import { get, toStore, type Readable } from 'svelte/store'
-import { chatSurface } from '../lib/ChatScreens/chatSurface.svelte'
+import { armChatOpening } from './chatOpening'
+import { chatOpened } from './gui/chatOpened'
 import { utilityOpen } from '../lib/Utility/utilityGate'
 import { homeView } from '../lib/UI/Home/homeView.svelte'
 import { restoreInProgress } from './drive/restoreInProgress'
@@ -14,8 +15,6 @@ import { changeCharOrAlert } from './characterPick'
 import { readLastChaId, recordDecision, resolveRestoreIndex, writeLastChaId } from './lastCharacterMemory'
 import { noticeShowing } from './alertPrompts'
 import { taskShown } from './alertTask.svelte'
-import { anyRunWaiting } from './gui/rowBodySettle'
-import { isColdChat } from './process/coldstorageData'
 import { registerLeaveFlush } from './process/leaveFlush'
 
 /**
@@ -33,7 +32,9 @@ import { registerLeaveFlush } from './process/leaveFlush'
  * A restore never wins over the user. It starts only when nothing has taken the app off Home, and while it
  * waits (an archived character is read first) it is superseded through `changeChar`'s own generation the
  * moment a Home-level surface opens. That rule is "every Home surface opened without a selection change":
- * adding such a surface means adding it to `armWatchers` and to `guardHolds`.
+ * adding such a surface means adding it to `armWatchers` and to `guardHolds`. The plain view of a chat is not
+ * one: from Home it is reached only through a character pick, which has already superseded a waiting restore. A
+ * route that opens it without a pick must add it.
  */
 
 export type RestoreEnd = 'skipped' | 'read-only' | 'selected' | 'superseded' | 'gone' | 'failed' | 'error'
@@ -94,22 +95,8 @@ const QUIET_ALERT_TYPES: ReadonlySet<string> = new Set(['none', 'toast'])
 /** How often the recorder asks whether the chat being opened has opened. */
 const OPEN_CHECK_MS = 500
 
-/** The message lists of the classic screen and of the shell. */
-const MESSAGE_LIST_SELECTOR = '[data-part="chat-messages"], [data-part="chat-message-list"]'
-
 /** The DOM events that count as use. `scroll` is absent: opening a chat scrolls the list by itself. */
 const USE_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
-
-function liveChatOpened(): boolean {
-    if (anyRunWaiting()) {
-        return false
-    }
-    if (document.querySelector(MESSAGE_LIST_SELECTOR) === null || chatSurface.hidden) {
-        return false
-    }
-    const character = getDatabase().characters?.[get(selectedCharID)]
-    return !!character && !isColdChat(character.chats?.[character.chatPage])
-}
 
 function liveOnUse(callback: () => void): () => void {
     for (const type of USE_EVENTS) {
@@ -153,11 +140,12 @@ function productionDeps(): RestoreDeps {
         taskShown: () => taskShown(),
         bootNoticeShowing: () => noticeShowing(),
         realmLinkInUrl: () => new URLSearchParams(location.search).has('realm'),
-        pick: (index, options) => changeCharOrAlert('boot.restoreLast', index, options),
+        // A launch never asks: a chat that did not finish opening leaves the app on Home.
+        pick: (index, options) => changeCharOrAlert('boot.restoreLast', index, { ...options, unfinished: 'stop' }),
         generation: () => changeCharGeneration(),
         supersede: () => supersedeChangeChar(),
         write: (chaId) => writeLastChaId(chaId),
-        chatOpened: liveChatOpened,
+        chatOpened,
         onUse: liveOnUse,
     }
 }
@@ -393,6 +381,15 @@ export function startLastCharacterRestore(deps?: RestoreDeps, launch?: RestoreLa
     } catch (error) {
         console.error(error)
         return Promise.resolve('error')
+    }
+
+    // Armed only with the production sources, and before the pick so that the launch's own open is marked too.
+    if (!deps) {
+        try {
+            armChatOpening()
+        } catch (error) {
+            console.error(error)
+        }
     }
 
     let end: Promise<RestoreEnd> = Promise.resolve('skipped')

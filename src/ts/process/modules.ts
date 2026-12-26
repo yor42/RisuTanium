@@ -190,9 +190,13 @@ export function dropDeviceAssetState<T extends object>(module:T):T{
     return module
 }
 
-/** The module as the main block describes it: a copy whose asset keys are blanked, because the records carry the bytes. */
+/**
+ * The module as the main block describes it: a copy whose asset keys are blanked, because the records carry the bytes,
+ * and without the icon, whose key names a file of this device and whose bytes no record carries.
+ */
 function snapshotModuleForRisum(module:RisuModule):RisuModule{
     const copy = dropDeviceAssetState(safeStructuredClone(module))
+    delete copy.icon
     copy.assets = (copy.assets ?? []).map((asset) => {
         return [asset[0], '', asset[2]] as [string,string,string]
     })
@@ -389,6 +393,8 @@ async function scanRisum(source: ImportSource): Promise<RisumScan> {
         throw new ModuleRefusal(language.errors.noData)
     }
     dropDeviceAssetState(module)
+    // Older versions wrote the key of the icon, but no file of this kind carries its picture.
+    delete module.icon
 
     const totalAssets = module.assets?.length ?? 0
     const limit = assetByteLimit()
@@ -828,6 +834,8 @@ async function importModuleJson(file:File, batchFile:string|undefined, session:D
             }
             importData.id = v4()
             dropDeviceAssetState(importData)
+            // The key of an icon names a file of the device that wrote it; the picture is not in the file.
+            delete importData.icon
 
             if(importData.lowLevelAccess){
                 const prompt = batchFile ? `${language.moduleLowLevelNamed(importData.name, batchFile)}\n${language.lowLevelAccessConfirm}` : language.lowLevelAccessConfirm

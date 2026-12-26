@@ -3,14 +3,15 @@
  * The store2 protocol against the real `server/node/server.cjs` process: a live
  * run of committers, a restorer and a collection loop with lost replies and one
  * server restart, judged by an observer that checks I1 after every operation; the
- * client's refusal of a stub proxy's answers; a real 431; and the protocol against
- * earlier server builds extracted read-only from git history.
+ * client's refusal of a stub proxy's answers; a real 431 and 429; write errors;
+ * and the protocol between this build and the published releases, in both
+ * directions: the current page on a released server, and a released page (a tab
+ * left open across a server update) on the current server.
  *
  * Labels: the live run and the 431 test are new-behaviour tests against the
- * current server; the unpatched-server tests are reproducers of the refusal
- * behaviour, red against the current server (shown by a mutant outside the tree
- * that swaps the extracted build for the current script). The stub-proxy tests are
- * compatibility guards: any correct client passes them. The 429 tests on the write side are new-behaviour guards of the
+ * current server; the published-release tests are compatibility guards, red when a
+ * change to the wire leaves a published client or server behind. The stub-proxy
+ * tests are compatibility guards: any correct client passes them. The 429 tests on the write side are new-behaviour guards of the
  * current server and client (a 429 is answered before anything is applied, so a refused write is a definite failure);
  * their failure modes are shown by mutants of the committer and the loop, outside the tree.
  * The write-error tests are reproducers of the HTML error page that oversized and failed writes
@@ -20,23 +21,23 @@
  * Environment: RISU_LIVE_SECONDS (default 30) sets the length of the live run (extended in short
  * slices, up to three times that length, while the collector has applied no batch),
  * RISU_LIVE_SEED its seed, RISU_LIVE_COMMITTERS (2 to 4, default 3) its writers.
- * The unpatched-server tests extract the earlier builds with `git show` into the
- * OS temp directory and are skipped, under a name that says why, when git or a
- * commit is not available.
+ * The released files are read from the captures in `releases/` and unpacked into the OS temp
+ * directory; a missing capture fails the tests that need it. No git and no network are used.
  */
 import { createRequire } from 'node:module'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { ServerLacksCapabilityError, StoreCheckListTooLongError, StoreOutcomeUnknownError } from 'src/ts/storage/store/errors'
 import type { ByteStore } from 'src/ts/storage/store/contract'
-import { createNodeHttpStore, type FetchLike } from 'src/ts/storage/store/nodeHttpStore'
+import { STORE2_PREFIX } from 'src/ts/storage/store/keyRules'
+import { createNodeHttpStore, NODE_PIECE_BYTES, type FetchLike } from 'src/ts/storage/store/nodeHttpStore'
 import { BULK_UNIT_THRESHOLD, createNodeBackend, Store2BackendFailureError, Store2UnknownOutcomeError, type Store2Backend } from 'src/ts/storage/store2/backend'
 import { createCommitter, type BuildContext } from 'src/ts/storage/store2/commit'
 import { classifyCommitRead, firstCommitKey, nextCommitKey } from 'src/ts/storage/store2/commitKey'
 import {
-    defaultKeyEnv, encodeUnit, newManifestKey, newShardKey, newStagingId, newUnitKey, stagingPrefix, UNIT_TYPE,
+    defaultKeyEnv, encodeUnit, newManifestKey, newShardKey, newUnitKey, UNIT_TYPE,
     type CommitKey, type KeyEnv, type Manifest,
 } from 'src/ts/storage/store2/format'
 import { COMMIT_KEY, FENCE_KEY } from 'src/ts/storage/store2/format/keys'
@@ -45,8 +46,9 @@ import { freshOwnerId } from 'src/ts/storage/store2/owner'
 import { startGuardedProxy, type GuardedProxy } from './nodeGuardedProxy'
 import { hexOfKey, headerLimitArgs, startNodeServer, type NodeServerFixture } from './nodeServerFixture'
 import {
-    createObserver, extractServer, gitHistoryUnavailable, guardedKindOf, openLiveClient, RESTART_MARGIN_MS, RetireWindow, runLiveWorkload, saveDirectoryContents, Tally,
-    type ExtractedServer, type Observer,
+    captureDigest, copyCurrentServer, createObserver, extractRelease, guardedKindOf, openLiveClient, readReleaseCapture, RELEASES_DIRECTORY, RESTART_MARGIN_MS,
+    RetireWindow, runLiveWorkload, saveDirectoryContents, Tally,
+    type ExtractedRelease, type ExtractedServer, type Observer,
 } from './nodeLiveServerFixture'
 import { buildTree, treeRequest, type BuildRecord } from './store2/commitFixtures'
 import { buildSmall } from './store2/codecFixtures'
@@ -418,13 +420,10 @@ describe('write errors of the server are JSON without stack or absolute paths', 
 
 // ---- a real 429 ----
 
-const CURRENT_BUILD_UNAVAILABLE = gitHistoryUnavailable(['HEAD'])
-const describeLimited = CURRENT_BUILD_UNAVAILABLE === null ? describe : describe.skip
-
 // The storage routes' limiter, found by its name and not by its figure: the asset limiter beside it has the same one.
 const STORAGE_LIMITER_MAX = /(const storageRouteLimiter = rateLimit\(\{[^}]*?)max: 20000,/
 
-describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 from the server\'s storage limiter' : `a real 429 from the server's storage limiter (skipped: ${CURRENT_BUILD_UNAVAILABLE})`, () => {
+describe('a real 429 from the server\'s storage limiter', () => {
     let extracted: ExtractedServer | undefined
     let fixture: NodeServerFixture | undefined
 
@@ -434,9 +433,9 @@ describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 from the server
     }, 30_000)
 
     test('a removal or a mark read that is answered 429 past the client\'s retries stops the pass with nothing deleted, and I1 holds', async () => {
-        // The current server, extracted read-only from git into a temporary directory, with the storage limiter alone refusing
+        // The current server, copied into a temporary directory, with the storage limiter alone refusing
         // every request that carries a test header. Nothing under `server/node/` changes.
-        extracted = await extractServer('HEAD')
+        extracted = await copyCurrentServer()
         const original = await readFile(extracted.script, 'utf8')
         expect(original.match(/max: 20000,/g)).toHaveLength(2)
         const patched = original.replace(STORAGE_LIMITER_MAX, '$1max: (req) => (req.headers[\'x-test-deny\'] === \'1\' ? 0 : 20000),')
@@ -525,8 +524,8 @@ describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 from the server
 
 // ---- a real 429 on the write side ----
 
-describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 on the write side: unit writes and commit-key writes' : `a real 429 on the write side (skipped: ${CURRENT_BUILD_UNAVAILABLE})`, () => {
-    // Every test opens its own server; each is stopped and its extracted copy removed after that test, so none outlives it.
+describe('a real 429 on the write side: unit writes and commit-key writes', () => {
+    // Every test opens its own server; each is stopped and its copy removed after that test, so none outlives it.
     const opened: { extracted: ExtractedServer, fixture: NodeServerFixture | undefined }[] = []
 
     afterEach(async () => {
@@ -538,7 +537,7 @@ describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 on the write si
 
     /** The current server with the storage limiter refusing requests that carry the test header, a seeded store and a committer whose client sends it for the kinds `deny` names. */
     async function openLimited(database?: Database) {
-        const extracted = await extractServer('HEAD')
+        const extracted = await copyCurrentServer()
         const entry: { extracted: ExtractedServer, fixture: NodeServerFixture | undefined } = { extracted, fixture: undefined }
         opened.push(entry)
         const original = await readFile(extracted.script, 'utf8')
@@ -782,7 +781,7 @@ describeLimited(CURRENT_BUILD_UNAVAILABLE === null ? 'a real 429 on the write si
     }, 120_000)
 })
 
-// ---- earlier server builds ----
+// ---- the published releases ----
 
 interface SeededStore {
     a: { manifest: string, at: number }
@@ -818,223 +817,200 @@ async function buildSeed(store: ByteStore, env: KeyEnv): Promise<SeededStore> {
     return { a: { manifest: a.manifest, at: a.at }, b: { manifest: b.manifest, at: b.at }, commit, orphans }
 }
 
-const OLD_HASHES = ['1b881d0cd', 'ebe3c77a9', 'cafca63a4'] as const
-const HISTORY_UNAVAILABLE = gitHistoryUnavailable(OLD_HASHES)
-const describeOld = HISTORY_UNAVAILABLE === null ? describe : describe.skip
+// Each capture stands for every published version with the same files. `sha256` is over the captured paths and texts.
+const RELEASES = [
+    { version: '0.1.3', commit: 'e69ebe03ed9e885f2328e0d226cd24f444a297b8', sha256: '11cb9c57e28ae8335cf4803320746cd356f56fe489015e8d0aa7d815571e065c' },
+    { version: '0.1.5', commit: '038304591f51e0bbe7e0d302856b61277c7170df', sha256: 'eed90fa5b5041b94213706e17f4db1657d67f9565e03908e6d4cc6510e4f27c8' },
+] as const
 
-describeOld(HISTORY_UNAVAILABLE === null ? 'the protocol against earlier server builds' : `the protocol against earlier server builds (skipped: ${HISTORY_UNAVAILABLE})`, () => {
-    interface Rig {
-        extracted: ExtractedServer
-        fixture: NodeServerFixture
-        store: ByteStore
-        backend: Store2Backend
-        observer: Observer
-        env: KeyEnv
-        seed: SeededStore
-        sent: string[]
-    }
+describe('the captures of the published releases', () => {
+    test('every capture in the directory is pinned here', async () => {
+        const captured = (await readdir(RELEASES_DIRECTORY)).filter((name) => name.endsWith('.json.gz')).sort()
+        expect(captured).toEqual(RELEASES.map((release) => `${release.version}.json.gz`))
+    })
 
-    async function startRig(hash: string): Promise<Rig> {
-        const extracted = await extractServer(hash)
-        let fixture: NodeServerFixture | undefined
-        try {
-            fixture = await startNodeServer({ serverScript: extracted.script })
-            const sent: string[] = []
-            const fetching: FetchLike = (url, init) => {
-                sent.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
-                return fetch(url, init)
-            }
-            const live = fixture
-            const store = createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader(), fetch: fetching })
-            const env = defaultKeyEnv
-            const seed = await buildSeed(store, env)
-            const observer = createObserver(createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader() }), new RetireWindow(), new Tally())
-            await observer.check('seed')
-            sent.length = 0
-            return { extracted, fixture: live, store, backend: createNodeBackend(store), observer, env, seed, sent }
-        } catch (error) {
-            await fixture?.stop()
-            await extracted.dispose()
-            throw error
-        }
-    }
+    test.each(RELEASES)('the capture of $version holds the pinned files of its commit', async ({ version, commit, sha256 }) => {
+        const capture = await readReleaseCapture(version)
+        expect([capture.version, capture.commit, captureDigest(capture.files)]).toEqual([version, commit, sha256])
+    })
+})
 
-    async function stopRig(rig: Rig | undefined): Promise<void> {
-        await rig?.fixture.stop()
-        await rig?.extracted.dispose()
-    }
-
-    async function expectI1(rig: Rig, label: string): Promise<void> {
-        await rig.observer.check(label)
-        expect(rig.observer.violations).toEqual([])
-        const outcome = await rig.observer.snapshot()
+describe.each(RELEASES)('the protocol between this build and the published releases: $version', ({ version }) => {
+    async function expectI1(observer: Observer, label: string): Promise<void> {
+        await observer.check(label)
+        expect(observer.violations).toEqual([])
+        const outcome = await observer.snapshot()
         expect(outcome.status).toBe('stable')
         expect(outcome.status === 'stable' ? outcome.snapshot.missing : null).toEqual([])
     }
 
-    describe('1b881d0cd, before any guarded route', () => {
-        let rig: Rig | undefined
+    /** A `fetch` over the real network that records `METHOD /path` of every request. */
+    function recording(sent: string[]): FetchLike {
+        return (url, init) => {
+            sent.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
+            return fetch(url, init)
+        }
+    }
+
+    /** A value larger than one upload chunk, so it can only travel through the upload routes and the ranged read. */
+    function bigValue(): Uint8Array {
+        const value = new Uint8Array(NODE_PIECE_BYTES + 1024 * 1024)
+        for (let i = 0; i < value.length; i += 4096) {
+            value[i] = (i / 4096) % 251
+        }
+        return value
+    }
+
+    const UPLOAD_ROUTES = ['POST /api/upload/begin', 'POST /api/upload/append', 'POST /api/upload/commit', 'GET /api/read-range']
+
+    describe('the current page on the released server', () => {
+        let extracted: ExtractedRelease | undefined
+        let fixture: NodeServerFixture | undefined
 
         beforeAll(async () => {
-            rig = await startRig('1b881d0cd')
+            extracted = await extractRelease(version)
+            fixture = await startNodeServer({ serverScript: extracted.script })
         }, 120_000)
 
         afterAll(async () => {
-            await stopRig(rig)
+            await fixture?.stop()
+            await extracted?.dispose()
         }, 30_000)
 
-        test('guarded writes fail as backend failures, collection refuses for a missing capability, and the store is byte-for-byte unchanged', async () => {
-            const live = rig as Rig
-            const before = await saveDirectoryContents(live.fixture)
-            const { backend, env } = live
-            const read = await backend.readCommit()
-            const fence = await backend.readFence()
-            const orphan = newUnitKey(env)
+        test('commits, pins, restores, refuses a stale token, uploads and collects through the guarded routes, holding I1', async () => {
+            const live = fixture as NodeServerFixture
+            const sent: string[] = []
+            const store = createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader(), fetch: recording(sent) })
+            const env = defaultKeyEnv
+            const seed = await buildSeed(store, env)
+            const observer = createObserver(createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader() }), new RetireWindow(), new Tally())
+            await observer.check('seed')
+            // The seed is written through the plain route; everything after it is the protocol's own traffic.
+            sent.length = 0
 
-            const failures = [
-                await caught(backend.casCommit(read.token, bytes(1))),
-                await caught(backend.putUnit(orphan, bytes(1))),
-                await caught(backend.commitOrdinary(read.token, [{ key: orphan, bytes: bytes(1) }], bytes(2))),
-                await caught(backend.casFence(fence.token, bytes(3))),
-                await caught(backend.removeBatch(live.seed.orphans, read.token, fence.token)),
-            ]
-            for (const error of failures) {
-                expect(error).toBeInstanceOf(Store2BackendFailureError)
-                expect((error as Error).cause).toBeInstanceOf(ServerLacksCapabilityError)
-                expect((error as Error).cause).toMatchObject({ observed: '404', mayHaveApplied: false })
-            }
-
-            const committer = createCommitter(backend, { owner: freshOwnerId(env), env })
-            const committed = await committer.commit(read, treeRequest(1))
-            expect(committed.status).toBe('failed')
-            const pinned = await committer.pin(read, live.seed.b.manifest, 'x')
-            expect(pinned.status).toBe('failed')
-
-            const guarded = live.store.guarded
-            if (guarded === undefined) {
-                throw new Error('The Node store offers no guarded operations.')
-            }
-            const collected = await gcPass({ backend, kind: 'node', idleReason: () => null, probe: () => guarded.probe() })
-            expect(collected).toMatchObject({ status: 'refused', reason: 'capability-missing' })
-
-            // Nothing fell back to the original write or remove routes, and nothing changed.
-            expect(live.sent.filter((entry) => entry === 'POST /api/write' || (entry.startsWith('GET /api/remove') && !entry.includes('-checked')))).toEqual([])
-            expect(await saveDirectoryContents(live.fixture)).toEqual(before)
-            await expectI1(live, 'after the refusals')
-        }, 120_000)
-    })
-
-    // The two intermediates send the guarded marker without the own-condition echo, so the client cannot tell an
-    // applied request from a refused one while the server applies it. They differ in the retire scope: the earlier
-    // one retires only `alite/` keys and refuses a `store2/` retire before applying anything.
-    describe.each([
-        ['ebe3c77a9', 'Store2BackendFailureError'],
-        ['cafca63a4', 'Store2UnknownOutcomeError'],
-    ] as const)('%s, guarded marker without the own-condition echo', (hash, retireError) => {
-        let rig: Rig | undefined
-        const live = () => rig as Rig
-
-        beforeAll(async () => {
-            rig = await startRig(hash)
-        }, 120_000)
-
-        afterAll(async () => {
-            await stopRig(rig)
-        }, 30_000)
-
-        const currentCommit = async (): Promise<Uint8Array | null> => (await live().store.read(COMMIT_KEY)).bytes
-
-        test('backend level: every guarded call that can have applied raises an unknown outcome, and the server applied it', async () => {
-            const { backend, store, env, seed } = live()
-
-            const pinned = nextCommitKey(seed.commit, { pins: [{ key: seed.a.manifest, reason: 'x' }] }, env)
-            const pinnedBytes = encodeUnit(UNIT_TYPE.commit, pinned)
-            expect(await caught(backend.casCommit((await backend.readCommit()).token, pinnedBytes))).toBeInstanceOf(Store2UnknownOutcomeError)
-            expect(await currentCommit()).toEqual(pinnedBytes)
-            await expectI1(live(), 'after casCommit')
-
-            const unit = newUnitKey(env)
-            expect(await caught(backend.putUnit(unit, bytes(5)))).toBeInstanceOf(Store2UnknownOutcomeError)
-            expect((await store.read(unit)).bytes).toEqual(bytes(5))
-
-            // The upload is the first request of an ordinary commit: it raises before the commit key is written.
-            const second = newUnitKey(env)
-            expect(await caught(backend.commitOrdinary((await backend.readCommit()).token, [{ key: second, bytes: bytes(6) }], bytes(9)))).toBeInstanceOf(Store2UnknownOutcomeError)
-            expect((await store.read(second)).bytes).toEqual(bytes(6))
-            expect(await currentCommit()).toEqual(pinnedBytes)
-
-            expect(await caught(backend.casFence((await backend.readFence()).token, bytes(1, 2, 3)))).toBeInstanceOf(Store2UnknownOutcomeError)
-            expect((await store.read(FENCE_KEY)).bytes).toEqual(bytes(1, 2, 3))
-            expect(await caught(backend.casFence((await backend.readFence()).token, null))).toBeInstanceOf(Store2UnknownOutcomeError)
-            expect((await store.read(FENCE_KEY)).bytes).toBeNull()
-
-            const commitToken = (await backend.readCommit()).token
-            const fenceToken = (await backend.readFence()).token
-            const removal = await caught(backend.removeBatch([seed.orphans[0]], commitToken, fenceToken))
-            expect((removal as Error).name).toBe(retireError)
-            // The earlier build refuses a retire outside its prefix before it applies anything; the later one applies it.
-            expect((await store.read(seed.orphans[0])).bytes !== null).toBe(hash === 'ebe3c77a9')
-            await expectI1(live(), 'after the backend level')
-        }, 120_000)
-
-        test('committer level: an applied commit-key write with no unit returns committed after the read-back, and an ordinary commit does not', async () => {
-            const { backend, store, env, seed } = live()
-            const committer = createCommitter(backend, { owner: freshOwnerId(env), env })
-            const rawEquals = async (written: Uint8Array) => expect(await currentCommit()).toEqual(written)
-
-            const unpinned = await committer.unpin(await committer.readCommit(), seed.a.manifest)
-            expect(unpinned.status).toBe('committed')
-            await rawEquals((unpinned as { bytes: Uint8Array }).bytes)
-
-            const pinned = await committer.pin(await committer.readCommit(), seed.a.manifest, 'again')
-            expect(pinned.status).toBe('committed')
-            await rawEquals((pinned as { bytes: Uint8Array }).bytes)
-
-            const restored = await committer.restore(await committer.readCommit(), seed.a.manifest)
-            expect(restored.status).toBe('committed')
-            await rawEquals((restored as { bytes: Uint8Array }).bytes)
-
-            // A standing marker of this committer's own is cleared through the same read-back.
-            const parsed = classifyCommitRead({ bytes: await currentCommit() })
-            if (parsed.status !== 'parsed') {
-                throw new Error(`The commit key is ${parsed.status}.`)
-            }
-            const marker = { owner: committer.owner, prefix: stagingPrefix(newStagingId(env)), startedAt: env.now(), label: 'bulk' as const }
-            await store.write(COMMIT_KEY, encodeUnit(UNIT_TYPE.commit, nextCommitKey(parsed.value, { staging: marker }, env)), 'unconditional')
-            const cleared = await committer.clearMarker(await committer.readCommit())
-            expect(cleared.decision.decision).toBe('clear')
-            expect(cleared.cleared?.status).toBe('cleared')
-            await rawEquals((cleared.cleared as { bytes: Uint8Array }).bytes)
-
-            // An ordinary commit uploads units first: the unknown outcome of the first upload reads the commit key
-            // back, finds it unchanged, and reports a conflict, never a commit.
-            const before = await currentCommit()
-            const ordinary = await committer.commit(await committer.readCommit(), treeRequest(1))
-            expect(ordinary.status).toBe('conflict')
-            expect(await currentCommit()).toEqual(before)
-            await expectI1(live(), 'after the committer level')
-        }, 120_000)
-
-        test('collection level: the pass ends without retrying, and holds I1', async () => {
-            const { backend, store, observer } = live()
             const guarded = store.guarded
             if (guarded === undefined) {
                 throw new Error('The Node store offers no guarded operations.')
             }
-            const result = await gcPass({ backend, kind: 'node', idleReason: () => null, probe: () => guarded.probe() })
-            if (hash === 'cafca63a4') {
-                expect(result).toMatchObject({ status: 'done', deleted: 0, batches: 0, stopped: 'unknown-outcome', commitMoved: false })
-            } else {
-                expect(result).toMatchObject({ status: 'done', deleted: 0, batches: 0, stopped: 'backend-failure' })
+            expect(await guarded.probe()).toEqual({ checkOnly: true, retire: true, pieces: true })
+
+            const backend = createNodeBackend(store)
+            const committer = createCommitter(backend, { owner: freshOwnerId(env), env })
+            const storedCommit = async () => (await store.read(COMMIT_KEY)).bytes
+            const expectCommitted = async (label: string, result: { status: string, bytes?: Uint8Array }) => {
+                expect(result.status, label).toBe('committed')
+                expect(await storedCommit(), label).toEqual(result.bytes)
+                await expectI1(observer, label)
             }
-            // The later build applied the batch the client could not confirm; the earlier one refused it.
-            const snapshot = await observer.snapshot()
-            if (snapshot.status !== 'stable') {
-                throw new Error(`The snapshot is ${snapshot.status}.`)
+
+            await expectCommitted('after the ordinary commit', await committer.commit(await committer.readCommit(), treeRequest(1)))
+            await expectCommitted('after the pin', await committer.pin(await committer.readCommit(), seed.a.manifest, 'x'))
+            await expectCommitted('after the unpin', await committer.unpin(await committer.readCommit(), seed.a.manifest))
+            await expectCommitted('after the restore', await committer.restore(await committer.readCommit(), seed.a.manifest))
+
+            const stale = await committer.readCommit()
+            await expectCommitted('after the commit that makes the token stale', await committer.pin(stale, seed.a.manifest, 'y'))
+            const beforeStale = await storedCommit()
+            expect((await committer.commit(stale, treeRequest(2, { tag: 'stale' }))).status).toBe('conflict')
+            expect(await storedCommit()).toEqual(beforeStale)
+            await expectI1(observer, 'after the stale commit')
+
+            const assetKey = 'assets/release-compatibility.bin'
+            const big = bigValue()
+            await store.write(assetKey, big, 'unconditional')
+            const readBack = (await store.read(assetKey)).bytes
+            expect(sent).toEqual(expect.arrayContaining(UPLOAD_ROUTES))
+            expect(readBack !== null && Buffer.from(readBack).equals(Buffer.from(big))).toBe(true)
+            await expectI1(observer, 'after the upload')
+
+            const collected = await gcPass({ backend, kind: 'node', idleReason: () => null, probe: () => guarded.probe() })
+            expect(collected).toMatchObject({ status: 'done' })
+            expect(collected.status === 'done' ? collected.stopped : 'refused').toBeUndefined()
+            for (const orphan of seed.orphans) {
+                expect((await store.read(orphan)).bytes).toBeNull()
             }
-            const garbage = [...snapshot.snapshot.listing].filter((key) => !snapshot.snapshot.wanted.has(key))
-            expect(garbage.length === 0).toBe(hash === 'cafca63a4')
-            await expectI1(live(), 'after the collection level')
+            await expectI1(observer, 'after the collection')
+
+            // Guarded writes and removals went through the guarded routes, and nothing fell back to the plain ones.
+            expect(sent).toEqual(expect.arrayContaining(['POST /api/write-checked', 'GET /api/remove-checked']))
+            expect(sent.filter((entry) => entry === 'POST /api/write' || entry === 'GET /api/remove')).toEqual([])
+        }, 120_000)
+    })
+
+    describe('the released page on the current server', () => {
+        let extracted: ExtractedRelease | undefined
+        let fixture: NodeServerFixture | undefined
+
+        beforeAll(async () => {
+            extracted = await extractRelease(version)
+            fixture = await startNodeServer()
+        }, 120_000)
+
+        afterAll(async () => {
+            await fixture?.stop()
+            await extracted?.dispose()
+        }, 30_000)
+
+        test('probes, writes, uploads, lists and retires, and the current page reads the result', async () => {
+            const live = fixture as NodeServerFixture
+            // The released client has its own error classes, so its errors are compared by name.
+            const released = await import(/* @vite-ignore */ pathToFileURL((extracted as ExtractedRelease).clientStore).href) as typeof import('src/ts/storage/store/nodeHttpStore')
+            const sent: string[] = []
+            const store = released.createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader(), fetch: recording(sent) })
+            const guarded = store.guarded
+            if (guarded === undefined) {
+                throw new Error('The released Node store offers no guarded operations.')
+            }
+            const env = defaultKeyEnv
+            expect(await guarded.probe()).toEqual({ checkOnly: true, retire: true, pieces: true })
+
+            // A plain write and read.
+            const plain = newUnitKey(env)
+            await store.write(plain, bytes(1, 2), 'unconditional')
+            expect((await store.read(plain)).bytes).toEqual(bytes(1, 2))
+
+            // A create-only unit, then the commit key written under its own condition with the unit as a check-only entry.
+            const unit = newUnitKey(env)
+            const uploaded = await guarded.writeChecked(unit, bytes(3), { ifVersion: 0 }, [])
+            const absent = await store.read(COMMIT_KEY)
+            expect(absent.bytes).toBeNull()
+            await guarded.writeChecked(COMMIT_KEY, bytes(4), { ifVersion: absent.version as number }, [{ key: unit, version: uploaded.version as number }])
+            const committed = await store.read(COMMIT_KEY)
+            expect(committed.bytes).toEqual(bytes(4))
+
+            const stale = await caught(guarded.writeChecked(COMMIT_KEY, bytes(5), { ifVersion: absent.version as number }, []))
+            expect(stale).toMatchObject({ name: 'StoreVersionConflictError', key: COMMIT_KEY })
+            expect(await store.read(COMMIT_KEY)).toEqual(committed)
+
+            expect((await store.list(STORE2_PREFIX)).sort()).toEqual([plain, unit].sort())
+
+            const assetKey = 'assets/release-compatibility.bin'
+            const big = bigValue()
+            await store.write(assetKey, big, 'unconditional')
+            const readBack = (await store.read(assetKey)).bytes
+            expect(sent).toEqual(expect.arrayContaining(UPLOAD_ROUTES))
+            expect(readBack !== null && Buffer.from(readBack).equals(Buffer.from(big))).toBe(true)
+
+            // A retire compares the commit key and the fence key, and a top-level key is removed under its own condition.
+            const fence = await store.read(FENCE_KEY)
+            await guarded.writeChecked(FENCE_KEY, bytes(6), { ifVersion: fence.version as number }, [])
+            const fenced = await store.read(FENCE_KEY)
+            await guarded.retireChecked([{ key: plain, condition: 'unconditional' }], [
+                { key: COMMIT_KEY, version: committed.version as number },
+                { key: FENCE_KEY, version: fenced.version as number },
+            ])
+            await guarded.removeChecked([{ key: FENCE_KEY, condition: { ifVersion: fenced.version as number } }], [])
+            // The one plain request is the plain write above: no guarded call fell back to it.
+            expect(sent.filter((entry) => entry === 'POST /api/write' || entry === 'GET /api/remove')).toEqual(['POST /api/write'])
+
+            const current = createNodeHttpStore({ baseUrl: live.baseUrl, authHeader: () => live.authHeader() })
+            expect(await current.list(STORE2_PREFIX)).toEqual([unit])
+            expect((await current.read(unit)).bytes).toEqual(bytes(3))
+            expect((await current.read(plain)).bytes).toBeNull()
+            expect((await current.read(COMMIT_KEY)).bytes).toEqual(bytes(4))
+            expect((await current.read(FENCE_KEY)).bytes).toBeNull()
+            const assetRead = (await current.read(assetKey)).bytes
+            expect(assetRead !== null && Buffer.from(assetRead).equals(Buffer.from(big))).toBe(true)
         }, 120_000)
     })
 })

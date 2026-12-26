@@ -63,6 +63,14 @@
         openModuleList = false
     })
 
+    // The chat list and module menus read the selected character, so none may stay open, or return, without one.
+    $effect(() => {
+        if($selectedCharID < 0){
+            openChatList = false
+            openModuleList = false
+        }
+    })
+
     const wallPaper = `background: url(${defaultWallpaper})`
     const overlayBackground = $derived(DBState.db.textScreenColor ? (DBState.db.textScreenColor + '80') : "rgba(0,0,0,0.8)")
     const externalStyles = $derived(
@@ -134,9 +142,9 @@
         </div>
     </div>
 {/if}
-{#if openChatList}
+{#if openChatList && $selectedCharID >= 0}
     <ChatList close={() => {openChatList = false}}/>
-{:else if openModuleList}
+{:else if openModuleList && $selectedCharID >= 0}
     <ModuleChatMenu close={() => {openModuleList = false}}/>
 {/if}
 

@@ -173,7 +173,7 @@ vi.mock(import('src/ts/storage/characterSaveMarks'), () => ({
 
 import { DBState, selectedCharID } from 'src/ts/stores.svelte'
 import { doingChat as doingChatStore } from 'src/ts/process/index.svelte'
-import { alertError } from 'src/ts/alert'
+import { alertError, alertSelect } from 'src/ts/alert'
 import { setCharacterByIndex } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
 import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
@@ -945,6 +945,33 @@ describe('changeChar -- a joined restore whose install-format throws', () => {
             vi.mocked(setCharacterByIndex).mockImplementation((index: number, char: unknown) => {
                 DBState.db.characters[index] = char as never
             })
+        }
+    })
+})
+
+describe('R T12: an archived character whose current chat did not finish opening', () => {
+    afterEach(() => {
+        localStorage.clear()
+    })
+
+    test.each([['1', 'selected', 0], ['2', 'superseded', -1]] as const)('is asked about after the restore and before the selection; answer %s', async (choice, outcome, selected) => {
+        installDb([forkStub('member', 'unit-member')])
+        readColdStorageItemMock.mockResolvedValue(ok(fullCharacter('member')))
+        localStorage.setItem('risutanium.chat.opening', JSON.stringify([{ chaId: 'member', chatId: 'member-chat' }]))
+        const seen: Array<{ selected: number, restored: boolean }> = []
+        vi.mocked(alertSelect).mockReset()
+        vi.mocked(alertSelect).mockImplementation(async () => {
+            seen.push({ selected: get(selectedCharID), restored: !slot(0).coldstorage })
+            return choice
+        })
+
+        const result = await changeChar(0)
+
+        expect(seen).toEqual([{ selected: -1, restored: true }])
+        expect(result).toBe(outcome)
+        expect(get(selectedCharID)).toBe(selected)
+        if (selected === -1) {
+            expect(slot(0).lastInteraction).toBe(1)
         }
     })
 })

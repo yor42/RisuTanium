@@ -29,13 +29,19 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 })
 
 const changeChatToMock = vi.hoisted(() => vi.fn())
+// Set to make the switch answer that it asked instead of switching.
+const asks = vi.hoisted(() => ({ on: false }))
 
 vi.mock(import('src/ts/globalApi.svelte'), async () => {
     const { DBState, selIdState } = await import('src/ts/stores.svelte')
     return {
         changeChatTo: (i: number) => {
             changeChatToMock(i)
+            if (asks.on) {
+                return 'asked'
+            }
             DBState.db.characters[selIdState.selId].chatPage = i
+            return 'switched'
         },
     } as unknown as typeof import('src/ts/globalApi.svelte')
 })
@@ -60,6 +66,7 @@ function install(characters: Entry[]): Entry[] {
 
 beforeEach(() => {
     changeChatToMock.mockReset()
+    asks.on = false
     selectedCharID.set(-1)
 })
 
@@ -79,6 +86,15 @@ describe('chatOpen', () => {
         expect(changeChatToMock).toHaveBeenCalledTimes(1)
         expect(changeChatToMock).toHaveBeenCalledWith(1)
         expect(a.chatPage).toBe(1)
+    })
+
+    test('a switch that asked is reported as asked, not as opened', () => {
+        const [a] = install([owner('a', [chat('one'), chat('two')])])
+        selectedCharID.set(0)
+        asks.on = true
+
+        expect(openChatOf(a, a.chats[1])).toBe('asked')
+        expect(a.chatPage).toBe(0)
     })
 
     test('TO2: an owner that is not selected is refused, with no call and no chatPage change', () => {

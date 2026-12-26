@@ -16,7 +16,7 @@
  * it real lets this test assert the guard's alert uses the actual language
  * string rather than a mocked stand-in.
  */
-import { describe, test, expect, vi, beforeEach } from 'vitest'
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import { writable, get } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 
@@ -171,6 +171,8 @@ vi.mock(import('../../plugins/plugins.svelte'), () => ({
 import { sendChat, doingChat } from '../index.svelte'
 import { DBState, selectedCharID } from '../../stores.svelte'
 import { coldStorageHeader } from '../coldstorageData'
+import { setPlainChatTarget } from '../../chatOpeningState.svelte'
+import type { Origin } from '../chatOrigin'
 import { clearRunningSends } from './activeUnits.test-helpers'
 
 function makePointerChatDb(coldKey: string): Database {
@@ -209,5 +211,34 @@ describe('CHORE-07: sendChat refuses to run on a still-cold-storage-pointer chat
         expect(get(doingChat)).toBe(false)
         expect(DBState.db.characters[0].chats[0].message).toEqual(messageBefore)
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('U T33: sendChat refuses the chat shown as plain text', () => {
+    beforeEach(() => {
+        alertErrorMock.mockClear()
+        clearRunningSends()
+    })
+
+    afterEach(() => {
+        setPlainChatTarget(null)
+    })
+
+    test('returns false before anything else looks at the chat', async () => {
+        // A cold chat: without the plain-view refusal the next guard would report it.
+        const db = makePointerChatDb('plain-cold-key')
+        Object.assign(db.characters[0], { chaId: 'plain-char' })
+        db.characters[0].chats[0].id = 'plain-chat'
+        DBState.db = db
+        selectedCharID.set(-1)
+        setPlainChatTarget({ chaId: 'plain-char', chatId: 'plain-chat' })
+        const before = JSON.parse(JSON.stringify(db.characters[0].chats[0].message))
+
+        const result = await sendChat(-1, { origin: { chaId: 'plain-char', chatId: 'plain-chat' } as Origin })
+
+        expect(result).toBe(false)
+        expect(get(doingChat)).toBe(false)
+        expect(DBState.db.characters[0].chats[0].message).toEqual(before)
+        expect(alertErrorMock).not.toHaveBeenCalled()
     })
 })

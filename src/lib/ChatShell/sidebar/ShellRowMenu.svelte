@@ -25,12 +25,13 @@
         onnewfolder: () => void
         onduplicate: (event: MouseEvent) => void
         onexport: () => void
+        onplain: (event: MouseEvent) => void
         ondelete: () => void
         onfoldercolor: (color: string) => void
         onfolderdelete: () => void
     }
 
-    let { target, folders, soleChat, onclose, onrename, onmove, onnewfolder, onduplicate, onexport, ondelete, onfoldercolor, onfolderdelete }: Props = $props()
+    let { target, folders, soleChat, onclose, onrename, onmove, onnewfolder, onduplicate, onexport, onplain, ondelete, onfoldercolor, onfolderdelete }: Props = $props()
 
     const uid = $props.id()
     let wide = $state(false)
@@ -83,6 +84,7 @@
                 <p id="{uid}-duplicate-why" data-part="row-menu-reason">{language.chatShellDuplicateArchived}</p>
             {/if}
             <button type="button" role="menuitem" data-part="row-menu-export" data-action="export" onclick={() => onexport()}>{language.chatShellExportChat}</button>
+            <button type="button" role="menuitem" data-part="row-menu-plain" data-action="plain" onclick={(event) => onplain(event)}>{language.plainChatOpen}</button>
             <button type="button" role="menuitem" data-part="row-menu-delete" data-action="delete" data-destructive aria-disabled={soleChat ? 'true' : undefined} aria-describedby={soleChat ? `${uid}-delete-why` : undefined} onclick={() => { if (!soleChat) ondelete() }}>{language.chatShellDeleteChat}</button>
             {#if soleChat}
                 <p id="{uid}-delete-why" data-part="row-menu-reason">{language.chatShellDeleteOnlyChat}</p>

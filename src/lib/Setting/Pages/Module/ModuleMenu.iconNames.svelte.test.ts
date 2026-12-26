@@ -14,6 +14,9 @@ import { controlName, exposedIcons, paletteClasses, unnamedControls } from 'src/
 
 //#region module mocks
 
+// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
+vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
+
 vi.mock(import('src/ts/storage/tauriByteTransport'), async (importOriginal) => ({
     ...(await importOriginal()),
     isAndroidTransport: () => false,

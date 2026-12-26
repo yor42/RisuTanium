@@ -719,8 +719,10 @@
                     <button class="text-blue-500 hover:underline"
                         onclick={() => {
                             console.log(parts)
-                            changeChatTo(parts[2] ?? '')
-                            foldChatToMessage(parts[4])
+                            // A fold applies to the chat on screen, so it follows only a switch.
+                            if(changeChatTo(parts[2] ?? '') === 'switched'){
+                                foldChatToMessage(parts[4])
+                            }
                         }}
                     >
                         <GitBranch size={20} class="inline-block mr-1" />

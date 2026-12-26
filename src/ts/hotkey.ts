@@ -22,6 +22,7 @@ import { presetIndexForSlot, presetSlotOf } from "./storage/presetMeta"
 import { compactLayerShown } from "./quickChat/compactLayer"
 import { managerOpen } from "./manager/managerOpen"
 import { dispatchBack } from "./backHandlers"
+import { closePlainChat } from "./plainChat"
 
 // Shortcuts that act on the chat screen. Settings keeps the chat mounted but hidden, so
 // these must not reach its buttons while Settings is open.
@@ -227,7 +228,11 @@ export function initHotkey(){
                     break
                 }
                 case 'home':{
-                    act(() => selectedCharID.set(-1))
+                    act(() => {
+                        selectedCharID.set(-1)
+                        // With nothing selected already, that write notifies nobody, so the plain view ends here.
+                        closePlainChat()
+                    })
                     break
                 }
                 case 'presets':{
