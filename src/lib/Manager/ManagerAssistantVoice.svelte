@@ -9,7 +9,9 @@
         BindingPatch, ManualReading, ProfilePatch, ReadAloudEnv, ReadingSource, VoiceStoreSnapshot, VoiceWriteResult,
     } from 'src/ts/process/utility/speech/voiceUiEntry'
     import type { AssistantLookup } from 'src/ts/process/utility/speech/voiceTypes'
+    import type { VoiceChoice } from 'src/ts/process/utility/speech/types'
     import type { FailureKey } from 'src/ts/process/utility/speech/voiceView'
+    import BrowserVoicePicker, { choiceValue } from '../Utility/BrowserVoicePicker.svelte'
     import ManagerVoiceConfirm from './ManagerVoiceConfirm.svelte'
 
     interface Props {
@@ -134,6 +136,37 @@
         if (voiceSelect !== undefined) voiceSelect.value = selectValue
     }
 
+    // The device voice this assistant speaks with, where this browser may pick another one for it (a Node page only).
+    const sharedVoice = $derived.by(() => {
+        if (!isNodeServer || isTauri || view === null || view.profileId === null || dialog === null) return null
+        const profile = dialog.profiles.find((entry) => entry.id === view.profileId)
+        return profile?.kind === 'device' ? profile.voice : null
+    })
+    // The device's voices, listed for the voice above; null until the list has answered.
+    let deviceVoices = $state.raw<VoiceChoice[] | null>(null)
+    let browserPick = $state.raw<{ voice: string, value: string, saved: string, unsaved: boolean } | null>(null)
+    const browserMissing = $derived(browserPick !== null && browserPick.voice === sharedVoice && deviceVoices !== null
+        && !deviceVoices.some((choice) => choice.id === sharedVoice))
+
+    $effect(() => {
+        const voice = sharedVoice
+        const loaded = api
+        if (voice === null || loaded === null) return
+        const stored = choiceValue(loaded.browserVoiceFor(voice))
+        browserPick = { voice, value: stored, saved: stored, unsaved: loaded.browserVoiceUnsaved(voice) }
+        let alive = true
+        const controller = new AbortController()
+        deviceVoices = null
+        loaded.listDeviceVoices(controller.signal, { inApp: isTauri, nodePage: isNodeServer }).then(
+            (list) => { if (alive) deviceVoices = list },
+            () => { if (alive) deviceVoices = [] },
+        )
+        return () => {
+            alive = false
+            controller.abort()
+        }
+    })
+
     async function writeBinding(patch: BindingPatch): Promise<boolean> {
         if (api === null || writing) return false
         writing = true
@@ -167,7 +200,7 @@
             restoreSelect()
             return
         }
-        const confirm = routeConfirm(api, snapshot, view.profileId, target, { inApp: isTauri })
+        const confirm = routeConfirm(api, snapshot, view.profileId, target, { inApp: isTauri, nodePage: isNodeServer })
         if (confirm === null) {
             await writeBinding(patch)
             return
@@ -299,6 +332,7 @@
     function previewEnv(loaded: VoiceApi): ReadAloudEnv {
         return {
             inApp: isTauri,
+            nodePage: isNodeServer,
             refresh: loaded.refreshVoiceSnapshot,
             snapshot: loaded.getVoiceSnapshot,
             lookup: NO_LOOKUP,
@@ -390,6 +424,29 @@
         {/if}
         {#if pickConfirm !== null}
             <ManagerVoiceConfirm lines={pickConfirm.lines} oncontinue={continuePick} oncancel={cancelPick} />
+        {/if}
+
+        {#if browserMissing && browserPick !== null}
+            {@const held = browserPick}
+            <div class="mt-2 flex flex-col gap-2" data-testid="manager-voice-browser">
+                <p id="{uid}-voice-not-here" class="text-sm text-textcolor2 [overflow-wrap:anywhere]">{text.failVoiceNotHere}</p>
+                {#key held.voice}
+                    <BrowserVoicePicker
+                        voiceId={held.voice}
+                        value={held.value}
+                        saved={held.saved}
+                        labelled
+                        describedBy="{uid}-voice-not-here"
+                        fieldPart="manager-field"
+                        labelPart="manager-field-label"
+                        onpick={(value) => { browserPick = { ...held, value } }}
+                        onused={(value, stored) => { browserPick = { voice: held.voice, value, saved: value, unsaved: !stored } }}
+                    />
+                {/key}
+                {#if held.unsaved}
+                    <p class="text-sm text-textcolor2 [overflow-wrap:anywhere]" role="status" data-testid="manager-voice-browser-unsaved">{text.statusSessionOnly}</p>
+                {/if}
+            </div>
         {/if}
 
         <label class="mt-2 text-textcolor2" for="{uid}-mode" data-part="manager-field-label">{text.readReplies}</label>
