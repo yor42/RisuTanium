@@ -35,6 +35,7 @@
     import { replyLineOf } from 'src/ts/process/utility/runActivity'
     import { v4 } from 'uuid'
     import { registerShell } from '../Nexus/pattern/patternFocus'
+    import PeerWaitingStrip from '../Others/PeerWaitingStrip.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AssistantImage from '../Utility/AssistantImage.svelte'
@@ -353,6 +354,7 @@
             {/if}
         </div>
     </div>
+    <PeerWaitingStrip />
     {#if sideChatLayer.theme === 'novel'}
         <div class="flex min-h-0 grow flex-col">
             <div class="flex flex-col gap-2 px-3 pt-2 empty:hidden">

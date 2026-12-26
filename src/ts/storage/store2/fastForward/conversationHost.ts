@@ -11,9 +11,9 @@ export interface ConversationHostModules {
     /** A run of the conversation has not ended, aborted or not: its late settle may still write. */
     conversationUnwindingHere(id: string): boolean
     /**
-     * A reply is running or being prepared on this page, in any conversation; a stopped run does not count. A workspace
-     * question waits for it. No run or preparation on this page may await a commit: the wait has no cap, so that would
-     * deadlock the page's saves.
+     * A reply is running or being prepared on this page, in any conversation; a stopped run does not count. Every question
+     * of the fast-forward waits for it. No run or preparation on this page may await a commit: the wait has no cap, so that
+     * would deadlock the page's saves.
      */
     replyRunningHere(): boolean
     /** Tombstones the id, aborts its runs and clears the open view when it shows this conversation. */

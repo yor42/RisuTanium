@@ -35,6 +35,7 @@ vi.mock('src/ts/stores.svelte', async () => {
         SettingsMenuIndex: writable(-1),
         MobileGUI: writable(false),
         clearCharEmotionCache: () => {},
+        peerWaitingStatus: writable(false),
     }
 })
 vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({

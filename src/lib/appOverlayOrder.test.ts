@@ -32,4 +32,8 @@ describe('App overlay order', () => {
         expect(sideChat).toBeLessThan(host)
     })
 
+    // Guard for the save status note: it takes the dialogs' level while one is open and wins the tie by coming later.
+    test('SP3 the save status note mounts after the alert dialogs', () => {
+        expect(indexOfOnce(/<SavePopupIconComp\s*\/>/)).toBeGreaterThan(indexOfOnce(/<AlertComp\s*\/>/))
+    })
 })

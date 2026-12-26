@@ -8677,6 +8677,7 @@ export const languageEnglish = {
         peerNoSaveReplaced: "After your saved data was changed outside this tab, this tab's version cannot be saved over it.",
         peerNoSaveTreeReplaced: "After your saved data was restored, imported or installed from a backup in another tab or on another device, this tab's version cannot be saved over it.",
         peerWaitingSend: "Another tab changed what this tab shows. It will appear when the reply that is being sent has finished.",
+        peerWaitingQuestion: "This tab saves nothing until the running reply has finished. You will then be asked which version to keep, because another tab changed the same data.",
         peerFfRevert: "This tab is about to undo a change another tab or device saved.",
         peerNoSaveBlocked: "Save mine is not available: these items are not loaded or cannot be saved in this tab: {names}",
         peerNoSaveBlockedCount: "Save mine is not available: items that are not loaded or cannot be saved in this tab ({count}).",

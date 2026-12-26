@@ -8539,6 +8539,7 @@ export const languageChineseTraditional = {
         "peerNoSaveReplaced": "已儲存的資料在此分頁之外被變更後，無法再用此分頁的版本覆蓋儲存。",
         "peerNoSaveTreeReplaced": "在另一個分頁或另一台裝置上從備份還原、匯入或安裝已儲存的資料後，無法再用此分頁的版本覆蓋儲存。",
         "peerWaitingSend": "另一個分頁變更了此分頁顯示的內容。正在傳送的回覆完成後，變更會顯示出來。",
+        "peerWaitingQuestion": "進行中的回覆完成之前，此分頁不會儲存任何內容。由於另一個分頁變更了相同的資料，之後會詢問您要保留哪個版本。",
         "peerFfRevert": "此分頁即將復原另一個分頁或裝置儲存的變更。",
         "peerNoSaveBlocked": "「儲存我的」無法使用：以下項目在此分頁中未載入或無法儲存：{names}",
         "peerNoSaveBlockedCount": "「儲存我的」無法使用：在此分頁中未載入或無法儲存的項目（{count}）。",

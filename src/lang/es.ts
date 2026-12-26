@@ -8510,6 +8510,7 @@ export const languageSpanish = {
         peerNoSaveReplaced: "Después de que tus datos guardados se cambiaran fuera de esta pestaña, la versión de esta pestaña no se puede guardar encima.",
         peerNoSaveTreeReplaced: "Después de que tus datos guardados se restauraran, importaran o instalaran desde una copia de seguridad en otra pestaña o en otro dispositivo, la versión de esta pestaña no se puede guardar encima.",
         peerWaitingSend: "Otra pestaña cambió lo que muestra esta pestaña. Aparecerá cuando termine la respuesta que se está enviando.",
+        peerWaitingQuestion: "Esta pestaña no guarda nada hasta que termine la respuesta en curso. Después se te preguntará qué versión conservar, porque otra pestaña cambió los mismos datos.",
         peerFfRevert: "Esta pestaña está a punto de deshacer un cambio que guardó otra pestaña u otro dispositivo.",
         peerNoSaveBlocked: "“Guardar los míos” no está disponible: estos elementos no están cargados o no se pueden guardar en esta pestaña: {names}",
         peerNoSaveBlockedCount: "“Guardar los míos” no está disponible: elementos que no están cargados o no se pueden guardar en esta pestaña ({count}).",
