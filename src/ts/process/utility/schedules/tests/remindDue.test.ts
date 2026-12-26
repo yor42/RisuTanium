@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import {
     REMIND_UPCOMING_CAP, checkLeadTime, countUpcoming, deriveRemindState, hasDuplicate, remindInstant, remindTag, upcomingCapReached,
-    wallInstant, type RemindCanNotify, type RemindDerived,
+    wallInstant, type RemindCanNotify, type RemindDerived, type RemindNativeView, type RemindPhase, type RemindReplyOutcome,
 } from '../remindDue'
 import { REMIND_MISSED_REASONS, matchedEntry } from '../remindLedger'
 import { buildRemindItem, readRemindFields } from '../remindRule'
@@ -24,7 +24,7 @@ function remind(extra: { id?: string, date?: string, h?: number, m?: number, zon
 
 type Opts = {
     now?: number, zone?: string, lifeStart?: number, canNotify?: RemindCanNotify, switchOn?: boolean, armed?: boolean,
-    ledger?: Record<string, unknown>, posted?: string[], raw?: unknown
+    ledger?: Record<string, unknown>, posted?: string[], raw?: unknown, native?: RemindNativeView
 }
 
 function derive(opts: Opts = {}): RemindDerived {
@@ -35,12 +35,70 @@ function derive(opts: Opts = {}): RemindDerived {
         view, now: opts.now ?? DUE - 60 * MIN, zone: opts.zone ?? 'UTC', lifeStart: opts.lifeStart ?? DUE - 120 * MIN,
         canNotify: opts.canNotify ?? { ok: true }, switchOn: opts.switchOn ?? true, armed: opts.armed ?? true,
         matched: fields === null ? null : matchedEntry(fields, opts.ledger ?? {}),
-        posted: new Set(opts.posted ?? []),
+        posted: new Set(opts.posted ?? []), native: opts.native,
     })
 }
 
 const entry = (extra: Record<string, unknown> = {}) => ({
     slot: '2026-12-19T09:00', slotAt: DUE, state: 'notified', at: DUE, rev: 7, ...extra,
+})
+
+const TAG = 'rem:a:2026-12-19T09:00:7'
+
+function host(phase: RemindPhase, extra: { covered?: boolean, pending?: boolean, outcome?: RemindReplyOutcome, noReply?: boolean } = {}): RemindNativeView {
+    return {
+        phase,
+        reply: extra.noReply === true ? null : {
+            covered: new Set(extra.covered === false ? [] : [TAG]),
+            pending: new Set(extra.pending === false ? [] : [TAG]),
+            outcomes: new Map(extra.outcome === undefined ? [] : [[TAG, extra.outcome]]),
+            allowed: true,
+        },
+    }
+}
+
+/** The list in the Android app: every row, at a future instant and at a past one. */
+describe('the states with the Android host', () => {
+    const FUTURE = DUE - 60 * MIN
+    const PAST = DUE + 60 * MIN
+    const off: RemindCanNotify = { ok: false, reason: 'app' }
+    const listedRow = { kind: 'listed', instant: DUE, reason: 'app' }
+    const upcomingRow = { kind: 'upcoming', instant: DUE, remindersOff: false, notificationsOff: false }
+    const missedRow = (cause: string, reason: string | null = null) => ({ kind: 'missed', instant: DUE, cause, reason })
+    const notDelivered = missedRow('recorded', REMIND_MISSED_REASONS.notDelivered)
+    const offOutcome: RemindReplyOutcome = { state: 'missed', reason: REMIND_MISSED_REASONS.remindersOff }
+
+    test.each<[string, Opts, unknown, unknown]>([
+        ['unreadable', { raw: { id: 'x' }, native: host('ok') }, { kind: 'unreadable' }, { kind: 'unreadable' }],
+        ['a settled record over everything', { ledger: { a: entry({ state: 'missed', reason: REMIND_MISSED_REASONS.notDelivered }) }, native: host('ok', { outcome: { state: 'notified', reason: null } }) }, notDelivered, notDelivered],
+        ['a notified record', { ledger: { a: entry() }, armed: false, native: host('failed'), canNotify: off }, { kind: 'notified', instant: DUE }, { kind: 'notified', instant: DUE }],
+        ['an outcome not yet in the ledger', { native: host('ok', { outcome: offOutcome }) }, missedRow('recorded', 'reminders off'), missedRow('recorded', 'reminders off')],
+        ['an outcome over an unarmed reminder', { armed: false, native: host('ok', { outcome: offOutcome }) }, missedRow('recorded', 'reminders off'), missedRow('recorded', 'reminders off')],
+        ['a notified outcome', { native: host('failed', { outcome: { state: 'notified', reason: null } }), canNotify: off }, { kind: 'notified', instant: DUE }, { kind: 'notified', instant: DUE }],
+        ['not armed', { armed: false, native: host('ok') }, { kind: 'needs-confirmation', instant: DUE }, missedRow('not-armed')],
+        ['not armed, cannot notify', { armed: false, native: host('failed'), canNotify: off }, listedRow, missedRow('not-armed')],
+        ['no message channel', { native: host('none', { pending: false }), canNotify: off }, listedRow, missedRow('cannot-notify')],
+        ['covered and not held', { native: host('ok', { pending: false }) }, listedRow, notDelivered],
+        ['covered and not held after a failed round', { native: host('failed', { pending: false }), canNotify: off }, listedRow, notDelivered],
+        ['held and the last round failed', { native: host('failed'), canNotify: off }, listedRow, listedRow],
+        ['held', { native: host('ok') }, upcomingRow, upcomingRow],
+        ['not covered yet', { native: host('ok', { covered: false, pending: false }) }, upcomingRow, upcomingRow],
+        ['no round has finished', { native: host('starting', { noReply: true }) }, upcomingRow, upcomingRow],
+    ])('%s', (_name, opts, future, past) => {
+        expect(derive({ ...opts, now: FUTURE })).toEqual(future)
+        expect(derive({ ...opts, now: PAST })).toEqual(past)
+    })
+
+    test('the switch and a permission that is off flag a future reminder only', () => {
+        const opts: Opts = { switchOn: false, canNotify: { ok: true, denied: true }, native: host('ok') }
+        expect(derive({ ...opts, now: FUTURE })).toEqual({ kind: 'upcoming', instant: DUE, remindersOff: true, notificationsOff: true })
+        expect(derive({ ...opts, now: PAST })).toEqual(upcomingRow)
+    })
+
+    test('a record that says the app was not open does not settle', () => {
+        const ledger = { a: entry({ state: 'missed', reason: REMIND_MISSED_REASONS.appNotOpen }) }
+        expect(derive({ ledger, now: FUTURE, native: host('ok') })).toEqual(upcomingRow)
+    })
 })
 
 describe('instants', () => {
@@ -93,7 +151,7 @@ describe('derived state', () => {
     })
 
     test('a future item where the host cannot notify is Listed only, armed or not, with its reason', () => {
-        for (const reason of ['host', 'app', 'later-update'] as const) {
+        for (const reason of ['host', 'app'] as const) {
             for (const armed of [true, false]) {
                 expect(derive({ canNotify: { ok: false, reason }, armed })).toEqual({ kind: 'listed', instant: DUE, reason })
             }

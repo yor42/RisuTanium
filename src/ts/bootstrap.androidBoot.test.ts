@@ -170,6 +170,13 @@ vi.mock(import('src/ts/nativeReply/reconcile'), async (importOriginal) => ({
     createReconciler: () => ({ request: async () => { }, reportUnreadable: () => { } }),
 }) as unknown as typeof import('src/ts/nativeReply/reconcile'))
 
+// The reminder start is not awaited by the boot and loads its Android rounds on demand, so its first store read can reach the
+// wire of the next test and count as a read before that boot's sweep. Its own suites cover it.
+vi.mock(import('src/ts/process/utility/schedules/reminderTimer'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    startReminders: async () => { },
+}))
+
 const { encodeRisuSaveLegacy } = await import('src/ts/storage/risuSave')
 
 const MAIN_KEY = 'database/database.bin'

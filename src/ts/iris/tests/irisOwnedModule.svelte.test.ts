@@ -43,7 +43,7 @@ import type { Conversation } from 'src/ts/process/utility/conversations/conversa
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { newToolLoop, type ToolLoopState } from 'src/ts/process/request/toolLoop'
 import { registerIrisTarget } from '../irisTarget'
-import { registerAppDataRun } from 'src/ts/process/mcp/appdata/appDataRun'
+import { grantOnce, registerAppDataRun } from 'src/ts/process/mcp/appdata/appDataRun'
 import { moduleScopeDetail } from 'src/ts/process/mcp/appdata/appDataModules'
 import { createOwnerHistoryService, type OwnerHistoryService } from 'src/ts/studio/history/ownerHistory.svelte'
 import { moduleOwnerKey } from 'src/ts/studio/history/ownerPhase'
@@ -219,6 +219,8 @@ describe('M-T2 the character a card is made through and the open predicate', () 
         const two = (): ToolLoopState => {
             const loop = runFor('A')
             registerIrisTarget(loop, Object.freeze({ kind: 'character-id' as const, chaId: 'B' }))
+            // An opened target counts only while a permission admits it.
+            grantOnce(loop, 'B')
             return loop
         }
         const holders = async (loop: ToolLoopState, granted: string[]) =>

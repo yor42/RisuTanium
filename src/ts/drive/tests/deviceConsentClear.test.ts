@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The `.bin` import's device-consent clear (`deviceConsentClear.ts`): the five real stores over an in-memory byte store, run
+ * The `.bin` import's device-consent clear (`deviceConsentClear.ts`): the six real stores over an in-memory byte store, run
  * through the module's injectable clear list. Covers the order and the never-stops rule, the keep-sealed option of each
  * store's own clear (the seal outlives a failed write and the caller gets `release`), the `removed` answer read from the byte
  * store, and the settle table (which seals lift and which notices follow). The default option of each clear stays what the
@@ -50,16 +50,18 @@ const TOOL_KEY = 'consent/workspace-tool-grants.json'
 const STDIO_KEY = 'consent/mcp-stdio-approvals.json'
 const FOLDER_KEY = 'consent/folder-bindings.json'
 const SCRIPTS_KEY = 'consent/script-approvals.json'
+const READS_KEY = 'consent/appdata-read-grants.json'
 const KEYS: Record<ConsentStore, string> = {
     'tool-approvals': TOOL_KEY,
     'program-approvals': STDIO_KEY,
     'folder-links': FOLDER_KEY,
     'grant-history': FOLDER_UNDO_INDEX_KEY,
     'script-approvals': SCRIPTS_KEY,
+    'read-permissions': READS_KEY,
 }
-const ALL_STORES: readonly ConsentStore[] = ['tool-approvals', 'program-approvals', 'folder-links', 'grant-history', 'script-approvals']
+const ALL_STORES: readonly ConsentStore[] = ['tool-approvals', 'program-approvals', 'folder-links', 'grant-history', 'script-approvals', 'read-permissions']
 /** The stores with a seal. The grant history has none: a failed clear returns a no-op `release` and nothing reads as sealed. */
-const STORES: readonly ConsentStore[] = ['tool-approvals', 'program-approvals', 'folder-links', 'script-approvals']
+const STORES: readonly ConsentStore[] = ['tool-approvals', 'program-approvals', 'folder-links', 'script-approvals', 'read-permissions']
 const GRANT_ENTRY: FolderUndoEntry = {
     id: 'g1', at: 1_700_000_000_000, state: 'done', run: 'r1', conv: 'c1', ws: null, owner: { kind: 'grant', sub: { kind: 'assistant', id: 'x' } },
     rootKey: 'rk', op: 'replace', rel: 'a.txt', preKey: null, preHash: 'b'.repeat(64), postHash: 'c'.repeat(64), mode: null, tmp: null, size: 0,
@@ -67,6 +69,7 @@ const GRANT_ENTRY: FolderUndoEntry = {
 const HASH = 'a'.repeat(64)
 const SCRIPT_ENTRIES = JSON.stringify({ v: 1, approvals: { ws1: { abcd1234: { hash: HASH, at: 1 } } } })
 const WS_SPEC: WorkspaceStdioSpec = { command: 'node', args: ['s.js'], plainEnv: [], secretEnv: [] }
+const READ_ENTRIES = JSON.stringify({ v: 1, assistants: { a1: { c1: { at: 1, epoch: 'e1' } } } })
 const encode = (text: string) => new TextEncoder().encode(text)
 let store: MemoryByteStore
 
@@ -77,6 +80,7 @@ type Page = {
     folder: typeof import('src/ts/process/mcp/folder/folderConsent')
     history: typeof import('src/ts/process/mcp/folder/folderGrantHistory')
     scripts: typeof import('src/ts/process/mcp/scriptApprovals')
+    reads: typeof import('src/ts/process/mcp/appdata/appDataReadGrants')
 }
 
 /** A fresh page over the same store: every consent module reloaded, so each state is read again. */
@@ -89,6 +93,7 @@ async function load(): Promise<Page> {
         folder: await import('src/ts/process/mcp/folder/folderConsent'),
         history: await import('src/ts/process/mcp/folder/folderGrantHistory'),
         scripts: await import('src/ts/process/mcp/scriptApprovals'),
+        reads: await import('src/ts/process/mcp/appdata/appDataReadGrants'),
     }
     const mode = await import('src/ts/storage/pageStorageMode')
     mode.setPageStorageMode({ kind: 'store2' })
@@ -116,6 +121,9 @@ async function seedEntry(page: Page, which: ConsentStore): Promise<void> {
         case 'script-approvals':
             store.files.set(SCRIPTS_KEY, encode(SCRIPT_ENTRIES))
             return
+        case 'read-permissions':
+            store.files.set(READS_KEY, encode(READ_ENTRIES))
+            return
     }
 }
 
@@ -132,6 +140,8 @@ async function sealed(page: Page, which: ConsentStore): Promise<boolean> {
             return false
         case 'script-approvals':
             return (await page.scripts.readScriptApprovalsStatus()) === 'sealed'
+        case 'read-permissions':
+            return (await page.reads.readGrantsOf('a1', 'e1')).state === 'unreadable'
     }
 }
 
@@ -150,6 +160,8 @@ function keepSealedCall(page: Page, which: ConsentStore) {
             return page.history.clearGrantHistoryForRestore(options)
         case 'script-approvals':
             return page.scripts.clearScriptApprovalsForRestore(options)
+        case 'read-permissions':
+            return page.reads.clearReadGrantsForRestore(options)
     }
 }
 
@@ -165,6 +177,8 @@ function defaultCall(page: Page, which: ConsentStore) {
             return page.history.clearGrantHistoryForRestore()
         case 'script-approvals':
             return page.scripts.clearScriptApprovalsForRestore()
+        case 'read-permissions':
+            return page.reads.clearReadGrantsForRestore()
     }
 }
 
@@ -175,7 +189,7 @@ beforeEach(() => {
 })
 
 describe('the import clear list', () => {
-    test('U1 import_clear_runs_five_stores_in_rtb_order_and_never_stops', async () => {
+    test('U1 import_clear_runs_every_store_in_rtb_order_and_never_stops', async () => {
         const page = await load()
         const events: string[] = []
         const recorded: ImportClearStep[] = page.clear.DEFAULT_IMPORT_CLEARS.map((step) => ({
@@ -196,9 +210,10 @@ describe('the import clear list', () => {
         expect(events).toEqual([
             'tool-approvals:start', 'tool-approvals:end', 'program-approvals:start', 'program-approvals:end',
             'folder-links:start', 'folder-links:end', 'grant-history:start', 'grant-history:end', 'script-approvals:start', 'script-approvals:end',
+            'read-permissions:start', 'read-permissions:end',
         ])
         expect(result.stores.map((entry) => [entry.store, entry.state])).toEqual([
-            ['tool-approvals', 'failed'], ['program-approvals', 'cleared'], ['folder-links', 'cleared'], ['grant-history', 'cleared'], ['script-approvals', 'cleared'],
+            ['tool-approvals', 'failed'], ['program-approvals', 'cleared'], ['folder-links', 'cleared'], ['grant-history', 'cleared'], ['script-approvals', 'cleared'], ['read-permissions', 'cleared'],
         ])
     })
 
@@ -210,7 +225,7 @@ describe('the import clear list', () => {
         const result = await page.clear.clearDeviceConsentForImport()
 
         expect(result.stores.map((entry) => [entry.store, entry.state])).toEqual([
-            ['tool-approvals', 'cleared'], ['program-approvals', 'cleared'], ['folder-links', 'cleared'], ['grant-history', 'failed'], ['script-approvals', 'cleared'],
+            ['tool-approvals', 'cleared'], ['program-approvals', 'cleared'], ['folder-links', 'cleared'], ['grant-history', 'failed'], ['script-approvals', 'cleared'], ['read-permissions', 'cleared'],
         ])
         expect(() => result.stores[3].release()).not.toThrow()
     })
@@ -244,15 +259,16 @@ describe('the import clear list', () => {
             stub('folder-links'),
             stub('grant-history'),
             stub('script-approvals'),
+            stub('read-permissions'),
         ]
 
         const result = await page.clear.clearDeviceConsentForImport(steps)
 
-        expect(ran).toEqual(['tool-approvals', 'program-approvals', 'folder-links', 'grant-history', 'script-approvals'])
+        expect(ran).toEqual(['tool-approvals', 'program-approvals', 'folder-links', 'grant-history', 'script-approvals', 'read-permissions'])
         const second = result.stores[1]
         expect(second.state).toBe('failed')
         expect(() => second.release()).not.toThrow()
-        expect(result.stores.map((entry) => entry.state)).toEqual(['cleared', 'failed', 'cleared', 'cleared', 'cleared'])
+        expect(result.stores.map((entry) => entry.state)).toEqual(['cleared', 'failed', 'cleared', 'cleared', 'cleared', 'cleared'])
     })
 })
 
@@ -317,7 +333,7 @@ describe('keep_sealed_reports_removed', () => {
         expect(result.ok && result.removed).toBe(true)
     })
 
-    test.each(['tool-approvals', 'folder-links', 'script-approvals'] as const)('U5b unreadable bytes give true (%s)', async (which) => {
+    test.each(['tool-approvals', 'folder-links', 'script-approvals', 'read-permissions'] as const)('U5b unreadable bytes give true (%s)', async (which) => {
         store.files.set(KEYS[which], encode('{not json'))
         const page = await load()
 
@@ -490,6 +506,22 @@ describe('settleDeviceConsent', () => {
 
         expect(result.notices).toEqual(notices)
         expect(result.notices.join('\n')).not.toContain(`- ${N.grantHistory}`)
+    })
+
+    test('P1 a removed or failed read-permissions store is named after the others', async () => {
+        const page = await load()
+        const removed = [
+            handle('script-approvals', { state: 'cleared', removed: true }),
+            handle('read-permissions', { state: 'cleared', removed: true }),
+        ]
+        expect(page.clear.settleDeviceConsent({ stores: removed.map((entry) => entry.entry), settled: false }, 'page-refused').notices)
+            .toEqual([N.clearedNotImported([N.scriptApprovals, N.readPermissions].map((name) => `- ${name}`).join('\n'))])
+        expect(removed.map((entry) => entry.release.mock.calls.length)).toEqual([1, 1])
+
+        const failed = [handle('read-permissions', { state: 'failed' })]
+        expect(page.clear.settleDeviceConsent({ stores: failed.map((entry) => entry.entry), settled: false }, 'page-landed').notices)
+            .toEqual([N.notClearedPage(`- ${N.readPermissions}`)])
+        expect(failed[0].release).not.toHaveBeenCalled()
     })
 
     test('U6b only the history failed: no approvals notice, only the history notice', async () => {

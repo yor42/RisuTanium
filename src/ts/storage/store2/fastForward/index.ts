@@ -14,6 +14,8 @@ import { applyVerified, runAfter, type AppliedJournal, type ApplyResult } from '
 import { conversationHostOf } from './conversationHost'
 import { D1_STATUS_AFTER_MS, D2_BUSY_MAX_MS, settledWhen } from './defer'
 import { createGuardB, type GuardB } from './guard'
+import { peerReadsSettled } from '../../../process/mcp/appdata/appDataPeerReads'
+import { notePeerCommitReads, noteTreeReads } from './peerReads'
 import { prepareFastForward, type FastForwardHost, type Prepared, type Step, type WaitOn } from './prepare'
 import { readEntityUnits, readPeerTree } from './read'
 import type { StoredTree } from '../previousOfTree'
@@ -69,6 +71,10 @@ export type FastForwardOutcome =
 
 export interface FastForward {
     run(frame: FastForwardFrame): Promise<FastForwardOutcome>
+    /** Reads a peer commit that waits behind a deferral for its assistants' app-data reading only. Never throws, applies nothing. */
+    noticeReads(frame: Pick<FastForwardFrame, 'key' | 'baseKey' | 'encoder'>): Promise<void>
+    /** The store's tree is this page's own (judged ok, or its own commit landed): no peer change waits. */
+    settled(): void
     /** Ends any deferral the loop left standing (it parked or unparked): its timers stop acting and its start marks reset. */
     invalidate(): void
     readonly guard: GuardB
@@ -294,6 +300,8 @@ export function createFastForward(options: FastForwardOptions): FastForward {
             forget(port)
             return { kind: 'park', reason: 'base-moved' }
         }
+        // Compared before anything waits, parks or is applied, so an "off" counts whatever this run ends in.
+        noteTreeReads(encoder, tree)
         let host: FastForwardHost
         try {
             host = await hostOf()
@@ -453,5 +461,13 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         return prepared.restorePoint ? { kind: 'applied', restorePoint: true } : { kind: 'applied' }
     }
 
-    return { run, invalidate, guard }
+    async function noticeReads(frame: Pick<FastForwardFrame, 'key' | 'baseKey' | 'encoder'>): Promise<void> {
+        const targetKey = frame.key.current?.key
+        if (options.kind !== 'node' || targetKey === undefined) {
+            return
+        }
+        await notePeerCommitReads(options.backend, frame.encoder, frame.baseKey, targetKey)
+    }
+
+    return { run, noticeReads, settled: peerReadsSettled, invalidate, guard }
 }
