@@ -27,7 +27,7 @@ This is the last build stage of the durable pause (#2600 store, #2601 question, 
 
 ## Test results
 
-- Stage reports: `impl-*.md`, `locales.md`. Reviews: `g1-r1.md`, `g2-r1.md`, and the re-check beside it. By hand: `MANUAL.md`.
+- Stage reports: `impl-*.md`, `locales.md`. Reviews: `g1-r1.md`, `g2-r1.md` (one test line, fixed), `g2-r2.md` [APPROVE]. By hand: `MANUAL.md`.
 
 ## Known limits
 
