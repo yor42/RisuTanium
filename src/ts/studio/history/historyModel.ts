@@ -2952,11 +2952,10 @@ function editHunks(a: readonly string[], b: readonly string[], start: number, aE
 }
 
 // The ops a revert stores: its net change, not the chain of inverses it applied. A target's chain drops every op
-// directly followed by its inverse. One value op per
-// restore slot (the paths on one holder property are one) and per chat; the list as the differing runs between the
-// common prefix and suffix; each consumed or produced item as an insert and a removal of its value at the end of the list, a
-// slot no equal value can occupy. Applied in order from `before` every op applies and the result is
-// `after`.
+// directly followed by its inverse. One value op per restore slot (the paths on one holder property are one) and per
+// chat; the list as the differing runs between the common prefix and suffix; each consumed or produced item as an insert
+// and a removal of its value at the end of the list, a slot no equal value can occupy. Applied in order from `before`
+// every op applies and the result is `after`.
 function revertStepOps(
     applied: readonly Op[],
     before: readonly string[] | null,

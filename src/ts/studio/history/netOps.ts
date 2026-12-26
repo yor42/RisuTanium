@@ -1,5 +1,6 @@
-// The net change of a walk of ops. A stored revert or restore line, and the visit journal, hold only that: a unit
-// directly followed by its exact inverse is dropped, repeatedly, so a repeated revert or line adds nothing.
+// The net change of a walk of ops. A stored revert or restore line holds only that: a unit directly followed by its
+// exact inverse is dropped, repeatedly, so a repeated revert or line adds nothing. The visit journal takes the net ops of
+// each action and is emptied once its changes are known to cancel.
 
 import { sameJsonValue } from '../../storage/store2/codec/normalize'
 import { fingerprintElement } from './listFingerprint'

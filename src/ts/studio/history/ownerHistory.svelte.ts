@@ -270,7 +270,7 @@ export interface OwnerView {
     deleted: readonly DeletedItem[]
     restore: RestorePoint | null
     // The lists this visit changed in this owner (entries counted after the visit's tail merges, none for a list whose
-    // changes net to nothing), each of which the restore line can revert. Empty outside the visit that made the changes.
+    // changes are known to cancel), each of which the restore line can revert. Empty outside the visit that made the changes.
     restoreLines: readonly { list: ObjListName; n: number }[]
     // The lists an earlier visit's restore point may not cover: the sheet says its field restore leaves them as they are.
     restoreNotes: readonly ObjListName[]
@@ -452,7 +452,7 @@ class OwnerSlot {
     tail: Promise<void> = Promise.resolve()
     waiters: (() => void)[] = []
     // The object-list changes this visit made, per list; plain, because every change comes with a record assignment. A
-    // list whose changes net to nothing holds no entries. Released at the first use after the visit ends.
+    // list whose changes are known to cancel holds no entries. Released at the first use after the visit ends.
     journal: { visitId: string; lists: Map<ObjListName, ObjJournalEntry[]> } | null = null
 
     // `chaId` is null for a module owner and for a session owner. `stored` is the part that reaches the store
@@ -1582,9 +1582,9 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
     }
 
     // The ops a landed write applied join the visit's journal of their list: one entry per plan and list, tail-merged by
-    // journalAppend, and a journal that nets to nothing is emptied. A restore line that applied starts its list's journal
-    // again. Called together with the record assignment, so a view that reads the record sees the journal that goes
-    // with it.
+    // journalAppend, and a journal whose changes are known to cancel is emptied. A restore line that applied starts its
+    // list's journal again. Called together with the record assignment, so a view that reads the record sees the journal
+    // that goes with it.
     function noteJournal(slot: OwnerSlot, planned: Planned): void {
         const executed = planned.objExecuted ?? []
         if (executed.length === 0 && (planned.linesApplied ?? []).length === 0) {

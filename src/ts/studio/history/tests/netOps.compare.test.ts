@@ -382,6 +382,8 @@ function startState(seed: number): State {
 }
 
 type Action = (side: Side, at: number) => string
+// An action with its time already chosen.
+type Play = (side: Side) => string
 
 // One random edit of the current data, to be played on both sides; null when the draw has nothing to do.
 function randomEdit(r: Random, state: State, id: string): Action | null {
@@ -410,7 +412,7 @@ function randomEdit(r: Random, state: State, id: string): Action | null {
     if (kind < 11) {
         const triggers = state.trigger
         if (triggers !== undefined && !Array.isArray(triggers)) return draft([{ op: 'objListSet', list: 'trigger', after: [] }], listLabel('trigger', 'reset'))
-        const n = triggers?.length ?? 0
+        const n = Array.isArray(triggers) ? triggers.length : 0
         const what = r(5)
         if (what === 0 || n === 0) return draft([{ op: 'objInsert', list: 'trigger', index: r(n + 1), entry: triggerRow(LETTERS[r(3)]) }], listLabel('trigger', 'add'))
         if (what === 1) return draft([{ op: 'objRemove', list: 'trigger', index: r(n), deletedId: id, span: 'v1' }], listLabel('trigger', 'delete'))
@@ -515,7 +517,7 @@ const tally = (): Tally => ({ failures: [], opKinds: new Set(), landedReverts: 0
 
 // Plays one action on both sides. A net-nothing revert or line is the one allowed difference: the keeping graph lands
 // it without changing data, and is then taken back. Returns the two answers, or null after a failure.
-function playBoth(net: Side, keeping: Side, what: string, action: Action, report: (message: string) => void): string | null {
+function playBoth(net: Side, keeping: Side, what: string, action: Play, report: (message: string) => void): string | null {
     const before = stateOf(net)
     const saved = keeping.save()
     const x = action(net)
@@ -554,7 +556,7 @@ function runMixed(net: Graph, keeping: Graph, seed: number, out: Mixed): void {
         const at = k + 1
         const p = r(100)
         let what = ''
-        let action: Action | null = null
+        let action: Play | null = null
         if (p < 50) {
             what = 'edit'
             const edit = randomEdit(r, a.state, id)
@@ -718,7 +720,7 @@ function runOnboarding(net: Graph, keeping: Graph, seed: number, out: Onboarding
         const at = k + 1
         const p = r(100)
         let what = ''
-        let action: Action | null = null
+        let action: Play | null = null
         if (p < 55) {
             what = 'edit'
             const questions = clone((a.state.props.onboarding?.questions ?? []) as unknown as Question[])
