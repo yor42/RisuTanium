@@ -41,7 +41,7 @@ import { language } from 'src/lang'
 import { journaledWrite, cancelFolderUndo, executeFolderUndo, precheckFolderUndo } from 'src/ts/process/mcp/folder/folderUndo'
 import { unbindFolder } from 'src/ts/process/mcp/folder/folderConsent'
 import { refusalLine } from 'src/ts/process/mcp/folder/folderUndoUi'
-import { createRig, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
+import { createRig, putIndex, readIndexOf, sha, type Rig } from 'src/ts/process/mcp/folder/tests/folderUndoRig'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
 import type { ToolStep } from 'src/ts/process/request/toolLoop'
@@ -315,6 +315,146 @@ describe('the conflict panel', () => {
         expect(one(root, 'folder-undo-restore-anyway')).not.toBeNull()
     })
 
+    /** The reply edits `a.md` twice and `b.md` once; `a.md` is changed by the person and the copy of its first edit goes. */
+    async function brokenReply(): Promise<{ root: HTMLElement, dropFirstCopy: () => void }> {
+        rig.fake.file('a.md', 'a0').file('b.md', 'b0')
+        const first = await edit('a.md', 'a0', 'a1')
+        const ids = [first, await edit('a.md', 'a1', 'a2'), await edit('b.md', 'b0', 'b1')]
+        const key = readIndexOf(rig.store).entries.find((entry) => entry.id === first)!.preKey as string
+        const { root } = open(ids.map((id) => stepOf(id)))
+        await settleList(root, 3, 1)
+        rig.fake.file('a.md', 'external')
+        return { root, dropFirstCopy: () => { rig.store.files.delete(key) } }
+    }
+    const panelRows = (root: HTMLElement) => [...one(root, 'folder-undo-panel')!.querySelectorAll('[data-testid="folder-undo-line"]')].map((line) => line.textContent)
+
+    test('(RR) T50 a changed file that can\'t be restored: Skip alone is offered, restores the other file and names this one', async () => {
+        const { root, dropFirstCopy } = await brokenReply()
+        dropFirstCopy()
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        expect(one(root, 'folder-undo-restore-anyway')).toBeNull()
+        expect(panelRows(root)).toEqual(['a.md: no usable undo copy'])
+        expect(one(root, 'folder-undo-panel')!.textContent).toContain('Files changed after the AI\'s edit')
+        expect(one(root, 'folder-undo-panel')!.textContent).not.toContain('Restore anyway')
+        expect(one(root, 'folder-undo-cancel')).not.toBeNull()
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        expect([...one(root, 'folder-undo-status')!.querySelectorAll('[data-testid="folder-undo-line"]')].map((line) => line.textContent)).toEqual(['Restored 1 of 1 file.', 'a.md: no usable undo copy'])
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['external', 'b0'])
+    })
+
+    test('(RR) T51 a copy lost while the panel is open: the answer restores nothing, and no later press writes the version between the edits', async () => {
+        const { root, dropFirstCopy } = await brokenReply()
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-restore-anyway')).not.toBeNull())
+        dropFirstCopy()
+        one(root, 'folder-undo-restore-anyway')!.click()
+        await until(() => expect(statusText(root)).toBe('Nothing was restored.'))
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-skip')).not.toBeNull())
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(fileText('b.md')).toBe('b0'))
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-close')).not.toBeNull())
+        expect(one(root, 'folder-undo-restore-anyway')).toBeNull()
+        expect(one(root, 'folder-undo-skip')).toBeNull()
+        expect(panelRows(root)).toEqual(['a.md: no usable undo copy'])
+        expect(fileText('a.md')).toBe('external')
+    })
+
+    test('(RR) T57 one edit whose copy is gone, and the person changed the file: Skip alone is offered beside a file that is fine (MC-16638)', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.id === ids.a)!.preKey as string)
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        expect(one(root, 'folder-undo-close')).toBeNull()
+        expect(one(root, 'folder-undo-restore-anyway')).toBeNull()
+        expect(one(root, 'folder-undo-rest')).toBeNull()
+        expect(one(root, 'folder-undo-panel')!.textContent).toContain('Files changed after the AI\'s edit')
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(statusText(root)).toContain('Restored 1 of 1 file.'))
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['external', 'b0'])
+    })
+
+    /** The reply edits `a.md` twice and `b.md` once, nobody changes them, and the copy of the first edit is gone (MC-16639). */
+    async function restPanel(): Promise<{ root: HTMLElement, props: { steps: ToolStep[] }, ids: string[], opener: HTMLButtonElement }> {
+        rig.fake.file('a.md', 'a0').file('b.md', 'b0')
+        const ids = [await edit('a.md', 'a0', 'a1'), await edit('a.md', 'a1', 'a2'), await edit('b.md', 'b0', 'b1')]
+        const view = open(ids.map((id) => stepOf(id)))
+        await settleList(view.root, 3, 1)
+        rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.id === ids[0])!.preKey as string)
+        const opener = replyUndo(view.root)[0]
+        opener.focus()
+        opener.click()
+        await until(() => expect(one(view.root, 'folder-undo-panel')).not.toBeNull())
+        return { ...view, ids, opener }
+    }
+    const buttonsOf = (root: HTMLElement) => [...one(root, 'folder-undo-panel')!.querySelectorAll('button')].map((button) => button.textContent)
+
+    test('(RR) T58 nobody changed a file and one can\'t be restored: Undo the rest restores the others and names this one', async () => {
+        const { root } = await restPanel()
+        const panel = one(root, 'folder-undo-panel')!
+        expect(buttonsOf(root)).toEqual(['Undo the rest', 'Cancel'])
+        expect(panel.textContent).toContain('Some files can\'t be restored')
+        expect(panel.textContent).not.toContain('changed')
+        expect(panelRows(root)).toEqual(['a.md: no usable undo copy'])
+        expect([panel.getAttribute('aria-label'), panel.hasAttribute('aria-describedby')]).toEqual(['Some files can\'t be restored', false])
+        await until(() => expect(document.activeElement).toBe(panel))
+        await until(() => expect(one(root, 'folder-undo-rest')!.disabled).toBe(false))
+
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        expect([...one(root, 'folder-undo-status')!.querySelectorAll('[data-testid="folder-undo-line"]')].map((line) => line.textContent)).toEqual(['Restored 1 of 1 file.', 'a.md: no usable undo copy'])
+        await until(() => expect(document.activeElement).toBe(one(root, 'folder-undo-status')))
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['a2', 'b0'])
+        expect(vi.mocked(precheckFolderUndo)).toHaveBeenCalledTimes(1)
+
+        await until(() => expect(replyUndo(root)[0]?.disabled).toBe(false))
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        expect(buttonsOf(root)).toEqual([language.uiCommon.close])
+    })
+
+    test('(NR) T59 Cancel in that panel restores nothing, drops the ticket once and gives focus back', async () => {
+        const { root, opener } = await restPanel()
+        await until(() => expect(document.activeElement).toBe(one(root, 'folder-undo-panel')))
+        await until(() => expect(opener.disabled).toBe(false))
+        one(root, 'folder-undo-cancel')!.click()
+        await until(() => expect(document.activeElement).toBe(opener))
+        expect(vi.mocked(cancelFolderUndo)).toHaveBeenCalledTimes(1)
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['a2', 'b1'])
+    })
+
+    test('(NR) T60 that panel waits for a running reply', async () => {
+        const { root } = await restPanel()
+        await until(() => expect(one(root, 'folder-undo-rest')?.disabled).toBe(false))
+        utilityConversation.runId = 'run-x'
+        utilityConversation.workspaceId = 'ws1'
+        flushSync()
+        expect([one(root, 'folder-undo-rest')!.disabled, one(root, 'folder-undo-cancel')!.disabled]).toEqual([true, false])
+        utilityConversation.runId = null
+        flushSync()
+        expect(one(root, 'folder-undo-rest')!.disabled).toBe(false)
+    })
+
+    test.each([
+        ['a change of the file that is left alone left the history', 'Nothing was restored. Changes this Undo needs are no longer kept.', 'b1', (ids: string[]) => { putIndex(rig.store, readIndexOf(rig.store).entries.filter((entry) => entry.id !== ids[1])) }],
+        ['a copy was lost', 'Nothing was restored.', 'b1', (ids: string[]) => { rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.id === ids[2])!.preKey as string) }],
+        ['the person changed the other file', 'Restored 0 of 1 file. A file changed during the undo, so nothing further was changed.', 'mine', () => { rig.fake.file('b.md', 'mine') }],
+    ] as const)('(NR) T61 a late Undo the rest, because %s, changes no file and says so', async (_what, line, other, meanwhile) => {
+        const { root, ids } = await restPanel()
+        meanwhile(ids)
+        await until(() => expect(one(root, 'folder-undo-rest')?.disabled).toBe(false))
+        one(root, 'folder-undo-rest')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        expect(one(root, 'folder-undo-status')!.querySelector('[data-testid="folder-undo-line"]')?.textContent).toBe(line)
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['a2', other])
+    })
+
     test('(NR) W14 a file that changes after the panel opened stops the undo and says so', async () => {
         const ids = await twoEdits()
         const { root } = open([stepOf(ids.a), stepOf(ids.b)])
@@ -365,6 +505,47 @@ describe('the conflict panel', () => {
         const shown = one(root, 'folder-undo-panel')!.querySelector('bdi')!
         expect(shown.textContent).not.toContain(RLO)
         expect(shown.innerHTML).not.toContain('<')
+    })
+
+    test('(RR) T15 Skip after a change the panel needs was removed restores nothing and says why', async () => {
+        const ids = await twoEdits()
+        const { root } = open([stepOf(ids.a), stepOf(ids.b)])
+        await settleList(root, 2, 1)
+        rig.fake.file('a.md', 'external')
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        // What another page does when it removes a change: the entry leaves the index, then its copy.
+        const entries = readIndexOf(rig.store).entries
+        putIndex(rig.store, entries.filter((entry) => entry.id !== ids.a))
+        rig.store.files.delete(entries.find((entry) => entry.id === ids.a)!.preKey as string)
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        expect(statusText(root)).toBe('Nothing was restored. Changes this Undo needs are no longer kept.')
+        expect([fileText('a.md'), fileText('b.md')]).toEqual(['external', 'b1'])
+        await settleList(root, 1, 1)
+    })
+
+    test('(RR) T29 a copy that cannot be read at the answer restores nothing, and the next Undo works', async () => {
+        const ids = await twoEdits()
+        rig.fake.file('c.md', 'c0')
+        const c = await edit('c.md', 'c0', 'c1')
+        const { root } = open([stepOf(ids.a), stepOf(ids.b), stepOf(c)])
+        await settleList(root, 3, 1)
+        rig.fake.file('a.md', 'external')
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        const key = readIndexOf(rig.store).entries.find((entry) => entry.id === ids.b)!.preKey
+        rig.store.failRead = (read) => read === key ? new Error('connection lost') : null
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(one(root, 'folder-undo-panel')).toBeNull())
+        expect(statusText(root)).toBe('Nothing was restored.')
+        expect([fileText('b.md'), fileText('c.md')]).toEqual(['b1', 'c1'])
+        await settleList(root, 3, 1)
+        rig.store.failRead = null
+        replyUndo(root)[0].click()
+        await until(() => expect(one(root, 'folder-undo-panel')).not.toBeNull())
+        one(root, 'folder-undo-skip')!.click()
+        await until(() => expect(statusText(root)).toBe('Restored 2 of 2 files.'))
     })
 })
 
@@ -920,6 +1101,26 @@ describe('a reply that lost older changes, and where the answer goes (#2888)', (
         await until(() => expect(one(root, 'folder-undo-skip')).not.toBeNull())
 
         expect(described(root)).toEqual([text.folderUndoConflictBody, OLDER_GONE])
+    })
+
+    test('(RR) T62 after the notice\'s Undo the rest, a file that can\'t be restored asks once more, with the notice in the panel and in the result', async () => {
+        const { root } = await noticeOpen()
+        rig.store.files.delete(readIndexOf(rig.store).entries.find((entry) => entry.rel === 'f50.md')!.preKey as string)
+
+        press(rest(root)!)
+        await until(() => expect(panelOf(root)?.textContent).toContain('f50.md'))
+        expect(panelOf(root)!.textContent).toContain('Some files can\'t be restored')
+        expect(olderGone(root)?.textContent).toBe(OLDER_GONE)
+        expect([...panelOf(root)!.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Undo the rest', 'Cancel'])
+        expect(panelOf(root)!.getAttribute('aria-label')).toBe('Some files can\'t be restored')
+        expect(described(root)).toEqual([OLDER_GONE])
+        expect(fileText('f1.md')).toBe('new')
+
+        await until(() => expect(rest(root)!.disabled).toBe(false))
+        press(rest(root)!)
+        await until(() => expect(statusText(root)).not.toBe(''))
+        expect([...one(root, 'folder-undo-status')!.querySelectorAll('[data-testid="folder-undo-line"]')].map((line) => line.textContent)).toEqual(['Restored 49 of 49 files.', 'f50.md: no usable undo copy', OLDER_GONE])
+        expect([fileText('f1.md'), fileText('f50.md')]).toEqual(['old', 'new'])
     })
 
     test('(NR) U10 a removed opening button causes no error', async () => {

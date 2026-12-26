@@ -47,7 +47,7 @@ import { createFolderUndoController, folderGrantUndoEpoch, loadFolderUndoModules
 const SUB: GrantSubject = { kind: 'assistant', id: 'a1' }
 const RESULT = { restored: 1, total: 1, stop: null, skipped: [], noCopy: [] }
 const REPLY = { kind: 'reply', run: 'r' } as const
-const choose = () => ({ kind: 'choose', ticket: { token: Symbol() }, conflicts: [{ rel: 'a.md', reason: 'conflict' }], restoreAnyway: true })
+const choose = () => ({ kind: 'choose', ticket: { token: Symbol() }, conflicts: [{ rel: 'a.md', reason: 'conflict' }], offer: 'restore-or-skip' })
 const notice = () => language.utility.workspaces.folderUndoOlderGone
 
 /** A promise the test resolves. */

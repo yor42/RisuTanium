@@ -334,6 +334,8 @@ export type ClassifiedStep = {
     executes: boolean
     /** The paths that make a step other than `ok` what it is; every path of a chained step. */
     problems: string[]
+    /** A path of the step was changed after it, also when the step can't be restored. A blocked path does not count: its state is not known. */
+    changed: boolean
 }
 
 function stateOf(observed: Observed | undefined): string {
@@ -343,12 +345,85 @@ function stateOf(observed: Observed | undefined): string {
     return observed.kind === 'absent' ? 'absent' : observed.hash
 }
 
+/** The states no choice carries out: the step's change to a path can't be restored. */
+function cantRestore(status: StepStatus): status is 'blocked' | 'unrestorable' | 'too-large' {
+    return status === 'blocked' || status === 'unrestorable' || status === 'too-large'
+}
+
+const pathsOf = (step: PlanStep): string[] => step.effects.map((effect) => effect.path)
+
 /**
- * Newest to oldest, for each path of a step the expected state is the `before` of the newer executed step on that path if
- * there is one, else the observed state. A step is `ok` when every path matches its `after`. A blocked path (never treated
- * as absent), a missing undo copy for a `before` file, and an overwritten observed file over the copy limit make a step
- * `blocked`, `unrestorable` or `too-large`: no choice carries those out. A step that is not carried out taints its paths,
- * and every older step touching a tainted path is `chained`. Under `all` every step executes (the pre-check).
+ * One key for every spelling a disk may hold as one file: any letter case, composed or decomposed accents. Lower case alone
+ * keeps letters with two lower-case forms apart. On a disk where the spellings are different files, they still share the key.
+ */
+const nameKey = (path: string): string => path.normalize('NFC').toLowerCase().toUpperCase()
+
+const nameKeysOf = (step: PlanStep): string[] => pathsOf(step).map(nameKey)
+
+/**
+ * Each step as if every newer step were carried out. Newest to oldest, for each path of a step the expected state is the
+ * `before` of the newer step on that path if there is one, else the observed state. A step is `ok` when every path matches its
+ * `after`. A blocked path (never treated as absent), a missing undo copy for a `before` file, and an overwritten observed file
+ * over the copy limit make a step `blocked`, `unrestorable` or `too-large`.
+ */
+function judgeSteps(steps: readonly PlanStep[], observed: ObservedMap, blobOk: (key: string) => boolean): ClassifiedStep[] {
+    const expected = new Map<string, string>()
+    const out: ClassifiedStep[] = []
+    for (const step of steps) {
+        let status: StepStatus
+        let problems: string[]
+        const blocked = step.effects.filter((effect) => stateOf(observed.get(effect.path)) === 'blocked')
+        const unrestorable = step.effects.filter((effect) => effect.before !== 'absent' && (effect.blobKey === null || !blobOk(effect.blobKey)))
+        const mismatch = step.effects.filter((effect) => (expected.get(effect.path) ?? stateOf(observed.get(effect.path))) !== effect.after)
+        const large = mismatch.some((effect) => {
+            const seen = observed.get(effect.path)
+            return seen?.kind === 'file' && seen.size > FOLDER_UNDO_BLOB_MAX
+        })
+        if (blocked.length > 0) {
+            status = 'blocked'
+            problems = blocked.map((effect) => effect.path)
+        } else if (unrestorable.length > 0) {
+            status = 'unrestorable'
+            problems = unrestorable.map((effect) => effect.path)
+        } else if (mismatch.length > 0) {
+            status = large ? 'too-large' : 'conflict'
+            problems = mismatch.map((effect) => effect.path)
+        } else {
+            status = 'ok'
+            problems = []
+        }
+        for (const effect of step.effects) {
+            expected.set(effect.path, effect.before)
+        }
+        out.push({ step, status, executes: true, problems, changed: mismatch.some((effect) => !blocked.includes(effect)) })
+    }
+    return out
+}
+
+/**
+ * The name keys of every step that can't be restored, and of every step linked to one of them by a shared name, older or newer.
+ * Names are compared by key, so a file is never deleted under one spelling while its other spelling is left alone.
+ */
+function namesLeftAlone(judged: readonly ClassifiedStep[]): Set<string> {
+    const left = new Set(judged.filter((item) => cantRestore(item.status)).flatMap((item) => nameKeysOf(item.step)))
+    let size: number
+    do {
+        size = left.size
+        for (const { step } of judged) {
+            const keys = nameKeysOf(step)
+            if (keys.some((key) => left.has(key))) {
+                keys.forEach((key) => left.add(key))
+            }
+        }
+    } while (left.size > size)
+    return left
+}
+
+/**
+ * What a decision carries out. Under `all` every step executes (the pre-check, which acts only when every step is `ok`). Under
+ * a choice, when one change to a file can't be restored, no change to that file is carried out, nor any change to a file tied
+ * to it by a move or by another spelling of its name (MC-16636). Under `skip` a conflicting step is not carried out and taints
+ * its paths, and every older step touching a tainted path goes with it. A step that goes with another is `chained`.
  */
 export function classifyFolderUndo(
     steps: readonly PlanStep[],
@@ -356,52 +431,28 @@ export function classifyFolderUndo(
     blobOk: (key: string) => boolean,
     decision: UndoDecision,
 ): ClassifiedStep[] {
-    const expected = new Map<string, string>()
-    const tainted = new Set<string>()
-    const out: ClassifiedStep[] = []
-    for (const step of steps) {
-        let status: StepStatus
-        let problems: string[]
-        if (decision !== 'all' && step.effects.some((effect) => tainted.has(effect.path))) {
-            status = 'chained'
-            problems = step.effects.map((effect) => effect.path)
-        } else {
-            const blocked = step.effects.filter((effect) => stateOf(observed.get(effect.path)) === 'blocked')
-            const unrestorable = step.effects.filter((effect) => effect.before !== 'absent' && (effect.blobKey === null || !blobOk(effect.blobKey)))
-            const mismatch = step.effects.filter((effect) => (expected.get(effect.path) ?? stateOf(observed.get(effect.path))) !== effect.after)
-            const large = mismatch.some((effect) => {
-                const seen = observed.get(effect.path)
-                return seen?.kind === 'file' && seen.size > FOLDER_UNDO_BLOB_MAX
-            })
-            if (blocked.length > 0) {
-                status = 'blocked'
-                problems = blocked.map((effect) => effect.path)
-            } else if (unrestorable.length > 0) {
-                status = 'unrestorable'
-                problems = unrestorable.map((effect) => effect.path)
-            } else if (mismatch.length > 0) {
-                status = large ? 'too-large' : 'conflict'
-                problems = mismatch.map((effect) => effect.path)
-            } else {
-                status = 'ok'
-                problems = []
-            }
-        }
-        const executes = decision === 'all'
-            || status === 'ok'
-            || (decision === 'restore-anyway' && status === 'conflict')
-        if (executes) {
-            for (const effect of step.effects) {
-                expected.set(effect.path, effect.before)
-            }
-        } else {
-            for (const effect of step.effects) {
-                tainted.add(effect.path)
-            }
-        }
-        out.push({ step, status, executes, problems })
+    const judged = judgeSteps(steps, observed, blobOk)
+    if (decision === 'all') {
+        return judged
     }
-    return out
+    const left = namesLeftAlone(judged)
+    const tainted = new Set<string>()
+    return judged.map((item) => {
+        const paths = pathsOf(item.step)
+        const chained: ClassifiedStep = { ...item, status: 'chained', executes: false, problems: paths }
+        if (cantRestore(item.status)) {
+            return { ...item, executes: false }
+        }
+        if (nameKeysOf(item.step).some((key) => left.has(key))) {
+            return chained
+        }
+        const goesWith = paths.some((path) => tainted.has(path))
+        if (!goesWith && (item.status === 'ok' || decision === 'restore-anyway')) {
+            return item
+        }
+        paths.forEach((path) => tainted.add(path))
+        return goesWith ? chained : { ...item, executes: false }
+    })
 }
 
 // ---- planning ----
@@ -436,6 +487,9 @@ export type PlannedAction = {
     undoOf: string[]
 }
 
+/** When several reasons apply to a skipped file, the first of these is the one shown. */
+const SKIP_ORDER = ['blocked', 'unrestorable', 'too-large', 'chained'] as const
+
 export type PlannedMark = { rel: string, hash: string, undoOf: string[] }
 export type PlannedSkip = { rel: string, reason: 'blocked' | 'unrestorable' | 'too-large' | 'chained' }
 export type FolderUndoPlan = { actions: PlannedAction[], marks: PlannedMark[], skipped: PlannedSkip[], total: number }
@@ -443,7 +497,7 @@ export type FolderUndoPlan = { actions: PlannedAction[], marks: PlannedMark[], s
 /**
  * One action per path an executed step touches: the target is the `before` of the oldest executed step on it, with bytes
  * from that step's copy. A target equal to the observed state is a no-call `mark`. Actions run creates, then replaces, then
- * deletes, each by `rel` in UTF-8 byte order.
+ * deletes, each by `rel` in UTF-8 byte order. A skipped file is listed once, with its own reason when it has one, else as `chained`.
  */
 export function planFolderUndo(classified: readonly ClassifiedStep[], observed: ObservedMap, extras: readonly UndoExtra[] = []): FolderUndoPlan {
     const byPath = new Map<string, { id: string, effect: UndoEffect }[]>()
@@ -492,20 +546,41 @@ export function planFolderUndo(classified: readonly ClassifiedStep[], observed: 
     const group = { create: 0, replace: 1, delete: 2 }
     actions.sort((a, b) => group[a.kind] - group[b.kind] || compareUtf8(a.rel, b.rel))
     for (const item of classified) {
-        if (item.executes) {
+        if (item.executes || item.status === 'conflict' || item.status === 'ok') {
             continue
         }
-        const reason = item.status === 'conflict' || item.status === 'ok' ? null : item.status
-        if (reason === null) {
-            continue
-        }
-        for (const effect of item.step.effects) {
-            if (!skipped.some((entry) => entry.rel === effect.path && entry.reason === reason)) {
-                skipped.push({ rel: effect.path, reason })
+        for (const rel of pathsOf(item.step)) {
+            const reason = item.problems.includes(rel) ? item.status : 'chained'
+            const held = skipped.find((entry) => entry.rel === rel)
+            if (held === undefined) {
+                skipped.push({ rel, reason })
+            } else if (SKIP_ORDER.indexOf(reason) < SKIP_ORDER.indexOf(held.reason)) {
+                held.reason = reason
             }
         }
     }
     return { actions, marks, skipped, total: actions.length + marks.length }
+}
+
+/**
+ * What the panel offers besides Cancel or Close: Restore anyway and Skip changed files, Skip changed files alone, Undo the rest,
+ * or nothing but Close.
+ */
+export type FolderUndoOffer = 'restore-or-skip' | 'skip' | 'rest' | 'close'
+
+/**
+ * The offer for what `restore-anyway` would carry out. Restore anyway needs a changed file it restores (MC-16638). Without one,
+ * a file that can still be restored is offered as Skip changed files when a file was changed, else as Undo the rest (MC-16639).
+ * Those two carry out the same plan, because no conflicting step is left in it.
+ */
+export function folderUndoOffer(restoreAnyway: readonly ClassifiedStep[], plan: FolderUndoPlan): FolderUndoOffer {
+    if (restoreAnyway.some((item) => item.status === 'conflict')) {
+        return 'restore-or-skip'
+    }
+    if (plan.total === 0) {
+        return 'close'
+    }
+    return restoreAnyway.some((item) => item.changed) ? 'skip' : 'rest'
 }
 
 // ---- caps, trim and sweep ----
