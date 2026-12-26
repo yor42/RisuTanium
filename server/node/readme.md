@@ -17,6 +17,8 @@ This is the Node.js server for RisuTanium, for self-hosting purposes, who want t
 - `RISU_WORKSPACE_MAX_BYTES` and `RISU_WORKSPACE_MAX_FILES`: how many bytes (default 1 GiB) and files (default `10000`) one workspace may hold. A value that is not a positive integer is ignored.
 - `RISU_WORKSPACE_UNDO_MAX_CHANGES`, `RISU_WORKSPACE_UNDO_MAX_BYTES` and `RISU_WORKSPACE_UNDO_MAX_DAYS`: how much Undo history each assistant workspace keeps. Changes: default `50`, from 1 to 500. Bytes of Undo copies: default `52428800` (50 MiB), at least `5242880` (5 MiB), with no upper limit. Days: default `30`, from 1 to 3650. Write digits only, without a unit. Unset or blank, the default applies. Any other value also gives the default, and a log line at start names the variable. Lowering a limit removes Undo history for good: read "Undo history" below first.
 - `RISU_WORKSPACE_RATE_LIMIT_MAX`: how many workspace requests one client may send per minute. Default `6000`; it exists for tests.
+- `RISU_MCP_PROGRAMS`: set to `1` to let signed-in pages start local MCP programs on this server, with the server's own rights. Off by default; see "MCP programs".
+- `RISU_MCP_PROGRAMS_GONE_MS`: how long a program keeps running after the last page that uses it was heard from, in milliseconds. Default `120000`; it exists for tests.
 - `UV_THREADPOOL_SIZE`: how many threads Node.js uses for file work, name lookups, compression and some cryptography. The server sets `8` when the variable is not set; Node.js's own default is 4. A value you set is kept. Calls to workspace folders may hold two of these threads when a folder stops answering, for example a network share that went away.
 
 ## Assistant workspaces
@@ -94,7 +96,7 @@ The `runner` image target runs the server and the schedule runner supervisor in 
 
 `docker compose -f docker-compose.runner.yml up -d --build`
 
-Use this file instead of `docker-compose.yml`, not together with it: both use the project, service and container name `risutanium`. The image is about 2.2 GB on disk. The save folder and the browser's profile are two named volumes, `risutanium-save` and `risutanium-runner-profile`. The profile holds the runner's key and its pairing (`.paired`), so a recreated container pairs again only if that volume was removed. Set `RISU_RUNNER_TZ` in your shell or an untracked `.env` to choose the browser's time zone. The image has no certificate, so the supervisor talks to the server over http on 127.0.0.1 inside the container.
+Use this file instead of `docker-compose.yml`, not together with it: both use the project, service and container name `risutanium`. The image is about 2.2 GB on disk. The save folder and the browser's profile are two named volumes, `risutanium-save` and `risutanium-runner-profile`; a third, `risutanium-npm-cache`, is npm's cache (see "MCP programs"). The profile holds the runner's key and its pairing (`.paired`), so a recreated container pairs again only if that volume was removed. Set `RISU_RUNNER_TZ` in your shell or an untracked `.env` to choose the browser's time zone. The image has no certificate, so the supervisor talks to the server over http on 127.0.0.1 inside the container.
 
 ### What runs
 
@@ -160,6 +162,42 @@ Run a Node.js version that has the fix for CVE-2026-111497, a High-severity out-
 ## Realm proxy
 
 `/hub-proxy/*` forwards Realm requests to the hub. Only the `accept`, `accept-language`, `content-type`, `user-agent` and `x-risuai-info` request headers are sent on, so `risu-auth`, cookies, `authorization`, `x-forwarded-for` and `referer` never reach the hub. The request body is sent as the client wrote it. A hub `Set-Cookie` header is not passed back to the client.
+
+## MCP programs
+
+With `RISU_MCP_PROGRAMS=1` set when the server starts, signed-in pages of this server can start local MCP servers (programs that speak over standard input and output) on the machine the server runs on. It is off by default, and a change needs a restart. At start the server logs one line when it is on, or that it stays off when the variable holds anything but `1`.
+
+A started program has the server's own rights. It can read and change what the server can, including the `save` folder with your chats and saved keys. It is not sandboxed, and it is not limited to the folders you've granted access to. Turn this on only for programs you trust.
+
+- **What can use it.** Programs named by modules work on every page, without a paired runner. Servers in the Utility server library need Utility, and so a paired schedule runner. Scheduled runs and the runner's own page start no program.
+- **What can be started.** `node`, `npm`, `npx`, `uvx` and `docker`, written exactly like that, when the program is installed on the server: it is looked for on the server's `PATH`, and `npm` and `npx` also next to the server's Node. Arguments are passed as a list, without a shell. A program starts in the server user's home folder (the temporary folder when there is none), so a relative path in an argument is read from there. What it writes to standard error is not logged.
+- **The question.** Before a program first starts, the page shows the exact command, every argument and each environment entry (secret values are not shown), with the answers Once, This session, Remember and Decline. The server checks that a signed-in page reported a yes for exactly this command, these arguments, this environment and this workspace or module. It cannot check that a person pressed the button: the variable is what stops a page that misbehaves. A changed command, argument or variable asks again.
+- **Where the answers are kept.** Remember is saved in `save/__mcp-programs.json` (which workspace or module, a digest of the program and the time; no command and no value), and it counts on every device. The key routes do not serve the file and backups leave it out. Settings, Advanced, "Remembered programs" lists and revokes them. Restoring a backup clears all of them, those of modules too, and ends the programs. This session ends with a page reload or a server restart. A file that cannot be read, or has another version, admits nothing and is kept; the next Remember or restore renames it to `__mcp-programs.json.unreadable`. A copy of the `save` folder carries the remembered answers, and the variable on the new machine still decides.
+- **How long a program runs.** It ends 2 minutes after the last page that uses it is gone, or after 30 minutes without use while a page is open. It also ends 2 minutes after its start if it never answered the first request. The next use starts it again. A server ending on a signal ends its programs. At most 16 run at once: a 17th ends the one unused longest, and is refused only when all 16 are answering a call. A program that writes a line longer than 16 MiB is stopped.
+- **Sharing.** One program is shared by all pages and devices that use it: a workspace's server by that workspace, and a module's program by every module that names the same command, arguments and environment. They share its state, for example one browser session.
+- **A slow first start.** The page stops waiting after about 10 seconds, for example while `npx` downloads a package for the first time. A server from the library is then left out of that reply; a module's program ends the send with an error, as on the desktop. The program keeps running for up to 2 minutes after its start, so the next message joins it. A download that takes longer starts again.
+
+### Environment
+
+A program gets only these variables of the server, plus the ones in its server entry or module, which win:
+
+- On every system: `PATH` (with the folder of the server's Node added), `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, `npm_config_cache`, `NPM_CONFIG_CACHE` and `UV_CACHE_DIR`.
+- On Linux and macOS: `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR` and the `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` folders.
+- On Windows: the variables Windows programs expect, such as `SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and the program folders. Windows itself may add a few.
+
+`RISU_*` names, `NODE_OPTIONS`, proxy variables, other `npm_config_*` names and tokens are not passed on. What may break compared with the desktop app: a download behind a proxy set only by `HTTPS_PROXY`, a private registry set only by `npm_config_*`, a program that reads a key such as `GITHUB_TOKEN` from the environment, and a program that opens a window and needs `DISPLAY` or `WAYLAND_DISPLAY`. Add the variable to the server entry, or to the `env` of the module's `stdio:` address (import the MCP module again with it). The settings files of npm and uv in the home folder still apply.
+
+### Docker
+
+- The image has only `node`, `npm` and `npx`. Programs run as the server's user, which is root in the container.
+- Both compose files pass `RISU_MCP_PROGRAMS` from your shell or an untracked `.env` to the container.
+- In the runner container the file system is read-only apart from the `save` folder, the runner profile, npm's cache, `/tmp` and shared memory. The cache is the `risutanium-npm-cache` volume, so downloads stay when the container is recreated. A program can read and change the `save` folder and the runner profile; one that writes elsewhere in its home folder fails.
+- With `docker-compose.yml` npm's cache is not kept when the container is recreated. There the server is the container's first process, so processes left by an ended program can stay as defunct entries. `init: true` in the compose file (or `docker run --init`) prevents this. The runner image already has an init process.
+- A container that gets the Docker socket gives programs control of the host.
+
+### Known limits
+
+A server that is killed hard (on Linux `kill -9`, on Windows ending the process) ends nothing itself: a program ends when it notices that its input closed, and one that ignores this stays. On Linux a child that starts its own session is not ended. On Windows the children of a program that exited by itself are not ended.
 
 ## Speech servers
 

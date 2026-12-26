@@ -985,6 +985,7 @@ export const languageJapanese = {
         invalidColorScheme: "無効なカラースキーム",
         invalidUrl: "無効なURL",
         mcpModuleNotFound: "MCPモジュールが見つからないか、無効なURLです",
+        mcpHostProgramsOff: (module: string) => `モジュール ${module} はプログラムを開始する必要がありますが、ホストはプログラムを実行しません。ホストの運営者は RISU_MCP_PROGRAMS=1 でこの機能を有効にできます。`,
         stableDiffusionNotSet: "設定でStable Diffusionが設定されていません。",
         unexpectedResponseType: "予期しない応答タイプです",
         emotionDecisionNoKey: "OpenRouter キーが設定されていないため、感情画像では判定モデル方式を使用できません。接続設定で OpenRouter の接続キーを追加してください。",
@@ -1090,6 +1091,11 @@ export const languageJapanese = {
         mcpWorkspaceStdioConsent: (server: string, workspace: string) => `ワークスペース ${workspace} のサーバー ${server} が、MCP ツールを提供するためにこのデバイスでプログラムを開始しようとしています。`,
         mcpStdioConsentSecretEnvironment: (name: string) => `環境変数 ${name}：（シークレット）`,
         mcpWorkspaceStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？このサーバーを信頼できる場合にのみ許可してください。開始されたプログラムはこのデバイス上のファイルを読み取り、変更することができます。このプログラムはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
+        mcpHostStdioConsent: (server: string, workspace: string) => `ワークスペース ${workspace} の MCP サーバー ${server} が、RisuTanium をホストしているコンピューターでプログラムを開始しようとしています。`,
+        mcpHostStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？この MCP サーバーを信頼できる場合にのみ許可してください。このプログラムは RisuTanium サーバーの権限で実行され、チャットや保存されたキーが入った保存フォルダーを含め、サーバーのファイルを読み取り、変更することができます。アクセスを許可したフォルダーに限定されません。",
+        mcpHostStdioModuleConsent: (moduleName: string) => `モジュール ${moduleName} が、MCP ツールを提供するために RisuTanium をホストしているコンピューターでプログラムを開始しようとしています。`,
+        mcpHostStdioModuleConsentQuestion: "これらの引数でこのプログラムを開始しますか？このモジュールの提供元を信頼できる場合にのみ許可してください。このプログラムは RisuTanium サーバーの権限で実行され、チャットや保存されたキーが入った保存フォルダーを含め、サーバーのファイルを読み取り、変更することができます。アクセスを許可したフォルダーに限定されません。",
+        mcpHostStdioConsentSessionHelp: "このページを再読み込みするか、サーバーを再起動するまで再確認しません。",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `保存されたMCPプログラムの承認情報を読み取れなかったため、変更せずそのまま保持されました。アプリを再起動するまで、「記憶する」はこのセッションの間のみ有効で、承認は保存されません。場所：${location}`,
         mcpStdioApprovalsNotCleared: (location: string) => `保存されたMCPプログラムの承認情報を読み取れなかったため、復元では変更せずそのまま保持されました。ワークスペースのサーバーは、プログラムを開始する前に再度確認します。場所：${location}`,
@@ -7558,6 +7564,9 @@ export const languageJapanese = {
             keyRejected: (server: string) => `${server} に保存されているキーが受け付けられませんでした。${server} の設定でキーを確認してください。この返信ではそのツールを使用できません。`,
             serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
             timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
+            notInstalled: (server: string, program: string) => `${server} には ${program} が必要ですが、RisuTanium をホストしているコンピューターにインストールされていません。`,
+            notAllowed: (server: string) => `${server} はここでは開始できません。ホストが実行するのは node、npm、npx、uvx、docker のみです。`,
+            hostBusy: (server: string) => `ホストではすでに 16 個のプログラムが実行中のため、${server} は開始されませんでした。いずれかが終了してからもう一度お試しください。`,
             declinedOnPage: (server: string) => `${server} は拒否されたため開始されませんでした。再度確認を受けるには、ワークスペースのサーバーで「再度確認」を選択してください。`,
             unavailableEntry: "このワークスペースで有効にしたサーバーが見つからないか、読み取れません。",
             skippedTools: (server: string, count: number) => count === 1
@@ -7614,6 +7623,9 @@ export const languageJapanese = {
                 folderDash: "フォルダーのパスを \"-\" で始めることはできません。フォルダーのフルパスを入力してください。",
                 folderRightsNote: "このサーバーはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
                 starterAdded: (name: string) => `"${name}" を追加しました。`,
+                programsOff: "ホストがプログラムを実行しないため、プログラムサーバーは非表示になっています。ホストの運営者は RISU_MCP_PROGRAMS=1 でこの機能を有効にできます。",
+                folderLabelHost: "サーバーがアクセスできるホスト上のフォルダー",
+                folderRightsNoteHost: "このプログラムは RisuTanium サーバーの権限で実行され、保存フォルダーを含め、サーバーのファイルを読み取り、変更することができます。アクセスを許可したフォルダーに限定されません。",
             },
             editor: {
                 headingNew: "新しいサーバー",
@@ -7656,6 +7668,7 @@ export const languageJapanese = {
                 signedOut: (server: string) => `${server} からサインアウトしました。`,
                 desktopOnlyNote: "プログラムはデスクトップアプリでのみ実行されます。このデバイスではサーバーは一覧に表示されますが、ツールは提供されません。",
                 programRightsNote: "このプログラムはあなた自身のユーザー権限で実行され、アクセスを許可したフォルダーに限定されません。",
+                programRightsNoteHost: "このプログラムは RisuTanium サーバーの権限で実行され、保存フォルダーを含め、サーバーのファイルを読み取り、変更することができます。アクセスを許可したフォルダーに限定されません。",
                 failed: "変更を適用できませんでした。",
             },
             refusal: {
@@ -8380,6 +8393,7 @@ export const languageJapanese = {
         rememberedPrograms: {
             heading: "記憶したプログラム",
             help: "モジュールまたはユーティリティのワークスペースがプログラムの起動を求めたときに、記憶するよう選んだプログラムです。取り消すと、次に起動するときに再び確認されます。すでに実行中のプログラムはそのまま実行され続けます。これらの承認はこのデバイスに保存されます。",
+            helpHost: "モジュールまたはユーティリティのワークスペースがプログラムの起動を求めたときに、記憶するよう選んだプログラムです。取り消すと、次に起動するときに再び確認されます。すでに実行中のプログラムはそのまま実行され続けます。これらの承認はホストに保存され、ホストを利用するすべてのデバイスに適用されます。",
             loading: "記憶したプログラムを読み込み中…",
             empty: "記憶したプログラムはありません。",
             unreadable: "記憶したプログラムの保存済みリストを読み取れないため、そのまま保持され、ここでは変更できません。",

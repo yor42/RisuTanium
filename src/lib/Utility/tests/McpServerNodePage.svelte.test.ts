@@ -3,13 +3,13 @@
 /**
  * The MCP server pages on a Node-served page: the library, the sheet, the workspace section and the editor hide what a
  * Node page cannot run (program servers, program starters, the kind choice, the page LAN permission) and name an
- * OAuth-bound server as needing sign-in. Everything is render-only: the stored records and workspace configs are compared
- * before and after.
+ * OAuth-bound server as needing sign-in. A server that runs programs shows them with host wording. Everything is
+ * render-only: the stored records and workspace configs are compared before and after.
  * (NM) = new-behaviour test; (CG) = compatibility guard (the desktop rows live in the existing suites of each page).
  *
  * REAL: the four pages, the row helper, the record writers, `signInServer` (it answers app-only off Tauri), the workspace
  * reference writers. MOCKED: `DBState` (a `$state` object), the platform flags (a Node page), `nodeCaps` (the server's
- * `privateProxy`), the dialogs, the consent stores (read counters), the key vault wrap and the restore and storage guards.
+ * `privateProxy` and `mcpPrograms`), the page's decline of a program, the dialogs, the consent stores (read counters), the key vault wrap and the restore and storage guards.
  */
 import { writable } from 'svelte/store'
 import { flushSync, mount, unmount } from 'svelte'
@@ -26,6 +26,12 @@ const h = vi.hoisted(() => ({
     privateProxy: false,
     capsFail: false,
     sent: 0,
+    /** The server's programs setting; undefined is a server that does not say. */
+    programs: undefined as 'on' | 'off' | 'absent' | undefined,
+    capsPending: false,
+    capsNotOk: false,
+    declined: false,
+    reset: vi.fn(),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -41,7 +47,10 @@ vi.mock('src/ts/storage/nodeStorage', () => ({
         if (h.capsFail) {
             throw new Error('caps failed')
         }
-        return { ok: true, workspace: true, libraryProxy: true, privateProxy: h.privateProxy, serverClockOffset: 0 }
+        if (h.capsPending) {
+            return await new Promise<never>(() => {})
+        }
+        return { ok: !h.capsNotOk, workspace: true, libraryProxy: true, privateProxy: h.privateProxy, serverClockOffset: 0, mcpPrograms: h.programs }
     },
     nodeServerAuthHeader: async () => 'auth',
 }))
@@ -54,8 +63,8 @@ vi.mock('src/ts/network/mcpServerNetworkConsent', () => ({
 }))
 vi.mock('src/ts/process/mcp/stdioSpawn', () => ({ stdioSpawnRefusal: () => 'not the desktop' }))
 vi.mock('src/ts/process/mcp/stdioApproval', () => ({
-    workspaceStdioDeclined: () => false,
-    resetWorkspaceStdioDecline: vi.fn(),
+    workspaceStdioDeclined: () => h.declined,
+    resetWorkspaceStdioDecline: h.reset,
 }))
 vi.mock('src/ts/drive/restoreInProgress', () => ({ restoreInProgress: () => false }))
 vi.mock('src/ts/skills/registry', () => ({ bundledFor: () => [] }))
@@ -147,6 +156,11 @@ beforeEach(() => {
     h.privateProxy = false
     h.capsFail = false
     h.sent = 0
+    h.programs = undefined
+    h.capsPending = false
+    h.capsNotOk = false
+    h.declined = false
+    h.reset.mockClear()
     setNodeLibrarySourceForTests({
         fetch: async () => { h.sent++; throw new Error('nothing may be sent') },
         authHeader: async () => 'auth',
@@ -336,5 +350,131 @@ describe('M2-T8 the editor on a Node page (NM)', () => {
         expect(h.sent).toBe(1)
         expect(h.allowPrivateReads).toBe(0)
         expect(h.consentReads).toBe(0)
+    })
+})
+
+/** Marks the page as one a Node server serves, which the programs setting is read on. */
+function onNodeServer(): void {
+    Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+}
+
+/** Lets the capability answer arrive and the pages render it. */
+async function answered(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flushSync()
+}
+
+function programWorkspace(): string {
+    addHttp(ID_HTTP, 'Docs')
+    addStdio(ID_STDIO, 'Local files')
+    const workspaceId = createWorkspace('Notes')
+    for (const id of [ID_HTTP, ID_STDIO]) {
+        expect(enableMcpServer(workspaceId, id).ok).toBe(true)
+    }
+    return workspaceId
+}
+
+describe('a Node page whose server runs programs', () => {
+    beforeEach(() => {
+        onNodeServer()
+        h.programs = 'on'
+    })
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+    })
+
+    test('(RR) the library shows the program record, the type and the starter, worded for the host, and writes nothing', async () => {
+        addHttp(ID_HTTP, 'Docs')
+        addStdio(ID_STDIO, 'Local files')
+        const before = stored()
+        const root = mountInto(McpServerLibrary, { onclose: () => {} })
+        await vi.waitFor(() => expect(all(root, 'server-name').map((node) => node.textContent)).toEqual(['Docs', 'Local files']))
+        expect(all(root, 'server-kind').map((node) => node.textContent)).toEqual([page.kindHttp, page.kindStdio])
+        expect(all(root, 'server-starter')).toHaveLength(2)
+        expect(root.textContent).toContain('Filesystem')
+        expect(root.textContent).toContain(page.folderLabelHost)
+        expect(root.textContent).not.toContain(page.folderLabel)
+        expect(maybe(root, 'server-starter-folder-rights')?.textContent).toBe(page.folderRightsNoteHost)
+        expect(root.textContent).not.toContain(page.desktopOnly)
+        expect(maybe(root, 'server-programs-off')).toBeNull()
+        expect(stored()).toBe(before)
+    })
+
+    test('(NM) the sheet offers the program record without "Desktop app only"', async () => {
+        addHttp(ID_HTTP, 'Docs')
+        addStdio(ID_STDIO, 'Local files')
+        const workspaceId = createWorkspace('Notes')
+        const root = mountInto(McpServerSheet, { workspaceId, onclose: () => {} })
+        await vi.waitFor(() => expect(all(root, 'server-sheet-name').map((node) => node.textContent)).toEqual(['Docs', 'Local files']))
+        expect(all(root, 'server-sheet-desktop-only')).toHaveLength(0)
+    })
+
+    test('(NM) the workspace section lists the program row and "Ask again" resets the decline', async () => {
+        const id = programWorkspace()
+        h.declined = true
+        const before = stored()
+        const root = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
+        await vi.waitFor(() => expect(all(root, 'workspace-server-name').map((node) => node.textContent)).toEqual(['Docs', 'Local files']))
+        expect(all(root, 'workspace-server-run')).toHaveLength(0)
+        buttonIn(root, workspaceText.askAgain).click()
+        expect(h.reset).toHaveBeenCalledWith({ workspaceId: id, entryId: ID_STDIO })
+        expect(stored()).toBe(before)
+    })
+
+    test('(NM) a new server offers the program type, with the host rights note and no "desktop only" note', async () => {
+        const root = mountInto(McpServerEditor, { entryId: null, onclose: () => {} })
+        await vi.waitFor(() => expect(maybe(root, 'server-editor-kind')).not.toBeNull())
+        const kind = root.querySelector<HTMLSelectElement>('[data-testid="server-editor-kind"]')!
+        kind.value = 'stdio'
+        kind.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(maybe(root, 'server-editor-program-rights')?.textContent).toBe(editorText.programRightsNoteHost)
+        expect(maybe(root, 'server-editor-desktop-only')).toBeNull()
+    })
+})
+
+describe('a Node page whose server runs no programs', () => {
+    beforeEach(onNodeServer)
+    afterEach(() => {
+        Reflect.deleteProperty(globalThis, '__NODE__')
+    })
+
+    async function hiddenEverywhere(): Promise<HTMLElement> {
+        const id = programWorkspace()
+        const before = stored()
+        const library = mountInto(McpServerLibrary, { onclose: () => {} })
+        const sheet = mountInto(McpServerSheet, { workspaceId: id, onclose: () => {} })
+        const section = mountInto(WorkspaceServers, { workspaceId: id, workspaceName: 'Notes' })
+        const editor = mountInto(McpServerEditor, { entryId: null, onclose: () => {} })
+        await answered()
+        expect(all(library, 'server-name').map((node) => node.textContent)).toEqual(['Docs'])
+        expect(all(library, 'server-starter')).toHaveLength(1)
+        expect(library.textContent).not.toContain('Filesystem')
+        expect(all(sheet, 'server-sheet-name').map((node) => node.textContent)).toEqual(['Docs'])
+        expect(all(section, 'workspace-server-name').map((node) => node.textContent)).toEqual(['Docs'])
+        expect(maybe(editor, 'server-editor-kind')).toBeNull()
+        expect(stored()).toBe(before)
+        return library
+    }
+
+    test('(NM) with the setting off, programs stay hidden and one muted line names the setting', async () => {
+        h.programs = 'off'
+        const library = await hiddenEverywhere()
+        const line = maybe(library, 'server-programs-off')
+        expect(line?.textContent).toBe(page.programsOff)
+        expect(line?.className).toContain('text-textcolor2')
+        expect(page.programsOff).toContain('RISU_MCP_PROGRAMS=1')
+    })
+
+    test.each([
+        ['a server that does not say', () => {}],
+        ['an absent setting', () => { h.programs = 'absent' }],
+        ['capabilities that were not read', () => { h.programs = 'off'; h.capsNotOk = true }],
+        ['a failed read', () => { h.capsFail = true }],
+        ['a read that has not ended', () => { h.capsPending = true }],
+    ])('(CG) %s hides programs and shows no line', async (_name, arrange) => {
+        arrange()
+        const library = await hiddenEverywhere()
+        expect(maybe(library, 'server-programs-off')).toBeNull()
     })
 })

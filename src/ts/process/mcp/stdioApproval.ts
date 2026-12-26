@@ -5,10 +5,14 @@ import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
 import type { ToolLoopState } from "../request/toolLoop";
 import type { KeptSealedClear, KeptSealedOptions } from "./toolGrants";
+import { isNodeProgramsPage, nodeApprove, nodeApproved, nodeListApprovals, nodeRestoreClear, nodeRevoke, type NodeApprovalChoice } from "./nodePrograms";
 import { auditSpawnDecision, auditSpawnRevoked } from "./toolAudit";
 import { formatStdioConsent, formatWorkspaceStdioConsent, stdioSpecHash, type StdioSpec, type WorkspaceStdioConsentView } from "./stdioSpec";
 
-/** The approvals live only in this byte-store key: never in the database, a module, `.bin` or `.risum`. */
+/**
+ * The approvals of the desktop live only in this byte-store key: never in the database, a module, `.bin` or `.risum`.
+ * On a Node server page they are the server's: admission, list and revoke ask it, and the page's file is not used.
+ */
 export const MCP_STDIO_APPROVALS_KEY = 'consent/mcp-stdio-approvals.json';
 
 const FORMAT_VERSION = 1;
@@ -37,7 +41,7 @@ const asks = new Map<string, Promise<boolean>>();
 const declined = new Set<string>();
 /** "This session" answers, by owner key and hash: in memory only, never in the approvals file or the rows-only check. */
 const sessionGrants = new Set<string>();
-const workspaceAsks = new Map<string, Promise<AskOutcome>>();
+const workspaceAsks = new Map<string, Promise<AskOutcome | 'failed'>>();
 const declinedWs = new Map<string, { workspaceId: string, entryId: string }>();
 const sealListeners = new Set<() => void>();
 /** Set by the restore's clear; while set no workspace row matches and no workspace answer is stored. */
@@ -123,6 +127,9 @@ function isApprovedIn(state: ApprovalState, moduleId: string, hash: string) {
 export async function isStdioApproved(moduleId: string, hash: string): Promise<boolean> {
     return isApprovedIn(await loadState(), moduleId, hash);
 }
+
+/** A module's owner key on a Node server. The desktop's file names a module by its id alone. */
+const MODULE_OWNER_PREFIX = 'mod:';
 
 /** The key of a workspace's rows in the approvals file; a module id that starts with `ws:` shares the prefix and is cleared with them. */
 const WORKSPACE_OWNER_PREFIX = 'ws:';
@@ -234,6 +241,76 @@ function admits(outcome: AskOutcome): boolean {
     return outcome === 'once' || outcome === 'session' || outcome === 'remember';
 }
 
+/** Sends an accepting answer to the Node server. One step on the write chain, so a restore's clear is sent after it. */
+async function sendNodeApproval(ownerKey: string, hash: string, choice: NodeApprovalChoice): Promise<boolean> {
+    const step = writeChain.then(async (): Promise<boolean> => {
+        try {
+            await nodeApprove(ownerKey, hash, choice);
+            return true;
+        } catch (error) {
+            console.error('MCP: Failed to send a stdio approval:', error);
+            return false;
+        }
+    });
+    writeChain = step.then(() => undefined);
+    return await step;
+}
+
+/**
+ * `ask` for a Node server page: an accepting answer is sent to the server, and `failed` says it did not take it. An answer
+ * that lands after the restore seal is `sealed` for every owner and is not sent.
+ */
+async function askOnNode(target: AskTarget): Promise<AskOutcome | 'failed'> {
+    await waitUnreadNotice();
+    const choice = await promptStdioConsent(target.prompt);
+    let outcome: AskOutcome | 'failed' = choice;
+    if (choice !== 'declined') {
+        if (workspaceSealed) {
+            outcome = 'sealed';
+        }
+        else if (!await sendNodeApproval(target.ownerKey, target.hash, choice)) {
+            outcome = 'failed';
+        }
+    }
+    auditSpawnDecision({ url: target.url, dec: auditedDecision(choice), ws: target.ws, toolLoop: target.toolLoop });
+    return outcome;
+}
+
+/**
+ * The module branch of `admitStdio` on a Node server page: a remembered or session yes of any owner on the server admits,
+ * else the first owner is asked. It throws when the server cannot be asked, before any prompt.
+ */
+async function admitStdioOnNode(spec: StdioSpec, hash: string, owners: readonly StdioOwner[], url: string): Promise<boolean> {
+    if (workspaceSealed) {
+        return false;
+    }
+    if (await nodeApproved(owners.map((owner) => `${MODULE_OWNER_PREFIX}${owner.moduleId}`), hash)) {
+        return true;
+    }
+    const ownerKey = `${MODULE_OWNER_PREFIX}${owners[0].moduleId}`;
+    const askKey = `${ownerKey}\u0000${hash}`;
+    if (declined.has(askKey)) {
+        return false;
+    }
+    let pending = asks.get(askKey);
+    if (!pending) {
+        pending = askOnNode({ ownerKey, hash, prompt: formatStdioConsent(owners[0].moduleName, spec, true), url, ws: null }).then((outcome) => {
+            if (outcome === 'failed') {
+                throw new Error('MCP: the server did not take the answer to the consent question');
+            }
+            if (outcome === 'declined') {
+                declined.add(askKey);
+                return false;
+            }
+            return admits(outcome);
+        }).finally(() => {
+            asks.delete(askKey);
+        });
+        asks.set(askKey, pending);
+    }
+    return await pending;
+}
+
 /**
  * Whether a program named by a module may start. A spec approved for any owner module (by id and spec hash,
  * stored or granted for this session) is admitted; otherwise the first owner is asked, concurrent asks share
@@ -246,6 +323,9 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[],
         return false;
     }
     const hash = await stdioSpecHash(spec);
+    if (isNodeProgramsPage()) {
+        return await admitStdioOnNode(spec, hash, owners, url);
+    }
     const state = await loadState();
     if (owners.some((owner) => isGranted(state, owner.moduleId, hash))) {
         return true;
@@ -273,7 +353,8 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[],
     return await pending;
 }
 
-export type WorkspaceStdioAdmission = 'admitted' | 'declined' | 'declinedEarlier' | 'stopped' | 'sealed';
+/** `failed`: a Node server could not be asked or did not take the answer. */
+export type WorkspaceStdioAdmission = 'admitted' | 'declined' | 'declinedEarlier' | 'stopped' | 'sealed' | 'failed';
 
 export type WorkspaceStdioAdmitInput = {
     workspaceId: string;
@@ -298,7 +379,9 @@ export type WorkspaceStdioAdmitInput = {
  * are still waiting and leaves nothing behind.
  */
 export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Promise<WorkspaceStdioAdmission> {
-    const state = await loadState();
+    const node = isNodeProgramsPage();
+    // Null on a Node server page, where the page's file is not read.
+    const state = node ? null : await loadState();
     if (workspaceSealed) {
         return 'sealed';
     }
@@ -306,8 +389,25 @@ export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Prom
         return 'stopped';
     }
     const ownerKey = `${WORKSPACE_OWNER_PREFIX}${input.workspaceId}`;
-    if (isGranted(state, ownerKey, input.spawnHash)) {
-        return 'admitted';
+    if (state !== null) {
+        if (isGranted(state, ownerKey, input.spawnHash)) {
+            return 'admitted';
+        }
+    }
+    else {
+        const asked = await raceAbort(input.signal, () => nodeApproved([ownerKey], input.spawnHash).then(
+            (approved) => ({ approved }),
+            () => null,
+        ), { label: 'MCP: a workspace stdio approval question was abandoned by Stop' });
+        if (!asked.settled) {
+            return 'stopped';
+        }
+        if (asked.value === null) {
+            return 'failed';
+        }
+        if (asked.value.approved) {
+            return 'admitted';
+        }
     }
     const askKey = `${ownerKey}\u0000${input.spawnHash}`;
     if (declinedWs.has(askKey)) {
@@ -315,10 +415,12 @@ export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Prom
     }
     let pending = workspaceAsks.get(askKey);
     if (!pending) {
-        pending = ask(state, {
+        const target: AskTarget = {
             ownerKey, hash: input.spawnHash, url: input.url, ws: input.workspaceId, toolLoop: input.toolLoop,
-            prompt: formatWorkspaceStdioConsent(input.workspaceName, input.serverName, input.consent),
-        }).then((outcome) => {
+            prompt: formatWorkspaceStdioConsent(input.workspaceName, input.serverName, input.consent, node),
+        };
+        const answer: Promise<AskOutcome | 'failed'> = state === null ? askOnNode(target) : ask(state, target);
+        pending = answer.then((outcome) => {
             if (outcome === 'declined') {
                 declinedWs.set(askKey, { workspaceId: input.workspaceId, entryId: input.entryId });
             }
@@ -332,7 +434,7 @@ export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Prom
     if (!raced.settled) {
         return 'stopped';
     }
-    return raced.value === 'declined' || raced.value === 'sealed' ? raced.value : 'admitted';
+    return raced.value === 'declined' || raced.value === 'sealed' || raced.value === 'failed' ? raced.value : 'admitted';
 }
 
 /** Forgets the page's decline of a workspace server, so the next use asks again. */
@@ -380,6 +482,9 @@ export type WorkspaceStdioClear =
  * - a write that throws: nothing changes, the seal is lifted and the result is `ok:false`.
  * `release()` lifts the seal after a stopped restore; a landed restore keeps it until the page reloads. Never rejects.
  *
+ * On a Node server page the server's approvals are cleared first, which also ends its programs, and `removed` covers both.
+ * A clear that fails is this function's failure.
+ *
  * With `{ onFailure: 'keep-sealed' }` a failure keeps the seal and returns `release`, and the result also says whether a
  * `ws:` row was removed. This store has no fresh read, so that is the memo's answer.
  */
@@ -387,6 +492,8 @@ export async function clearWorkspaceStdioApprovalsForRestore(): Promise<Workspac
 export async function clearWorkspaceStdioApprovalsForRestore(options: KeptSealedOptions): Promise<KeptSealedClear>;
 export async function clearWorkspaceStdioApprovalsForRestore(options?: KeptSealedOptions): Promise<WorkspaceStdioClear | KeptSealedClear> {
     const keepSealed = options !== undefined;
+    // By the page alone, never by caps or page mode: a yes on the server must not outlive a restore.
+    const node = isNodeProgramsPage();
     workspaceSealed = true;
     // The same prefix rule as the rows, applied at seal time: a stopped restore revives no session grant.
     for (const grant of [...sessionGrants]) {
@@ -400,15 +507,16 @@ export async function clearWorkspaceStdioApprovalsForRestore(options?: KeptSeale
     const release = () => { workspaceSealed = false; };
     const step = writeChain.then(async (): Promise<WorkspaceStdioClear | KeptSealedClear> => {
         try {
+            const removedOnServer = node ? await nodeRestoreClear() : false;
             const state = await loadState();
             if (state.mode === 'unwritable') {
                 return keepSealed
-                    ? { ok: true, release, removed: false, kept: approvalsLocation() }
+                    ? { ok: true, release, removed: removedOnServer, kept: approvalsLocation() }
                     : { ok: true, release, kept: approvalsLocation() };
             }
             const workspaceOwners = Object.keys(state.approvals).filter((owner) => owner.startsWith(WORKSPACE_OWNER_PREFIX));
             if (workspaceOwners.length === 0) {
-                return keepSealed ? { ok: true, release, removed: false } : { ok: true, release };
+                return keepSealed ? { ok: true, release, removed: removedOnServer } : { ok: true, release };
             }
             const kept = emptyMap<Approvals[string]>();
             for (const [owner, hashes] of Object.entries(state.approvals)) {
@@ -444,8 +552,17 @@ export type StdioApprovalSnapshot =
     | { mode: 'loaded', rows: StdioApprovalRow[] }
     | { mode: 'unwritable' };
 
-/** The stored rows as a fresh array, from the loaded state; an absent file is `loaded` with no rows. */
+/**
+ * The stored rows as a fresh array, from the loaded state; an absent file is `loaded` with no rows. On a Node server page
+ * they are the server's rows, with its owner keys (`ws:`, `mod:`), and it rejects when the server cannot be asked.
+ */
 export async function listStdioApprovals(): Promise<StdioApprovalSnapshot> {
+    if (isNodeProgramsPage()) {
+        const listed = await nodeListApprovals();
+        return listed.unreadable
+            ? { mode: 'unwritable' }
+            : { mode: 'loaded', rows: listed.rows.map((row) => ({ ownerKey: row.owner, hash: row.hash, at: row.at })) };
+    }
     const state = await loadState();
     if (state.mode === 'unwritable') {
         return { mode: 'unwritable' };
@@ -461,6 +578,20 @@ export async function listStdioApprovals(): Promise<StdioApprovalSnapshot> {
 
 export type StdioRevokeResult = { ok: true } | { ok: false, reason: 'unwritable' | 'failed' };
 
+/** The server's revoke, logged only after the server confirmed it; `ws` is null for a module. */
+async function revokeOnNode(ownerKey: string, hash: string, audit: { url: string | null }): Promise<StdioRevokeResult> {
+    const step = writeChain.then(async (): Promise<StdioRevokeResult> => {
+        const result = await nodeRevoke(ownerKey, hash);
+        if (result !== 'ok') {
+            return { ok: false, reason: result === 'unreadable' ? 'unwritable' : 'failed' };
+        }
+        auditSpawnRevoked({ url: audit.url, ws: ownerKey.startsWith(WORKSPACE_OWNER_PREFIX) ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length) : null });
+        return { ok: true };
+    });
+    writeChain = step.then(() => undefined);
+    return await step;
+}
+
 /**
  * Removes one row. One step on the write chain, like the restore's clear:
  * - a file this build cannot read: no write, no memory change, `unwritable`;
@@ -472,6 +603,9 @@ export type StdioRevokeResult = { ok: true } | { ok: false, reason: 'unwritable'
  * Session grants, declines and the seal are not touched. `audit.url` names the program in the approval log. Never rejects.
  */
 export async function revokeStdioApproval(ownerKey: string, hash: string, audit: { url: string | null }): Promise<StdioRevokeResult> {
+    if (isNodeProgramsPage()) {
+        return await revokeOnNode(ownerKey, hash, audit);
+    }
     const step = writeChain.then(async (): Promise<StdioRevokeResult> => {
         try {
             const state = await loadState();

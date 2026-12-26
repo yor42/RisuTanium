@@ -20,6 +20,7 @@ import {
     type CreateResult, type ServerStamp,
 } from '../mcp/runServerClients'
 import { admitTools, SERVER_TOOL_LIMITS } from '../mcp/serverToolText'
+import { nodeProgramState } from '../mcp/nodePrograms'
 import { workspaceSpawnHash, type WorkspaceStdioSpec } from '../mcp/stdioSpec'
 import type { WorkspaceStdioListing } from '../mcp/workspaceStdio'
 import { CHECKLIST_TOOL } from '../mcp/checklistclient'
@@ -310,6 +311,12 @@ function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioList
             return notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
         case 'desktop':
             return notice(`desktopOnly:${ref.id}`, servers.desktopOnly(ref.name))
+        case 'notInstalled':
+            return notice(`notInstalled:${ref.id}`, servers.notInstalled(ref.name, liveRecord(ref.id)?.stdio?.command ?? ''))
+        case 'notAllowed':
+            return notice(`notAllowed:${ref.id}`, servers.notAllowed(ref.name))
+        case 'hostBusy':
+            return notice(`hostBusy:${ref.id}`, servers.hostBusy(ref.name))
         default:
             return notice(`unreachable:${ref.id}`, servers.unreachable(ref.name))
     }
@@ -381,7 +388,14 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         }
         if (ref.kind === 'stdio') {
             if (route === 'node') {
-                // Programs never run on a Node page; the library hides them, so the listing says nothing.
+                // A Node server with programs on runs them. Otherwise the library hides them, so the listing says nothing.
+                const programs = await nodeProgramState()
+                if (stopped()) {
+                    return
+                }
+                if (programs === 'on') {
+                    order.push({ ref, prep: -1 })
+                }
                 continue
             }
             if (!desktop) {

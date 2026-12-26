@@ -16,6 +16,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
     import { editChange, libraryOnNodePage, refusalText, type DraftSlot, type ServerDraft } from './mcpServerRows'
+    import { createNodeProgramStateView } from './nodeProgramState.svelte'
 
     interface Props {
         /** The id of the server to edit, or null for a new server. */
@@ -117,8 +118,11 @@
     }
 
     const desktop = $derived(stdioSpawnRefusal() === null)
-    // A Node page reaches servers through its own server: no program servers and no page LAN permission; sign-in runs through that server.
+    // A Node page reaches servers through its own server: program servers only while that server runs them, no page LAN
+    // permission, and sign-in runs through that server.
     const nodePage = libraryOnNodePage()
+    const programState = createNodeProgramStateView()
+    const hostRuns = $derived(nodePage && programState.current === 'on')
 
     function typedValueOf(row: SlotRow): string | undefined {
         if (row.cleared) {
@@ -415,7 +419,7 @@
 
         <div class="flex flex-col gap-1">
             <span id="server-editor-kind-label" class="font-bold">{text.kind}</span>
-            {#if entryId === null && !nodePage}
+            {#if entryId === null && (!nodePage || hostRuns)}
                 <select
                     class={selectClass}
                     aria-labelledby="server-editor-kind-label"
@@ -440,10 +444,10 @@
                 {/if}
             </div>
         {:else}
-            {#if !desktop}
+            {#if !desktop && !hostRuns}
                 <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-desktop-only">{text.desktopOnlyNote}</p>
             {/if}
-            <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-program-rights">{text.programRightsNote}</p>
+            <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-editor-program-rights">{hostRuns ? text.programRightsNoteHost : text.programRightsNote}</p>
             <div class="flex flex-col gap-1">
                 <span id="server-editor-command-label" class="font-bold">{text.command}</span>
                 <TextInput id="server-editor-command" labelId="server-editor-command-label" className="min-h-11 min-w-0" fullwidth bind:value={command} />

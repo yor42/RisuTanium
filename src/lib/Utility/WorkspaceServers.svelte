@@ -20,6 +20,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import { libraryOnNodePage, rowRunState } from './mcpServerRows'
+    import { createNodeProgramStateView } from './nodeProgramState.svelte'
 
     interface Props {
         workspaceId: string
@@ -37,12 +38,16 @@
     let lanKnown = $state<Record<string, boolean>>({})
     // On a Node page the server's own `privateProxy` decides, not the page's permission or consent; null is unknown and reads as allowed.
     const nodePage = libraryOnNodePage()
+    const programState = createNodeProgramStateView()
+    const hostRuns = $derived(nodePage && programState.current === 'on')
+    const hidePrograms = $derived(nodePage && !hostRuns)
     let serverLan = $state<boolean | null>(null)
 
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const config = $derived(readWorkspaceConfig(stored?.config))
     const resolved = $derived(config.ok ? resolveMcpRefs(stored?.config, DBState.db.utilityMcpServers) : [])
     const desktop = $derived(stdioSpawnRefusal() === null)
+    const runsPrograms = $derived(desktop || hostRuns)
 
     function recordOf(row: ResolvedMcpRef): McpServerRecord | null {
         if (row.ref === null || (row.state !== 'ok' && row.state !== 'changed')) {
@@ -106,7 +111,7 @@
             return ''
         }
         const state = rowRunState(record, {
-            desktop,
+            desktop: runsPrograms,
             lanAllowed: !needsLanCheck(record) || (nodePage ? (serverLan ?? true) : (lanKnown[lanKey(record.id, record.http.url)] ?? true)),
             hasKey,
             onNodePage: nodePage,
@@ -136,8 +141,8 @@
 
     const rows = $derived.by((): ServerRow[] => {
         void declineTick
-        // Programs never run on a Node page: a row whose live record is a program is not shown (render only; the config is untouched).
-        return resolved.filter((row) => !(nodePage && recordOf(row)?.kind === 'stdio')).map((row): ServerRow => {
+        // On a Node page whose server runs no programs, a row whose live record is a program is not shown (render only; the config is untouched).
+        return resolved.filter((row) => !(hidePrograms && recordOf(row)?.kind === 'stdio')).map((row): ServerRow => {
             const record = recordOf(row)
             const ref = row.ref
             return {
@@ -146,7 +151,7 @@
                 record,
                 runLabel: row.shadowed ? '' : runLabelOf(record),
                 changedTarget: row.state === 'changed' ? changedNoteOf(record) : '',
-                canAskAgain: desktop && !row.shadowed && ref !== null && record !== null && record.kind === 'stdio'
+                canAskAgain: runsPrograms && !row.shadowed && ref !== null && record !== null && record.kind === 'stdio'
                     && workspaceStdioDeclined({ workspaceId, entryId: ref.id }),
             }
         })
