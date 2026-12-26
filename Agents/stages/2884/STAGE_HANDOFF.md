@@ -18,12 +18,12 @@ For the orchestrator of S7 (#2587). PR #3029, branch `claude/syncflush`, base `c
 
 ## Changed files
 
-`src-tauri/src/writeback.rs`, `durable_write.rs`, `sync_folder/pull.rs`, `sync_folder/tests_pull.rs`, `sync_folder/gc.rs` (one line), `sync_folder/gc/tests_timing.rs` (new, ignored timing tests).
+`src-tauri/src/writeback.rs`, `durable_write.rs`, `sync_folder/pull.rs`, `sync_folder/tests_pull.rs`, `sync_folder/gc.rs` (the test module declaration), `sync_folder/gc/tests_timing.rs` (new, ignored timing tests).
 
 ## For S7
 
-- A very large library still waits about 45 s after an interrupted pull on Windows, longer elsewhere, without a progress display, and a save during that time stops the pull. Show a busy state.
-- Network shares, ReFS, FAT, exFAT, Linux and macOS keep one full flush per file.
+- A very large library (450,000 assets) still waits about 45 s after an interrupted pull on Windows with a local NTFS NVMe disk, without a progress display, and a save during that time stops the pull. Show a busy state.
+- Network shares, ReFS, FAT, exFAT, Linux and macOS keep one full flush per file; their speed was not measured.
 - #2806 stays open: its design needs Android's stores, and Android's sync folder (#2588) is not built.
 
 ## Not measured
@@ -33,6 +33,10 @@ A hard disk or SATA SSD, a cold file cache after a restart, Linux and macOS, the
 ## Evidence
 
 `PLAN.md` (r1; the rule for a failed drive flush was changed by Gate 1 E1, see `gate1-r1.md`), `ambiguity.md`, `impl-1.md` (reproducer and 16 mutants), `gate2-r1.md` (EDITORIAL on `1333974ea`; its corrections are one comment, one test case and records).
+
+## Tests
+
+Windows, release, on `1333974ea`: `sync_folder` 640 passed, 4 ignored; `writeback` 11; `durable_write` 31; 0 failed. The case added after Gate 2 ran with `writeback.rs` compiled on its own: 12 passed. Linux: the Rust check of PR #3029. No open issue is left by this ticket.
 
 ## Commands
 
