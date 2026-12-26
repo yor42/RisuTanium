@@ -98,6 +98,10 @@ function isDuration(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
+function isExpiry(value: unknown): value is number | null {
+    return value === null || isDuration(value)
+}
+
 /** One access token for `request`. Anything unexpected is `retry`: only the server's `dead` answer may end a sign-in. */
 export async function requestNodeToken(request: NodeTokenRequest, signal: AbortSignal): Promise<NodeTokenAnswer> {
     const answer = await post('token', request, TOKEN_LIMIT_MS, signal)
@@ -113,7 +117,7 @@ export async function requestNodeToken(request: NodeTokenRequest, signal: AbortS
     }
     const { token, minted, expiresInMs, lifetimeMs, refresh } = body
     if (status !== 200 || typeof token !== 'string' || token === '' || typeof minted !== 'boolean'
-        || !(expiresInMs === null || isDuration(expiresInMs)) || !isDuration(lifetimeMs)
+        || !isExpiry(expiresInMs) || !isDuration(lifetimeMs)
         || !(refresh === undefined || (typeof refresh === 'string' && refresh !== ''))) {
         return { kind: 'retry' }
     }

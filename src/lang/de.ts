@@ -5177,7 +5177,7 @@ export const languageGerman = {
         "cardExternalNoneTicked": "Es ist kein Server ausgewählt, daher wird \"Externe Dienste\" als ausgeschaltet gespeichert.",
         "cardExternalNoServers": "Die Serverbibliothek enthält keine HTTP-Server. Um einen hinzuzufügen, wähle in \"Dienstprogramm\" die Option \"Arbeitsbereiche verwalten\", öffne einen Arbeitsbereich und wähle dann \"Serverbibliothek\".",
         "cardExternalListUnreadable": "Diese Version der App kann die Serverliste nicht lesen. Zuvor ausgewählte Server bleiben gespeichert, solange \"Externe Dienste\" eingeschaltet ist.",
-        "cardExternalSignIn": "Erfordert eine Anmeldung, die geplante Ausführungen nicht verwenden können.",
+        "cardExternalSignIn": "Erfordert eine Anmeldung. Ausführungen laufen ohne diesen Server weiter, bis du dich in der Serverbibliothek bei ihm anmeldest.",
         "cardExternalKeyMissing": "Der Schlüssel fehlt. Ausführungen laufen ohne diesen Server weiter, bis du ihn eingibst.",
         "cardExternalPrivate": "In einem lokalen Netzwerk. Ausführungen laufen ohne ihn weiter, sofern der Betreiber des Servers dieser App nicht RISU_PROXY_ALLOW_PRIVATE=1 setzt.",
         "cardExternalChanged": "Seit deiner Auswahl geändert. Wähle ihn erneut aus, um ihn zu erlauben.",

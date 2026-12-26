@@ -5311,7 +5311,7 @@ export const languageJapanese = {
         cardExternalNoneTicked: "サーバーがチェックされていないため、「外部サービス」はオフとして保存されます。",
         cardExternalNoServers: "サーバーライブラリに HTTP サーバーがありません。追加するには、ユーティリティで「ワークスペースを管理」を選び、ワークスペースを開いてから「サーバーライブラリ」を選んでください。",
         cardExternalListUnreadable: "このバージョンのアプリはサーバー一覧を読み取れません。以前チェックしたサーバーは、「外部サービス」がオンの間は保存されたままになります。",
-        cardExternalSignIn: "サインインが必要ですが、スケジュール実行ではサインインを使用できません。",
+        cardExternalSignIn: "サインインが必要です。サーバーライブラリでこのサーバーにサインインするまで、実行はこのサーバーなしで行われます。",
         cardExternalKeyMissing: "キーがありません。入力するまで、実行はこのサーバーなしで行われます。",
         cardExternalPrivate: "ローカルネットワーク上にあります。このアプリのサーバーの運営者が RISU_PROXY_ALLOW_PRIVATE=1 を設定しない限り、実行はこのサーバーなしで行われます。",
         cardExternalChanged: "チェックした後に変更されました。許可するにはもう一度チェックしてください。",

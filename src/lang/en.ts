@@ -5329,7 +5329,7 @@ export const languageEnglish = {
         cardExternalNoneTicked: 'No server is ticked, so External services will be saved as off.',
         cardExternalNoServers: 'The server library has no HTTP servers. To add one, choose Manage workspaces in Utility, open a workspace, then choose Server library.',
         cardExternalListUnreadable: "This version of the app can't read the server list. Servers you ticked before stay saved while External services is on.",
-        cardExternalSignIn: "Needs a sign-in, which scheduled runs can't use.",
+        cardExternalSignIn: 'Needs a sign-in. Runs go on without this server until you sign in to it in the server library.',
         cardExternalKeyMissing: 'Its key is missing. Runs go on without this server until you enter it.',
         cardExternalPrivate: "On a local network. Runs go on without it unless the operator of this app's server sets RISU_PROXY_ALLOW_PRIVATE=1.",
         cardExternalChanged: 'Changed since you ticked it. Tick it again to allow it.',

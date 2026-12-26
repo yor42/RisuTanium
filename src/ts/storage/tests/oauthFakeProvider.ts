@@ -10,6 +10,8 @@ export interface ProviderHit {
     url: string | undefined
     headers: IncomingHttpHeaders
     form: Record<string, string>
+    /** The request body as sent. */
+    body: string
 }
 
 export interface ProviderAnswer {
@@ -90,11 +92,13 @@ export async function startFakeProvider(): Promise<FakeProvider> {
         const chunks: Buffer[] = []
         incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
         incoming.on('end', () => {
+            const sent = Buffer.concat(chunks).toString('utf-8')
             const hit: ProviderHit = {
                 method: incoming.method,
                 url: incoming.url,
                 headers: incoming.headers,
-                form: Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf-8'))),
+                form: Object.fromEntries(new URLSearchParams(sent)),
+                body: sent,
             }
             provider.hits.push(hit)
             // Judged on arrival, so a rotation has happened even if the answer is held.

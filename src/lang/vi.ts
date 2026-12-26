@@ -5171,7 +5171,7 @@ export const languageVietnamese = {
         "cardExternalNoneTicked": "Chưa chọn máy chủ nào, nên \"Dịch vụ bên ngoài\" sẽ được lưu ở trạng thái tắt.",
         "cardExternalNoServers": "Thư viện máy chủ không có máy chủ HTTP nào. Để thêm, hãy chọn \"Quản lý không gian làm việc\" trong Tiện ích, mở một không gian làm việc, rồi chọn \"Thư viện máy chủ\".",
         "cardExternalListUnreadable": "Phiên bản ứng dụng này không đọc được danh sách máy chủ. Các máy chủ bạn đã chọn trước đó vẫn được lưu khi \"Dịch vụ bên ngoài\" đang bật.",
-        "cardExternalSignIn": "Cần đăng nhập, lượt chạy theo lịch không thể dùng cách này.",
+        "cardExternalSignIn": "Cần đăng nhập. Các lượt chạy vẫn tiếp tục mà không có máy chủ này cho đến khi bạn đăng nhập vào máy chủ này trong thư viện máy chủ.",
         "cardExternalKeyMissing": "Thiếu khóa của máy chủ. Các lượt chạy vẫn tiếp tục mà không có máy chủ này cho đến khi bạn nhập khóa.",
         "cardExternalPrivate": "Nằm trong mạng cục bộ. Các lượt chạy vẫn tiếp tục mà không có máy chủ này, trừ khi người vận hành máy chủ của ứng dụng này đặt RISU_PROXY_ALLOW_PRIVATE=1.",
         "cardExternalChanged": "Đã thay đổi kể từ khi bạn chọn. Hãy chọn lại để cho phép.",
