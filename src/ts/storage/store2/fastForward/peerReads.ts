@@ -6,7 +6,7 @@
 import { notePeerReads } from '../../../process/mcp/appdata/appDataPeerReads'
 import type { Store2Backend } from '../backend/types'
 import { checkUnit } from '../codec/assemble'
-import type { PreviousEncoding, UnitSource } from '../codec'
+import { readObjectField, type PreviousEncoding, type UnitSource } from '../codec'
 import { keyOfRef, readUnit, UNIT_TYPE, type ContentBody, type Manifest, type Ref } from '../format'
 import type { StoredTree } from '../previousOfTree'
 import type { SaveEncoder } from '../saveEncoder'
@@ -25,7 +25,7 @@ function compare(old: PreviousEncoding, configRef: Ref, source: UnitSource): voi
             if (checked.status !== 'ok') {
                 return
             }
-            peerList = (checked.body as ContentBody).f.utilityAssistants
+            peerList = readObjectField(checked.body as ContentBody, 'f', 'config root').utilityAssistants
         }
         notePeerReads(baseConfig.utilityAssistants, peerList)
     } catch (error) {

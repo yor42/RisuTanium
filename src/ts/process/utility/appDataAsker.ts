@@ -35,7 +35,10 @@ export interface AppDataAskerInput {
 async function pageConfirm(text: string, options: AppDataConfirmOptions): Promise<boolean | 'wider' | 'always'> {
     const { alertConfirm } = await import('../../alert')
     const { wider, always, ...plain } = options
-    return wider === undefined ? await alertConfirm(text, plain) : await alertConfirm(text, { ...plain, wider, ...(always === undefined ? {} : { always }) })
+    if (wider === undefined) {
+        return await alertConfirm(text, plain)
+    }
+    return always === undefined ? await alertConfirm(text, { ...plain, wider }) : await alertConfirm(text, { ...plain, wider, always })
 }
 
 function messageOf(question: AppDataQuestion): string {

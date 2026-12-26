@@ -150,6 +150,11 @@ function kindOf(value: unknown): AppDataKind | null {
     return value === 'character' || value === 'module' || value === 'preset' || value === 'persona' ? value : null
 }
 
+/** Whether the reply was stopped; asked anew after every wait. */
+function stopped(loop: ToolLoopState): boolean {
+    return loop.signal?.aborted === true
+}
+
 function loadFailure(status: Exclude<LoadResult['status'], 'ok'>): RPCToolCallContent[] {
     switch (status) {
         case 'private': return refusal(PRIVATE)
@@ -278,7 +283,7 @@ export class AppDataClient extends MCPClientLike {
             answer = false
         }
         const target = { kind: 'character' as const, id: question.id }
-        if (loop.signal?.aborted === true || !stillAllowed(loop)) {
+        if (stopped(loop) || !stillAllowed(loop)) {
             auditAppData(loop, tool, target, { dec: 'refused', src: 'run' })
             return false
         }
@@ -289,7 +294,7 @@ export class AppDataClient extends MCPClientLike {
         }
         if (answer === 'always') {
             const saved = await rememberReadGrant(loop, question.id)
-            const stands = loop.signal?.aborted !== true && stillAllowed(loop)
+            const stands = !stopped(loop) && stillAllowed(loop)
             if (saved) {
                 auditAppData(loop, tool, target, { dec: 'always', src: 'dialog' })
                 return stands ? 'always' : false

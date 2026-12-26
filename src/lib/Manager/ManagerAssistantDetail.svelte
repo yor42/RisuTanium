@@ -18,6 +18,7 @@
     import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
     import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
     import ManagerAssistantNodeWorkspace from './ManagerAssistantNodeWorkspace.svelte'
+    import ManagerAssistantReadGrants from './ManagerAssistantReadGrants.svelte'
     import ManagerAssistantStatusImages from './ManagerAssistantStatusImages.svelte'
     import ManagerAssistantVoice from './ManagerAssistantVoice.svelte'
     import ManagerStartupResume from './ManagerStartupResume.svelte'
@@ -264,6 +265,7 @@
                 </span>
             </button>
             <p class="text-sm text-textcolor2" data-testid="manager-reads-app-data-help" data-part="manager-reads-app-data-help">{language.utility.manager.assistantReadsAppDataHelp}</p>
+            {#if view.readsAppData && typeof view.readsEpoch === 'string'}<ManagerAssistantReadGrants assistantId={id} readsEpoch={view.readsEpoch} disabled={busy} />{/if}
         </div>
 
         <ManagerAssistantNodeWorkspace {id} disabled={busy} />
