@@ -2279,7 +2279,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 export const PUSH_FOLDER = 'f'.repeat(26)
 export const PUSH_PASSWORD = new TextEncoder().encode('correct horse')
 const PUSH_FK = Uint8Array.from({ length: 32 }, (_, i) => 0x90 + i)
-const cheapKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...password, ...salt]))
+export const cheapKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...password, ...salt]))
 
 class FakeForage {
     readonly data = new Map<string, unknown>()
