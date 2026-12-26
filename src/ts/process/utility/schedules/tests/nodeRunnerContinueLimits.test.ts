@@ -155,7 +155,7 @@ const onlyRecord = async (): Promise<Header> => {
 const ok = (result: string): requestDataResponse => ({ type: 'success', result })
 const serverError = (): requestDataResponse => ({ type: 'fail', result: 'x', failByServerError: true })
 const sink = (rest: ProviderRest, input: number, output: number): void => {
-    rest.usageSink?.({ modelKey: 'gpt4o', purpose: 'utility', reported: { input, output, cacheRead: 0, cacheWrite: 0 }, estimated: null } satisfies UsageSinkEntry)
+    rest.usageSink?.({ modelKey: 'gpt4o', reported: { input, output, cacheRead: 0, cacheWrite: 0 }, estimated: null } satisfies UsageSinkEntry)
 }
 const day = () => rig.harness.file().day as { runs: number, tokens: number }
 const putDay = (value: unknown): void => { rig.harness.put({ ...rig.harness.file(), day: value }) }
@@ -177,7 +177,7 @@ describe('T16: a run that goes on and has no reply says why', () => {
     test.each<Row>([
         ['the provider fails three times', 'provider-error', 4, later(serverError)],
         ['the request throws three times', 'request-failed', 4, later(() => { throw new TypeError('down') })],
-        ['the provider breaks off a reply with a server error, its text dropped', 'provider-error', 4, later(() => ({ ...serverError(), keptText: 'HALF-REPLY' }))],
+        ['the provider breaks off a reply with a server error, its text dropped', 'provider-error', 4, later(() => ({ type: 'fail', result: 'x', failByServerError: true, keptText: 'HALF-REPLY' }))],
         ['the stream breaks off after some text', 'request-failed', 2, later(() => streamOf(['HALF-REPLY'], new Error('cut')))],
         ['the tool rounds are used up', 'rounds', 2, later((rest) => { rest.toolLoop.capped = true; return { type: 'fail', result: 'x' } })],
         ['the tool calls keep failing', 'tool-errors', 2, later((rest) => { rest.toolLoop.capped = true; rest.toolLoop.errorCapped = true; return { type: 'fail', result: 'x' } })],

@@ -4,7 +4,7 @@ import { redactedStepSummary, type LoopAnswer, type LoopAsk, type ToolLoopState,
 import type { RunnerAnswer } from './nodeRunnerTransport'
 import type { FileRow, StoredRun } from './runContinuation'
 import { fitExternalHeader, type ExternalMember } from './schedExternal'
-import { clipToolName, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+import { clipToolName, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 
 /**
  * The `pause` member of a waiting call: what the paused run leaves on the server for the person to answer and for a later run
@@ -22,6 +22,8 @@ const RUN_CALL_PLACEHOLDER_BYTES = 8192
 const PAUSE_RUN_BYTES = 16 * 1024
 /** The most calls asked before the last one a record names. */
 const EARLIER_CALLS_MAX = 2
+/** The most questions one run asks; the server refuses another. */
+export const RUN_ASKED_MAX = 3
 
 export type PauseView = NonNullable<ToolApprovalRequest['view']>
 
@@ -64,6 +66,9 @@ export type PauseEntryInput = {
     request: Pick<ToolApprovalRequest, 'summary' | 'kind' | 'view'>
     /** What the run reports so far; stored even when the run made no call. */
     report: ToolsReport
+    /** What the earlier parts of a run that went on reported, which `report` of this part is added to. */
+    earlierTools?: ToolsMember
+    /** For a run that went on, over all its parts. */
     external: ExternalMember | null
     /** The calls to outside servers are already grouped (`groupRows`). */
     run?: StoredRun
@@ -106,7 +111,8 @@ export function buildPauseEntry(input: PauseEntryInput): PauseEntry | null {
         return null
     }
     const view = request.view
-    const tools = toolsMember(input.report)
+    const own = toolsMember(input.report)
+    const tools = input.earlierTools === undefined ? own : mergeToolsMembers(input.earlierTools, own)
     const entryOf = (members: { tools: ToolsMember, external?: ExternalMember }, run?: StoredRun): PauseEntry => ({
         blob,
         arm: { hash: arm.hash, at: arm.at },

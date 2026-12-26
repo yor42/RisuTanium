@@ -31,7 +31,9 @@ import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, ty
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
 import type { NoteAttemptResult, ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from './scheduleClaimPort'
-import { continuationNote, groupRows, readStoredRun, runFormatGoesOn, type FileRow, type RunRow, type StoredRun } from './runContinuation'
+import {
+    continuationNote, continuedCreateNeedsYes, groupRows, isCalledRow, readStoredRun, runFormatGoesOn, type FileRow, type RunRow, type StoredRun,
+} from './runContinuation'
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
 import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, mergeExternalMembers, type ExternalMember } from './schedExternal'
@@ -49,7 +51,7 @@ import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './sched
 import { scheduledRequestRest } from './scheduledRequestRest'
 import { PAUSE_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
 import {
-    buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, triedRead,
+    buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, RUN_ASKED_MAX, triedRead,
     type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
     type ResumeFacts,
 } from './pausedCall'
@@ -92,8 +94,11 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  *
  * When that call ran and the entry, the server and the request format allow it, the run goes on: a new loop, built like a run's
  * own and with no approval of the recorded call, sends the schedule's message with a note of what was done, and the reply (or
- * why there is none) lands with the change. A Deny in time goes on the same way with no change made, and the claim alone says so.
- * A run that went on is never started twice: an entry met `continuing` at the start of a step lands as cut off.
+ * why there is none) lands with the change. That loop's approver can store a further question under the same key, up to three
+ * per run, and never approves; with no question left the change is refused and reported. A new file under a name of the model's
+ * own needs a yes there, whatever saved permission covers it, once the run made one. A Deny in time goes on the same way with
+ * no change made, and the claim alone says so. A run that went on is never started twice: an entry met `continuing` at the
+ * start of a step lands as cut off.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -373,6 +378,21 @@ function endedBy(ctx: RunContext, run: UtilityRun): NoReply | null {
     return ctx.cause === null ? null : 'interrupted'
 }
 
+/** The reason a record names for a run that was ended while a further question was stored. */
+function stoppedAs(ctx: RunContext, run: UtilityRun): NoReply {
+    return ctx.cause === 'day-tokens' ? 'cap-tokens' : (endedBy(ctx, run) ?? 'stopped')
+}
+
+/** What a further question of a run that went on adds to what a first one is built from. */
+type Further = {
+    claim: string
+    /** The number of the question before. */
+    asked: number
+    /** What the earlier parts reported, the change that was asked about included. */
+    tools: ToolsMember
+    external: ExternalMember | null
+}
+
 /** The usage a waiting call's blob carries; null when it holds none. */
 function usageOf(blob: Record<string, unknown>): TokenUsage | null {
     const rule = blob.readRule
@@ -525,10 +545,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
     }
 
-    /** The approver of a run that may hold a call: it stores the call from the run's state at that moment and ends the run. */
+    /**
+     * The approver of a run that may hold a call: it stores the call from the run's state at that moment and ends the run. A
+     * part of a run that went on (`further`) stores its question as the next one of the same entry.
+     */
     function pauseApprover(
         node: NodeRunnerSeams, pauses: NodePauseSeams, hours: number, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext,
-        run: UtilityRun, copy: PresetCopy, usageSoFar: () => TokenUsage | null, coversUsed: (state: ToolLoopState) => number,
+        run: UtilityRun, copy: PresetCopy, usageSoFar: () => TokenUsage | null, coversUsed: (state: ToolLoopState) => number, further?: Further,
     ): NonNullable<ToolLoopState['approve']> {
         /** The stamp of the latest entry, which a landing record carries should the runner no longer know its own. */
         let entryStamp = ''
@@ -538,7 +561,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (!pauses.goesOn || loop === null || loop.rows === undefined) {
                 return undefined
             }
-            return { asked: 1, rounds: loop.state.rounds, covers: coversUsed(loop.state), rows: groupRows(loop.rows()) }
+            const asked = further === undefined ? 1 : further.asked + 1
+            return { asked, rounds: loop.state.rounds, covers: coversUsed(loop.state), rows: groupRows(loop.rows()) }
         }
         const build = (ask: LoopAsk): PauseCreateBody | null => {
             const stamp = node.baselineStamp()
@@ -546,7 +570,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (!stamp.known || ask.call.pre === undefined || view === undefined || item.assistantId === null || ctx.armHash === null || ctx.armAt === null) {
                 return null
             }
+            const stored = runSoFar()
+            // A further question says what the run did; with none left, or nothing to say it with, the call is refused.
+            if (further !== undefined && (further.asked >= RUN_ASKED_MAX || stored === undefined)) {
+                return null
+            }
             entryStamp = stamp.stamp
+            const external = ctx.services?.report() ?? null
             const entry = buildPauseEntry({
                 blob: schedBlob(item, due, stamp.stamp, copy, usageSoFar()),
                 arm: { hash: ctx.armHash, at: ctx.armAt },
@@ -555,8 +585,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 call: { name: ask.call.name, url: ask.call.url, args: ask.call.args, pre: ask.call.pre },
                 request: ask.request,
                 report: ctx.report?.() ?? { ran: 0, policy: item.policy, rows: [], overflow: 0, undo: null },
-                external: ctx.services?.report() ?? null,
-                run: runSoFar(),
+                external: further === undefined ? external : mergeExternalMembers(further.external, external),
+                ...(further === undefined ? {} : { earlierTools: further.tools }),
+                run: stored,
             })
             return entry === null ? null : { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause: entry }
         }
@@ -570,7 +601,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return ctx.cause !== null || run.signal.aborted ? 'stopped' : null
             },
             build,
-            create: pauses.create,
+            create: further === undefined ? pauses.create : (body) => pauses.again(body.key, further.claim, body.hours, body.pause),
             // Never aborted: the tries of a create go on after the run was stopped.
             sleep: (ms) => seams.sleep(ms, new AbortController().signal),
             end: (cause) => {
@@ -581,6 +612,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 const stamp = node.baselineStamp()
                 const header = landingHeader({
                     key: body.key, restoreGen: body.restoreGen, at: seams.now(), stamp: stamp.known ? stamp.stamp : entryStamp, entry: body.pause, outcome: 'stopped',
+                    ...(further === undefined ? {} : { noReply: stoppedAs(ctx, run) }),
                 })
                 // Kept before the first try, so a try that fails is repeated by later passes.
                 pendingFinishes.set(body.key, { claim: null, header })
@@ -856,9 +888,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             const current = node.baselineStamp()
             const landed = facts.dispatched ? { ...entry, tools: { ...entry.tools, ran: entry.tools.ran + 1 } } : entry
+            // A run that went on before and was stopped now says so, or the missing reply would read as a failure.
+            const askedBefore = stored?.rows.some((row) => !isCalledRow(row) && row.byAnswer === true) === true
+            const stoppedNow = record.outcome === 'stopped' || (record.outcome === 'ran' && (ctx.cause === 'cancelled' || facts.switchOff))
             const header = landingHeader({
                 key, restoreGen, at: seams.now(), stamp: current.known ? current.stamp : live.stamp, entry: landed, outcome: record.outcome,
                 ...(record.reason === undefined ? {} : { reason: record.reason }),
+                ...(askedBefore && stoppedNow ? { noReply: ctx.cause === 'timeout' ? 'timeout' as const : 'stopped' as const } : {}),
             })
             // Kept before the first try, so a try that fails is repeated by later passes.
             pendingFinishes.set(key, { claim, header })
@@ -1003,8 +1039,17 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
                 return sent === 'refused' ? { state: 'failed', reason: 'not-delivered', tokens: reply.tokens } : { state: 'done', tokens: reply.tokens }
             },
-            // No call of this part is approved or stored: one no saved permission covers is refused.
-            approver: async () => undefined,
+            // The approver of this part can store a further question and never approves: the approval covered the recorded call.
+            approver: async (usageSoFar) => {
+                const pause = runPauseOf(item.raw)
+                if (pause === null) {
+                    return undefined
+                }
+                const { folderCoversUsed } = await import('../../mcp/folder/folderTier')
+                return pauseApprover(node, pauses, pause.hours, item, { slot: live.slot, slotAt: live.slotAt }, ctx, run, copy, usageSoFar, folderCoversUsed, {
+                    claim, asked: stored.asked, tools, external: entry.external ?? null,
+                })
+            },
             seed: { rounds: stored.rounds, covers: stored.covers + on.covers, earlier: rows },
             usage: firstUsage,
         }
@@ -1046,7 +1091,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             await landWithout(noReplyOf(verdict.reason))
         } catch (error) {
             console.error('Schedules: A run could not go on:', error)
-            if (!recorded && (ctx.cause as RunContext['cause']) !== 'restore') {
+            await ctx.pauseWork
+            // A stored or unclear question ends the entry itself: nothing of this part is sent after it.
+            if (!recorded && !ctx.pausePosted && (ctx.cause as RunContext['cause']) !== 'restore') {
                 await landWithout(endedBy(ctx, run) ?? 'request-failed')
             }
         } finally {
@@ -1680,6 +1727,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             // The first read defines the run's servers, so they are reported even when the loop cannot be built.
             await readAuth().catch(() => null)
             approve = await part.approver(usageSoFar)
+            const earlierRows = part.seed?.earlier ?? []
             try {
                 const loopRun: ContinuedLoopRun = {
                     id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
@@ -1693,7 +1741,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         abortUtilityRun(run.id)
                     },
                     ...(approve === undefined ? {} : { approve }),
-                    ...(part.seed === null ? {} : { earlier: part.seed.earlier }),
+                    // A part that goes on: a further new file under a name of the model's own needs a yes (no saved permission
+                    // covers it), judged against what the run made in every part.
+                    ...(part.seed === null ? {} : {
+                        earlier: part.seed.earlier,
+                        authorityCeiling: ({ change }: Parameters<NonNullable<ToolLoopState['authorityCeiling']>>[0]) =>
+                            change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
+                    }),
                 }
                 runLoop = await seams.loopFor(loopRun)
                 if (runLoop !== null && part.seed !== null) {

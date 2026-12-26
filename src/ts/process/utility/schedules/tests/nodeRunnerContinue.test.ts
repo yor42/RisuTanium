@@ -247,20 +247,21 @@ describe('T4: the approval of the recorded call never reaches the continuation',
         expect((await onlyRecord()).blob.call).toEqual(DONE_SUMMARY)
     })
 
-    test('other arguments need a yes, which nothing here can give: refused, reported and never asked', async () => {
+    test('other arguments become the next question: nothing runs on the old approval', async () => {
         const steps: ToolStep[] = []
         await rig.start({ goesOn: true, round: thenNext(repeat({ path: 'a.txt', text: 'second\n' }, steps)) })
-        await approved()
+        const key = await approved()
 
         await rig.runner!.trigger()
 
         expect(rig.writes()).toHaveLength(1)
+        expect(rig.fileText('a.txt')).toBe('old\n')
         expect(steps.map((step) => step.outcome)).not.toContain('ran')
-        expect(rig.requests.filter((sent) => sent.method === 'POST' && sent.url.endsWith('/api/schedule/pauses'))).toHaveLength(1)
-        const header = await onlyRecord()
-        expect(header.blob.tools.ran).toBe(1)
-        expect(header.blob.tools.exceptions).toMatchObject([{ tool: 'folder_write' }])
-        expect(header.bodyBytes).toBeGreaterThan(0)
+        expect(await rig.records()).toEqual([])
+        expect(await rig.listed()).toEqual([key])
+        const entry = await rig.full(key)
+        expect(entry).toMatchObject({ state: 'waiting', question: 2 })
+        expect(JSON.parse(entry.pause.ask.args)).toEqual({ path: 'a.txt', text: 'second\n' })
     })
 })
 

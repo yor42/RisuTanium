@@ -296,6 +296,8 @@ describe('T40 the failure notice', () => {
     test.each<[string, () => Stored]>([
         ['a reply', () => record([row('notes/one.txt')], {}, 'the reply')],
         ['a stopped run', () => record([], { noReply: 'stopped' })],
+        ['a Stop while the next question was stored', () => record([row('notes/one.txt')], { outcome: 'stopped', noReply: 'stopped' })],
+        ['the switch off while a later change was made', () => record([row('notes/one.txt')], { noReply: 'stopped' })],
         ['a record of an earlier build', () => {
             const header = JSON.parse(readFileSync(new URL('./fixtures/pause016Record.json', import.meta.url), 'utf-8')) as { needs: string[], at: number, blob: Record<string, unknown> }
             return { key: KEY, needs: header.needs, at: header.at, body: '', blob: { ...header.blob, id: 'r1', slot: SLOT, slotAt: SLOT_AT, stamp: 's1', readRule: { kind: 'node-text', v: 1, usage: null } } }
