@@ -474,8 +474,8 @@ describe('on a Node server page', () => {
         Reflect.deleteProperty(globalThis, '__NODE__')
     })
 
-    /** The server of a Node page: it remembers what is approved with `remember` and lists it. */
-    async function nodeServer() {
+    /** The server of a Node page: it remembers what is approved with `remember`, lists it and revokes it. */
+    async function nodeServer(options: { revokeStatus?: number } = {}) {
         Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
         const rows: Array<{ owner: string, hash: string, at: number }> = []
         const programs = await import('../nodePrograms')
@@ -493,6 +493,15 @@ describe('on a Node server page', () => {
                 }
                 if (route === 'list') {
                     return reply({ rows, unreadable: false })
+                }
+                if (route === 'revoke') {
+                    if (options.revokeStatus !== undefined) {
+                        return new Response('{}', { status: options.revokeStatus })
+                    }
+                    const at = rows.findIndex((row) => row.owner === body.owner && row.hash === body.hash)
+                    if (at >= 0) {
+                        rows.splice(at, 1)
+                    }
                 }
                 return reply({ ok: true })
             },
@@ -523,6 +532,55 @@ describe('on a Node server page', () => {
         ])
         expect(groups[1].rows[0].serverName).toBe('Server secret1')
         expect(JSON.stringify(groups)).not.toContain(CANARY)
+    })
+
+    /** The section mounted with the real engine and listing, after the last `boot`. */
+    async function openSection() {
+        const { mount, unmount, flushSync } = await import('svelte')
+        const { default: RememberedPrograms } = await import('../../../../lib/Setting/Pages/Advanced/RememberedPrograms.svelte')
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const instance = mount(RememberedPrograms, { target })
+        flushSync()
+        return { target, close: async () => { await unmount(instance); target.remove() } }
+    }
+
+    const revokedEntries = async () => (await M.audit.listAudit()).filter((entry) => entry.dec === 'revoked')
+
+    test('Revoke in the section asks the server, then writes one revoked entry, and shows no secret value', async () => {
+        const rows = await nodeServer()
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { language } = await import('../../../../lang')
+        const { target, close } = await openSection()
+        await vi.waitFor(() => expect(target.textContent).toContain('Mod One'))
+        expect(target.textContent).toContain(language.utility.rememberedPrograms.helpHost)
+
+        target.querySelector('button')!.click()
+        await vi.waitFor(() => expect(target.textContent).toContain(language.utility.rememberedPrograms.empty))
+
+        expect(rows).toEqual([])
+        await M.audit.flushAudit()
+        expect(await revokedEntries()).toEqual([expect.objectContaining({ src: 'settings', cap: 'stdio-call' })])
+        expect(target.textContent).not.toContain(CANARY)
+        await close()
+    })
+
+    test('a revoke the server refuses says so and writes no entry', async () => {
+        const rows = await nodeServer({ revokeStatus: 500 })
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+        const { language } = await import('../../../../lang')
+        const { target, close } = await openSection()
+        await vi.waitFor(() => expect(target.querySelector('button')).not.toBeNull())
+
+        target.querySelector('button')!.click()
+        await vi.waitFor(() => expect(target.textContent).toContain(language.utility.rememberedPrograms.revokeFailed))
+
+        expect(rows).toHaveLength(1)
+        await M.audit.flushAudit()
+        expect(await revokedEntries()).toEqual([])
+        await close()
     })
 
     test('a server without the route lists nothing, and any other failure rejects', async () => {

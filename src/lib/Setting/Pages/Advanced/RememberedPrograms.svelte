@@ -1,11 +1,14 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { language } from "src/lang";
+    import { isNodeProgramsPage } from "src/ts/process/mcp/nodePrograms";
     import { revokeStdioApproval } from "src/ts/process/mcp/stdioApproval";
     import { listRememberedPrograms, type RememberedGroup, type RememberedListing, type RememberedRow } from "src/ts/process/mcp/stdioApprovalList";
     import Button from "src/lib/UI/GUI/Button.svelte";
 
     const text = $derived(language.utility.rememberedPrograms);
+    // On a Node server page the list is the server's, shared by every device that uses it.
+    const help = $derived(isNodeProgramsPage() ? text.helpHost : text.help);
 
     let listing = $state<RememberedListing | null>(null);
     let loading = $state(true);
@@ -52,7 +55,7 @@
 
 <div class="mb-4 flex flex-col gap-2 text-textcolor" data-testid="remembered-programs">
     <h2 class="text-xl font-bold">{text.heading}</h2>
-    <span class="text-sm text-textcolor2">{text.help}</span>
+    <span class="text-sm text-textcolor2">{help}</span>
     {#if revokeFailed}
         <span class="text-sm text-draculared" role="alert" data-testid="remembered-programs-revoke-failed">{text.revokeFailed}</span>
     {/if}

@@ -12,6 +12,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import { libraryOnNodePage } from './mcpServerRows'
+    import { createNodeProgramStateView } from './nodeProgramState.svelte'
 
     interface Props {
         workspaceId: string
@@ -26,8 +27,11 @@
     const lib = $derived(language.utility.library)
     let notice = $state('')
     const desktop = $derived(stdioSpawnRefusal() === null)
-    // Programs never run on a Node page, so its readable program records are not offered (render only).
+    // A Node page offers its readable program records only while its server runs programs (render only).
     const nodePage = libraryOnNodePage()
+    const programState = createNodeProgramStateView()
+    const hostRuns = $derived(nodePage && programState.current === 'on')
+    const hidePrograms = $derived(nodePage && !hostRuns)
 
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const config = $derived(readWorkspaceConfig(stored?.config))
@@ -75,7 +79,7 @@
             <p class="text-textcolor2" data-testid="server-sheet-empty">{text.empty}</p>
         {:else}
             <ul class="flex flex-col gap-2" data-testid="server-sheet-list">
-                {#each list.entries.filter((item) => !(nodePage && item.read.ok && item.read.record.kind === 'stdio')) as entry (entry.index)}
+                {#each list.entries.filter((item) => !(hidePrograms && item.read.ok && item.read.record.kind === 'stdio')) as entry (entry.index)}
                     {#if entry.read.ok && !entry.shared}
                         {@const record = entry.read.record}
                         <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="server-sheet-row">
@@ -83,7 +87,7 @@
                                 <span class="min-w-0 break-words font-bold" data-testid="server-sheet-name">{escapeBidiControls(record.name)}</span>
                                 <span class="flex flex-wrap gap-2 text-sm text-textcolor2">
                                     <span>{record.kind === 'http' ? page.kindHttp : page.kindStdio}</span>
-                                    {#if record.kind === 'stdio' && !desktop}
+                                    {#if record.kind === 'stdio' && !desktop && !hostRuns}
                                         <span data-testid="server-sheet-desktop-only">{page.desktopOnly}</span>
                                     {/if}
                                 </span>

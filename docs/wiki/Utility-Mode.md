@@ -114,7 +114,7 @@ An MCP (Model Context Protocol) server gives the assistant extra tools. Utility 
 3. Choose the **Type**: **HTTP** or **Program (stdio)**. For HTTP enter the **URL**. For a program enter the **Command**, **Arguments** and **Environment variables**. Add **Secrets** if the server needs them. Choose **Save**.
 4. Back in the workspace choose **Add server from library** and **Add** the server.
 
-The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program, desktop only). A Node server page shows only DeepWiki. The Filesystem starter asks for the **Folder the server may access**. The folder is passed to the program as an argument. The app does not enforce it, because a program runs with your own user rights.
+The library also has **Starters**, built-in entries that you copy with **Add**. There are two: DeepWiki (an HTTP server) and Filesystem (a program). The desktop app shows both. A Node server page shows Filesystem only when its server runs programs (see below); otherwise it shows DeepWiki. The Android app lists Filesystem as **Desktop app only**. The Filesystem starter asks for the **Folder the server may access** (on a Node server page, **Folder on the host that the server may access**). The folder is passed to the program as an argument. The app does not enforce it, because a program runs with your own user rights, or on a Node server with the rights of the server.
 
 A secret is sent as a **Header**, a **Bearer token** or an **Environment variable**. A server can also ask you to **Sign in**. The app then says "Sign in through your browser" and asks you to paste the address of the page that fails to load afterwards. On a Node server page, sign-in and all requests to an HTTP server go through your Node server.
 
@@ -125,10 +125,11 @@ A server's tool calls ask first. The answers include **Allow once**, **Allow thi
 | | Desktop app | Android app | Node server page |
 |---|---|---|---|
 | HTTP servers | Yes | Yes | Yes |
-| Program (stdio) servers | Yes | No. The server is listed but offers no tools ("Desktop app only"). | No. The server library does not show them. |
+| Program (stdio) servers | Yes | No. The server is listed but offers no tools ("Desktop app only"). | Yes, when the server's owner sets `RISU_MCP_PROGRAMS=1`. Otherwise the server library does not show them. |
 
-- The desktop app can start a program only through these commands: `node`, `npm`, `npx`, `docker` and `uvx`. The first time a program starts, the app asks and shows the command, every argument and each environment entry (a secret's value is not shown). The answers are **Remember**, **This session**, **Once** and **Decline**. **Remember** keeps the approval on this device for exactly that command, arguments and environment (and, for a workspace server, its secret values), so a change to any of them asks again. **This session** holds until the app reloads, and **Once** asks again at the next use. A program you declined is not started on later runs until you choose **Ask again** in the workspace's servers (or until the app reloads).
-- A program runs with your own user rights. It is not limited to the folders you have granted access to, and the app does not guarantee it stays within them. Start only programs you trust.
+- The desktop app and a Node server can start a program only through these commands: `node`, `npm`, `npx`, `docker` and `uvx`. The first time a program starts, the app asks and shows the command, every argument and each environment entry (a secret's value is not shown). The answers are **Remember**, **This session**, **Once** and **Decline**. **Remember** keeps the approval on this device for exactly that command, arguments and environment (and, for a workspace server, its secret values), so a change to any of them asks again. **This session** holds until the app reloads, and **Once** asks again at the next use. A program you declined is not started on later runs until you choose **Ask again** in the workspace's servers (or until the app reloads).
+- On a Node server page the program runs on the computer that hosts your server, with the server's own rights, so it can read and change its files, including the save folder with your chats and saved keys. The approvals are kept on your server and apply on every device you use it from. **This session** holds until the page reloads or the server restarts, and restoring a backup clears the approvals. A program stops 2 minutes after the last page that uses it is gone, or after 30 minutes without use, and starts again at its next use. The server passes it only basic environment variables and the ones you enter. See `server/node/readme.md`, "MCP programs".
+- A program runs with your own user rights (on a Node server, the server's). It is not limited to the folders you have granted access to, and the app does not guarantee it stays within them. Start only programs you trust.
 - An HTTP address must start with `https://`. An `http://` address is accepted only for this device or a local network address. A local network address needs **Local network access** switched on for that server, after a warning that its requests and secrets go to that host. On a Node server page there is no **Local network access** switch. The server makes the request, and it reaches a local network address only when its operator sets `RISU_PROXY_ALLOW_PRIVATE=1`.
 - A server that redirects to another address is refused. Enter its final URL in the server's settings.
 - A server has to answer within 20 seconds, or its tools are left out of that reply.
@@ -137,7 +138,7 @@ A server's tool calls ask first. The answers include **Allow once**, **Allow thi
 
 Servers you add are saved on this device and in full `.rtb` backups. `.bin` backups leave them out, with their secrets, and the export warning names them.
 
-<!-- src/lib/Utility/McpServerLibrary.svelte, McpServerEditor.svelte, McpServerSheet.svelte, WorkspaceServers.svelte, WorkspaceManager.svelte; src/ts/process/mcp/library/mcpStarters.ts; src/ts/process/mcp/library/mcpServerRecord.ts (SERVER_LIMITS, admitServerUrl); src/ts/process/mcp/stdioSpawn.ts (stdioSpawnRefusal); src/ts/process/utility/runServerTools.ts (listInto, SERVER_LISTING_BUDGET_MS); src-tauri/capabilities/desktop.json, desktop-npx-unix.json, desktop-npx-windows.json; src/ts/process/mcp/toolCapability.ts; src/ts/drive/binLeaveOut.ts; src/lang/en.ts utility.servers, toolApproval* -->
+<!-- src/lib/Utility/McpServerLibrary.svelte, McpServerEditor.svelte, McpServerSheet.svelte, WorkspaceServers.svelte, WorkspaceManager.svelte; src/ts/process/mcp/library/mcpStarters.ts; src/ts/process/mcp/library/mcpServerRecord.ts (SERVER_LIMITS, admitServerUrl); src/ts/process/mcp/stdioSpawn.ts (stdioSpawnRefusal); src/ts/process/utility/runServerTools.ts (listInto, SERVER_LISTING_BUDGET_MS); src-tauri/capabilities/desktop.json, desktop-npx-unix.json, desktop-npx-windows.json; src/ts/process/mcp/toolCapability.ts; src/ts/drive/binLeaveOut.ts; server/node/mcpPrograms.cjs, mcpProgramLaunch.cjs; src/ts/process/mcp/nodePrograms.ts, stdioApproval.ts; src/lang/en.ts utility.servers, toolApproval* -->
 
 ## Other parts of the screen
 
@@ -162,7 +163,7 @@ An older build refuses data that needs a newer one and keeps the data unchanged.
 ## What is not supported
 
 - Plain browser pages, and Node server pages without a paired schedule runner: the Utility screen is not available.
-- Program (stdio) MCP servers on Android and on a Node server page.
+- Program (stdio) MCP servers on Android, and on a Node server page whose server does not set `RISU_MCP_PROGRAMS=1`.
 - Linked folders on a Node server page.
 - Tools with plugin models.
 - Models other than OpenAI-compatible, Anthropic, Google and plugin models.
