@@ -51,6 +51,8 @@ mod tests_mark;
 pub(super) mod tests_sweep;
 #[cfg(test)]
 pub(super) mod tests_sweep_age;
+#[cfg(test)]
+mod tests_timing;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// How long a file has to be seen unused before a Sync finds it so.

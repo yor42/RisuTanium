@@ -781,3 +781,47 @@ describe('a failed stream follows the setting that shows errors in the chat (S13
         expect(datas(chat)).toEqual(['u0', ''])
     })
 })
+
+describe('a reply that failed after a tool ran keeps its text', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+    })
+
+    const queueFailedAfterTool = (): void => { requestChatDataMock.mockResolvedValueOnce({ type: 'fail', result: 'Overloaded', keptText: 'Before the tool' }) }
+
+    test('T18: with the setting off the text is stored, one alert shows the message, and neither the output trigger nor the voice runs', async () => {
+        const chat = installSingleChat([msg('user', 'u0')], {}, { inlayErrorResponse: false, ttsAutoSpeech: true })
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', 'Before the tool'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(alertErrorMock.mock.calls[0][0]).toContain('Overloaded')
+        expect(runTriggerMock.mock.calls.filter((call) => call[1] === 'output')).toEqual([])
+        expect(sayTTSMock).not.toHaveBeenCalled()
+    })
+
+    test('T18: with the setting on the error joins the text and no alert shows', async () => {
+        const chat = installSingleChat([msg('user', 'u0')])
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `Before the tool\n${errorBlock('Overloaded')}`])
+        expect(alertErrorMock).not.toHaveBeenCalled()
+    })
+
+    test('T18: a Continue puts the text after the continued reply', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0 ')])
+        queueFailedAfterTool()
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(chat)).toEqual(['u0', `c0 Before the tool\n${errorBlock('Overloaded')}`])
+    })
+})

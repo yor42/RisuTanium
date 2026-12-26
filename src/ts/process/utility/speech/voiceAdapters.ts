@@ -202,20 +202,21 @@ export function buildVoiceAdapter(
     }
 }
 
-/** Who sends a speech server connection's text on a Node page, and to where. */
+/** Who sends a speech server connection's text, and to where. */
 export interface SpeechSender {
-    by: 'server' | 'browser'
+    /** `app` is the app or a plain web page sending the text itself; `server` and `browser` are the two routes of a Node page. */
+    by: 'server' | 'browser' | 'app'
     origin: string
     /** The address names the sending machine itself. */
     loopback: boolean
 }
 
 /**
- * The sender of one stored connection, or null off a Node page, for another kind or for settings or an address that do not
- * read. It reads no voice name, model or credential: the answer does not depend on whether a voice can be built.
+ * The sender of one stored connection, or null for another kind or for settings or an address that do not read. In the apps and
+ * on a plain web page the sender is `app` whatever route is stored. It reads no voice name, model or credential: the answer
+ * does not depend on whether a voice can be built.
  */
 export function connectionSender(snapshot: VoiceSnapshot, connectionId: string, env: BuildEnv): SpeechSender | null {
-    if (env.inApp || !env.nodePage) return null
     const connection = readConnection(entryOf(mapOf(snapshot.raw, 'connections'), connectionId))
     if (connection === null || connection.adapter !== SPEECH_SERVER_ADAPTER) return null
     const settings = readServerSettings(connection.settings)
@@ -223,7 +224,7 @@ export function connectionSender(snapshot: VoiceSnapshot, connectionId: string, 
     const endpoint = speechEndpoint(settings.baseUrl, { keyed: false })
     if (!endpoint.ok) return null
     return {
-        by: connectionRoute(connection.settings),
+        by: env.inApp || !env.nodePage ? 'app' : connectionRoute(connection.settings),
         origin: new URL(endpoint.url).origin,
         loopback: classifyHost(endpoint.hostname) === 'loopback',
     }
