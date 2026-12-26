@@ -64,7 +64,8 @@ function importsOf(path: string, text: string): Import[] {
                 if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
                     add(node.moduleSpecifier, null)
                 } else {
-                    const named = (bindings?.elements ?? []).filter(element => !element.isTypeOnly)
+                    const elements = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : []
+                    const named = elements.filter(element => !element.isTypeOnly)
                         .map(element => (element.propertyName ?? element.name).text)
                     const names = clause.name === undefined ? named : ['default', ...named]
                     if (names.length > 0) {

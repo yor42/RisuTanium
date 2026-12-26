@@ -1168,10 +1168,10 @@ function flagOf(value: unknown): boolean {
 }
 
 function textOrNull(value: unknown): string | null {
-    if (value === null || typeof value === 'string') {
+    if (typeof value === 'string') {
         return value
     }
-    return internal()
+    return value === null ? null : internal()
 }
 
 function pickOf(reply: unknown): PickResult {
