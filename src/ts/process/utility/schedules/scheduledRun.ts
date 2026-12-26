@@ -30,7 +30,9 @@ import {
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
-import type { ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from './scheduleClaimPort'
+import type { NoteAttemptResult, ScheduleClaimPort, ScheduleRunView, ScheduleSnapshotRead } from './scheduleClaimPort'
+import type { RunRow } from './runContinuation'
+import type { ContinuedLoopRun } from './unattendedRun'
 import { exceptionReportHeader, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, type ExternalMember } from './schedExternal'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
@@ -278,6 +280,28 @@ type Attempt =
     | { kind: 'failed', reason: string, transient: boolean, tokens: number }
 
 type Verdict = { state: Exclude<ScheduleRunState, 'claimed'>, reason?: string, tokens: number }
+
+/** The complete reply of one part of a run, as the Node runner hands it on. */
+type ReplyParts = { text: string, attempt: number, tokens: number, usage: TokenUsage | null, startedAt: number }
+
+/**
+ * What one part of a run differs in. An ordinary run is one part; a run that goes on after a person's answer has a further one,
+ * which starts from what the earlier parts did.
+ */
+type RunPart = {
+    /** The text of the user turn a request of the Node runner adds, where no stored turn holds it. */
+    userText: string
+    /** Counts the tokens of the last attempt before attempt `n`. */
+    note: (n: number, tokens: number) => Promise<NoteAttemptResult>
+    /** Delivers the complete reply of a Node run. */
+    deliver: (node: NodeRunnerSeams, reply: ReplyParts) => Promise<Verdict>
+    /** The approver of a run that may hold a call; undefined for one that may not. */
+    approver: (usageSoFar: () => TokenUsage | null) => Promise<ToolLoopState['approve']>
+    /** What the part's tool loop starts with, from the earlier parts; null for a first part. */
+    seed: { rounds: number, covers: number, earlier: readonly RunRow[] } | null
+    /** The usage of the earlier parts, which a record of this part adds its own to. */
+    usage: TokenUsage | null
+}
 
 /** What one pass read of the schedule a waiting call came from: the item's input then, its hash and the arm that confirms it. */
 type ResumeRead = { input: string | null, armHash: string | null, view: ScheduleRunView | undefined }
@@ -1127,8 +1151,25 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 minutesTimer = null
             }
         }
+        const part: RunPart = {
+            userText: item.text,
+            note: (n, tokens) => port.noteAttempt(ticket, n, tokens),
+            deliver: (node, reply) => deliverNode(node, item, due, ctx, caps, copy, reply.text, reply.attempt, reply.tokens, reply.usage, reply.startedAt),
+            approver: async (usageSoFar) => {
+                const node = seams.nodeRunner
+                const factory = node?.pauses
+                const pause = factory === undefined ? null : runPauseOf(item.raw)
+                if (node === undefined || factory === undefined || pause === null) {
+                    return undefined
+                }
+                const pauses = await factory().catch(() => null)
+                return pauses === null ? undefined : pauseApprover(node, pauses, pause.hours, item, due, ctx, run, copy, usageSoFar)
+            },
+            seed: null,
+            usage: null,
+        }
         try {
-            let verdict = await produce(item, due, ticket, caps, ctx, run, copy, keepAlive, clearMinutes)
+            let verdict = await produce(item, due, part, caps, ctx, run, copy, keepAlive, clearMinutes)
             if (ctx.pauseWork !== null) {
                 // The claim stays held until the create has ended, and a restore that met it wins over the request's own end.
                 await ctx.pauseWork
@@ -1152,7 +1193,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
 
     /** The request, its narrow retries and the settle stretch; answers what the ledger should read. */
     async function produce(
-        item: Item, due: { slot: string, slotAt: number }, ticket: ScheduleClaimTicket, caps: ScheduleCaps, ctx: RunContext, run: UtilityRun, copy: PresetCopy,
+        item: Item, due: { slot: string, slotAt: number }, part: RunPart, caps: ScheduleCaps, ctx: RunContext, run: UtilityRun, copy: PresetCopy,
         keepAlive: RunKeepAlive, clearMinutes: () => void,
     ): Promise<Verdict> {
         const db = DBState.db
@@ -1164,7 +1205,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const childEntries: UsageSinkEntry[] = []
         // The running total of the attempt under way, which its settled entries do not hold yet.
         let inFlight: TokenUsage | null = null
-        const usageSoFar = (): TokenUsage | null => sumReported([...reportedEntries, ...childEntries, { reported: inFlight }])
+        const usageSoFar = (): TokenUsage | null => sumReported([{ reported: part.usage }, ...reportedEntries, ...childEntries, { reported: inFlight }])
         let approve: ToolLoopState['approve']
         if (suppressesInterceptors(item.mode, null, item.assistantId)) {
             suppressInterceptorsFor(run.signal)
@@ -1222,16 +1263,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             // The first read defines the run's servers, so they are reported even when the loop cannot be built.
             await readAuth().catch(() => null)
-            const factory = node?.pauses
-            const pause = factory === undefined ? null : runPauseOf(item.raw)
-            if (node !== undefined && factory !== undefined && pause !== null) {
-                const pauses = await factory().catch(() => null)
-                if (pauses !== null) {
-                    approve = pauseApprover(node, pauses, pause.hours, item, due, ctx, run, copy, usageSoFar)
-                }
-            }
+            approve = await part.approver(usageSoFar)
             try {
-                runLoop = await seams.loopFor({
+                const loopRun: ContinuedLoopRun = {
                     id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
                     tokensLeft: ctx.tokensLeft, policy: item.policy, signal: run.signal, copy,
                     request: (rest, signal) => seams.request(copy, rest, signal),
@@ -1243,7 +1277,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         abortUtilityRun(run.id)
                     },
                     ...(approve === undefined ? {} : { approve }),
-                })
+                    ...(part.seed === null ? {} : { earlier: part.seed.earlier }),
+                }
+                runLoop = await seams.loopFor(loopRun)
+                if (runLoop !== null && part.seed !== null) {
+                    const { seedFolderCovers } = await import('../../mcp/folder/folderTier')
+                    runLoop.state.rounds = part.seed.rounds
+                    seedFolderCovers(runLoop.state, part.seed.covers)
+                }
             } catch (error) {
                 console.error('Schedules: The tool loop of a run could not be built:', error)
                 // Settled at once with the reason an early failure already has; falling back to the tool-free loop could only end `tools requested`.
@@ -1269,7 +1310,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
             const rest = scheduledRequestRest({
                 // On the runner page no turn holds the schedule's message, so the request adds it.
-                formated: promptMessages(copy, saved, seams.nodeRunner === undefined ? null : item.text),
+                formated: promptMessages(copy, saved, seams.nodeRunner === undefined ? null : part.userText),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
@@ -1374,7 +1415,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 refused = { state: 'failed', reason: 'conversation changed', tokens }
                 break
             }
-            const note = await port.noteAttempt(ticket, n + 1, last.tokens)
+            const note = await part.note(n + 1, last.tokens)
             if (note.ok === false) {
                 refused = note.reason === 'cap-tokens'
                     ? { state: 'failed', reason: 'cap-tokens', tokens: 0 }
@@ -1417,7 +1458,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             clearMinutes()
             ctx.services?.close()
             ctx.reachedDelivery = true
-            return await deliverNode(node, item, due, ctx, caps, copy, last.text, n, tokens, sumReported([...reportedEntries, ...childEntries]), startedAt)
+            return await part.deliver(node, { text: last.text, attempt: n, tokens, usage: sumReported([...reportedEntries, ...childEntries]), startedAt })
         }
         if (!schedLast()) {
             return { state: 'failed', reason: 'conversation changed', tokens }
