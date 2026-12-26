@@ -3233,7 +3233,9 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
 
     console.log(req)
-    // A reply that failed after a tool ran is handled as a stream that fails after its text.
+    // A reply that failed after a tool ran is handled as a stream that fails after its text. One that was stopped is
+    // handled as a stopped stream: its text is stored, and the failed read that follows it is the Stop.
+    const stoppedWithText = abortSignal.aborted && req.type === 'fail' && !!req.keptText
     if(req.type === 'fail' && req.keptText){
         req = { type: 'streaming', result: failedReplyStream(req.keptText, req.result), model: req.model }
     }
@@ -3259,7 +3261,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     // The reply's stored text when this run began writing to it, for auto-TTS.
     let ttsBefore = ''
 
-    if(abortSignal.aborted === true){
+    if(abortSignal.aborted === true && !stoppedWithText){
         return false
     }
     if(req.type === 'fail'){
@@ -3326,7 +3328,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         let lastChunkText = ''
         // A read that failed. It is shown after the text is settled below, not thrown.
         let streamFailure:{error:unknown}|null = null
-        let streamAborted:boolean = abortSignal.aborted
+        let streamAborted:boolean = abortSignal.aborted && !stoppedWithText
         let receivedStreamingResult = false
         const deferStreamingPostProcessing = performanceMode === 'strong'
         const coalesceStreamingDisplay = performanceMode === 'balanced' || performanceMode === 'strong'
@@ -3349,11 +3351,13 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
         // One synchronous statement group: resolve the origin and the reply,
         // then write. False, with nothing written, when either is gone.
+        let replyWritten = false
         const writeReplyData = (data:string, bumpKeys = true):boolean => {
             const target = resolveReply()
             if(!target){
                 return false
             }
+            replyWritten = true
             target.ctx.chat.message[target.index].data = data
             noteStreamText(target.replyId, data)
             if(bumpKeys){
@@ -3388,6 +3392,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             // Every text here is a partial or deferred reply that is never looked up again; caching it would only evict entries that are.
             const raced = await raceUntil(passDeadline, (abandoned) => processScriptFull(nowChatroom, head, 'editoutput', before.index, {}, undefined, subject, replyMessageRef(before), undefined, 'bypass', undefined, abandoned), { label: 'The output script pass' })
             if(!raced.settled){
+                // A stopped kept reply that has nothing stored would stay an empty message: it gets the raw text.
+                if(stoppedWithText && !replyWritten){
+                    writeReplyData(text)
+                }
                 return 'abandoned'
             }
             const processed = raced.value

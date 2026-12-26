@@ -169,7 +169,69 @@ const geminiStream = (parts: unknown[]) => ({
     body: new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ candidates: [{ content: { parts } }] })}\n\n`)); c.close() } }),
 })
 
+const ARGS = '{"q":1}'
+const encoder = new TextEncoder()
+
+const openaiMessage = (message: Record<string, unknown>) => ({ ok: true, status: 200, data: { choices: [{ message: { role: 'assistant', ...message } }] } })
+const openaiToolCalls = (ids: string[]) => ids.map((id) => ({ id, type: 'function', function: { name: 'lookup', arguments: ARGS } }))
+const sse = (body: string) => ({
+    status: 200,
+    headers: { get: () => 'text/event-stream' },
+    body: new ReadableStream<Uint8Array>({ start(c) { c.enqueue(encoder.encode(body)); c.close() } }),
+})
+const refusedHead = () => ({ status: 500, headers: { get: () => 'application/json' }, body: null })
+const openaiLine = (choice: Record<string, unknown>) => `data: ${JSON.stringify({ id: 'chatcmpl-1', object: 'chat.completion.chunk', created: 1731000000, model: 'gpt-4o', choices: [{ index: 0, finish_reason: null, ...choice }] })}\n\n`
+const openaiStream = (text: string, ids: string[]) => sse([
+    openaiLine({ delta: { role: 'assistant', content: '' } }),
+    ...(text === '' ? [] : [openaiLine({ delta: { content: text } })]),
+    ...openaiToolCalls(ids).flatMap((call, index) => [
+        openaiLine({ delta: { tool_calls: [{ index, id: call.id, type: 'function', function: { name: 'lookup', arguments: '' } }] } }),
+        openaiLine({ delta: { tool_calls: [{ index, function: { arguments: ARGS } }] } }),
+    ]),
+    openaiLine({ delta: {}, finish_reason: ids.length === 0 ? 'stop' : 'tool_calls' }),
+    'data: [DONE]\n\n',
+].join(''))
+
+const responsesMessage = (text: string) => ({ id: 'msg_1', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text }] })
+const responsesCalls = (ids: string[]) => ids.map((id) => ({ id: `fc_${id}`, type: 'function_call', call_id: id, name: 'lookup', arguments: ARGS, status: 'completed' }))
+const responsesOutput = (text: string, ids: string[]) => [...(text === '' ? [] : [responsesMessage(text)]), ...responsesCalls(ids)]
+const responsesAnswer = (text: string, ids: string[]) => ({ ok: true, status: 200, data: { output: responsesOutput(text, ids) } })
+const responsesEvent = (event: { type: string } & Record<string, unknown>) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+const responsesStream = (text: string, ids: string[]) => sse([
+    ...(text === '' ? [] : [responsesEvent({ type: 'response.output_text.delta', delta: text })]),
+    ...responsesCalls(ids).map((item) => responsesEvent({ type: 'response.output_item.done', item })),
+    responsesEvent({ type: 'response.completed', response: { status: 'completed', output: responsesOutput(text, ids) } }),
+].join(''))
+
+const openaiRefused = () => ({ ok: false, status: 500, data: { error: { message: 'boom' } } })
+
 const PROVIDERS: Provider[] = [
+    {
+        name: 'OpenAI',
+        model: 'gpt4o',
+        fallback: 'gpt4om',
+        db: { openAIKey: 'k' },
+        toolAnswer: (text, ids) => openaiMessage({ content: text || null, tool_calls: openaiToolCalls(ids) }),
+        textAnswer: (text) => openaiMessage({ content: text }),
+        refused: openaiRefused,
+        stopped: () => ({ ok: false, status: 400, data: 'aborted' }),
+        twoRounds: `A\n\n${mark('c1')}\n\nB\n\n${mark('c2')}`,
+        twoRoundsSimplified: `${mark('c1')}\n\nB\n\n${mark('c2')}`,
+        stream: { toolAnswer: openaiStream, textAnswer: (text) => openaiStream(text, []), refused: refusedHead },
+    },
+    {
+        name: 'Responses',
+        model: 'gpt4o-response-api',
+        fallback: 'gpt4om-response-api',
+        db: { openAIKey: 'k' },
+        toolAnswer: (text, ids) => responsesAnswer(text, ids),
+        textAnswer: (text) => responsesAnswer(text, []),
+        refused: openaiRefused,
+        stopped: () => ({ ok: false, status: 400, data: 'aborted' }),
+        twoRounds: `A\n\n${mark('c1')}\n\nB\n\n${mark('c2')}`,
+        twoRoundsSimplified: `${mark('c1')}\n\nB\n\n${mark('c2')}`,
+        stream: { toolAnswer: responsesStream, textAnswer: (text) => responsesStream(text, []), refused: refusedHead },
+    },
     {
         name: 'Claude',
         model: 'claude-3-5-sonnet-20241022',
@@ -462,6 +524,46 @@ describe('Google, a JSON extraction in a tool round', () => {
     })
 })
 
+describe('OpenAI, a JSON extraction in a tool round without content', () => {
+    test('guard: B-T10: the reply finishes and its tool runs', async () => {
+        const openai = PROVIDERS.find((provider) => provider.name === 'OpenAI')!
+        install(openai, { jsonSchemaEnabled: true, jsonSchema: 'interface Schema { k: string }' })
+        script(() => openai.toolAnswer('', ['c1']), () => openai.textAnswer('{"k":"done"}'))
+
+        const result = await ask(null, { extractJson: 'k' })
+
+        expect(result).toMatchObject({ type: 'success', result: `\n\n${mark('c1')}\n\ndone` })
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe.each(STREAMING.filter((provider) => provider.name !== 'Google'))('$name, a streamed reply that nobody reads any more', (provider) => {
+    test('a reader cancelled without a Stop during a call leaves that call unremembered and runs nothing more', async () => {
+        install(provider, { useStreaming: true })
+        const held = gate()
+        const reached = gate()
+        script(() => provider.stream!.toolAnswer('A', ['c1', 'c2']))
+        tools(async () => {
+            reached.open()
+            await held.passed
+            return done()
+        })
+
+        const result = await ask(null, { useStreaming: true })
+        const reader = (result.result as ReadableStream<Record<string, string>>).getReader()
+        const read = (async () => { while (!(await reader.read()).done) {} })()
+        await reached.passed
+        const cancel = reader.cancel()
+        held.open()
+        await cancel
+        await read
+        await settle()
+
+        expect(m.encodeToolCall).not.toHaveBeenCalled()
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+    })
+})
+
 describe.each(STREAMING)('$name, a streamed reply', (provider) => {
     const stream = provider.stream!
 
@@ -564,6 +666,50 @@ describe('Google, the text of a finished reply with a thought in every round', (
         install(google, { simplifiedToolUse, useStreaming })
         const answers = useStreaming ? google.stream! : google
         script(() => answers.toolAnswer('A', ['c1'], 'T1'), () => answers.toolAnswer('B', ['c2'], 'T2'), () => answers.textAnswer('C', 'T3'))
+
+        const result = await ask(null, { useStreaming, rememberToolUsage: marks === 'on' })
+
+        if (useStreaming) {
+            const seen = watch(result, null)
+            await seen.ended
+            expect(seen.last).toBe(expected)
+        }
+        else {
+            expect(result.result).toBe(expected)
+        }
+        expect(m.callTool).toHaveBeenCalledTimes(2)
+    })
+})
+
+const c1 = mark('c1')
+const c2 = mark('c2')
+
+/** The text of a finished reply of two tool rounds, `A` with call c1 then `B` with call c2, then `C`. */
+const FINISHED: Array<[string, string, boolean, boolean, string]> = [
+    ['OpenAI', 'on', false, false, `A\n\n${c1}\n\nB\n\n${c2}\n\nC`],
+    ['OpenAI', 'off', false, false, `A\n\n\n\nB\n\n\n\nC`],
+    ['OpenAI', 'on', true, false, `${c1}\n\n${c2}\n\nC`],
+    ['OpenAI', 'off', true, false, `\n\n\n\nC`],
+    ['OpenAI', 'on', false, true, `A\n\n${c1}B\n\n${c2}\n\nC`],
+    ['OpenAI', 'off', false, true, `A\n\nB\n\n\n\nC`],
+    ['OpenAI', 'on', true, true, `${c1}${c2}\n\nC`],
+    ['OpenAI', 'off', true, true, `C`],
+    ['Responses', 'on', false, false, `A\n\n${c1}\n\nB\n\n${c2}\n\nC`],
+    ['Responses', 'off', false, false, `A\n\nB\n\nC`],
+    ['Responses', 'on', true, false, `${c1}\n\n${c2}\n\nC`],
+    ['Responses', 'off', true, false, `C`],
+    ['Responses', 'on', false, true, `A\n\n${c1}\n\nB\n\n${c2}\n\nC`],
+    ['Responses', 'off', false, true, `A\n\nB\n\nC`],
+    ['Responses', 'on', true, true, `${c1}\n\n${c2}\n\nC`],
+    ['Responses', 'off', true, true, `C`],
+]
+
+describe('the text of a finished reply', () => {
+    test.each(FINISHED)('guard: S-T3: %s, marks %s, simplified %s, streaming %s', async (name, marks, simplifiedToolUse, useStreaming, expected) => {
+        const provider = PROVIDERS.find((row) => row.name === name)!
+        install(provider, { simplifiedToolUse, useStreaming })
+        const answers = useStreaming ? provider.stream! : provider
+        script(() => answers.toolAnswer('A', ['c1']), () => answers.toolAnswer('B', ['c2']), () => answers.textAnswer('C'))
 
         const result = await ask(null, { useStreaming, rememberToolUsage: marks === 'on' })
 

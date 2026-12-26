@@ -667,6 +667,22 @@ describe('text already shown and the round mark', () => {
         expect(texts).toEqual(expected)
     })
 
+    test('guard: S-T5: with the option and remembered calls every chunk extends the one before and stays marked until the next text', async () => {
+        m.encodeToolCall.mockImplementation(async (call: { call: { id: string } }) => `<tool_call>${call.call.id}</tool_call>\n\n`)
+        answer(toolRound([lookup('a'), lookup('b')], 'A'), textRound('C'))
+        const out = await drain(await send({ rememberToolUsage: true }))
+        const texts = out.chunks.map((chunk) => chunk['0'])
+        for (let i = 1; i < texts.length; i++) {
+            expect(texts[i].startsWith(texts[i - 1])).toBe(true)
+        }
+        const first = out.chunks.findIndex((chunk) => chunk[MARK] !== undefined)
+        const resumed = out.chunks.findIndex((chunk) => chunk['0'].endsWith('C'))
+        expect(first).toBeGreaterThan(-1)
+        expect(resumed).toBeGreaterThan(first + 1)
+        expect(out.chunks.slice(first, resumed).every((chunk) => chunk[MARK] !== undefined)).toBe(true)
+        expect(out.last).toBe('A\n\n<tool_call>a</tool_call>\n\n\n\n<tool_call>b</tool_call>\n\n\n\nC')
+    })
+
     test('T36 marks stand from the call until the next text', async () => {
         answer(toolRound([lookup('a')], 'A'), () => sseParts([role, finish('stop'), text('B'), DONE]))
         const out = await drain(await send())
