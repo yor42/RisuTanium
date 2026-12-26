@@ -1,5 +1,5 @@
 name: Follow-up (from a PR)
-description: A real bug the PR does not fix, or a left-out part the maintainer wants built (MC-16772). Not for polish or rare, recoverable cases. At most 2 per PR; search open issues on the same area first and comment there instead when one matches.
+description: A real bug the PR does not fix, or a left-out part the maintainer wants built (MC-16772). Not for polish or for rare cases that gates.md lists as known limitations. At most 2 per PR; search open issues on the same area first and comment there instead when one matches.
 labels:
   - follow-up
 body:

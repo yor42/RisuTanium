@@ -7,7 +7,7 @@
 
 **What was decided (maintainer).** Each finding says how a user runs into it and how likely that is. Lost saved data, security holes and an app that gets stuck always block, unless they need two unrelated failures at once. Anything else blocks only if it can happen in normal use; a rare case gets one line in the pull request, with no fix, no issue and no extra round. From the third round on, only the serious kinds and bugs caused by the latest fix block. Running tickets use it from their next review.
 
-- Lane A's wording, not the maintainer's: saved data counts as lost even when a backup could bring it back; "occasional use" counts as normal use; "cannot start" counts as stuck; a missing test for a rare, recoverable case does not block.
+- Lane A's wording, not the maintainer's: saved data counts as lost even when a backup could bring it back; "occasional use" counts as normal use; "cannot start" counts as stuck; a missing test for a rare case outside these three does not block.
 - The rule text is `docs/workflow/gates.md`, "What may block a change".
 
 ### MC-16771 — Governance, 2026-12-26: only genuinely dangerous security issues block or get fixed
