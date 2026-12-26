@@ -15,11 +15,10 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Config, Runtime};
 
 use crate::launch_inputs::LAUNCH_CONSUMED_ENV;
 
@@ -30,8 +29,11 @@ pub(crate) const LOGIN_TOKEN_ENV: &str = "RISU_LOGIN_START";
 /// The value that marks the token.
 pub(crate) const LOGIN_TOKEN_VALUE: &str = "1";
 
-/// Whether a login start may hide the main window. The flip is this one declaration.
-pub(crate) const HIDDEN_START_ENABLED: bool = false;
+/// Whether a login start may create the main window hidden. The flip is this one declaration.
+pub(crate) const HIDDEN_START_ENABLED: bool = true;
+
+/// The label of the window a login start creates hidden.
+const MAIN_WINDOW: &str = "main";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Plan {
@@ -103,9 +105,25 @@ pub(crate) fn child_command(exe: &Path, args: &[OsString], token: &str) -> Comma
     command
 }
 
-/// The window stays hidden only for a login start whose tray is the way back.
-pub(crate) fn hidden_start(login_start: bool, pref_tray: bool, tray_present: bool, enabled: bool) -> bool {
-    login_start && pref_tray && tray_present && enabled
+/// Creates the main window hidden when this is a login start and the hidden start is on. Otherwise the
+/// configuration is not changed.
+pub(crate) fn create_hidden(config: &mut Config, login_start: bool, enabled: bool) {
+    if login_start && enabled {
+        if let Some(window) = config.app.windows.iter_mut().find(|window| window.label == MAIN_WINDOW) {
+            window.visible = false;
+        }
+    }
+}
+
+/// Whether the configuration creates the main window hidden.
+pub(crate) fn created_hidden(config: &Config) -> bool {
+    config.app.windows.iter().any(|window| window.label == MAIN_WINDOW && !window.visible)
+}
+
+/// A window created hidden stays hidden only while the tray is the way back: the choice is Tray, the tray exists and
+/// its icon answers.
+pub(crate) fn hidden_start(created_hidden: bool, pref_tray: bool, tray_present: bool, icon_answers: bool) -> bool {
+    created_hidden && pref_tray && tray_present && icon_answers
 }
 
 #[cfg(desktop)]
@@ -155,22 +173,15 @@ pub(crate) fn at_start() -> bool {
     }
 }
 
-/// Managed state: the take-once login flag, the immutable boot fact, and the lock that serializes a write with its
-/// read-back.
+/// Managed state: the immutable boot fact and the lock that serializes a write with its read-back.
 pub(crate) struct LoginLaunch {
-    login_start: AtomicBool,
     at_boot: bool,
     apply: Mutex<()>,
 }
 
 impl LoginLaunch {
     pub(crate) fn new(login_start: bool) -> LoginLaunch {
-        LoginLaunch { login_start: AtomicBool::new(login_start), at_boot: login_start, apply: Mutex::new(()) }
-    }
-
-    /// True once at most: the first caller owns the login start.
-    pub(crate) fn take(&self) -> bool {
-        self.login_start.swap(false, Ordering::SeqCst)
+        LoginLaunch { at_boot: login_start, apply: Mutex::new(()) }
     }
 
     /// Read by the measurement action only.
@@ -704,8 +715,31 @@ mod tests {
     #[test]
     fn hidden_start_needs_all_four() {
         for bits in 0u8..16 {
-            let (login, pref, present, enabled) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
-            assert_eq!(hidden_start(login, pref, present, enabled), bits == 0b1111, "row {:04b}", bits);
+            let (created, pref, present, answers) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            assert_eq!(hidden_start(created, pref, present, answers), bits == 0b1111, "row {:04b}", bits);
+        }
+    }
+
+    // T-F1: over the shipped configuration, only a login start with the switch on changes anything, and it changes
+    // the main window's visibility alone.
+    #[test]
+    fn only_a_login_start_with_the_switch_creates_the_main_window_hidden() {
+        let mut shipped: Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut second = shipped.app.windows[0].clone();
+        second.label = "second".to_string();
+        shipped.app.windows.insert(0, second);
+        assert_eq!(shipped.app.windows.iter().filter(|window| window.label == "main").count(), 1);
+        assert!(!created_hidden(&shipped), "an ordinary start creates a visible window");
+        for (login_start, enabled) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut config = shipped.clone();
+            create_hidden(&mut config, login_start, enabled);
+            let hidden = login_start && enabled;
+            let mut expected = shipped.clone();
+            if hidden {
+                expected.app.windows.iter_mut().find(|window| window.label == "main").unwrap().visible = false;
+            }
+            assert_eq!(config, expected, "login={} switch={}", login_start, enabled);
+            assert_eq!(created_hidden(&config), hidden, "login={} switch={}", login_start, enabled);
         }
     }
 
@@ -931,16 +965,13 @@ mod tests {
         assert_eq!(json, serde_json::json!({"supported": true, "enabled": false}));
     }
 
-    // T-L9: the login flag is taken once; the boot fact stays.
+    // T-L9: the state keeps the boot fact.
     #[test]
-    fn take_is_once_and_at_boot_stays() {
+    fn at_boot_keeps_the_boot_fact() {
         let state = LoginLaunch::new(true);
-        assert!(state.take());
-        assert!(!state.take());
-        assert!(state.at_boot);
-        let plain = LoginLaunch::new(false);
-        assert!(!plain.take());
-        assert!(!plain.at_boot);
+        assert!(state.at_boot());
+        assert!(state.at_boot(), "reading it does not spend it");
+        assert!(!LoginLaunch::new(false).at_boot());
     }
 
     // The scans read the source the way the wiring tests of restart_marker do.
@@ -980,15 +1011,26 @@ mod tests {
         assert!(list.contains("login_launch::desktop_login_get") && list.contains("login_launch::desktop_login_set"));
     }
 
-    // T-L7: the gate is one literal false that only the flip edits, read once in the shell.
+    // T-L7: the gate is one literal true, read once, where the window is created and before the app is built.
     #[test]
-    fn the_hidden_start_gate_is_a_literal_false_read_once() {
-        assert!(!HIDDEN_START_ENABLED);
+    fn the_hidden_start_gate_is_a_literal_true_read_once_before_the_build() {
+        assert!(HIDDEN_START_ENABLED);
         let own = production(include_str!("login_launch.rs"));
         assert_eq!(own.matches("const HIDDEN_START_ENABLED").count(), 1);
-        assert!(own.contains("const HIDDEN_START_ENABLED: bool = false;"));
+        assert!(own.contains("const HIDDEN_START_ENABLED: bool = true;"));
+        let text = source(include_str!("lib.rs"));
+        let run = text.find("pub fn run()").expect("run");
+        let end = text.find("mod dependency_guard_tests").expect("the test module follows run");
+        let body = &text[run..end];
+        let call = "#[cfg(desktop)]\n    login_launch::create_hidden(context.config_mut(), login_start, login_launch::HIDDEN_START_ENABLED);\n";
+        assert_eq!(body.matches(call).count(), 1, "the call is built on desktop only");
+        assert_eq!(text.matches("login_launch::create_hidden(").count(), 1, "one call");
+        assert_eq!(text.matches("HIDDEN_START_ENABLED").count(), 1, "one reader");
+        let wired = body.find(call).expect("the call");
+        let build = body.find(".build(context)").expect("the build of the same context");
+        assert!(wired < build, "the window is configured before the app is built");
         let shell = production(include_str!("desktop_shell.rs"));
-        assert_eq!(shell.matches("login_launch::HIDDEN_START_ENABLED").count(), 1, "one reader, with no second mention");
+        assert!(!shell.contains("HIDDEN_START_ENABLED"), "the shell reads the configuration, not the switch");
     }
 
     // T-L8: no system-wide or dynamic Windows entry and no second constructor.

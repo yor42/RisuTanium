@@ -26,6 +26,9 @@ const h = vi.hoisted(() => ({
     isNodeServer: true,
     libraryProxy: true,
     privateProxy: false,
+    /** The caps fields of the MCP programs; `ok` false is a failed read. */
+    ok: true,
+    mcpPrograms: undefined as string | undefined,
     allowPrivateReads: 0,
     consentReads: 0,
     stdioListed: 0,
@@ -56,10 +59,10 @@ vi.mock('../../../platform', () => ({
     get isNodeServer() { return h.isNodeServer },
 }))
 vi.mock('../../../storage/nodeStorage', () => ({
-    nodeCaps: async () => ({ ok: true, workspace: true, libraryProxy: h.libraryProxy, privateProxy: h.privateProxy, serverClockOffset: 0 }),
+    nodeCaps: async () => ({ ok: h.ok, workspace: true, libraryProxy: h.libraryProxy, privateProxy: h.privateProxy, serverClockOffset: 0, mcpPrograms: h.mcpPrograms }),
     nodeServerAuthHeader: async () => 'auth',
 }))
-vi.mock('../../../storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
+vi.mock('../../../storage/tauriByteTransport', () => ({ isAndroidTransport: () => false, transportKind: () => 'other' }))
 vi.mock('../../../network/privateNetworkConsent', () => ({
     getAllowPrivate: vi.fn(async () => { h.allowPrivateReads++; return true }),
 }))
@@ -207,6 +210,8 @@ beforeEach(() => {
     h.isNodeServer = true
     h.libraryProxy = true
     h.privateProxy = false
+    h.ok = true
+    h.mcpPrograms = undefined
     h.allowPrivateReads = 0
     h.consentReads = 0
     h.stdioListed = 0
@@ -279,6 +284,28 @@ describe('M2-T3b program servers on a Node page', () => {
         expect(h.stdioListed).toBe(0)
         expect(h.stdioImported).toBe(0)
         expect(rig.calls).toHaveLength(0)
+    })
+
+    test.each<[string, boolean, string | undefined, number]>([
+        ['no field', true, undefined, 0],
+        ['an off server', true, 'off', 0],
+        ['an absent field', true, 'absent', 0],
+        ['failed caps', false, 'on', 0],
+        ['a server with programs on', true, 'on', 1],
+    ])('with %s the program listing runs only with programs on', async (_label, ok, mcpPrograms, listed) => {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        try {
+            h.ok = ok
+            h.mcpPrograms = mcpPrograms
+            add(ID_A, 'Prog', { kind: 'stdio', command: 'npx', args: ['-y', 'x'], url: undefined } as Partial<NewServerInput>)
+            const listing = await list()
+            expect(h.stdioListed).toBe(listed)
+            expect(listing.tools).toEqual([])
+            expect(keys(listing)).toEqual(listed === 0 ? [] : [`unreachable:${ID_A}`])
+            expect(rig.calls).toHaveLength(0)
+        } finally {
+            Reflect.deleteProperty(globalThis, '__NODE__')
+        }
     })
 
     test('guard: a plain web page keeps the desktop-only notice for a program server', async () => {

@@ -56,6 +56,7 @@
                 : language.toolApprovalAllowAlways,
     )
     const changesNote = $derived(view.changeLimit === undefined ? ''
+        : view.changesNote !== undefined ? view.changesNote
         : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalGrantDeletesNote(view.changeLimit) : language.toolApprovalFileDeletesNote(view.changeLimit))
             : grantCard ? language.toolApprovalGrantChangesNote(view.changeLimit) : assistantCard ? language.toolApprovalAssistantChangesNote(view.changeLimit) : language.toolApprovalFileChangesNote(view.changeLimit))
 

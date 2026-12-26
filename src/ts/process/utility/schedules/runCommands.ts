@@ -26,6 +26,7 @@ import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, runIdsOfConversation, typ
 import { beginCommand, revoke } from './scheduleRevoke'
 import type { RunNowRefusal, RunNowResult, RunNowTarget } from './scheduleRunNow'
 import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './scheduleRunTarget'
+import { runFormatGoesOn } from './runContinuation'
 import { runOnExceptionOf, runPauseOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
 import {
     ARM_AUTH_OFF, armAuthOf, markScheduleStop, patchScheduleState, writeScheduleArm, type ScheduleArmAuth, type ScheduleArmWrite, type ScheduleServicePick,
@@ -216,6 +217,8 @@ export type RunArmDerivation = {
     conversationGone: boolean
     presetName: string | null
     refusal: RunArmRefusal | null
+    /** Set with a hash: whether a run on this preset goes on after a person's answer (`runFormatGoesOn`). */
+    goesOn?: boolean
 }
 
 /**
@@ -250,7 +253,8 @@ export async function runArmHashOf(db: Database, raw: JsonObject): Promise<RunAr
     if (model === null) {
         return { hash: null, ...derived, refusal: { reason: 'no-model' } }
     }
-    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null }
+    const goesOn = resolved !== null && resolved.ok && runFormatGoesOn(db, resolved.found)
+    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null, goesOn }
 }
 
 function refusalFailure(refusal: RunArmRefusal): RunFailure {
@@ -793,7 +797,7 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 // ---- The preview of the card ----
 
 /** `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null } | RunFailure
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, goesOn: boolean } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -818,6 +822,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
     return {
         ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined),
         assistantName: assistant === undefined ? null : assistantLabel(assistant),
+        goesOn: derived.goesOn === true,
     }
 }
 
@@ -949,10 +954,29 @@ export async function setScheduleSwitch(on: boolean): Promise<RunDone> {
     }
 }
 
-/** Stops the live run of `id`: the host's cancel first, then the local abort, which is what stops a run on the state-file port. */
-export async function stopRun(id: string): Promise<RunDone> {
+/** A fresh read of one waiting question, or null when the server gave no clear answer. */
+async function readWaiting(key: string) {
+    const [{ pauseRead }, { readFullPause }] = await Promise.all([import('./nodeRunnerTransport'), import('./pausedCall')])
+    return await pauseRead(key).then(readFullPause, () => null)
+}
+
+/**
+ * Stops the live run of `id`: the host's cancel first, then the local abort, which is what stops a run on the state-file port.
+ * With `waiting` it stops a run that went on after a person's answer: a fresh read of that question must still show it going
+ * on, or nothing is written, and the mark then names the question's slot, which the ledger no longer holds as claimed.
+ */
+export async function stopRun(id: string, waiting?: { key: string, slot: string, slotAt: number }): Promise<RunDone> {
     const command = beginCommand()
     try {
+        if (waiting !== undefined) {
+            const read = await readWaiting(waiting.key)
+            if (read === null) {
+                return stateFailure('failed')
+            }
+            if (read.kind !== 'entry' || read.state !== 'continuing') {
+                return { ok: true }
+            }
+        }
         const revoked = await revoke({ cancel: [id] }, 'command')
         if (revoked.ok === false) {
             return fail('native-refused', { nativeCode: revoked.code })
@@ -961,7 +985,7 @@ export async function stopRun(id: string): Promise<RunDone> {
         // On a Node page the run belongs to the server's runner, which honours the mark; the write is refused as `unsupported`
         // while the Node command gate is closed, which leaves Stop as it was. Tauri's runs are local, so the abort above is all.
         if (!await isTauriStore()) {
-            const marked = await markScheduleStop(id)
+            const marked = await markScheduleStop(id, waiting === undefined ? undefined : { slot: waiting.slot, slotAt: waiting.slotAt })
             if (marked.ok === false && marked.reason !== 'unsupported') {
                 return stateFailure(marked.reason)
             }

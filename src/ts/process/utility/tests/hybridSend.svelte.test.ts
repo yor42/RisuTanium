@@ -1056,10 +1056,16 @@ describe('T3: a send that offers tools streams only on the listed route', () => 
         h.request.mockClear()
     })
 
-    test('guard: a Claude model does not', async () => {
+    test('(RR) an Anthropic model on Anthropic\'s own service streams', async () => {
         db().taskPresets.push({ id: 'p6', name: 'Claude', instructions: 'I.', model: 'claude-3-5-sonnet-latest' })
 
-        expect(await streamingOf('p6')).toBe(false)
+        expect(await streamingOf('p6')).toBe(true)
+    })
+
+    test('guard: a Google model does not', async () => {
+        db().taskPresets.push({ id: 'p9', name: 'Google', instructions: 'I.', model: 'gemini-2.5-flash' })
+
+        expect(await streamingOf('p9')).toBe(false)
     })
 
     test('guard: the Custom API does not, also in a workspace that offers tools', async () => {

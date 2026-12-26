@@ -453,23 +453,29 @@ export async function nodeClear(kit: NodeStateKit): Promise<NodeClearOutcome> {
 
 /**
  * Marks `id` for Stop: `cancels[id] = { slot, slotAt }`, only while the ledger holds `id` as `claimed`, so a mark never outlives
- * the claim it names. Nothing else is removed here; the settle and the conversions remove a matching mark.
+ * the claim it names. With `named` it marks that slot without asking the ledger: a run that goes on after an answer holds no
+ * claim, and the caller has read that it is still going on. Nothing else is removed here; the settle, the conversions and the
+ * last day charge of a run that went on remove a matching mark.
  */
-export async function nodeMarkStop(kit: NodeStateKit, id: string): Promise<NodeStopMark> {
+export async function nodeMarkStop(kit: NodeStateKit, id: string, named?: { slot: string, slotAt: number }): Promise<NodeStopMark> {
     const outcome = await commitNodeStep<'marked' | 'not-running' | 'sealed'>(kit, {
         kind: 'change',
         decide: (view, sealedNow) => {
             if (sealedNow) {
                 return { next: null, result: 'sealed' }
             }
-            const ledger = ledgerOf(view)
-            const raw = ledger === undefined || ledger === null ? undefined : ownMember(ledger, id)
-            const read = readRunEntry(raw)
-            if (read.kind !== 'run' || read.entry.state !== 'claimed') {
-                return { next: null, result: 'not-running' }
+            let mark = named
+            if (mark === undefined) {
+                const ledger = ledgerOf(view)
+                const raw = ledger === undefined || ledger === null ? undefined : ownMember(ledger, id)
+                const read = readRunEntry(raw)
+                if (read.kind !== 'run' || read.entry.state !== 'claimed') {
+                    return { next: null, result: 'not-running' }
+                }
+                mark = read.entry
             }
             const cancels = copyRecord(isRecord(view.cancels) ? view.cancels : undefined)
-            setMember(cancels, id, { slot: read.entry.slot, slotAt: read.entry.slotAt })
+            setMember(cancels, id, { slot: mark.slot, slotAt: mark.slotAt })
             setMember(view, 'cancels', cancels)
             return { next: view, result: 'marked' }
         },

@@ -31,6 +31,8 @@ type Pauses = {
     readOne(key: string): Promise<Answer>
     answer(key: string, request: unknown): Promise<Answer>
     claim(key: string, request: unknown): Promise<Answer>
+    proceed(key: string, request: unknown): Promise<Answer>
+    again(key: string, request: unknown): Promise<Answer>
     finish(key: string, request: unknown): Answer
     remove(key: string): Answer
     releaseEntry(key: string, landing?: boolean): boolean
@@ -329,6 +331,7 @@ describe('roles (P3)', () => {
         const key = await r.create(1)
         const caps = await (await r.viewer('GET', '/api/caps')).json() as Record<string, unknown>
         expect(caps.schedulePause).toBe(1)
+        expect(caps.scheduleContinue).toBe(1)
         const auth = (await r.full(key)).auth
         const before = bytesOf(r.fixture.saveDir, key)
         const runnerRefused = [
@@ -344,6 +347,8 @@ describe('roles (P3)', () => {
             ['POST', '/api/schedule/pauses', createBody(keyOf(2))],
             ['POST', `/api/schedule/pauses/${key}/claim`, { claim: 'c1' }],
             ['POST', `/api/schedule/pauses/${key}/finish`, { claim: null, header: landingHeader(key) }],
+            ['POST', `/api/schedule/pauses/${key}/continue`, { claim: 'c1' }],
+            ['POST', `/api/schedule/pauses/${key}/again`, { claim: 'c1', hours: 24, pause: pauseWithRun(runOf(2)) }],
         ] as const
         for (const [method, path, body] of viewerRefused) {
             const reply = await r.viewer(method, path, body)
@@ -878,4 +883,454 @@ describe('an approval while the folder is off (P14)', () => {
         expect(await codeOf(await r.answerOnce(key, shown))).toBe('pause-folder-off')
         expect((await r.full(key)).state).toBe('waiting')
     }, 90_000)
+})
+
+/* ------------------------------------------------ a run that goes on */
+
+const ROW_RAN = { tool: 'folder_write', path: 'a.txt', outcome: 'ran', args: 'a'.repeat(64), made: true, byAnswer: true }
+const ROW_MOVED = { tool: 'folder_move', path: 'a.txt', to: 'b.txt', outcome: 'denied', byAnswer: true }
+const ROW_CALLED = { tool: 'mail_send', server: 'Mail', outcome: 'called' }
+
+const runOf = (asked = 1, extra: Record<string, unknown> = {}) => ({ asked, rounds: 2, covers: 1, rows: [ROW_RAN, ROW_MOVED, ROW_CALLED], ...extra })
+const pauseWithRun = (run: unknown, overrides: Partial<PauseEntryInput> = {}): Record<string, unknown> => ({ ...builtEntry(overrides), run })
+const withRun = (run: unknown = runOf()) => ({ pause: pauseWithRun(run) })
+const BODY = Buffer.from('a reply').toString('base64')
+const bodyHeader = (key: string, needs: string[] = ['paused-call', 'paused-run']) => landingHeader(key, { header: { needs, bodyBytes: 7 } })
+const agains = (claim: string, asked: number, extra: Record<string, unknown> = {}) => ({ claim, hours: 24, pause: pauseWithRun(runOf(asked)), ...extra })
+
+/** An entry with a run, answered `once`, claimed and continued by `c1`. */
+async function continued(m: ModuleRig, n = 1, run: unknown = runOf()): Promise<string> {
+    const key = m.create(n, withRun(run))
+    expect((await m.answerOnce(key)).status).toBe(200)
+    expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+    expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+    return key
+}
+
+describe('what a run did so far (T19a)', () => {
+    test('a create stores the listed members of run only; the listing leaves run out and the full read has it', async () => {
+        const m = moduleRig()
+        const marked = { later: 'EARLIER-OUTPUT' }
+        const run = runOf(1, { ...marked, rows: [{ ...ROW_RAN, ...marked }, { ...ROW_CALLED, ...marked, path: 'x' }, ROW_MOVED] })
+        const key = m.create(1, withRun(run))
+
+        expect((readEntry(m.rig.dir, key).pause as { run: unknown }).run).toEqual({ asked: 1, rounds: 2, covers: 1, rows: [ROW_RAN, ROW_CALLED, ROW_MOVED] })
+        expect(bytesOf(m.rig.dir, key)).not.toContain('EARLIER-OUTPUT')
+        const [item] = m.pauses.list().body.items as { pause: Record<string, unknown> }[]
+        expect(item.pause).not.toHaveProperty('run')
+        expect((await m.pauses.readOne(key)).body).toMatchObject({ pause: { run: { asked: 1 } } })
+        expect(m.pauses.create(createBody(key, withRun(run))).body).toMatchObject({ exists: true })
+        expect(m.pauses.create(createBody(key, withRun(runOf(1, { rounds: 9 })))).body.code).toBe('schedule-pause-conflict')
+    })
+
+    test.each<[string, unknown]>([
+        ['not an object', 'run'],
+        ['a fourth question', runOf(4)],
+        ['question 0', runOf(0)],
+        ['rounds missing', { asked: 1, covers: 0, rows: [] }],
+        ['covers not a count', runOf(1, { covers: -1 })],
+        ['rows not a list', runOf(1, { rows: {} })],
+        ['a row without a tool', runOf(1, { rows: [{ ...ROW_RAN, tool: '' }] })],
+        ['an unknown outcome', runOf(1, { rows: [{ ...ROW_RAN, outcome: 'maybe' }] })],
+        ['a call without a server', runOf(1, { rows: [{ tool: 'x', outcome: 'called' }] })],
+        ['a file row without a path', runOf(1, { rows: [{ tool: 'x', outcome: 'ran' }] })],
+        ['a to that is no text', runOf(1, { rows: [{ ...ROW_MOVED, to: 1 }] })],
+        ['args on a denied row', runOf(1, { rows: [{ ...ROW_MOVED, args: 'a'.repeat(64) }] })],
+        ['args that are no hash', runOf(1, { rows: [{ ...ROW_RAN, args: 'hello' }] })],
+        ['made that is not true', runOf(1, { rows: [{ ...ROW_RAN, made: false }] })],
+        ['byAnswer that is not true', runOf(1, { rows: [{ ...ROW_RAN, byAnswer: 1 }] })],
+        ['a count of 0', runOf(1, { rows: [{ ...ROW_CALLED, count: 0 }] })],
+        ['a count that is not whole', runOf(1, { rows: [{ ...ROW_CALLED, count: 1.5 }] })],
+        ['a count that is text', runOf(1, { rows: [{ ...ROW_CALLED, count: '2' }] })],
+        ['a count past the safe integers', runOf(1, { rows: [{ ...ROW_CALLED, count: 2 ** 53 }] })],
+    ])('a create with a run that is %s is refused and writes nothing', (_name, run) => {
+        const m = moduleRig()
+        expect(m.pauses.create(createBody(keyOf(1), withRun(run))).status).toBe(400)
+        expect(existsSync(entryFile(m.rig.dir, keyOf(1)))).toBe(false)
+    })
+
+    test('a count of calls is kept by create and again, and left out when absent', async () => {
+        const m = moduleRig()
+        const counted = (asked: number) => runOf(asked, { rows: [{ ...ROW_CALLED, count: 3 }, ROW_CALLED] })
+        const stored = (key: string) => (readEntry(m.rig.dir, key).pause as { run: { rows: unknown[] } }).run.rows
+        const key = await continued(m, 1, counted(1))
+        expect(stored(key)).toEqual([{ ...ROW_CALLED, count: 3 }, ROW_CALLED])
+
+        expect((await m.pauses.again(key, agains('c1', 2, { pause: pauseWithRun(counted(2)) }))).status).toBe(200)
+        expect(stored(key)).toEqual([{ ...ROW_CALLED, count: 3 }, ROW_CALLED])
+    })
+
+    test('again refuses a wrong count', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        const before = bytesOf(m.rig.dir, key)
+        const wrong = pauseWithRun(runOf(2, { rows: [{ ...ROW_CALLED, count: 0 }] }))
+        expect((await m.pauses.again(key, agains('c1', 2, { pause: wrong }))).status).toBe(400)
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
+    })
+
+    test('run has 16 KiB of its own beside the group limit, which is unchanged', () => {
+        const m = moduleRig()
+        const long = (bytes: number) => runOf(1, { rows: [{ tool: 't', path: 'p'.repeat(bytes), outcome: 'ran' }] })
+        const nearGroup = builtEntry()
+        nearGroup.blob = { ...nearGroup.blob, text: 't'.repeat(26_000) }
+
+        expect(m.pauses.create(createBody(keyOf(1), { pause: { ...nearGroup, run: long(15_000) } })).status).toBe(200)
+        expect(m.pauses.create(createBody(keyOf(2), { pause: { ...nearGroup, run: long(17_000) } })).body.code).toBe('schedule-pause-too-large')
+        nearGroup.blob = { ...nearGroup.blob, text: 't'.repeat(29_000) }
+        expect(m.pauses.create(createBody(keyOf(3), { pause: { ...nearGroup, run: long(10) } })).body.code).toBe('schedule-pause-too-large')
+    })
+
+    test('the create and again routes take 16 KiB more than before, and the finish route takes a reply', async () => {
+        const r = await serverRig()
+        const pad = (bytes: number) => ({ pad: 'x'.repeat(bytes) })
+        const sized = async (path: string, body: Record<string, unknown>) => codeOf(await r.asRunner('POST', path, body))
+        const key = keyOf(1)
+
+        expect((await r.asRunner('POST', '/api/schedule/pauses', createBody(key, pad(260 * 1024)))).status).toBe(200)
+        expect(await sized('/api/schedule/pauses', createBody(keyOf(2), pad(280 * 1024)))).toBe('schedule-pause-too-large')
+        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(260 * 1024)))).toBe('pause-state')
+        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(280 * 1024)))).toBe('schedule-pause-too-large')
+        const bytes = 300 * 1024
+        const header = landingHeader(key, { header: { needs: ['paused-call', 'paused-run'], bodyBytes: bytes } })
+        const finished = { claim: null, header, body64: Buffer.alloc(bytes).toString('base64') }
+        expect((await r.asRunner('POST', `/api/schedule/pauses/${key}/finish`, finished)).status).toBe(409)
+        expect(await sized(`/api/schedule/pauses/${key}/finish`, { ...finished, ...pad(7 * 1024 * 1024) })).toBe('schedule-outbox-too-large')
+    }, 90_000)
+})
+
+describe('the state continuing and the claim of a Deny (T19a)', () => {
+    test('continuing needs an answer and a claim', async () => {
+        const edits: ((entry: Record<string, unknown>) => void)[] = [(entry) => { delete entry.claim }, (entry) => { delete entry.answer }]
+        for (const edit of edits) {
+            const m = moduleRig()
+            const key = await continued(m)
+            expect(m.pauses.list().body.items).toMatchObject([{ key, class: 'live', state: 'continuing' }])
+            editEntry(m.rig.dir, key, edit)
+            expect(m.pauses.list().body.items).toEqual([{ key, class: 'unreadable' }])
+        }
+    })
+
+    test.each<[string, unknown]>([['a text', 'x'], ['without rows', { asked: 1, rounds: 0, covers: 0 }], ['a row this build cannot use', runOf(1, { rows: [{ tool: 't', outcome: 'sent' }] })], ['a row with a count of 0', runOf(1, { rows: [{ ...ROW_CALLED, count: 0 }] })]])(
+        'a stored run that is %s leaves the entry live: an approval is as before, and a Deny is not claimed', async (_name, run) => {
+            const m = moduleRig()
+            const approved = m.create(1, withRun())
+            const denied = m.create(2, withRun())
+            for (const key of [approved, denied]) {
+                editEntry(m.rig.dir, key, (entry) => { (entry.pause as Record<string, unknown>).run = run })
+            }
+            expect((m.pauses.list().body.items as { class: string }[]).map((item) => item.class)).toEqual(['live', 'live'])
+            expect((await m.answerOnce(approved)).status).toBe(200)
+            expect((await m.pauses.claim(approved, { claim: 'c1' })).status).toBe(200)
+            expect(readEntry(m.rig.dir, approved).state).toBe('resuming')
+            expect((await m.pauses.answer(denied, { question: 1, d: 'deny' })).status).toBe(200)
+            const before = bytesOf(m.rig.dir, denied)
+            expect((await m.pauses.claim(denied, { claim: 'c1' })).body.code).toBe('pause-state')
+            expect(bytesOf(m.rig.dir, denied)).toBe(before)
+        })
+
+    test('unknown members of run and of a row survive the answer, the claim and the continue, and a question count above 3 is read', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        editEntry(m.rig.dir, key, (entry) => {
+            const run = (entry.pause as { run: { later?: string, asked: number, rows: Record<string, unknown>[] } }).run
+            run.later = 'x'
+            run.asked = 7
+            run.rows[0].later = 'y'
+        })
+        const kept = { pause: { run: { asked: 7, later: 'x', rows: [{ later: 'y' }, {}, {}] } } }
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ v: 1, state: 'continuing', ...kept })
+
+        const denied = m.create(2, withRun())
+        editEntry(m.rig.dir, denied, (entry) => { (entry.pause as { run: { asked: number } }).run.asked = 7 })
+        expect((await m.pauses.answer(denied, { question: 1, d: 'deny' })).status).toBe(200)
+        expect((await m.pauses.claim(denied, { claim: 'c1' })).status).toBe(200)
+    })
+
+    test('a Deny with a run is claimed into continuing once, and not after the deadline or without a run', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        const late = m.create(2, { ...withRun(), hours: 1 })
+        const bare = m.create(3)
+        for (const each of [key, late, bare]) {
+            expect((await m.pauses.answer(each, { question: 1, d: 'deny' })).status).toBe(200)
+        }
+        expect((await m.pauses.claim(bare, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body).toMatchObject({ stored: true })
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ state: 'continuing', answer: { d: 'deny' }, claim: { id: 'c1' } })
+        const stored = bytesOf(m.rig.dir, key)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect((await m.pauses.answer(key, { question: 1, d: 'deny' })).body).toMatchObject({ exists: true })
+        expect(bytesOf(m.rig.dir, key)).toBe(stored)
+        m.now.value += HOUR
+        expect((await m.pauses.claim(late, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect(readEntry(m.rig.dir, late).state).toBe('answered')
+    })
+
+    test('continue moves only a claim of its own out of resuming, without a deadline, and repeats as exists', async () => {
+        const m = moduleRig()
+        const key = m.create(1, { ...withRun(), hours: 1 })
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'other' })).body.code).toBe('pause-state')
+        expect((await m.pauses.proceed(key, {})).status).toBe(400)
+        m.now.value += HOUR
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).body).toMatchObject({ stored: true })
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ state: 'continuing', claim: { id: 'c1' }, answer: { d: 'once' } })
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).body).toMatchObject({ exists: true })
+        expect((await m.pauses.proceed(key, { claim: 'other' })).body.code).toBe('pause-state')
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
+    })
+
+    test('a claim of a Deny, a continue and an again whose directory sync failed repeat once a sync works', async () => {
+        const m = moduleRig()
+        const approved = m.create(1, withRun())
+        expect((await m.answerOnce(approved)).status).toBe(200)
+        expect((await m.pauses.claim(approved, { claim: 'c1' })).status).toBe(200)
+        const steps: (() => Promise<Answer>)[] = [
+            () => m.pauses.proceed(approved, { claim: 'c1' }),
+            () => m.pauses.again(approved, agains('c1', 2)),
+        ]
+        for (const step of steps) {
+            m.failPauseSync.on = true
+            expect((await step()).status).toBe(500)
+            expect((await step()).status).toBe(500)
+            m.failPauseSync.on = false
+            m.rig.rec.clearLog()
+            expect(await step()).toMatchObject({ status: 200, body: { exists: true } })
+            expect(m.rig.rec.ops()).toContain('fsyncSync pause-dir')
+        }
+        const denied = m.create(2, withRun())
+        expect((await m.pauses.answer(denied, { question: 1, d: 'deny' })).status).toBe(200)
+        m.failPauseSync.on = true
+        expect((await m.pauses.claim(denied, { claim: 'c1' })).status).toBe(500)
+        expect(readEntry(m.rig.dir, denied).state).toBe('continuing')
+    })
+
+    test('the continue and again writes sync the temp before the rename and the directory after it', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        for (const run of [() => m.pauses.proceed(key, { claim: 'c1' }), () => m.pauses.again(key, agains('c1', 2))]) {
+            m.rig.rec.clearLog()
+            expect((await run()).status).toBe(200)
+            const ops = m.rig.rec.ops()
+            const temp = ops.findIndex((op) => /^fsyncSync .*\.json\.tmp-/.test(op))
+            const renamed = ops.findIndex((op) => /^renameSync .*\.json\.tmp-/.test(op))
+            expect(temp).toBeGreaterThanOrEqual(0)
+            expect(renamed).toBeGreaterThan(temp)
+            expect(ops.indexOf('fsyncSync pause-dir')).toBeGreaterThan(renamed)
+        }
+    })
+
+    test('a restore generation change drops a continuing entry: nothing acts on it', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        expect(m.rig.state.put(change(1, { restoreGen: 1 }, 'restore-clear')).status).toBe(200)
+        const before = bytesOf(m.rig.dir, key)
+
+        expect(m.pauses.list().body.items).toMatchObject([{ key, class: 'dropped', state: 'continuing' }])
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect((await m.pauses.again(key, agains('c1', 2))).body.code).toBe('pause-state')
+        expect(m.pauses.finish(key, { claim: 'c1', header: bodyHeader(key), body64: BODY }).body.code).toBe('schedule-outbox-stale')
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
+    })
+})
+
+describe('the next question of a run that went on (T19b)', () => {
+    test('again asks under the same key with a new deadline, and only the new question is answered', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        const first = readEntry(m.rig.dir, key)
+        m.now.value += HOUR
+
+        expect((await m.pauses.again(key, agains('c1', 2, { hours: 2 }))).body).toMatchObject({ stored: true })
+
+        const entry = readEntry(m.rig.dir, key)
+        expect(entry).toMatchObject({ v: 1, state: 'waiting', question: 2, firstQuestion: 2, storedAt: first.storedAt, expires: m.now.value + 2 * HOUR, pause: { run: { asked: 2 } } })
+        expect(entry.answer).toBeUndefined()
+        expect(entry.claim).toBeUndefined()
+        expect((await m.pauses.answer(key, { question: 1, d: 'deny' })).body.code).toBe('pause-state')
+        expect((await m.answerOnce(key, 2)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c2' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c2' })).status).toBe(200)
+        expect((await m.pauses.again(key, agains('c2', 3))).status).toBe(200)
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ question: 3, firstQuestion: 3 })
+    })
+
+    test('the number goes on from a question that was asked again after a revoke', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        expect((await m.answerOnce(key)).status).toBe(200)
+        m.auth.grants += 1
+        expect((await m.answerOnce(key, 2)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.again(key, agains('c1', 2))).status).toBe(200)
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ question: 3, firstQuestion: 3 })
+    })
+
+    test('an equal again repeats as exists in every later state, and a different one is refused', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        const request = agains('c1', 2)
+        expect((await m.pauses.again(key, request)).status).toBe(200)
+        const waiting = bytesOf(m.rig.dir, key)
+        const repeat = async () => expect((await m.pauses.again(key, request)).body).toMatchObject({ exists: true })
+
+        await repeat()
+        expect(bytesOf(m.rig.dir, key)).toBe(waiting)
+        expect((await m.pauses.again(key, agains('c1', 2, { pause: pauseWithRun(runOf(2, { rounds: 9 })) }))).body.code).toBe('pause-state')
+        expect((await m.answerOnce(key, 2)).status).toBe(200)
+        await repeat()
+        expect((await m.pauses.claim(key, { claim: 'c2' })).status).toBe(200)
+        await repeat()
+        expect((await m.pauses.proceed(key, { claim: 'c2' })).status).toBe(200)
+        await repeat()
+        expect(readEntry(m.rig.dir, key).state).toBe('continuing')
+    })
+
+    test('a finish with the claim from before the stored again is refused and leaves the question', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        expect((await m.pauses.again(key, agains('c1', 2))).status).toBe(200)
+        const before = bytesOf(m.rig.dir, key)
+
+        expect(m.pauses.finish(key, { claim: 'c1', header: landingHeader(key, { header: { needs: ['paused-call', 'paused-run'] } }) }).body.code).toBe('pause-state')
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
+        expect(m.outbox.list({}).body.items).toEqual([])
+    })
+
+    test('a wrong claim, state or question number is refused and changes nothing', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        const refused = async (request: unknown, status: number) => {
+            const before = bytesOf(m.rig.dir, key)
+            expect((await m.pauses.again(key, request)).status).toBe(status)
+            expect(bytesOf(m.rig.dir, key)).toBe(before)
+        }
+        await refused(agains('c1', 2), 409)
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        await refused(agains('c1', 2), 409)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        await refused(agains('other', 2), 409)
+        await refused(agains('c1', 1, { pause: pauseWithRun(runOf(1, { rounds: 9 })) }), 409)
+        await refused(agains('c1', 3), 409)
+        await refused(agains('c1', 2, { hours: 'long' }), 400)
+        await refused({ claim: 'c1', hours: 24, pause: builtEntry() }, 400)
+        await refused(agains('c1', 2, { pause: pauseWithRun(runOf(2, { rows: [{ tool: 't', path: 'p'.repeat(17_000), outcome: 'ran' }] })) }), 413)
+        editEntry(m.rig.dir, key, (entry) => { (entry.pause as Record<string, unknown>).run = 'x' })
+        await refused(agains('c1', 2), 409)
+    })
+
+    test('a fourth question is refused', async () => {
+        const m = moduleRig()
+        const key = await continued(m, 1, runOf(3))
+        const before = bytesOf(m.rig.dir, key)
+        expect((await m.pauses.again(key, agains('c1', 4))).status).toBe(400)
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
+    })
+})
+
+describe('a finish of a run that went on (T19b, T27)', () => {
+    const records = (m: ModuleRig) => m.outbox.list({}).body.items as { key: string, class: string, header: { bodyBytes: number, needs: string[] } }[]
+
+    test('a body is taken only from continuing and only with paused-run', async () => {
+        const m = moduleRig()
+        const key = m.create(1, withRun())
+        const refused = (header: string, claim: string | null, status: number) => {
+            const before = bytesOf(m.rig.dir, key)
+            expect(m.pauses.finish(key, { claim, header, body64: BODY }).status).toBe(status)
+            expect(bytesOf(m.rig.dir, key)).toBe(before)
+            expect(records(m)).toEqual([])
+        }
+        refused(bodyHeader(key), null, 409)
+        expect((await m.answerOnce(key)).status).toBe(200)
+        refused(bodyHeader(key), null, 409)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        refused(bodyHeader(key), 'c1', 409)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        refused(bodyHeader(key, ['paused-call']), 'c1', 400)
+        refused(bodyHeader(key, ['paused-run']), 'c1', 400)
+        refused(bodyHeader(key), 'other', 409)
+        refused(bodyHeader(key), null, 409)
+
+        expect(m.pauses.finish(key, { claim: 'c1', header: bodyHeader(key), body64: BODY }).body).toMatchObject({ stored: true })
+        expect(records(m)).toMatchObject([{ key, header: { bodyBytes: 7, needs: ['paused-call', 'paused-run'] } }])
+        expect(readFileSync(join(m.rig.dir, '__schedule-outbox', `${key}.rec`), 'utf8').endsWith('a reply')).toBe(true)
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+        expect(m.pauses.finish(key, { claim: 'c1', header: bodyHeader(key), body64: BODY }).body).toMatchObject({ exists: true })
+    })
+
+    test('an empty paused-run record is taken from any state, and a Deny lands from continuing', async () => {
+        const m = moduleRig()
+        const empty = (key: string) => landingHeader(key, { header: { needs: ['paused-call', 'paused-run'] } })
+        const waiting = m.create(1, withRun())
+        const resuming = m.create(2, withRun())
+        expect((await m.answerOnce(resuming)).status).toBe(200)
+        expect((await m.pauses.claim(resuming, { claim: 'c1' })).status).toBe(200)
+        expect(m.pauses.finish(waiting, { claim: null, header: empty(waiting) }).body).toMatchObject({ stored: true })
+        expect(m.pauses.finish(resuming, { claim: 'c1', header: empty(resuming) }).body).toMatchObject({ stored: true })
+
+        const deniedCall = { call: { name: 'folder_write', summary: '', outcome: 'denied', reason: 'user' } }
+        const denied = m.create(3, withRun())
+        expect((await m.pauses.answer(denied, { question: 1, d: 'deny' })).status).toBe(200)
+        expect((await m.pauses.claim(denied, { claim: 'c1' })).status).toBe(200)
+        expect(m.pauses.finish(denied, { claim: null, header: landingHeader(denied, deniedCall) }).body.code).toBe('pause-state')
+        expect(m.pauses.finish(denied, { claim: 'c1', header: landingHeader(denied, deniedCall) }).body).toMatchObject({ stored: true })
+
+        const approved = await continued(m, 4)
+        expect(m.pauses.finish(approved, { claim: 'c1', header: landingHeader(approved, deniedCall) }).body.code).toBe('pause-state')
+    })
+
+    test('a record that names paused-run is read by the outbox', () => {
+        const rig = createOutboxRig()
+        writeStateDoc(rig.dir, 1, { restoreGen: 0 }, { outboxEpoch: EPOCH })
+        const key = keyOf(1)
+        expect(rig.outbox.append({ header: bodyHeader(key), body64: BODY }).status).toBe(200)
+        expect(rig.outbox.list({}).body.items).toMatchObject([{ key, class: 'deliver' }])
+    })
+})
+
+describe('data written before runs could go on (T20, server part)', () => {
+    // Both files were written by the server, runner and page of commit ccac28944: the entry as answered `once`, the header
+    // line as that runner landed it.
+    const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
+
+    test('the entry is claimed as before and the record is stored as it was posted', async () => {
+        const r = await serverRig()
+        const record = fixture('pause016Record.json')
+        const key = (JSON.parse(record) as { key: string }).key
+        await r.create(9)
+        const epoch = readEntry(r.fixture.saveDir, keyOf(9)).epoch
+        const old = JSON.parse(fixture('pause016Entry.json')) as { epoch: unknown, expires: number, answer: { auth: unknown } }
+        writeFileSync(entryFile(r.fixture.saveDir, key), JSON.stringify({ ...old, epoch, expires: Date.now() + HOUR }))
+        const auth = (await r.full(key)).auth
+        writeFileSync(entryFile(r.fixture.saveDir, key), JSON.stringify({ ...old, epoch, expires: Date.now() + HOUR, answer: { ...old.answer, auth } }))
+
+        const listed = (await (await r.asRunner('GET', '/api/schedule/pauses')).json() as { items: { key: string }[] }).items
+        expect(listed.find((item) => item.key === key)).toMatchObject({ class: 'live', state: 'answered', question: 1 })
+        expect((await r.claim(key)).status).toBe(200)
+        expect(readEntry(r.fixture.saveDir, key).state).toBe('resuming')
+        expect((await r.asRunner('POST', `/api/schedule/pauses/${key}/finish`, { claim: 'claim-1', header: record })).status).toBe(200)
+        const stored = readFileSync(join(r.fixture.saveDir, '__schedule-outbox', `${key}.rec`), 'utf8').split('\n')
+        expect(stored[1]).toBe(record)
+        expect(existsSync(entryFile(r.fixture.saveDir, key))).toBe(false)
+    }, 90_000)
+
+    test('a Deny of such an entry is not claimed', async () => {
+        const m = moduleRig()
+        const old = JSON.parse(fixture('pause016Entry.json')) as Record<string, unknown>
+        const key = m.create(1)
+        writeFileSync(entryFile(m.rig.dir, key), JSON.stringify({ ...old, epoch: EPOCH, expires: m.now.value + HOUR, answer: { d: 'deny', at: 1 } }))
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect(readEntry(m.rig.dir, key).state).toBe('answered')
+    })
 })

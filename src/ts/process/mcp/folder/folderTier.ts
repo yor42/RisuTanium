@@ -1,4 +1,4 @@
-import type { ToolLoopGrantEntry, ToolLoopState } from '../../request/toolLoop'
+import type { ToolLoopGrantEntry, ToolLoopState, UnattendedFolderChange } from '../../request/toolLoop'
 import { allowanceKey, type AllowanceKey } from '../toolAllowance.svelte'
 import type { CapabilityClass } from '../toolCapability'
 import type { FolderBinding, FolderTarget } from './folderApproval'
@@ -125,7 +125,7 @@ export function folderRunnable(binding: FolderBinding): boolean {
  * Whether the run's authority ceiling lets the call be covered or offered. Unset, everything is allowed. A ceiling can only
  * remove a cover or an offer: a false answer, or a throw, is a no, and a true answer adds nothing.
  */
-export function ceilingAllows(state: ToolLoopState | undefined, request: { cap: CapabilityClass, url: string, ws: string }): boolean {
+export function ceilingAllows(state: ToolLoopState | undefined, request: { cap: CapabilityClass, url: string, ws: string, change?: UnattendedFolderChange }): boolean {
     const ceiling = state?.authorityCeiling
     if (ceiling === undefined) {
         return true
@@ -150,14 +150,14 @@ export function folderTierEligible(target: FolderTarget, cap: CapabilityClass, b
             && target.entry.rights.includes(folderTierRightOf(binding.op))
             && binding.undo === 'keep'
             && !folderRunnable(binding)
-            && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: folderGrantScope(target.entry.grant) })
+            && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: folderGrantScope(target.entry.grant), change: binding })
     }
     return target.kind === 'root'
         && cap === FOLDER_TIER_KEY
         && base === FOLDER_TIER_KEY
         && binding.undo === 'keep'
         && !folderRunnable(binding)
-        && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: target.folder.workspaceId })
+        && ceilingAllows(toolLoop, { cap, url: FOLDER_TIER_URL, ws: target.folder.workspaceId, change: binding })
 }
 
 /**
@@ -177,6 +177,16 @@ export function reserveFolderCover(state: ToolLoopState, limit: number): boolean
     }
     covers.set(state, used + 1)
     return true
+}
+
+/** The covers this reply has used so far. */
+export function folderCoversUsed(state: ToolLoopState): number {
+    return covers.get(state) ?? 0
+}
+
+/** Starts a reply that goes on with the covers its earlier parts used. It only raises the count, so it never gives a cover back. */
+export function seedFolderCovers(state: ToolLoopState, used: number): void {
+    covers.set(state, Math.max(folderCoversUsed(state), used))
 }
 
 /** The per-reply limit as a stored value reads: a whole number clamped to the range, and the default for anything else. */

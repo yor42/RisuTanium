@@ -1,12 +1,15 @@
 import { DBState } from "../../stores.svelte";
 import { isModuleStub } from "../../storage/moduleStub";
 import { resolveWorkspaceStdio, workspaceStdioCandidates, type WorkspaceStdioCandidate } from "../utility/runServerTools";
+import { isNodeProgramsPage } from "./nodePrograms";
 import { listStdioApprovals, type StdioApprovalRow } from "./stdioApproval";
-import { consentViewOf, parseMcpUrl, programDetailLines, quoteForConsent, stdioSpecHash } from "./stdioSpec";
+import { commandEnvOf, consentViewOf, parseMcpUrl, programDetailLines, quoteForConsent, stdioSpecHash } from "./stdioSpec";
 import { buildWorkspaceServerUrl, isWorkspaceServerUrl } from "./workspaceServerUrl";
 
 /** The prefix of a workspace's rows in the approvals file; the engine and the restore's clear apply the same rule. */
 const WORKSPACE_OWNER_PREFIX = 'ws:';
+/** A Node server's rows name a module with this prefix; the approvals file of the desktop names it by id alone. */
+const NODE_MODULE_OWNER_PREFIX = 'mod:';
 
 /**
  * `current`: a config in the app today produces this row's hash, so its program is shown.
@@ -107,7 +110,7 @@ async function resolveModuleRow(module: unknown, row: StdioApprovalRow): Promise
  * `env` secret slots are tried only while some row is still unmatched. Only the server's name and the prompt's own lines
  * are kept from a resolution: the result, and the secrets in it, are dropped at once.
  */
-async function resolveWorkspaceRows(workspaceId: string, rows: StdioApprovalRow[], seams: RememberedListingSeams): Promise<RememberedRow[]> {
+async function resolveWorkspaceRows(workspaceId: string, rows: StdioApprovalRow[], seams: RememberedListingSeams, node: boolean): Promise<RememberedRow[]> {
     const matched = new Map<string, Identified>();
     let failedRead = false;
     const unmatched = () => rows.some((row) => !matched.has(row.hash));
@@ -122,8 +125,12 @@ async function resolveWorkspaceRows(workspaceId: string, rows: StdioApprovalRow[
                 return;
             }
             const auditUrl = buildWorkspaceServerUrl({ kind: 'stdio', id: candidate.entryId, hash: candidate.defHash });
-            if (auditUrl !== null && !matched.has(result.spawnHash)) {
-                matched.set(result.spawnHash, { serverName: result.serverName, program: quoteForConsent(result.spec.command), lines: programDetailLines(consentViewOf(result.spec)), auditUrl });
+            // A Node server keys its rows by the hash of what it starts.
+            const spawnHash = node
+                ? await stdioSpecHash({ command: result.spec.command, args: result.spec.args, env: commandEnvOf(result.spec) })
+                : result.spawnHash;
+            if (auditUrl !== null && !matched.has(spawnHash)) {
+                matched.set(spawnHash, { serverName: result.serverName, program: quoteForConsent(result.spec.command), lines: programDetailLines(consentViewOf(result.spec)), auditUrl });
             }
         } catch {
             failedRead = true;
@@ -155,7 +162,8 @@ async function resolveWorkspaceRows(workspaceId: string, rows: StdioApprovalRow[
  * The remembered programs, grouped by owner: modules first, then workspaces, each in database order, owners that no longer
  * exist last; rows newest first. Rows are named by re-hashing the current configs, because the file keeps only a hash.
  * Reads `DBState.db` and, for a workspace row no secret-free server matched, the vault, so call it from an event or a
- * mount and never from a tracked context. Never rejects: a row that cannot be resolved stays listed.
+ * mount and never from a tracked context. A row that cannot be resolved stays listed; it rejects only when a Node server's
+ * list cannot be read.
  */
 export async function listRememberedPrograms(seams: RememberedListingSeams = {}): Promise<RememberedListing> {
     const snapshot = await listStdioApprovals();
@@ -170,9 +178,12 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
     }
     const modules = modulesOf();
     const workspaces = workspacesOf();
+    const node = isNodeProgramsPage();
     const ranked = [...byOwner].map(([ownerKey, rows], order) => {
         const isWorkspace = ownerKey.startsWith(WORKSPACE_OWNER_PREFIX);
-        const ownerId = isWorkspace ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length) : ownerKey;
+        const ownerId = isWorkspace ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length)
+            : node && ownerKey.startsWith(NODE_MODULE_OWNER_PREFIX) ? ownerKey.slice(NODE_MODULE_OWNER_PREFIX.length)
+                : ownerKey;
         const index = (isWorkspace ? workspaces : modules).findIndex((item) => idOf(item) === ownerId);
         return { ownerKey, rows, order, isWorkspace, ownerId, index };
     }).sort((a, b) => {
@@ -187,7 +198,7 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
         if (item.isWorkspace) {
             rows = owner === undefined
                 ? item.rows.map((row) => unmatchedRow(row, 'notSetUp'))
-                : await resolveWorkspaceRows(item.ownerId, item.rows, seams);
+                : await resolveWorkspaceRows(item.ownerId, item.rows, seams, node);
         }
         else {
             rows = [];
@@ -195,7 +206,8 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
                 rows.push(await resolveModuleRow(owner, row));
             }
         }
-        groups.push({ ownerKey: item.ownerKey, kind: item.isWorkspace ? 'workspace' : 'module', ownerName, rows });
+        // A module group is named by the module's id on both kinds of page; its rows keep the key a revoke needs.
+        groups.push({ ownerKey: item.isWorkspace ? item.ownerKey : item.ownerId, kind: item.isWorkspace ? 'workspace' : 'module', ownerName, rows });
     }
     return { mode: 'loaded', groups };
 }

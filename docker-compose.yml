@@ -16,6 +16,10 @@ services:
     restart: always
     ports:
       - 6001:6001
+    environment:
+      # `1` lets signed-in pages start local MCP programs on this server (see "MCP programs" in
+      # server/node/readme.md). Unset or empty, none start.
+      RISU_MCP_PROGRAMS: "${RISU_MCP_PROGRAMS-}"
     volumes:
       - risutanium-save:/app/save
 

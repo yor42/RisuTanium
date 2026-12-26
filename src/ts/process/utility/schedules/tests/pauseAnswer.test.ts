@@ -103,7 +103,9 @@ import { clearAssistantDeleting, markAssistantDeleting } from '../../assistants/
 import { readFileChangesGrant, setFileChangesGrant } from '../../nodeWorkspace/nodeWorkspace'
 import { setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { answerQuestion, defaultPauseAnswerDeps, type PauseAnswerDeps } from '../pauseAnswer'
+import { readQuestion } from '../pausedCall'
 import { noticeName } from '../runCopy'
+import { ITEM_ID } from './scheduledRunHarness'
 import { ASSISTANT, createPauseRig, write, type Entry, type Round } from './nodeRunnerPauseRig'
 
 const rig = createPauseRig(h, folders)
@@ -444,5 +446,165 @@ describe('a stored offer is never a button', () => {
         await answer(key, ['later'])
 
         expect(views[0].notes).toEqual([language.scheduledRuns.pauseAskAgain])
+    })
+})
+
+/** A name as the window shows it, in its own isolate. */
+const iso = (name: string) => `\u2068${name}\u2069`
+
+/** Stores what a run that went on would have stored of its earlier work, with the number the question was first asked with. */
+const storeRun = (key: string, rows: unknown[], question = 2, firstQuestion = question) => rig.editEntry(key, (entry) => {
+    Object.assign(entry, { question, firstQuestion })
+    Object.assign(entry.pause as Record<string, unknown>, { run: { asked: 2, rounds: 1, covers: 1, rows } })
+})
+
+describe('the window of a run that already did something', () => {
+    const fileRow = (path: string, extra: Record<string, unknown> = {}) => ({ tool: 'folder_write', path, outcome: 'ran', ...extra })
+
+    test('lists each change and each server once, in the order of the rows', async () => {
+        const key = await question()
+        await storeRun(key, [
+            fileRow('new.md', { made: true }),
+            { tool: 'search', server: 'Notes', outcome: 'called', count: 2 },
+            fileRow('a.txt'),
+            fileRow('old.txt', { tool: 'folder_move', to: 'kept/old.txt' }),
+            fileRow('secret.txt', { outcome: 'denied' }),
+            { tool: 'post', server: 'Notes', outcome: 'called' },
+            { tool: 'list', server: 'Other', outcome: 'called' },
+        ])
+
+        await answer(key, ['later'])
+
+        const text = language.scheduledRuns
+        expect(views[0].notes).toEqual([text.pauseBefore([
+            text.pauseBeforeNew(iso('new.md')), text.pauseBeforeCalled(iso('Notes'), 3), text.pauseBeforeChanged(iso('a.txt')),
+            text.pauseBeforeMoved(iso('old.txt -> kept/old.txt')), text.pauseBeforeDenied(iso('secret.txt')), text.pauseBeforeCalled(iso('Other'), 1),
+        ].join(', '))])
+        expect(text.pauseBeforeCalled('Notes', 1)).toBe('Notes (1 call)')
+    })
+
+    test('names ten and counts the rest', async () => {
+        const key = await question()
+        await storeRun(key, Array.from({ length: 12 }, (_, n) => fileRow(`f${n}.txt`)))
+
+        await answer(key, ['later'])
+
+        const text = language.scheduledRuns
+        expect(views[0].notes).toEqual([text.pauseBefore([
+            ...Array.from({ length: 10 }, (_, n) => text.pauseBeforeChanged(iso(`f${n}.txt`))), text.pauseBeforeMore(2),
+        ].join(', '))])
+    })
+
+    test('a list with only denied rows is shown', async () => {
+        const key = await question()
+        await storeRun(key, [fileRow('x.txt', { outcome: 'denied' })])
+
+        await answer(key, ['later'])
+
+        expect(views[0].notes).toEqual([language.scheduledRuns.pauseBefore(language.scheduledRuns.pauseBeforeDenied(iso('x.txt')))])
+    })
+
+    test('a path the model made up is one clipped line without bidi or control characters', async () => {
+        const key = await question()
+        await storeRun(key, [fileRow(`a\nb\u202Ec\u2069d/${'x'.repeat(300)}`)])
+
+        await answer(key, ['later'])
+
+        const shown = `a b c d/${'x'.repeat(300)}`.slice(0, 160)
+        expect(views[0].notes).toEqual([language.scheduledRuns.pauseBefore(language.scheduledRuns.pauseBeforeChanged(iso(`${shown}…`)))])
+    })
+
+    test('the run’s next question is not one asked again; a re-ask of it is', async () => {
+        const key = await question()
+        await storeRun(key, [], 2, 2)
+
+        await answer(key, ['later'])
+
+        expect(views[0].notes).toEqual([])
+
+        await storeRun(key, [], 3, 2)
+        await answer(key, ['later'])
+
+        expect(views[1].notes).toEqual([language.scheduledRuns.pauseAskAgain])
+    })
+})
+
+describe('a schedule that has run again since', () => {
+    /** Puts the ledger entry of the question's schedule as a later pass would leave it. */
+    function ledger(slotOffset: number | null, state = 'done', reason?: string): void {
+        const file = rig.harness.file() as { ledger: Record<string, Record<string, unknown>> }
+        const { [ITEM_ID]: own, ...rest } = file.ledger
+        const next = slotOffset === null ? {} : {
+            [ITEM_ID]: { ...own, slotAt: (own.slotAt as number) + slotOffset, state, ...(reason === undefined ? {} : { reason }) },
+        }
+        rig.harness.put({ ...file, ledger: { ...rest, ...next } })
+    }
+
+    test.each([
+        ['claimed', undefined], ['done', undefined], ['failed', undefined], ['failed', 'paused'],
+    ])('a later slot that is %s (%s) is said', async (state, reason) => {
+        const key = await question()
+        ledger(60_000, state, reason)
+
+        await answer(key, ['later'])
+
+        expect(views[0].notes).toEqual([language.scheduledRuns.pauseRanAgain])
+    })
+
+    test.each([
+        ['an equal slot', 0, 'done'], ['an older slot', -60_000, 'done'], ['a skipped later slot', 60_000, 'skipped'],
+        ['a missed later slot', 60_000, 'missed'], ['no entry', null, 'done'],
+    ] as const)('%s is not said', async (_name, offset, state) => {
+        const key = await question()
+        ledger(offset, state)
+
+        await answer(key, ['later'])
+
+        expect(views[0].notes).toEqual([])
+    })
+
+    test.each([
+        ['refuses', async () => ({ ok: false as const, reason: 'failed' as const })],
+        ['throws', async () => { throw new Error('connection lost') }],
+    ])('a read that %s says nothing and the window still opens', async (_name, snapshot) => {
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        const key = await question()
+        ledger(60_000)
+
+        await answer(key, ['later'], { snapshot })
+
+        expect(views[0].notes).toEqual([])
+    })
+})
+
+describe('"always" in the window of a scheduled question', () => {
+    test('has its own words, with the limit, and only where "always" is offered', async () => {
+        const key = await question()
+
+        await answer(key, ['later'])
+
+        expect(views[0].changesNote).toBe(language.scheduledRuns.pauseAlwaysNote(await readFolderChangeLimit()))
+
+        expect((await setFileChangesGrant(ASSISTANT, true)).ok).toBe(true)
+        await answer(key, ['later'])
+
+        expect(views[1].offerAlways).toBe(false)
+        expect(views[1].changesNote).toBeUndefined()
+    })
+
+    test('a question number that moved while the window was open sends nothing and shows the window again', async () => {
+        const key = await question()
+
+        await answer(key, [{ press: 'always', meanwhile: async () => { await rig.editEntry(key, (entry) => { entry.question = 2 }) } }, 'later'])
+
+        expect(posts).toEqual([])
+        expect(views).toHaveLength(2)
+        expect(views[1].notes).toEqual([language.scheduledRuns.pauseAskAgain])
+    })
+})
+
+describe('a dropped entry', () => {
+    test('reads as gone', () => {
+        expect(readQuestion({ status: 200, body: { class: 'dropped' } })).toEqual({ kind: 'gone' })
     })
 })

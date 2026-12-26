@@ -124,7 +124,7 @@ export type ToolLoopState = {
      * a cover or an offer away: false, or a throw, is a no and true adds nothing. A run that must use no saved permission
      * sets it to answer no; unset, the run is judged as if it said yes.
      */
-    authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
+    authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string, change?: UnattendedFolderChange }) => boolean
     /**
      * The unattended-run owner's authority and report seam. Set only on a root, by a run nobody watches; read only through
      * `unattendedOf`. Its presence means no call of the run opens the page dialog or auto-approves: every call is judged by the
@@ -133,6 +133,9 @@ export type ToolLoopState = {
      */
     unattended?: UnattendedRun
 }
+
+/** The folder change a call was previewed as: the operation and the normalized paths it touches (`from` then `to` for a move). */
+export type UnattendedFolderChange = { readonly op: 'create' | 'replace' | 'delete' | 'move', readonly rels: readonly string[] }
 
 /** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
 export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] } | { readonly ok: false }
@@ -175,6 +178,14 @@ export type UnattendedRun = {
     readonly services?: UnattendedServices
     /** Called exactly once per refused call in the domain; a throw never changes the call. */
     readonly onException: (row: UnattendedException) => void
+    /**
+     * Asked for a folder change right after its preview, before any cover, saved permission or question. An answer other than
+     * null refuses the call: `denied` for a change that touches a file the person did not allow, `done` for a change already
+     * made. It can only refuse, and a throw refuses.
+     */
+    readonly already?: (name: string, change: UnattendedFolderChange & { readonly args: unknown }) => 'denied' | 'done' | null
+    /** Told how a dispatched call ended, before the call returns; a throw never changes the call. */
+    readonly onDone?: (name: string, url: string | undefined, args: unknown, outcome: ToolStepOutcome) => void | Promise<void>
 }
 
 /**
@@ -461,6 +472,46 @@ function toolLoopLimitText(limit: number = TOOL_LOOP_MAX_ROUNDS): string {
 /** The cap text naming the limit `loop`'s turn ran under. */
 export function capTextFor(loop: ToolLoopState): string {
     return toolLoopLimitText(roundLimitOf(loop))
+}
+
+/**
+ * What a Stop keeps of a reply that arrives whole, for one `requestChatData` or `requestChatDataMain` call. `text` is
+ * what a Stop keeps now; `closed` is what the next round is joined to.
+ */
+export type KeptRounds = { text: string, closed: string }
+
+/**
+ * Notes a charged tool round before its first tool runs, so a Stop keeps the round's text also while that tool runs, and
+ * returns the function that writes it again with the marks of the calls finished so far. Parts are joined with one blank
+ * line. With `leavesOut` the round's text is dropped once a later round begins. Without a note it does nothing.
+ */
+export function keepRound(arg: Pick<RequestDataArgumentExtended, 'keptRounds'>, roundText: string | null | undefined, leavesOut: boolean): (marks: string) => void {
+    const kept = arg.keptRounds
+    if(!kept){
+        return () => { }
+    }
+    const before = kept.closed
+    const text = roundText ?? ''
+    const join = (...parts: string[]) => parts.filter((part) => part !== '').join('\n\n')
+    const write = (marks: string) => {
+        kept.text = join(before, text, marks)
+        kept.closed = join(before, leavesOut ? '' : text, marks)
+    }
+    write('')
+    return write
+}
+
+/** The result of a stopped reply that wrote something before its Stop, or null when there is nothing to keep. */
+export function stoppedResult(kept: KeptRounds): requestDataResponse | null {
+    if(kept.text.trim() === ''){
+        return null
+    }
+    return {
+        type: 'fail',
+        result: 'Aborted',
+        endsTurn: true,
+        keptText: kept.text
+    }
 }
 
 /** The failure of a turn whose tool budget is spent: no retry, no fallback model, and the error names the cap. */

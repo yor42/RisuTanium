@@ -354,10 +354,11 @@ export interface Store2LoopPort {
      */
     notifyStoredUnreadable?(): void
     /**
-     * Shows or clears the informational line that this tab waits for a running reply before it takes a peer's changes. It is
-     * not a stop: saving continues. Optional so that the many test ports of other behaviours need not declare it.
+     * Shows or clears the informational line that this tab waits for a running reply before it takes a peer's changes;
+     * `'question'` when a question about them waits too, and nothing is saved until it is asked. It is not a stop: saving
+     * goes on once the wait ends. Optional so that the many test ports of other behaviours need not declare it.
      */
-    setPeerWaiting?(waiting: boolean): void
+    setPeerWaiting?(waiting: boolean | 'question'): void
     /** Tells the person a save failed; answers how long the loop waits before it tries again. */
     reportFailure(error: unknown, attempts: number): number
     /**
@@ -597,6 +598,9 @@ interface Park {
     judgedAt?: number
 }
 
+/** A wait the loop makes no pass over: `settled` ends it, and `over` is its condition, null for a module question. */
+type Deferral = { settled: Promise<void>, over: (() => boolean) | null }
+
 type Outcome =
     | { kind: 'saved', wrote: boolean }
     /** The pass did not land and nothing says it never will: counted, and reported when it persists. */
@@ -607,9 +611,10 @@ type Outcome =
     | { kind: 'not-flushed' }
     /**
      * A module's load is waiting for the person's answer on a visible page, or on a hidden page whose acknowledged encoding
-     * holds no module set: nothing was written, nothing is counted, and the loop makes no further pass until `settled`.
+     * holds no module set, or a fast-forward waits (`over` is then the condition it ends on): nothing was written, nothing
+     * is counted, and the loop makes no further pass until the wait ends.
      */
-    | { kind: 'deferred', settled: Promise<void> }
+    | { kind: 'deferred', settled: Promise<void>, over?: () => boolean }
     /**
      * A full or module tick on a hidden Android page ended before its commit because a pass became due: nothing was
      * written, counted or reported, and the next net slot redoes it.
@@ -876,11 +881,10 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
     /** The epoch the person agreed to overwrite with Save mine. */
     let consent: string | null = null
     /**
-     * Set while a module load waits for the person's answer; `null` otherwise. Gates the passes and the idle net on a
-     * visible page, or on a hidden page whose acknowledged encoding holds no module set; never the park handling or the
-     * peer check. A hidden page whose encoding holds the modules passes it (see `hiddenHeldAdmits`).
+     * Set while a module load waits for the person's answer (`over` is null) or a fast-forward waits; `null` otherwise. Gates
+     * the passes and the idle net, never the park handling or the peer check (see `deferralAdmits`).
      */
-    let deferral: Promise<void> | null = null
+    let deferral: Deferral | null = null
     /** A commit reported that it was not flushed: the next pass commits even when it changed nothing. */
     let forced = false
     /**
@@ -1813,6 +1817,21 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         return port.pageHidden?.() === true && encoder.carriesModules()
     }
 
+    /** Whether a pass may run now. Over a fast-forward's wait no pass can save, so none runs until it is over; it is dropped then. */
+    function deferralAdmits(): boolean {
+        if (deferral === null) {
+            return true
+        }
+        if (deferral.over === null) {
+            return hiddenHeldAdmits()
+        }
+        if (!deferral.over()) {
+            return false
+        }
+        deferral = null
+        return true
+    }
+
     /**
      * The plan of one pass over the live list. A module stub the planner cannot carry is brought in through the context's
      * valve and the pass is planned again with the same request. The valve never waits for the person while the write
@@ -2174,7 +2193,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                     break
                 case 'deferred':
                     void taken.settled.then(() => { peerTickOwed = true })
-                    return { kind: 'deferred', settled: taken.settled }
+                    return { kind: 'deferred', settled: taken.settled, over: taken.over }
                 case 'park':
                     return { kind: 'park', park: parkOf(stop) }
                 case 'retry':
@@ -2357,7 +2376,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                     deferral = null
                 }
             }
-            const waiting: Promise<void> = settled.then(clearDeferral, clearDeferral)
+            const waiting: Deferral = { settled: settled.then(clearDeferral, clearDeferral), over: null }
             deferral = waiting
         }
         if (!heldRequested.has(settled)) {
@@ -2555,7 +2574,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                             deferral = null
                         }
                     }
-                    const waiting: Promise<void> = outcome.settled.then(clearDeferral, clearDeferral)
+                    const waiting: Deferral = { settled: outcome.settled.then(clearDeferral, clearDeferral), over: outcome.over ?? null }
                     deferral = waiting
                     break
                 }
@@ -3258,7 +3277,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                     continue
                 }
             }
-            if (port.isDue() && (deferral === null || hiddenHeldAdmits())) {
+            if (port.isDue() && deferralAdmits()) {
                 await pass(false)
                 await port.wait(500)
                 continue
@@ -3268,14 +3287,14 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 await port.wait(500)
                 continue
             }
-            if (peerTickOwed && (deferral === null || hiddenHeldAdmits())) {
+            if (peerTickOwed && deferralAdmits()) {
                 // A peer commit that provably descends from this page's baseline is taken by a tick pass.
                 peerTickOwed = false
                 await pass(true)
                 await port.wait(500)
                 continue
             }
-            if (netMs !== null && (deferral === null || hiddenHeldAdmits()) && (sweepSlotOwed || port.now() - lastNetAt >= netMs)) {
+            if (netMs !== null && deferralAdmits() && (sweepSlotOwed || port.now() - lastNetAt >= netMs)) {
                 lastNetAt = port.now()
                 sweepSlotOwed = false
                 if (MEASURE && netHeldNow()) {
@@ -3289,7 +3308,7 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
                 }
             }
             // Over a deferral the loop wakes the moment the flight settles instead of at its next turn.
-            await (deferral === null ? port.wait(500) : Promise.race([deferral, port.wait(500)]))
+            await (deferral === null ? port.wait(500) : Promise.race([deferral.settled, port.wait(500)]))
         }
     }
 

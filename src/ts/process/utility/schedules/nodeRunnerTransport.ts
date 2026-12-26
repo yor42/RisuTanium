@@ -1,5 +1,5 @@
 import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
-import type { PauseAnswerBody, PauseCreateBody } from './pausedCall'
+import type { PauseAnswerBody, PauseCreateBody, PauseEntry } from './pausedCall'
 
 /**
  * The runner page's calls to the Node server's runner and outbox routes. One request per call, with its own timeout and the
@@ -62,13 +62,12 @@ export async function outboxCapable(): Promise<OutboxCaps> {
     return outboxCaps
 }
 
-let pauseCaps: boolean | null = null
+type PauseCaps = { holds: boolean, goesOn: boolean }
 
-/**
- * Whether the server holds waiting calls (`schedulePause` in the capabilities). A readable answer stands for the page life; a
- * failed read answers false and is asked again next time.
- */
-export async function schedulePauseCapable(): Promise<boolean> {
+let pauseCaps: PauseCaps | null = null
+
+/** A readable answer stands for the page life; a failed read answers null and is asked again next time. */
+async function readPauseCaps(): Promise<PauseCaps | null> {
     if (pauseCaps !== null) {
         return pauseCaps
     }
@@ -76,13 +75,23 @@ export async function schedulePauseCapable(): Promise<boolean> {
     try {
         answer = await call('GET', '/api/caps')
     } catch {
-        return false
+        return null
     }
     if (answer.status < 200 || answer.status >= 300 || !isRecord(answer.body)) {
-        return false
+        return null
     }
-    pauseCaps = answer.body.schedulePause === 1
+    pauseCaps = { holds: answer.body.schedulePause === 1, goesOn: answer.body.scheduleContinue === 1 }
     return pauseCaps
+}
+
+/** Whether the server holds waiting calls (`schedulePause` in the capabilities); false while that cannot be read. */
+export async function schedulePauseCapable(): Promise<boolean> {
+    return (await readPauseCaps())?.holds === true
+}
+
+/** Whether the server lets a run go on after an answer (`scheduleContinue` in the capabilities); false while that cannot be read. */
+export async function scheduleContinueCapable(): Promise<boolean> {
+    return (await readPauseCaps())?.goesOn === true
 }
 
 /** Stores one waiting call. Rejects on a transport failure. */
@@ -90,9 +99,22 @@ export function pauseCreate(body: PauseCreateBody): Promise<RunnerAnswer> {
     return call('POST', PAUSES_PATH, body)
 }
 
-/** Ends one waiting call with its landing record; `claim` is the id of the entry's claim, or null. Rejects on a transport failure. */
-export function pauseFinish(key: string, claim: string | null, header: string): Promise<RunnerAnswer> {
-    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/finish`, { claim, header })
+/**
+ * Ends one waiting call with its landing record; `claim` is the id of the entry's claim, or null, and `body64` the reply that
+ * goes with a record that names one. Rejects on a transport failure.
+ */
+export function pauseFinish(key: string, claim: string | null, header: string, body64?: string): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/finish`, { claim, header, ...(body64 === undefined ? {} : { body64 }) })
+}
+
+/** Says that the approved change of the call claimed under `claim` is made and the run goes on. Rejects on a transport failure. */
+export function pauseContinue(key: string, claim: string): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/continue`, { claim })
+}
+
+/** Stores the next question of a run that went on, under the same key. Rejects on a transport failure. */
+export function pauseAgain(key: string, claim: string, hours: number, pause: PauseEntry): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/again`, { claim, hours, pause })
 }
 
 /** Lists the waiting calls. Rejects on a transport failure. */

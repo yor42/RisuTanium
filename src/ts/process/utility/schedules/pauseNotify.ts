@@ -4,17 +4,22 @@ import { markNotificationThrew, pagePostsHere } from './pageCanNotify'
 import type { PausedQuestion } from './pausedQuestions.svelte'
 
 /**
- * The system notification of a waiting call: one per question on one browser profile. It carries the schedule's name only, never
- * a path, a summary or content. A key is remembered only after the notification was made, and by the key alone, so a question
- * asked again posts no second one.
+ * The system notification of a waiting call: one per question of a run on one browser profile. It carries the schedule's name
+ * only, never a path, a summary or content. A question is remembered only after the notification was made, and by its key and
+ * the number it was first asked with, so one asked again posts no second one while the run's next question does.
  */
 
 const STORE_KEY = 'risu-pause-notified'
-/** The most keys remembered; a key falls out only after this many newer ones. */
+/** The most questions remembered; one falls out only after this many newer ones. */
 const REMEMBERED_MAX = 64
 
-/** The notifications of this page that are still open, by key. */
+/** The notifications of this page that are still open, by the mark of their question. */
 const open = new Map<string, Notification>()
+
+/** A run's first question is remembered by its key, as a page that knew one question per run wrote it. */
+function markOf(row: PausedQuestion): string {
+    return row.firstQuestion === 1 ? row.key : `${row.key}#${row.firstQuestion}`
+}
 
 function remembered(): string[] {
     try {
@@ -25,9 +30,9 @@ function remembered(): string[] {
     }
 }
 
-function remember(key: string): void {
+function remember(mark: string): void {
     try {
-        localStorage.setItem(STORE_KEY, JSON.stringify([...remembered().filter((other) => other !== key), key].slice(-REMEMBERED_MAX)))
+        localStorage.setItem(STORE_KEY, JSON.stringify([...remembered().filter((other) => other !== mark), mark].slice(-REMEMBERED_MAX)))
     } catch (error) {
         console.error('Schedules: A posted notification was not remembered:', error)
     }
@@ -36,14 +41,14 @@ function remember(key: string): void {
 function post(row: PausedQuestion, onOpen: (key: string) => void): void {
     let notification: Notification
     try {
-        notification = new Notification(language.scheduledRuns.pauseNotice(1), { body: row.name, tag: `risu-pause-${row.key}` })
+        notification = new Notification(language.scheduledRuns.pauseNotice(1), { body: row.name, tag: `risu-pause-${markOf(row)}` })
     } catch (error) {
         console.error('Schedules: A notification could not be made:', error)
         markNotificationThrew()
         return
     }
-    open.set(row.key, notification)
-    remember(row.key)
+    open.set(markOf(row), notification)
+    remember(markOf(row))
     notification.onclick = () => {
         window.focus()
         onOpen(row.key)
@@ -54,15 +59,15 @@ function post(row: PausedQuestion, onOpen: (key: string) => void): void {
 /** Posts for the questions that wait and were not posted before, and closes the ones that no longer wait. */
 export function notifyPausedQuestions(rows: readonly PausedQuestion[], onOpen: (key: string) => void): void {
     const waiting = rows.filter((row) => row.state === 'waiting' && !row.expired)
-    const keys = new Set(waiting.map((row) => row.key))
-    for (const [key, notification] of open) {
-        if (!keys.has(key)) {
+    const marks = new Set(waiting.map(markOf))
+    for (const [mark, notification] of open) {
+        if (!marks.has(mark)) {
             notification.close()
-            open.delete(key)
+            open.delete(mark)
         }
     }
     for (const row of waiting) {
-        if (!open.has(row.key) && !remembered().includes(row.key) && pagePostsHere()) {
+        if (!open.has(markOf(row)) && !remembered().includes(markOf(row)) && pagePostsHere()) {
             post(row, onOpen)
         }
     }

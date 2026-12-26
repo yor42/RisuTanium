@@ -134,6 +134,21 @@ describe('RememberedPrograms', () => {
         expect(all(root, 'remembered-programs-row')).toHaveLength(1)
     })
 
+    test('C12: the help says where the approvals are kept: on this device, or on the host on a Node server page', async () => {
+        const app = await open()
+        expect(app.textContent).toContain(text.help)
+        expect(app.textContent).not.toContain(text.helpHost)
+
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        try {
+            const node = await open()
+            expect(node.textContent).toContain(text.helpHost)
+            expect(node.textContent).not.toContain(text.help)
+        } finally {
+            Reflect.deleteProperty(globalThis, '__NODE__')
+        }
+    })
+
     test('C2: no rows shows the empty text and no button', async () => {
         const root = await open()
         expect(all(root, 'remembered-programs-empty')[0].textContent).toBe(text.empty)

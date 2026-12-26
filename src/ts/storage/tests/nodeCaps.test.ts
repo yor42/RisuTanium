@@ -57,6 +57,15 @@ describe('nodeCaps with a fetch stub', () => {
         expect((await nodeCaps()).mcpTokens).toBeUndefined()
     })
 
+    test('mcpPrograms is `on` for 1, `off` for 0 and `absent` for anything else; a failed read has none', async () => {
+        for (const [value, expected] of [[1, 'on'], [0, 'off'], [true, 'absent'], ['1', 'absent'], [2, 'absent'], [null, 'absent'], [undefined, 'absent']] as const) {
+            setNodeCapsSourceForTests({ fetch: async () => reply({ mcpPrograms: value }), authHeader: async () => 't' })
+            expect((await nodeCaps()).mcpPrograms, JSON.stringify(value) ?? 'undefined').toBe(expected)
+        }
+        setNodeCapsSourceForTests({ fetch: async () => { throw new TypeError('down') }, authHeader: async () => 't' })
+        expect((await nodeCaps()).mcpPrograms).toBeUndefined()
+    })
+
     test('scheduleRunner is true only for the JSON value true; a failed read is false', async () => {
         for (const value of [1, '1', 'true', 0, null, undefined]) {
             setNodeCapsSourceForTests({ fetch: async () => reply({ scheduleRunner: value }), authHeader: async () => 't' })

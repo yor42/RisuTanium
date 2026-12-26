@@ -1,4 +1,7 @@
 {
+  "Agents/Tools/device-guard/test/tabfolder-m0.test.mjs": 20,
+  "Agents/Tools/device-guard/test/tabfolder-steps.test.mjs": 97,
+  "Agents/Tools/device-guard/test/tabfolder.test.mjs": 56,
   "src/lib/ChatShell/ShellMessageList.loadNewer.svelte.test.ts": 64,
   "src/lib/ChatShell/ShellMessageList.mountCap.svelte.test.ts": 40,
   "src/lib/SideBars/LoreBook/LoreBookList.window.svelte.test.ts": 11,

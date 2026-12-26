@@ -46,8 +46,8 @@ function readRows(answer: Awaited<ReturnType<typeof pauseList>>): PausedQuestion
         }
         const text = isObject(blob) && typeof blob.text === 'string' ? blob.text : ''
         return [{
-            key, id: live.id, name: noticeName(text), state: live.state, answer: live.answer,
-            question: item.question, expired: live.expired, expires: item.expires,
+            key, id: live.id, name: noticeName(text), slot: live.slot, slotAt: live.slotAt, state: live.state, answer: live.answer,
+            question: item.question, firstQuestion: live.firstQuestion, expired: live.expired, expires: item.expires,
         }]
     })
 }

@@ -53,6 +53,17 @@ pub fn is_deep_link(arg: &str) -> bool {
     })
 }
 
+/// The key in a link a Windows notice starts, `<any scheme>://notice/<key>`. Such a link is for the notice code
+/// alone and never an input to import.
+pub fn notice_key_of(arg: &str) -> Option<&str> {
+    let (scheme, rest) = arg.split_once("://")?;
+    if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+        return None;
+    }
+    let head = rest.get(.."notice/".len())?;
+    head.eq_ignore_ascii_case("notice/").then(|| rest[head.len()..].trim_end_matches('/'))
+}
+
 /// The path to import when `path` is an existing regular file with a card,
 /// card image, JSON, preset or module extension. A relative path is resolved against `cwd`.
 pub fn file_input(path: &Path, cwd: Option<&Path>) -> Option<PathBuf> {
@@ -83,11 +94,14 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
 }
 
 /// Sorts a command line into files and deep links. The first argument is the
-/// executable and is never classified; anything else is ignored.
+/// executable and is never classified; a notice link and anything else is ignored.
 pub fn classify(args: impl Iterator<Item = OsString>, cwd: Option<&Path>) -> LaunchInputs {
     let mut inputs = LaunchInputs::default();
     for arg in args.skip(1) {
         if let Some(text) = arg.to_str() {
+            if notice_key_of(text).is_some() {
+                continue;
+            }
             if is_deep_link(text) {
                 inputs.urls.push(text.to_string());
                 continue;
@@ -243,6 +257,36 @@ mod tests {
             vec!["risutaniumlocal://realm/abc".to_string(), "RISUAILOCAL://realm/def".to_string()]
         );
         assert!(found.files.is_empty());
+    }
+
+    #[test]
+    fn a_notice_link_names_its_key() {
+        assert_eq!(notice_key_of("risutaniumlocal://notice/0123456789abcdef-3"), Some("0123456789abcdef-3"));
+        assert_eq!(notice_key_of("Risutaniumnoticestest://Notice/k/"), Some("k"));
+        for other in ["risutaniumlocal://realm/notice/k", "risutaniumlocal:notice/k", "://notice/k", r"C:\notice\k", ""] {
+            assert_eq!(notice_key_of(other), None, "{:?}", other);
+        }
+    }
+
+    // The command line as Windows builds it from `"<exe>" "%1"` when a notice is clicked.
+    #[test]
+    fn a_notice_link_is_never_queued() {
+        for link in [
+            "risutaniumlocal://notice/0123456789abcdef-3",
+            "RISUTANIUMLOCAL://notice/0123456789abcdef-3",
+            "risutaniumlocal://notice/0123456789abcdef-3/",
+            "risutaniumlocal://notice/realm/abc",
+            "risuailocal://notice/0123456789abcdef-3",
+        ] {
+            let found = classify(args(&[r"C:\Program Files\RisuTanium\RisuTanium.exe", link]), None);
+            assert_eq!(found.urls, Vec::<String>::new(), "{}", link);
+            assert!(found.files.is_empty(), "{}", link);
+        }
+        let found = classify(
+            args(&["risu.exe", "risutaniumlocal://notice/0123456789abcdef-3", "risutaniumlocal://realm/abc"]),
+            None,
+        );
+        assert_eq!(found.urls, vec!["risutaniumlocal://realm/abc".to_string()]);
     }
 
     #[test]

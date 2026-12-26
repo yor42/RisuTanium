@@ -81,6 +81,80 @@ function foldRow(member: ExternalMember): boolean {
     return true
 }
 
+/** The rows by their name, the k-th row of a name apart from the others, so two servers of one name stay two. */
+function byName<T extends { name: string }>(rows: readonly T[]): Map<string, T> {
+    const seen = new Map<string, number>()
+    return new Map(rows.map((row) => {
+        const nth = seen.get(row.name) ?? 0
+        seen.set(row.name, nth + 1)
+        return [JSON.stringify([row.name, nth]), row]
+    }))
+}
+
+function mergeToolRows(earlier: readonly ExternalToolRow[], later: readonly ExternalToolRow[]): ExternalToolRow[] {
+    const rows = byName(earlier.map((row) => ({ ...row })))
+    for (const [key, row] of byName(later)) {
+        const have = rows.get(key)
+        if (have === undefined) {
+            rows.set(key, { ...row })
+        } else {
+            have.calls += row.calls
+            have.failed += row.failed
+        }
+    }
+    return [...rows.values()]
+}
+
+function mergeServerRow(earlier: ExternalServerRow, later: ExternalServerRow): ExternalServerRow {
+    const all = mergeToolRows(earlier.tools ?? [], later.tools ?? [])
+    const tools = all.slice(0, TOOL_ROWS_MAX)
+    const moreTools = (earlier.moreTools ?? 0) + (later.moreTools ?? 0) + (all.length - tools.length)
+    const left = Math.max(earlier.left ?? 0, later.left ?? 0)
+    const why = later.why ?? earlier.why
+    return {
+        name: later.name,
+        calls: earlier.calls + later.calls,
+        failed: earlier.failed + later.failed,
+        bytes: earlier.bytes + later.bytes,
+        ...(tools.length === 0 ? {} : { tools }),
+        ...(moreTools === 0 ? {} : { moreTools }),
+        ...(left === 0 ? {} : { left }),
+        ...(why === undefined ? {} : { why }),
+    }
+}
+
+/**
+ * The member of two parts of one run, or null when neither had one: a server of both parts in one row with its counts added,
+ * rows over the limit folded into `rest`. The inputs are not changed.
+ */
+export function mergeExternalMembers(earlier: ExternalMember | null, later: ExternalMember | null): ExternalMember | null {
+    if (earlier === null || later === null) {
+        return earlier ?? later
+    }
+    const servers = byName(earlier.servers)
+    for (const [key, row] of byName(later.servers)) {
+        const have = servers.get(key)
+        servers.set(key, have === undefined ? row : mergeServerRow(have, row))
+    }
+    const member: ExternalMember = { v: 1, servers: [...servers.values()] }
+    for (const rest of [earlier.rest, later.rest]) {
+        if (rest !== undefined) {
+            const have = member.rest ?? { servers: 0, calls: 0, failed: 0, bytes: 0 }
+            member.rest = {
+                servers: have.servers + rest.servers, calls: have.calls + rest.calls,
+                failed: have.failed + rest.failed, bytes: have.bytes + rest.bytes,
+            }
+        }
+    }
+    while (member.servers.length > EXTERNAL_SERVERS_MAX) {
+        foldRow(member)
+    }
+    if (earlier.unread === true || later.unread === true) {
+        member.unread = true
+    }
+    return member
+}
+
 /**
  * A header line of a record with servers that fits: the tool report keeps its own limit, then while the member passes its
  * limit or the line passes the header limit, in this order: tool rows leave from the last server up, exception rows move into

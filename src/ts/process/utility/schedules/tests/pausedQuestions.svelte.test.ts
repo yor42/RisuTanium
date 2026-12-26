@@ -15,7 +15,7 @@ import {
 
 const text = language.scheduledRuns
 const question = (n: number, extra: Partial<PausedQuestion> = {}): PausedQuestion => ({
-    key: `key-${n}`, id: `item-${n}`, name: `name ${n}`, state: 'waiting', answer: null, question: 1, expired: false,
+    key: `key-${n}`, id: `item-${n}`, name: `name ${n}`, slot: '2026-12-25T10:00', slotAt: n, state: 'waiting', answer: null, question: 1, firstQuestion: 1, expired: false,
     expires: 1000 * n, ...extra,
 })
 const answered = { d: 'once', at: 1 } as const
