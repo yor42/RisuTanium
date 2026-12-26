@@ -1,9 +1,31 @@
-// The unit rules of the net change of a walk of ops: what cancels, what merges and what stays.
-import { describe, expect, test } from 'vitest'
+// @vitest-environment jsdom
+// The unit rules of the net change of a walk of ops: what cancels, what merges and what stays. Then one deleted item of
+// two rows through the real service, restored into a shorter list and reverted across.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { selIdState } from 'src/ts/stores.svelte'
+import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
+import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
+import { COALESCE_MS, isObjItem } from '../historyModel'
 import { fingerprintElement } from '../listFingerprint'
 import { cancelInverses, journalNetsOut, netObjOps, type PropEnds } from '../netOps'
+import { createOwnerHistoryService } from '../ownerHistory.svelte'
+import { characterOwnerKey } from '../ownerPhase'
 import { invertObjOp, type ObjFamilyOp, type ObjInsertOp, type ObjJournalEntry, type ObjSetOp, type PropFieldOp, type PropSetOp, type PropValue } from '../objectListOps'
 import { propFieldChangeBetween } from '../propFieldChange'
+import { createFakeClock } from './historyTestKit.test-helpers'
+import { deleteRows, liveCharacter, makeCharacter, putCharacter, rows, textEdit } from './objService.test-helpers'
+import { createClaimDouble, createMemoryStudioStore } from './studioStoreDoubles'
+
+vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0 }))
+vi.mock('src/ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: { characters: [] } },
+        selIdState: { selId: 0 },
+        MobileGUI: writable(false),
+        settingsOpen: writable(false),
+    }
+})
 
 const noEnds: PropEnds = new Map()
 
@@ -45,7 +67,7 @@ describe('row units', () => {
         ['entry', { entry: { comment: 'b' } }],
         ['counts', { counts: { content: 2 } }],
         ['deleted id', { deletedId: 'D2' }],
-        ['span', { span: 'whole' }],
+        ['span', { span: 'list' }],
         ['created', { created: true }],
     ])('a difference in %s keeps both', (_name, extra) => {
         const first = insert(1, _name === 'deleted id' ? { deletedId: 'D1' } : {})
@@ -158,5 +180,72 @@ describe('cancelInverses', () => {
         const invert = (n: number) => -n
         expect(cancelInverses([1, 2, -2, -1, 3], invert)).toEqual([3])
         expect(cancelInverses([1, 2, -1], invert)).toEqual([1, 2, -1])
+    })
+})
+
+describe('a deleted item of two rows, restored into a shorter list', () => {
+    beforeEach(() => {
+        resetCharacterSaveMarksForTest()
+        installCharacterSaveMarks({ tracker: { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }, schedule: () => {} })
+        resetStudioScreenForTests()
+        selIdState.selId = 0
+        studioScreen.chaId = 'A'
+    })
+
+    afterEach(() => {
+        resetCharacterSaveMarksForTest()
+        resetStudioScreenForTests()
+    })
+
+    test('is listed whole in Deleted items across reverts, Undo and Redo', async () => {
+        const A = characterOwnerKey('A')
+        putCharacter(makeCharacter({ globalLore: rows(4) }))
+        const clock = createFakeClock()
+        const service = createOwnerHistoryService({ store: createMemoryStudioStore(), claim: createClaimDouble(), clock, pageSession: 'n1', getVisitId: () => 'v1', registerLeaveFlush: () => () => {} })
+        await service.whenReady(A)
+        const step = (run: () => { ok: boolean }): string => {
+            clock.tick(COALESCE_MS + 1)
+            expect(run().ok).toBe(true)
+            return service.view(A).done.at(-1)!.id
+        }
+        const comments = () => (liveCharacter().globalLore as { comment: string }[]).map((row) => row.comment)
+        const listed = () => service.view(A).deleted.filter(isObjItem).filter((item) => item.id === 'D1').map((item) => item.entries.map((row) => (row.entry as { comment: string }).comment))
+        const whole = [['Row 1', 'Row 3']]
+
+        const edited = step(() => service.objEdit(A, textEdit(0, 'content', 'edited')))
+        step(() => service.objEdit(A, deleteRows([1, 3], 'D1')))
+        const shortened = step(() => service.objEdit(A, deleteRows([1], 'D2')))
+        const restored = step(() => service.restoreDeleted(A, 'D1'))
+        const after = comments()
+        expect(after).toEqual(['Row 0', 'Row 1', 'Row 3'])
+        expect(listed()).toEqual([])
+
+        // Back to the shorter list: the two rows leave again and are one item.
+        step(() => service.revertTo(A, shortened))
+        expect(comments()).toEqual(['Row 0'])
+        expect(listed()).toEqual(whole)
+        clock.tick(COALESCE_MS + 1)
+        expect(service.undo(A).ok).toBe(true)
+        expect(comments()).toEqual(after)
+        expect(listed()).toEqual([])
+        expect(service.redo(A).ok).toBe(true)
+        expect(comments()).toEqual(['Row 0'])
+        expect(listed()).toEqual(whole)
+
+        // Forward to the restore, then back past both deletes.
+        step(() => service.revertTo(A, restored))
+        expect(comments()).toEqual(after)
+        step(() => service.revertTo(A, edited))
+        expect(comments()).toEqual(['Row 0', 'Row 1', 'Row 2', 'Row 3'])
+        expect(listed()).toEqual([])
+        expect(service.undo(A).ok).toBe(true)
+        expect(comments()).toEqual(after)
+        expect(service.redo(A).ok).toBe(true)
+        expect(comments()).toEqual(['Row 0', 'Row 1', 'Row 2', 'Row 3'])
+        // Undoing the last two reverts gives the shorter list again.
+        expect(service.undo(A).ok).toBe(true)
+        expect(service.undo(A).ok).toBe(true)
+        expect(comments()).toEqual(['Row 0'])
+        expect(listed()).toEqual(whole)
     })
 })
