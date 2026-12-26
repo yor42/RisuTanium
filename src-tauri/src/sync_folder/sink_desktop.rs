@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::sink::{
     classify, Capability, Deleted, EntryKind, Listing, ObjName, OwnDir, Published, RawEntry, Shard2, SinkCode,
-    SinkError, StrayRef, SyncSink, Tag8, Id26, READ_RANGE_CAP, is_component,
+    SinkError, StrayRef, SyncSink, Tag8, Id26, SetAside, READ_RANGE_CAP, SET_ASIDE_DIR, is_component,
 };
 use crate::durable_write::{FileOps, RealOps};
 use crate::folder_fs::{mark_of, FolderFs, FolderWriteFs, Kind, OsMark, RealFs};
@@ -325,27 +325,46 @@ impl<O: SinkOs> DesktopSink<O> {
             }
             let parent = path.clone();
             path.push(&component);
-            match self.os.lstat(&path) {
-                Ok(meta) if meta.kind == EntryKind::Dir => continue,
-                Ok(_) => return Err(SinkError(SinkCode::BlockedDir)),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-            match self.os.mkdir(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    // Made by someone else since the check: it must be a directory.
-                    match self.os.lstat(&path) {
-                        Ok(meta) if meta.kind == EntryKind::Dir => continue,
-                        Ok(_) => return Err(SinkError(SinkCode::BlockedDir)),
-                        Err(e) => return Err(e.into()),
-                    }
-                }
-                Err(e) => return Err(e.into()),
-            }
-            flushed &= self.os.sync_dir(&parent).is_ok();
+            flushed &= self.ensure_step(&parent, &path)?;
         }
         Ok(flushed)
+    }
+
+    /// Creates `path`, a child of `parent`, unless it is a directory already.
+    fn ensure_step(&self, parent: &Path, path: &Path) -> Result<bool, SinkError> {
+        match self.os.lstat(path) {
+            Ok(meta) if meta.kind == EntryKind::Dir => return Ok(true),
+            Ok(_) => return Err(SinkError(SinkCode::BlockedDir)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        match self.os.mkdir(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                // Made by someone else since the check: it must be a directory.
+                return match self.os.lstat(path) {
+                    Ok(meta) if meta.kind == EntryKind::Dir => Ok(true),
+                    Ok(_) => Err(SinkError(SinkCode::BlockedDir)),
+                    Err(e) => Err(e.into()),
+                };
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(self.os.sync_dir(parent).is_ok())
+    }
+
+    /// Moves `source` to `target` by the publishes that never replace, and where neither works by
+    /// a check and a rename. A taken target is `exists` and leaves both as they are.
+    fn move_no_replace(&self, source: &Path, target: &Path) -> Result<(), SinkError> {
+        if self.publish_strong(source, target, true)?.is_some() {
+            return Ok(());
+        }
+        match self.os.lstat(target) {
+            Ok(_) => return Err(SinkError(SinkCode::Exists)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(self.os.rename_plain(source, target)?)
     }
 
     /// Runs `op`, and again after each pause of `SINK_RETRY_DELAYS_MS` while it fails
@@ -608,6 +627,39 @@ impl<O: SinkOs> SyncSink for DesktopSink<O> {
     fn delete_stray_if_size(&self, stray: &StrayRef, size: u64) -> Result<Deleted, SinkError> {
         let dir = self.dir_path(&stray.dir)?;
         self.delete_in(&dir, &stray.name, size)
+    }
+
+    fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError> {
+        if !matches!(name, ObjName::Root(_) | ObjName::PackIndex(_)) {
+            return Err(SinkError(SinkCode::Io));
+        }
+        let source = self.path_of(&name.components())?;
+        match self.os.lstat(&source) {
+            Ok(meta) if meta.kind != EntryKind::File => return Err(SinkError(SinkCode::NotFile)),
+            Ok(meta) if meta.len != size => return Ok(SetAside::SizeChanged),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(SetAside::Absent),
+            Err(e) => return Err(e.into()),
+        }
+        let aside = self.path_of(&[SET_ASIDE_DIR.to_owned()])?;
+        self.ensure_step(&self.root, &aside)?;
+        let file = name.file_name();
+        for n in 1..=9 {
+            let taken_as = if n == 1 { file.clone() } else { format!("{file}.{n}") };
+            let target = self.path_of(&[SET_ASIDE_DIR.to_owned(), taken_as])?;
+            match self.move_no_replace(&source, &target) {
+                Ok(()) => {
+                    // A link whose old name could not be removed leaves the file in both places.
+                    return match self.os.lstat(&source) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(SetAside::Moved),
+                        _ => Err(SinkError(SinkCode::Io)),
+                    };
+                }
+                Err(e) if e.code() == SinkCode::Exists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(SinkError(SinkCode::Exists))
     }
 
     fn sync_dir(&self, dir: &OwnDir) -> Result<(), SinkError> {

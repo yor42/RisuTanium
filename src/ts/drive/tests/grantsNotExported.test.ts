@@ -171,6 +171,10 @@ const SCRIPT_SOURCE_MARKER = 'script-canary-7f31'
 const SCRIPT_APPROVALS_FILE = 'consent/script-approvals.json'
 const SCRIPT_HASH = '931b725c0952f3f44273d527d98dfde14d8b9e93ae8389759bba6442c824a82f'
 const SCRIPT_APPROVAL_BYTES = `{"v":1,"approvals":{"${SCRIPT_WORKSPACE_ID}":{"aaaaaaaa":{"hash":"${SCRIPT_HASH}","at":1700000000000}}}}`
+const READ_GRANTS_FILE = 'consent/appdata-read-grants.json'
+const READ_ASSISTANT_ID = 'as-read-marker-9d2c41'
+const READ_CHARACTER_ID = 'cha-read-marker-1f6b83'
+const READ_GRANT_BYTES = `{"v":1,"assistants":{"${READ_ASSISTANT_ID}":{"${READ_CHARACTER_ID}":{"at":1700000000000,"epoch":""}}}}`
 const SCRIPT_CONFIG = {
     v: 1,
     scripts: {
@@ -186,7 +190,7 @@ const SCRIPT_CONFIG = {
     },
 }
 
-async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean } = {}) {
+async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean, reads?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha'])
@@ -229,6 +233,11 @@ async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean 
         scriptStored.utilityWorkspaces = [{ id: SCRIPT_WORKSPACE_ID, name: 'Script canary', createdAt: 1, files: [], config: SCRIPT_CONFIG as unknown as NonNullable<Database['utilityWorkspaces']>[number]['config'] }]
         // The canary is in the page's record before the export, so the assertions below cannot pass because a harness change dropped it.
         expect(JSON.parse(JSON.stringify(scriptStored.utilityWorkspaces?.[0].config))).toEqual(SCRIPT_CONFIG)
+    }
+
+    if (options.reads === true) {
+        await store.write(READ_GRANTS_FILE, new TextEncoder().encode(READ_GRANT_BYTES), 'unconditional')
+        expect(await store.has(READ_GRANTS_FILE)).toBe(true)
     }
 
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
@@ -342,5 +351,22 @@ describe('the saved tool grants are in neither export format', () => {
         expect(rtbText).not.toContain('consent/')
         expect(rtbText).not.toContain(SCRIPT_HASH)
         expect(result.sideIds.join(',')).not.toContain('script')
+    })
+
+    test('(CG, raw bytes) a remembered read permission is in neither export: no entry names its key or holds its assistant or character id', async () => {
+        const result = await exportsWithAGrant({ reads: true })
+        const latin1 = new TextDecoder('latin1')
+        const absent = ['appdata-read-grants', READ_ASSISTANT_ID, READ_CHARACTER_ID]
+
+        expect(result.bin.length).toBeGreaterThan(0)
+        for (const marker of absent) {
+            for (const entry of result.bin) {
+                expect(entry.name).not.toContain(marker)
+                expect(latin1.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+            }
+            expect(result.databaseText, marker).not.toContain(marker)
+            expect(latin1.decode(result.rtb), marker).not.toContain(marker)
+        }
+        expect(result.sideIds.join(',')).not.toContain('read')
     })
 })

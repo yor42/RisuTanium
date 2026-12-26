@@ -65,12 +65,19 @@ describe('copy mapping (T-V1)', () => {
             'wrong-content-type', 'oversized', 'malformed', 'redirect-refused', 'blocked-private', 'insecure-transport', 'network',
             'credential-unavailable', 'invalid-input', 'input-too-long', 'unavailable', 'voice-unavailable', 'synthesis-error',
             'language-unavailable', 'engine-unavailable', 'hidden',
+            'server-blocked-private', 'server-unreachable', 'browser-unreachable',
+            'voice-not-here',
         ]
         for (const kind of kinds) expect(failureCopy({ kind })).toMatch(/^fail/)
         expect(failureCopy({ kind: 'blocked-private' })).toBe('failPrivate')
         expect(failureCopy({ kind: 'voice-unavailable' })).toBe('failVoiceMissing')
         expect(failureCopy({ kind: 'malformed' })).toBe('failUnplayable')
         expect(failureCopy({ kind: 'network' })).toBe('failServer')
+        expect(failureCopy({ kind: 'redirect-refused' })).toBe('failRedirect')
+        expect(failureCopy({ kind: 'server-blocked-private' })).toBe('failServerPrivate')
+        expect(failureCopy({ kind: 'server-unreachable' })).toBe('failServerUnreachable')
+        expect(failureCopy({ kind: 'browser-unreachable' })).toBe('failBrowserRoute')
+        expect(failureCopy({ kind: 'voice-not-here' })).toBe('failVoiceNotHere')
         expect(failureCopy({ kind: 'synthesis-error' })).toBe('failDevice')
         expect(failureCopy({ kind: 'unavailable' })).toBe('failPlayback')
     })

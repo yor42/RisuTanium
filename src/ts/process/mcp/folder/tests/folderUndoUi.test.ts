@@ -37,7 +37,7 @@ describe('every engine code has a word (W30)', () => {
     })
 
     test('(NR) N12 each table lists every engine code, so a code with no word fails here', () => {
-        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing', 'root-revoked', 'root-unopened'])
+        expect(Object.keys(UNDO_REFUSAL_KEY).sort()).toEqual(['changes-gone', 'copy-unreadable', 'empty-scope', 'expired', 'journal-disabled', 'not-consented', 'root-missing', 'root-revoked', 'root-unopened'])
         expect(Object.keys(UNDO_SKIP_KEY).sort()).toEqual(['blocked', 'chained', 'too-large', 'unrestorable'])
         expect(Object.keys(UNDO_FAILED_REASON_KEY).sort()).toEqual(['blocked', 'copy-failed', 'io', 'in-use', 'read-only', 'unknown'].sort())
     })
@@ -49,6 +49,13 @@ describe('every engine code has a word (W30)', () => {
             expect(line.parts[0].text).not.toBe('')
         }
         expect(executeLines({ refused: 'expired' })).toHaveLength(1)
+    })
+
+    test('an answer that restores nothing says whether changes are no longer kept, for both Undo tables', () => {
+        for (const lines of [executeLines, grantExecuteLines]) {
+            expect(lines({ refused: 'changes-gone' }).map((line) => flat(line.parts))).toEqual(['Nothing was restored. Changes this Undo needs are no longer kept.'])
+            expect(lines({ refused: 'copy-unreadable' }).map((line) => flat(line.parts))).toEqual(['Nothing was restored.'])
+        }
     })
 })
 
@@ -119,15 +126,32 @@ describe('fillTemplate', () => {
 
 describe('conflictView', () => {
     test('(NR) with Restore anyway it carries the title and body and each file once', () => {
-        const view = conflictView([{ rel: 'a.md', reason: 'conflict' }], true)
-        expect(view.choices).toBe(true)
+        const view = conflictView([{ rel: 'a.md', reason: 'conflict' }], 'restore-or-skip')
+        expect(view.offer).toBe('restore-or-skip')
         expect(view.title).toBe(words.folderUndoConflictTitle)
         expect(view.rows.map((row) => flat(row.parts))).toEqual(['a.md'])
     })
 
+    test('(NR) T49 each offer has its own title and sentence, and a row says why a file is left alone', () => {
+        const left: Parameters<typeof conflictView>[0] = [{ rel: 'a.md', reason: 'unrestorable' }, { rel: 'b.md', reason: 'chained' }, { rel: 'c.md', reason: 'blocked' }]
+        const both = conflictView([{ rel: 'a.md', reason: 'conflict' }], 'restore-or-skip')
+        expect([both.offer, both.title, both.body]).toEqual(['restore-or-skip', 'Files changed after the AI\'s edit', words.folderUndoConflictBody])
+        const skip = conflictView(left, 'skip')
+        expect([skip.offer, skip.title, skip.body]).toEqual(['skip', 'Files changed after the AI\'s edit', null])
+        const rest = conflictView(left, 'rest')
+        expect([rest.offer, rest.title, rest.body]).toEqual(['rest', 'Some files can\'t be restored', null])
+        const close = conflictView(left, 'close')
+        expect([close.offer, close.title, close.body]).toEqual(['close', null, null])
+        expect(rest.rows.map((row) => flat(row.parts))).toEqual([
+            'a.md: no usable undo copy', 'b.md: skipped, because a related change was skipped', 'c.md: can\'t be checked safely, skipped',
+        ])
+        const large = (offer: Parameters<typeof conflictView>[1]) => flat(conflictView([{ rel: 'big.bin', reason: 'too-large' }], offer).rows[0].parts)
+        expect([large('restore-or-skip'), large('skip')]).toEqual(['big.bin: over 5 MiB, skipped', 'big.bin is over 5 MiB, so it can\'t be restored.'])
+    })
+
     test('(NR) a Close-only panel gives a too-large file the long sentence', () => {
-        const view = conflictView([{ rel: 'big.bin', reason: 'too-large' }], false)
-        expect(view.choices).toBe(false)
+        const view = conflictView([{ rel: 'big.bin', reason: 'too-large' }], 'close')
+        expect(view.offer).toBe('close')
         expect(view.title).toBeNull()
         expect(flat(view.rows[0].parts)).toBe(words.folderUndoTooLargeToRestore.replace('{name}', 'big.bin'))
         expect(view.rows[0].parts.some((part) => part.path)).toBe(true)

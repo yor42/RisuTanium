@@ -33,6 +33,8 @@ export interface ApprovedClipConnection {
     /** Resolves the connection's own key. Null is an anonymous connection; a keyed one never becomes anonymous. */
     key: (() => Promise<string>) | null
     allowPrivate: boolean
+    /** Send through the Node server's route, whatever the address. */
+    viaServer?: boolean
     limits?: Partial<ClipLimits>
 }
 
@@ -92,7 +94,9 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
         maxInputCodePoints: clampLimit(conn.limits?.maxInputCodePoints, DEFAULT_LIMITS.maxInputCodePoints, Number.MAX_SAFE_INTEGER, true),
     }
     const { url, hostname } = endpoint
-    const locality = hostLocality(hostname)
+    const viaServer = conn.viaServer === true
+    // Through the server the text leaves this device even for a loopback address, which is then the server's machine.
+    const locality = viaServer ? 'network' : hostLocality(hostname)
     const model = conn.model
     const voice = conn.voice
     const format = conn.format
@@ -155,7 +159,7 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
 
                 let transport = seams.transport
                 if (!transport) {
-                    const selection = await selectTransport({ allowPrivate, keyed })
+                    const selection = await selectTransport({ allowPrivate, keyed, viaServer })
                     if (!selection.ok) return { ok: false, failure: selection.failure }
                     transport = selection.transport
                 }

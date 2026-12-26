@@ -54,11 +54,12 @@ describe('state reasons', () => {
         expect(missedReasonText('recorded', REMIND_MISSED_REASONS.remindersOff)).toBe(language.reminders.missedRemindersOff)
         expect(missedReasonText('recorded', REMIND_MISSED_REASONS.notificationsOff)).toBe(language.reminders.missedNotificationsOff)
         expect(missedReasonText('not-armed', null)).toBe(language.reminders.missedNotArmed)
+        expect(missedReasonText('recorded', REMIND_MISSED_REASONS.notDelivered)).toBe(language.reminders.missedNotDelivered)
         expect(missedReasonText('recorded', 'a reason a newer build wrote')).toBeNull()
     })
 
     test('a listed reason maps each host answer to its own sentence', () => {
-        expect(new Set([listedReasonText('host'), listedReasonText('app'), listedReasonText('later-update')]).size).toBe(3)
+        expect(new Set([listedReasonText('host'), listedReasonText('app')]).size).toBe(2)
     })
 
     test('a wall time is formatted for display with its minutes', () => {

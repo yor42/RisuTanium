@@ -1,9 +1,12 @@
 /**
- * The notification deep link and the launch order. A tap on a reply notice names the chat that replied;
- * the host holds that target until the page asks for it (`requestOpenTarget`) and answers through
- * `window.__risuTaniumLaunchTarget`. The target comes from outside the app, so it is validated here again
- * and opens only an existing, non-trashed, non-hidden character through the ordinary pick, and only a chat
- * that exists exactly once in it. Anything else is treated as no tap.
+ * The notification deep link and the launch order. A tap on a reply notice names the chat that replied, a
+ * tap on a reminder notification names a saved conversation; the host holds that target until the page asks
+ * for it (`requestOpenTarget`) and answers through `window.__risuTaniumLaunchTarget`. The target comes from
+ * outside the app, so it is validated here again. A chat target opens only an existing, non-trashed,
+ * non-hidden character through the ordinary pick, and only a chat that exists exactly once in it. A
+ * conversation target opens that conversation on the Utility screen with its ordinary leave question, or
+ * Settings > Reminders when that is not possible; it writes no reminder state and starts no run. Anything
+ * else is treated as no tap.
  *
  * Launch order (`startLaunchNavigation`, the boot's last step): the target, when it resolves, is opened as
  * the user's own pick and the last-character restore is told the launch is claimed, so a cold tap shows
@@ -12,8 +15,10 @@
  * With no target and the device's startup-resume preference on, a resume that plans to open claims the launch the
  * same way and opens the default assistant's chat instead of the remembered character; a resume that has
  * no plan changes nothing. A tap that arrives later (a warm tap, or an answer after the wait) opens the
- * same way, over whatever is open, and counts as user navigation: a pending restore pick ends superseded.
+ * same way, over whatever is open; a chat or a conversation it opens counts as user navigation: a pending
+ * restore pick ends superseded.
  */
+import { get } from 'svelte/store'
 import { changeCharOrAlert } from '../characterPick'
 import { openChatOf } from '../chatShell/chatOpen'
 import { restoreInProgress } from '../drive/restoreInProgress'
@@ -42,14 +47,20 @@ const MAX_ID_LENGTH = 200
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 
-interface LaunchTarget {
+interface ChatLaunchTarget {
+    kind: 'chat'
     chaId: string
     chatId: string
 }
 
-interface ResolvedTarget extends LaunchTarget {
-    index: number
+interface ConversationLaunchTarget {
+    kind: 'conversation'
+    conversationId: string
 }
+
+type LaunchTarget = ChatLaunchTarget | ConversationLaunchTarget
+
+type ResolvedTarget = (ChatLaunchTarget & { index: number }) | ConversationLaunchTarget
 
 /** none: no host, nothing to wait for. waiting: asked, no answer yet. held: answered, not yet taken. done: the launch order ran. */
 type Phase = 'none' | 'waiting' | 'held' | 'done'
@@ -64,6 +75,14 @@ type StartupResumeModule = typeof import('../../lib/Utility/startupResume')
 /** The resume module, loaded only for a launch with the preference on; null when it is off or the load failed. */
 let resumeModule: StartupResumeModule | null = null
 
+let settleLaunch: () => void = () => {}
+let launchSettled = new Promise<void>((resolve) => { settleLaunch = resolve })
+
+/** Resolves once the launch order has run and the tapped target or the startup resume has finished opening. Never rejects. */
+export function whenLaunchSettled(): Promise<void> {
+    return launchSettled
+}
+
 function idOf(value: unknown): string | null {
     if (typeof value !== 'string' || value.length < 1 || value.length > MAX_ID_LENGTH || CONTROL_CHARACTERS.test(value)) {
         return null
@@ -71,24 +90,33 @@ function idOf(value: unknown): string | null {
     return value
 }
 
-/** The target in the host's answer, or null for no answer, no target or one that does not fit. */
+/** The target in the host's answer, or null for no answer, no target, one that does not fit or one that is both kinds. */
 function targetOf(raw: unknown): LaunchTarget | null {
     if (typeof raw !== 'object' || raw === null) {
         return null
     }
     const chaId = idOf((raw as { chaId?: unknown }).chaId)
     const chatId = idOf((raw as { chatId?: unknown }).chatId)
-    return chaId !== null && chatId !== null ? { chaId, chatId } : null
+    const conversationId = idOf((raw as { conversationId?: unknown }).conversationId)
+    const chat: ChatLaunchTarget | null = chaId !== null && chatId !== null ? { kind: 'chat', chaId, chatId } : null
+    if (conversationId === null) {
+        return chat
+    }
+    return chat === null ? { kind: 'conversation', conversationId } : null
 }
 
 /**
- * The character slot for `target`, or null when it must not be opened: the character is missing, trashed or
- * hidden, or a backup restore or an import is running. A refusal is a console warning only.
+ * `target` ready to open, or null when it must not be: a backup restore or an import is running, or a chat
+ * target's character is missing, trashed or hidden. A refusal is a console warning only. A conversation that
+ * cannot be opened still resolves, because it then leads to Settings > Reminders.
  */
 function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
     if (restoreInProgress() || busyKinds().some((kind) => kind === 'import' || kind === 'backupLoad')) {
         console.warn('A notification tap was dropped while a restore or an import runs')
         return null
+    }
+    if (target.kind === 'conversation') {
+        return target
     }
     const index = resolveRestoreIndex(getDatabase().characters, target.chaId)
     if (index === null) {
@@ -99,14 +127,48 @@ function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
 }
 
 /**
- * Opens the target as an ordinary, non-quiet pick: an archived character is restored first, and a failed
- * restore shows the usual alert and leaves the app where it was. Only a selected character opens its chat,
- * and `readAt` runs nothing for a chat that is gone or held twice, or a character id held twice, so the
- * character then stays on its current chat. Nothing else is closed or left open by this.
+ * Opens the saved conversation on the Utility screen, asking before an unsaved one is left, and then leaves
+ * whatever lies over it. Settings > Reminders instead when this page offers no Utility, the conversation is not
+ * opened (gone, declined, a send being prepared) or anything fails. The Utility modules load here so the launch
+ * does not carry them.
+ */
+async function openConversationTarget(conversationId: string): Promise<void> {
+    try {
+        const { utilityVisible } = await import('../../lib/Utility/utilityGate')
+        const { pageStorageModeStore } = await import('../storage/pageStorageMode')
+        if (utilityVisible(get(pageStorageModeStore))) {
+            const entry = await import('../../lib/Utility/hybridEntry')
+            if (await entry.openHomeConversation(conversationId)) {
+                await entry.openWaitingQuestions()
+                return
+            }
+        }
+    } catch (error) {
+        console.error(error)
+    }
+    try {
+        const { openRemindersSettings } = await import('../../lib/Utility/remindersSettingsEntry')
+        openRemindersSettings()
+    } catch (error) {
+        console.error(error)
+    }
+}
+
+/**
+ * Opens the target: a conversation through `openConversationTarget`, a chat as an ordinary, non-quiet pick.
+ * For a chat, an archived character is restored first, and a failed restore shows the usual alert and
+ * leaves the app where it was. The pick is given the chat, so a question about an unfinished chat is about that one
+ * and the character is selected on it; `openChatOf` then switches a character that was already selected. A chat that
+ * is gone or held twice, or a character id held twice, names nothing, so the character stays on its current chat.
+ * A chat target closes and opens nothing else.
  */
 async function openResolved(target: ResolvedTarget): Promise<void> {
+    if (target.kind === 'conversation') {
+        await openConversationTarget(target.conversationId)
+        return
+    }
     try {
-        const outcome = await changeCharOrAlert('notification.openChat', target.index)
+        const outcome = await changeCharOrAlert('notification.openChat', target.index, { chatId: target.chatId })
         if (outcome !== 'selected') {
             return
         }
@@ -239,11 +301,16 @@ function runLaunchStretch(): void {
     } catch (error) {
         console.error(error)
     }
+    let opening: Promise<unknown> = Promise.resolve()
     if (resolved) {
-        void openResolved(resolved)
+        opening = openResolved(resolved)
     } else if (resume !== null && resumeDeps !== null && plan !== null) {
-        void resume.applyStartupResume(plan, resumeDeps)
+        opening = resume.applyStartupResume(plan, resumeDeps)
     }
+    void Promise.resolve(opening).then(settleLaunch, (error: unknown) => {
+        console.error(error)
+        settleLaunch()
+    })
 }
 
 /**
@@ -273,6 +340,7 @@ export async function startLaunchNavigation(): Promise<void> {
         runLaunchStretch()
     } catch (error) {
         console.error(error)
+        settleLaunch()
     }
 }
 
@@ -283,6 +351,7 @@ export function resetLaunchTargetForTests(): void {
     activeHost = null
     wakeLaunch = null
     resumeModule = null
+    launchSettled = new Promise<void>((resolve) => { settleLaunch = resolve })
     if (typeof window !== 'undefined') {
         delete window.__risuTaniumLaunchTarget
         delete window.__risuTaniumLaunchTargetReady

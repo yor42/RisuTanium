@@ -13,7 +13,7 @@ const realSetTimeout = globalThis.setTimeout
 
 const rig = vi.hoisted(() => ({
     store: null as unknown,
-    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' | 'later-update' },
+    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' },
     zone: 'UTC',
     visible: true,
 }))
@@ -146,10 +146,10 @@ describe('where this page cannot notify', () => {
     })
 
     test('the same items read Listed only', async () => {
-        rig.can = { ok: false, reason: 'later-update' }
+        rig.can = { ok: false, reason: 'app' }
         await seed('a', '2026-12-19', 9, 0)
 
-        expect((await listRemind({ canNotify: () => rig.can, zone: () => 'UTC' })).entries[0].derived).toMatchObject({ kind: 'listed', reason: 'later-update' })
+        expect((await listRemind({ canNotify: () => rig.can, zone: () => 'UTC' })).entries[0].derived).toMatchObject({ kind: 'listed', reason: 'app' })
     })
 })
 

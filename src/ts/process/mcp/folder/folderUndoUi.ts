@@ -3,6 +3,7 @@ import type { ToolApprovalFolderAction } from 'src/ts/alert'
 import { escapeBidiControls } from '../bidiEscape'
 import type { FolderCode } from './folderBackend'
 import type { FolderUndoItem,FolderUndoPrecheck, FolderUndoResult, FolderUndoSkip, FolderUndoStop } from './folderUndo'
+import type { FolderUndoOffer } from './folderUndoPlan'
 
 /**
  * The words of the folder undo surfaces, as pure functions of the engine's result codes. Every engine code maps to a locale
@@ -18,10 +19,10 @@ export type UndoLine = { parts: UndoPart[], tone: 'info' | 'warn', row: boolean 
 
 type Words = typeof language.utility.workspaces
 type PrecheckRefusal = Extract<FolderUndoPrecheck, { kind: 'refused' }>['reason']
-type ExecuteRefusal = 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'expired'
+type ExecuteRefusal = 'not-consented' | 'root-missing' | 'root-revoked' | 'root-unopened' | 'expired' | 'journal-disabled' | 'changes-gone' | 'copy-unreadable'
 type FailedReason = Extract<FolderUndoStop, { kind: 'failed' }>['reason']
 
-export type UndoRefusalKey = 'folderNotBound' | 'folderNotFound' | 'folderUndoAccessRemoved' | 'folderUndoNotOpened' | 'folderUndoNothingRestored'
+export type UndoRefusalKey = 'folderNotBound' | 'folderNotFound' | 'folderUndoAccessRemoved' | 'folderUndoNotOpened' | 'folderUndoNothingRestored' | 'folderUndoChangesGone'
 export type UndoSkipKey = 'folderUndoSkippedTooLarge' | 'folderUndoSkippedChained' | 'folderUndoSkippedUnverifiable' | 'folderUndoCopyUnreadable'
 
 /** Pre-check and execution refusals to their words. */
@@ -33,6 +34,8 @@ export const UNDO_REFUSAL_KEY = {
     'journal-disabled': 'folderUndoNothingRestored',
     'empty-scope': 'folderUndoNothingRestored',
     expired: 'folderUndoNothingRestored',
+    'changes-gone': 'folderUndoChangesGone',
+    'copy-unreadable': 'folderUndoNothingRestored',
 } satisfies Record<PrecheckRefusal | ExecuteRefusal, UndoRefusalKey>
 
 export type GrantUndoRefusalKey = UndoRefusalKey | 'folderUndoNoGrant'
@@ -186,28 +189,32 @@ export function grantExecuteLines(answer: FolderUndoResult | { refused: ExecuteR
 }
 
 export type ConflictView = {
-    /** Restore anyway and Skip are offered; otherwise the panel shows the reasons and Close only. */
-    choices: boolean
+    /** The buttons besides Cancel; `close` has Close only. */
+    offer: FolderUndoOffer
     title: string | null
     body: string | null
     rows: UndoLine[]
 }
 
-/** What a `choose` pre-check shows. Each file is listed once; an over-limit file in a Close-only panel gets the long sentence. */
-export function conflictView(conflicts: { rel: string, reason: 'conflict' | FolderUndoSkip['reason'] }[], restoreAnyway: boolean): ConflictView {
+/** What a `choose` pre-check shows. Each file is listed once; an over-limit file in a panel without Restore anyway gets the long sentence. */
+export function conflictView(conflicts: { rel: string, reason: 'conflict' | FolderUndoSkip['reason'] }[], offer: FolderUndoOffer): ConflictView {
     const words = language.utility.workspaces
     const rows = conflicts.map((conflict): UndoLine => {
         if (conflict.reason === 'conflict') {
             return { parts: [pathPart(conflict.rel)], tone: 'info', row: true }
         }
-        if (!restoreAnyway && conflict.reason === 'too-large') {
+        if (offer !== 'restore-or-skip' && conflict.reason === 'too-large') {
             return { parts: fillTemplate(words.folderUndoTooLargeToRestore, { name: pathPart(conflict.rel) }), tone: 'info', row: true }
         }
         return skipRow(conflict.rel, conflict.reason)
     })
-    return restoreAnyway
-        ? { choices: true, title: words.folderUndoConflictTitle, body: words.folderUndoConflictBody, rows }
-        : { choices: false, title: null, body: null, rows }
+    const title = {
+        'restore-or-skip': words.folderUndoConflictTitle,
+        skip: words.folderUndoConflictTitle,
+        rest: words.folderUndoPartialTitle,
+        close: null,
+    } satisfies Record<FolderUndoOffer, string | null>
+    return { offer, rows, title: title[offer], body: offer === 'restore-or-skip' ? words.folderUndoConflictBody : null }
 }
 
 /** One Recent folder changes row: what the change did, or that it was an undo. */

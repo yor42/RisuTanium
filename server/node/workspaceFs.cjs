@@ -13,7 +13,8 @@
 // Nothing outside `<realRoot>/<id>/` is read, written or removed, and no link
 // (symbolic link, junction, hard-linked file) is followed or written through:
 // each path is walked with `lstat`, its real path must equal the expected
-// spelling, and an open file's identity must equal the walked one. A write
+// spelling, each name below the workspace folder must have the letter case its
+// folder lists, and an open file's identity must equal the walked one. A write
 // commits with one `rename`; the reply follows it, and nothing after the
 // rename can turn a committed write into an error code.
 //
@@ -284,6 +285,12 @@ function codeOf(error, write, where) {
     if (code === 'ELOOP') return 'link';
     if (code === 'ENOENT') return write ? 'changed' : 'not-found';
     return 'io';
+}
+
+// `name` with the case of its first ASCII letter changed, or `name` itself
+// when it has none. A disk that ignores letter case finds the same entry by it.
+function otherSpelling(name) {
+    return name.replace(/[A-Za-z]/, (letter) => (letter < 'a' ? letter.toLowerCase() : letter.toUpperCase()));
 }
 
 function toHex(buffer) {
@@ -570,10 +577,38 @@ function createWorkspaceEngine(options) {
         }
     }
 
-    async function verifyReal(target) {
+    // On Linux the real path repeats the spelling it was asked for, also on a
+    // disk that ignores letter case (a Windows drive in WSL, a mounted share).
+    // There the folder's listing decides. It is read only when another spelling
+    // answers too, or when the name has no letter to try, so a disk that
+    // respects case costs one `lstat` per level. Requested names are always
+    // composed (NFC), so a listed name is composed before it is compared.
+    async function verifyNames(target, listings) {
+        const [id, ...names] = path.relative(realRoot, target).split(path.sep);
+        let dir = path.join(realRoot, id);
+        for (const name of names) {
+            if ((await lstatOrNull(path.join(dir, otherSpelling(name)))) !== null) {
+                if (!listings.has(dir)) {
+                    listings.set(dir, new Set((await fsp.readdir(dir)).map((listed) => listed.normalize('NFC'))));
+                }
+                if (!listings.get(dir).has(name)) {
+                    throw refuse('not-exact');
+                }
+            }
+            dir = path.join(dir, name);
+        }
+    }
+
+    // `listings` keeps the listings of one read of many files. Everything else
+    // reads them anew, because it may have made a folder itself.
+    async function verifyReal(target, listings = new Map()) {
         const code = checkReal(await fsp.realpath(target), target);
         if (code !== null) {
             throw refuse(code);
+        }
+        // Windows names the real spelling itself.
+        if (!win32) {
+            await verifyNames(target, listings);
         }
     }
 
@@ -648,8 +683,8 @@ function createWorkspaceEngine(options) {
         return { dir: current, made, anchor };
     }
 
-    // The existing regular file `segments` names, proved by `lstat` and real path.
-    async function resolveFile(base, segments, write) {
+    // The existing regular file `segments` names, proved by `lstat`, real path and name.
+    async function resolveFile(base, segments, write, listings) {
         const parent = await walkParents(base, segments.slice(0, -1), write ? 'write' : 'read');
         const full = path.join(parent, segments[segments.length - 1]);
         const st = await lstatOrNull(full);
@@ -663,7 +698,7 @@ function createWorkspaceEngine(options) {
         if (kind !== 'file') {
             throw refuse('link');
         }
-        await verifyReal(full);
+        await verifyReal(full, listings);
         return { full, st, parent };
     }
 
@@ -1057,8 +1092,8 @@ function createWorkspaceEngine(options) {
     }
 
     // One entry of read-many: bytes, or `null` when the total ran out.
-    async function readOne(base, segments, perFile, remaining) {
-        const target = await resolveFile(base, segments, false);
+    async function readOne(base, segments, perFile, remaining, listings) {
+        const target = await resolveFile(base, segments, false, listings);
         const opened = await openVerified(target.full, target.st);
         try {
             const size = Number(opened.st.size);
@@ -1079,6 +1114,7 @@ function createWorkspaceEngine(options) {
         const base = await workspaceDir(id);
         const entries = [];
         const parts = [];
+        const listings = new Map();
         let used = 0;
         let truncated = false;
         for (const rel of rels) {
@@ -1087,7 +1123,7 @@ function createWorkspaceEngine(options) {
                 continue;
             }
             try {
-                const found = await readOne(base, parseRel(rel), budget.perFile, budget.total - used);
+                const found = await readOne(base, parseRel(rel), budget.perFile, budget.total - used, listings);
                 if (found === null) {
                     truncated = true;
                     entries.push({ rel, code: 'too-large' });

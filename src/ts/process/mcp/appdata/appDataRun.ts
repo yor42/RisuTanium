@@ -2,7 +2,9 @@
  * The app-data state of one run. A run is registered on its tool loop with its initial target (or none), the characters
  * the user granted for this run only, the private characters the user confirmed for this run only, an optional asker and
  * an optional revocation check; a tool call from a loop with no registration has no app-data access. The grants live here
- * and nowhere else, keyed by the loop, so no run sees another run's grants. A revocation is latched: once the run is
+ * and nowhere else, keyed by the loop, so no run sees another run's grants. A yes for this run stops counting once the
+ * character's remembered permission is removed. A run with a grant key also holds the remembered permissions as last read
+ * from their file, refreshed by every tool call before it decides. A revocation is latched: once the run is
  * found revoked it stays refused and holds no grant. Also the fixed texts of the family and `finishResult`, the one place
  * a result becomes the envelope the model reads.
  */
@@ -11,7 +13,9 @@ import type { ToolLoopState } from '../../request/toolLoop'
 import { irisTargetOf, registerIrisTarget, type IrisTarget } from '../../../iris/irisTarget'
 import { capResult } from '../serverToolText'
 import { appendAudit, type AuditInput } from '../toolAudit'
-import { clearAssistantConversationGrants, conversationGrantsOf, recordConversationGrant } from './appDataSessionGrants'
+import { characterEndCount, clearAssistantConversationGrants, conversationGrantsOf, recordConversationGrant } from './appDataSessionGrants'
+import { readsEndCount } from './appDataPeerReads'
+import { addReadGrant, readGrantsOf } from './appDataReadGrants'
 
 export const APPDATA_URL = 'internal:appdata'
 
@@ -50,13 +54,16 @@ export interface AppDataQuestion {
     readonly kind: 'character' | 'private-character'
     readonly id: string
     readonly name: string
+    /** Set on a `character` question whose permission may be remembered; the asker may then offer "always". */
+    readonly rememberable?: boolean
 }
 
 /**
  * Answers whether the user lets this run do what the question names: `true` for this run only, `'conversation'` for the
- * whole conversation (offered on a `character` question only), anything else is a no.
+ * whole conversation (offered on a `character` question only), `'always'` for every conversation (offered on a rememberable
+ * `character` question only), anything else is a no.
  */
-export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean | 'conversation'>
+export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean | 'conversation' | 'always'>
 
 export interface GrantKey {
     readonly conversationId: string
@@ -81,7 +88,17 @@ export interface AppDataRunInput {
 
 interface RunRecord {
     readonly initial: IrisTarget | null
-    readonly once: Set<string>
+    /** chaId to the pair's removal count at the time of the yes; the yes counts only while the count is unchanged. */
+    readonly once: Map<string, number>
+    /** The remembered permissions of the run's assistant under its epoch, as the latest refresh read them. */
+    remembered: ReadonlySet<string>
+    /** Whether the permission file could be read at the latest refresh, so a permission may be offered. */
+    rememberable: boolean
+    /** Numbers the refreshes, so an older read that ends late never replaces a newer one. */
+    reads: number
+    applied: number
+    /** How often a peer's change had ended this run's assistant and epoch when the run was registered. */
+    readonly peerEnds: number
     readonly privateOnce: Set<string>
     readonly audited: Set<string>
     readonly asker: AppDataAsker | undefined
@@ -100,14 +117,17 @@ const runs = new WeakMap<ToolLoopState, RunRecord>()
  */
 export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput): void {
     runs.set(loop, {
-        initial: input.target, once: new Set(), privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
+        initial: input.target, once: new Map(), remembered: new Set(), rememberable: false, reads: 0, applied: 0,
+        peerEnds: input.grantKey === undefined ? 0 : readsEndCount(input.grantKey.assistantId, input.grantKey.readsEpoch),
+        privateOnce: new Set(), audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
     })
     registerIrisTarget(loop, input.target)
 }
 
 /**
- * Whether the run may still read app data. A check that returns anything but true, or throws, revokes the run: it stays
- * refused afterwards and every grant it held is cleared, so a switch turned off and on again does not restore them.
+ * Whether the run may still read app data. A check that returns anything but true, or throws, revokes the run, and so does
+ * a peer's change that ends its assistant's reading: it stays refused afterwards and every grant it held is cleared, so a
+ * switch turned off and on again does not restore them.
  */
 export function stillAllowed(loop: ToolLoopState): boolean {
     const record = runs.get(loop)
@@ -121,7 +141,11 @@ export function stillAllowed(loop: ToolLoopState): boolean {
             record.revoked = true
         }
     }
+    if (!record.revoked && record.grantKey !== undefined && readsEndCount(record.grantKey.assistantId, record.grantKey.readsEpoch) !== record.peerEnds) {
+        record.revoked = true
+    }
     if (record.revoked) {
+        record.remembered = new Set()
         record.once.clear()
         record.privateOnce.clear()
         if (record.grantKey !== undefined) {
@@ -178,38 +202,129 @@ function initialTargetHeld(loop: ToolLoopState, record: RunRecord): boolean {
     return held
 }
 
-/** The chaIds of the run's initial target and current target now; never a character granted for this run only. */
+/** Whether the yes for this run for `chaId` still stands: no removal ended the pair since it was given. */
+function onceHolds(record: RunRecord, chaId: string): boolean {
+    const given = record.once.get(chaId)
+    return given !== undefined && given === endCountOf(record, chaId)
+}
+
+function endCountOf(record: RunRecord, chaId: string): number {
+    return record.grantKey === undefined ? 0 : characterEndCount(record.grantKey.assistantId, chaId)
+}
+
+/** The conversation's permissions of the run's assistant; none for a revoked run or one with no grant key. */
+function conversationIdsOf(record: RunRecord): ReadonlySet<string> {
+    return record.grantKey === undefined || record.revoked
+        ? new Set()
+        : conversationGrantsOf(record.grantKey.conversationId, record.grantKey.assistantId, record.grantKey.readsEpoch)
+}
+
+/** The characters a permission that still stands admits: a yes for this run, the conversation's and the remembered ones. */
+function permittedChaIds(record: RunRecord): ReadonlySet<string> {
+    const permitted = new Set<string>(conversationIdsOf(record))
+    for (const chaId of record.once.keys()) {
+        if (onceHolds(record, chaId)) {
+            permitted.add(chaId)
+        }
+    }
+    if (!record.revoked) {
+        for (const chaId of record.remembered) {
+            permitted.add(chaId)
+        }
+    }
+    return permitted
+}
+
+/**
+ * The chaIds of the run's initial target and of its current target. The initial target counts on its own; a target the run
+ * moved to counts only while a permission that still stands admits it, so a removed permission ends it.
+ */
 export function targetChaIdsOf(loop: ToolLoopState): ReadonlySet<string> {
     const record = runs.get(loop)
     const chaIds = new Set<string>()
     if (!record) {
         return chaIds
     }
-    const initial = initialTargetHeld(loop, record) ? record.initial : null
-    for (const chaId of [targetChaIdOf(initial), targetChaIdOf(irisTargetOf({ toolLoop: loop }))]) {
-        if (chaId !== null) {
-            chaIds.add(chaId)
-        }
+    const initialId = targetChaIdOf(initialTargetHeld(loop, record) ? record.initial : null)
+    if (initialId !== null) {
+        chaIds.add(initialId)
+    }
+    const currentId = targetChaIdOf(irisTargetOf({ toolLoop: loop }))
+    if (currentId !== null && permittedChaIds(record).has(currentId)) {
+        chaIds.add(currentId)
     }
     return chaIds
 }
 
-/** The chaIds a run may read now: its initial target, the characters it was granted, and its current target. */
+/** The chaIds a run may read now: its initial target, the characters a standing permission admits, and its current target. */
 export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
     const record = runs.get(loop)
     const scope = new Set<string>(targetChaIdsOf(loop))
     if (!record) {
         return scope
     }
-    for (const chaId of record.once) {
+    for (const chaId of permittedChaIds(record)) {
         scope.add(chaId)
     }
-    if (record.grantKey !== undefined && !record.revoked) {
-        for (const chaId of conversationGrantsOf(record.grantKey.conversationId, record.grantKey.assistantId, record.grantKey.readsEpoch)) {
-            scope.add(chaId)
+    return scope
+}
+
+/**
+ * Reads the remembered permissions of the run's assistant afresh, so a removal here or on another page of the server counts
+ * from this call. Resolves to whether the run may still read app data, asked after the read because the switch may have
+ * moved during it. A run with no grant key has none to read.
+ */
+export async function refreshReadGrants(loop: ToolLoopState): Promise<boolean> {
+    const record = runs.get(loop)
+    if (record?.grantKey !== undefined && !record.revoked) {
+        const read = ++record.reads
+        const view = await readGrantsOf(record.grantKey.assistantId, record.grantKey.readsEpoch)
+        if (read > record.applied) {
+            record.applied = read
+            record.remembered = new Set(view.entries.keys())
+            record.rememberable = view.state === 'ok'
         }
     }
-    return scope
+    return stillAllowed(loop)
+}
+
+/** Whether the permission file could be read for this run, so "always" may be offered. */
+export function canRemember(loop: ToolLoopState): boolean {
+    return runs.get(loop)?.rememberable === true
+}
+
+/** Logs, once for this run and character, that only a remembered permission admits `chaId`. */
+export function noteRememberedRead(loop: ToolLoopState, tool: string, chaId: string): void {
+    const record = runs.get(loop)
+    if (record === undefined || record.revoked || !record.remembered.has(chaId)) {
+        return
+    }
+    const key = `covered:${chaId}`
+    const initialId = targetChaIdOf(initialTargetHeld(loop, record) ? record.initial : null)
+    if (record.audited.has(key) || chaId === initialId || onceHolds(record, chaId) || conversationIdsOf(record).has(chaId)) {
+        return
+    }
+    record.audited.add(key)
+    auditAppData(loop, tool, { kind: 'character', id: chaId }, { dec: 'covered', src: 'grant' })
+}
+
+/**
+ * Saves "always" for `chaId` under the run's grant key, and counts it for this run without a `covered` row. Returns false,
+ * changing nothing, when it was not saved.
+ */
+export async function rememberReadGrant(loop: ToolLoopState, chaId: string): Promise<boolean> {
+    const record = runs.get(loop)
+    if (record?.grantKey === undefined) {
+        return false
+    }
+    if (!await addReadGrant(record.grantKey.assistantId, chaId, record.grantKey.readsEpoch)) {
+        return false
+    }
+    // An older read still in flight may not hold the entry, so it is not applied over this.
+    record.applied = record.reads
+    record.remembered = new Set([...record.remembered, chaId])
+    record.audited.add(`covered:${chaId}`)
+    return true
 }
 
 /**
@@ -234,9 +349,10 @@ export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {
     return runs.get(loop)?.asker
 }
 
-/** Grants one more character for this run only. */
+/** Grants one more character for this run only, until its remembered permission is removed. */
 export function grantOnce(loop: ToolLoopState, chaId: string): void {
-    runs.get(loop)?.once.add(chaId)
+    const record = runs.get(loop)
+    record?.once.set(chaId, endCountOf(record, chaId))
 }
 
 /**

@@ -1,8 +1,8 @@
 import { toBase64, KEY_CAP, SyncNativeError, HELD_OWNER, PUT_CHANGED, PUT_INTERNAL, PUT_MISMATCH, PUT_OK, PUT_RETURNED, PUT_UNREADABLE } from '../syncNative'
 import type {
-    AssetPutResult, AssetReq, BaseReadReply, BeginOver, FlushAnswer, HashResult, HeldSide, HeldSides, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer, PushOver,
+    AssetPutResult, AssetReq, BaseReadReply, BeginOver, CleanApplyReply, CleanItem, CleanListReply, FlushAnswer, HashResult, HeldSide, HeldSides, InitBeginReply, InitCommitState, JsonValue, LocateReply, NeedItem, ObjFrame, ObjRead, ProbeAnswer, PushOver,
     PruneReply, PullBeginBody, PullCommitting, PullFree, PullItem, PullPre, PullReplacing, PullTarget, PutResult, RecoverReply, SlotsListReply, StageLenReply, StageReadReply, StageReply, SyncNative,
-    SyncSessionNative, ViewReply,
+    SweepReply, SyncSessionNative, ViewReply,
 } from '../syncNative'
 import { pullBeginRefusal, pushBeginRefusal, type BaseRead, type PendingSummary, type PushViewRoot, type PushViewState } from '../baseRecord'
 import { classifySlot } from '../syncKeys'
@@ -503,6 +503,14 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     readObjects: ['io'],
 }
 
+/** A copy of a scripted reply; a call no test scripted is a fault of the test. */
+function scripted<T>(reply: T | null, name: string): T {
+    if (reply === null) {
+        throw new Error(`No ${name} reply is scripted.`)
+    }
+    return structuredClone(reply)
+}
+
 export class FakeSyncNative implements SyncNative, SyncSessionNative {
     // ---- the folder
     readonly objects = new Map<string, FakeObject>()
@@ -527,6 +535,17 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     newerIndex = false
     /** Pack ids whose index does not open. */
     readonly damagedIndexes: string[] = []
+    /** The oids each published pack holds; a pack is a folder file, so no restart or record change forgets it. */
+    private readonly packOids = new Map<string, Set<string>>()
+    private packsPublished = 0
+    /** `damagedIndexes` as the run's view read them. */
+    private viewDamaged: readonly string[] = []
+    // ---- the sweep and the clean-up: scripted replies and their calls, no rule of their own
+    sweepReply: SweepReply | null = null
+    cleanListReply: CleanListReply | null = null
+    cleanApplyReply: CleanApplyReply | null = null
+    /** Every call of those three, in order. */
+    readonly cleanCalls: { command: 'sweep' | 'cleanList' | 'cleanApply', token: number, items?: readonly CleanItem[] }[] = []
     /** Stray copies of the marker in the folder's top level. */
     markerCopies = 0
     /** The time, in ms, a view notes a damaged file first. */
@@ -646,6 +665,11 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     plantObject(oid: Uint8Array, kind: number, plain: Uint8Array): void {
         this.objects.set(id32ToText(oid), { kind, plain })
+    }
+
+    /** The index of a published pack stops opening: from the next view on, what only such packs hold has no location. */
+    damageIndex(pack: string): void {
+        this.damagedIndexes.push(pack)
     }
 
     ensureRecord(): FakeRecord {
@@ -866,6 +890,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
         this.viewed = true
         this.viewRoots = [...this.roots.values()].map(root => ({ ...root }))
         this.viewIndexNewer = this.newerIndex
+        this.viewDamaged = [...this.damagedIndexes]
         this.unviewed.clear()
         for (const text of this.healed) {
             this.bad.delete(text)
@@ -893,7 +918,21 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
 
     /** The object the run view locates under an oid. */
     private located(text: string): FakeObject | undefined {
-        return this.unviewed.has(text) ? undefined : this.objects.get(text)
+        return this.unviewed.has(text) || this.lostToDamage(text) ? undefined : this.objects.get(text)
+    }
+
+    /** Whether every pack that holds the oid has an index the view found damaged; an object no pack holds is not lost. */
+    private lostToDamage(text: string): boolean {
+        let held = false
+        for (const [pack, oids] of this.packOids) {
+            if (oids.has(text)) {
+                if (!this.viewDamaged.includes(pack)) {
+                    return false
+                }
+                held = true
+            }
+        }
+        return held
     }
 
     /** Whether no location of a located object opens; a read that finds it so keeps it in `bad`. */
@@ -1028,6 +1067,27 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 },
                 table: bytes,
             }
+        }, token)
+    }
+
+    sweep(token: number): Promise<SweepReply> {
+        return this.call('sweep', () => {
+            this.cleanCalls.push({ command: 'sweep', token })
+            return scripted(this.sweepReply, 'sweep')
+        }, token)
+    }
+
+    cleanList(token: number): Promise<CleanListReply> {
+        return this.call('cleanList', () => {
+            this.cleanCalls.push({ command: 'cleanList', token })
+            return scripted(this.cleanListReply, 'clean list')
+        }, token)
+    }
+
+    cleanApply(token: number, items: readonly CleanItem[]): Promise<CleanApplyReply> {
+        return this.call('cleanApply', () => {
+            this.cleanCalls.push({ command: 'cleanApply', token, items: structuredClone(items) })
+            return scripted(this.cleanApplyReply, 'clean apply')
         }, token)
     }
 
@@ -1628,7 +1688,9 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
                 this.order()
             }
             const record = over === 'damaged' ? this.replaceDamaged() : this.ensureRecord()
-            const carried = record.pending?.packs ?? []
+            // As Rust, in the one write that makes the new pending: a pack whose index the view found damaged is left out,
+            // whatever kind of pending carried it. Its file stays, and its objects have no location, so they are sent again.
+            const carried = (record.pending?.packs ?? []).filter(pack => !this.viewDamaged.includes(pack))
             if (record.pending?.kind === 'pull') {
                 record.flushOwed = true
             }
@@ -1829,8 +1891,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     /** Publishes the open pack. Outside a repair a push pending names it; over any other record the push fails. */
     private flushPack(): void {
         const named = this.phase !== 'repair'
+        // An id of its own per published pack, so a new pack never takes the place of a damaged one.
+        const packId = `pack${this.packsPublished}`.padEnd(26, 'a')
         for (let i = 0; i < this.heldPacks.length; i++) {
-            if (!this.objects.has(this.heldOids[i])) {
+            if (!this.objects.has(this.heldOids[i]) || this.lostToDamage(this.heldOids[i])) {
                 this.unviewed.add(this.heldOids[i])
             }
             this.objects.set(this.heldOids[i], this.heldPacks[i])
@@ -1847,6 +1911,10 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
         }
         const published = this.heldPacks.length > 0
+        if (published) {
+            this.packOids.set(packId, new Set(this.heldOids))
+            this.packsPublished++
+        }
         this.dropPack()
         if (!published || !named) {
             return
@@ -1857,7 +1925,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             this.streamed = null
             this.order()
         }
-        pending.packs.push(`pack${pending.packs.length}`.padEnd(26, 'a'))
+        pending.packs.push(packId)
         this.saveRecord()
     }
 
@@ -1922,6 +1990,8 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             this.takeView()
             const pushing = record.pending?.kind === 'push'
+            // Rust reads the index of every pending pack of a push, and a damaged one fails the verify.
+            const damagedPending = pushing && (record.pending?.packs.some(pack => this.viewDamaged.includes(pack)) ?? false)
             // Rust opens every envelope of the pending packs, in the closure or not, and only those; a location already
             // known bad is left to the closure check.
             let unopened = false
@@ -1932,13 +2002,13 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
             }
             let missing = false
             for (const text of closure.map(id32ToText)) {
-                missing ||= !this.objects.has(text) || this.bad.has(text)
+                missing ||= this.located(text) === undefined || this.bad.has(text)
             }
             const root = this.viewRoots.find(held => held.snapId === snapId)
             const links = root?.state === 'ok' && root.plain !== null ? rootLinksOf(root.plain) : null
             const own = links !== null && links !== 'newer' && links.snapId === snapId && links.folderId === this.folderId ? links : null
             this.verifiedClosures.push({ snapId, closure: closure.map(id32ToText) })
-            if (unopened || missing || own === null || this.failVerify.has(snapId)) {
+            if (damagedPending || unopened || missing || own === null || this.failVerify.has(snapId)) {
                 this.persistView()
                 if (!record.verifyFailed.includes(snapId)) {
                     record.verifyFailed.push(snapId)

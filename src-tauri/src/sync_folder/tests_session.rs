@@ -17,7 +17,7 @@ use super::record::{record_file_path, Bind, RecordState, RootRec, SyncState};
 use super::session::{usable_base, OpenReply, SessionCode, SessionState};
 use super::sink::Id26;
 use super::slots::build_marker_at;
-use super::test_util::{is_code_text, Scratch, AT};
+use super::test_util::{is_code_text, FaultOps, Scratch, AT};
 use crate::durable_write::RealOps;
 
 pub(super) fn id(c: char) -> Id26 {
@@ -387,6 +387,44 @@ fn a_dirty_base_record_is_written_once_at_close() {
         BaseState::Ok(file) => assert_eq!(file.seen.get("r"), Some(&json!({"n": 1}))),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn a_record_write_that_failed_stays_dirty_is_remembered_and_is_carried_by_the_close() {
+    let rig = Rig::new();
+    let store = rig.base_store();
+    store.write(&RealOps, &BaseFile::fresh(&folder())).unwrap();
+    let reply = rig.open().unwrap();
+    let ops = FaultOps::new();
+    {
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        let session = lease.session_mut();
+        assert!(session.edit_base(&ops, |file| drop(file.seen.insert("r".into(), json!({"n": 1})))));
+        assert!(!session.store().write_failed());
+        ops.fail_writes();
+        assert_eq!(session.flush_base(&ops), Err(SessionCode::Io));
+        ops.heal();
+        assert!(session.store().write_failed());
+    }
+    rig.sessions.close(&ops, reply.token).unwrap();
+    match store.read(&RealOps) {
+        BaseState::Ok(file) => assert_eq!(file.seen.get("r"), Some(&json!({"n": 1})), "the close wrote what the failed write held"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_later_record_write_that_succeeds_does_not_clear_the_remembered_failure() {
+    let rig = Rig::new();
+    let reply = rig.open().unwrap();
+    let ops = FaultOps::new();
+    let mut lease = rig.sessions.lease(reply.token).unwrap();
+    let session = lease.session_mut();
+    ops.fail_writes();
+    assert!(session.store().write(&ops, &BaseFile::fresh(&folder())).is_err());
+    ops.heal();
+    session.store().write(&ops, &BaseFile::fresh(&folder())).unwrap();
+    assert!(session.store().write_failed());
 }
 
 #[test]

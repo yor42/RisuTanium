@@ -48,7 +48,7 @@ const ROOT_KEY = 'rk'
 const SCOPE = { kind: 'step', id: 's1' } as const
 const DONE: FolderUndoPrecheck = { kind: 'done', result: { restored: 1, total: 1, stop: null, skipped: [], noCopy: [] } }
 const TICKET: FolderUndoTicket = { token: Symbol('t') }
-const CHOOSE: FolderUndoPrecheck = { kind: 'choose', ticket: TICKET, conflicts: [{ rel: 'a.txt', reason: 'conflict' }], restoreAnyway: true }
+const CHOOSE: FolderUndoPrecheck = { kind: 'choose', ticket: TICKET, conflicts: [{ rel: 'a.txt', reason: 'conflict' }], offer: 'restore-or-skip' }
 
 let fw: FolderWire
 let opened = 0
@@ -146,6 +146,14 @@ describe('the undo run of a grant pre-check and of its execution (T20)', () => {
         expect(h.execute.mock.calls[0][2]).toMatchObject({ sub: SUB, grant: GRANT, handle: 'H2' })
         expect(closes()).toEqual(['r1', 'r2'])
         expect(controller.panel).toBeNull()
+    })
+
+    test.each(['skip', 'rest', 'close'] as const)('(NR) T52 the panel of an assistant folder shows what the pre-check offers: %s', async (offer) => {
+        h.precheck.mockResolvedValue({ ...CHOOSE, conflicts: [{ rel: 'a.txt', reason: 'unrestorable' }], offer })
+        const controller = createFolderUndoController(() => { })
+        await controller.startGrant(SUB, ROOT_KEY, SCOPE, 'o1')
+        const ask = controller.panel!.ask
+        expect('view' in ask && ask.view.offer).toBe(offer)
     })
 
     test('a refused open ends with the refusal line, runs no pre-check and still closes the run that opened', async () => {
@@ -331,7 +339,7 @@ describe('the subject run probe (MC-13512, T21)', () => {
     })
 
     test('folderUndoPanelBlocked follows the panel owner: the workspace reply for a workspace, the subject probe for a grant', () => {
-        const base = { origin: 'o', ask: { ticket: TICKET, view: { choices: true, title: null, body: null, rows: [] } }, notice: null, executing: false }
+        const base = { origin: 'o', ask: { ticket: TICKET, view: { offer: 'restore-or-skip' as const, title: null, body: null, rows: [] } }, notice: null, executing: false }
         const workspace: FolderUndoPanel = { ...base, ws: 'ws1', owner: { kind: 'workspace', ws: 'ws1' } }
         const grant: FolderUndoPanel = { ...base, ws: null, owner: { kind: 'grant', sub: SUB, grantId: GRANT } }
 

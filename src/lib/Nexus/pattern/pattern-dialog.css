@@ -66,7 +66,7 @@
 [data-part="pattern-warn-actions"] { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--pattern-warn-gap); justify-content: space-between; margin-top: var(--pattern-warn-gap); }
 [data-part="pattern-warn-actions"] > .pattern-button { flex: 1 1 var(--pattern-action-basis); }
 [data-part="pattern-warn-actions"][data-count="3"] > .pattern-button[data-variant="secondary"], [data-part="pattern-warn-actions"][data-count="3"] > .pattern-button[data-variant="danger"], [data-part="pattern-warn-actions"][data-count="3"] > .pattern-button[data-variant="confirm"] { flex-basis: 100%; }
-[data-part="pattern-warn-actions"][data-count="4"] > .pattern-button[data-variant="confirm"] { flex-basis: 100%; }
+[data-part="pattern-warn-actions"][data-count="4"] > .pattern-button[data-variant="confirm"], [data-part="pattern-warn-actions"][data-count="5"] > .pattern-button[data-variant="confirm"] { flex-basis: 100%; }
 
 /* ---- forced colours: the same states by shape and system colours; the ring and tints give way ---- */
 @media (forced-colors: active) {

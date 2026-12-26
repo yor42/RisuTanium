@@ -8,7 +8,7 @@
  * (copied: each suite mocks its own graph). `fetchNative` is a mock that takes the owner the way the real one does, so
  * nothing here says anything about native behaviour.
  */
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import '../../polyfill'
@@ -689,6 +689,160 @@ describe('H (Anthropic): a throw or a Stop is the page ending its read', () => {
     })
 })
 
+const claudeToolReply = () => new Response(
+    claudeStart()
+    + claudeEvent('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: 'f', input: {} } })
+    + claudeEvent('content_block_stop', { index: 0 })
+    + claudeEvent('message_delta', { delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } })
+    + claudeEvent('message_stop', {}),
+    { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+
+describe('T23: a Claude tool round on an owned stream retires the record before the follow-up', () => {
+    test('the order is fetch(owned), consume, fetch(unowned)', async () => {
+        installClaude()
+        script((_call, n) => (n === 1 ? claudeToolReply() : claudeSse('after')))
+
+        const out = await ask({ nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) })
+
+        expect(await drain(out)).toBe('after')
+        expect(h.log).toEqual(['fetch', 'consume', 'fetch'])
+        expect(calls[0].taken).not.toBeNull()
+        expect(calls[1].taken).toBeNull()
+    })
+})
+
+describe('T54: an in-band error on an owned stream waits for the source before it is raised', () => {
+    const errorBody = claudeStart() + claudeBlock() + claudeDelta('partial') + claudeEvent('error', { error: { type: 'api_error', message: 'Bad thing' } })
+
+    interface Source {
+        response: Response
+        cancels: number
+        end: () => void
+        fail: () => void
+    }
+
+    /** A source that sends the error event and then stays open until it is ended, failed or cancelled. */
+    function openSource(): Source {
+        let controller!: ReadableStreamDefaultController<Uint8Array>
+        const source = { cancels: 0 } as Source
+        const body = new ReadableStream<Uint8Array>({
+            start(c) { controller = c; c.enqueue(encoder.encode(errorBody)) },
+            cancel() { source.cancels++ },
+        })
+        source.response = new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        source.end = () => controller.close()
+        source.fail = () => controller.error(new Error('transport lost'))
+        return source
+    }
+
+    function setVisibility(state: 'visible' | 'hidden'): void {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    afterEach(() => {
+        vi.useRealTimers()
+        Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    /** Asks, reads the kept text and leaves the next read pending; `message` is set once the reply rejects. */
+    async function failing(source: Source, owned = true, signal: AbortSignal | null = null) {
+        installClaude()
+        script(() => source.response)
+        const out = await ask(owned ? { nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) } : {}, 'model', signal)
+        const reader = (out.result as ReadableStream<Record<string, string>>).getReader()
+        vi.useFakeTimers()
+        const state: { first: string | undefined, message: string | undefined } = { first: (await reader.read()).value?.['0'], message: undefined }
+        reader.read().catch((error: Error) => { state.message = error.message })
+        await vi.advanceTimersByTimeAsync(0)
+        return state
+    }
+
+    test('(a) the source ends after 1 s: no rejection before that and no cancel', async () => {
+        const source = openSource()
+        const state = await failing(source)
+
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(state).toEqual({ first: 'partial', message: undefined })
+        source.end()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(state.message).toBe('api_error: Bad thing')
+        expect(source.cancels).toBe(0)
+    })
+
+    test('(b) the source never ends: after 2 s it is cancelled once, then the reply rejects', async () => {
+        const source = openSource()
+        const state = await failing(source)
+
+        await vi.advanceTimersByTimeAsync(1999)
+        expect([source.cancels, state.message]).toEqual([0, undefined])
+        await vi.advanceTimersByTimeAsync(1)
+
+        expect([source.cancels, state.message]).toEqual([1, 'api_error: Bad thing'])
+    })
+
+    test('(c) the source fails during the wait: the reply rejects with the error event', async () => {
+        const source = openSource()
+        const state = await failing(source)
+
+        source.fail()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(state.message).toBe('api_error: Bad thing')
+    })
+
+    test('(d) a hidden page does not count: no cancel for 10 s, then 2 s after it is shown', async () => {
+        const source = openSource()
+        const state = await failing(source)
+        setVisibility('hidden')
+
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect([source.cancels, state.message]).toEqual([0, undefined])
+        setVisibility('visible')
+        await vi.advanceTimersByTimeAsync(1999)
+        expect([source.cancels, state.message]).toEqual([0, undefined])
+        await vi.advanceTimersByTimeAsync(1)
+
+        expect([source.cancels, state.message]).toEqual([1, 'api_error: Bad thing'])
+    })
+
+    test('(e) the source ends while hidden: the reply rejects without a cancel, and the listener is removed', async () => {
+        const removed = vi.spyOn(document, 'removeEventListener')
+        const source = openSource()
+        const state = await failing(source)
+        setVisibility('hidden')
+
+        source.end()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(state.message).toBe('api_error: Bad thing')
+        expect(source.cancels).toBe(0)
+        expect(removed.mock.calls.map((call) => call[0])).toContain('visibilitychange')
+        removed.mockRestore()
+    })
+
+    test('a Stop while the page is hidden ends the wait at once', async () => {
+        const source = openSource()
+        const controller = new AbortController()
+        const state = await failing(source, true, controller.signal)
+        setVisibility('hidden')
+        expect([source.cancels, state.message]).toEqual([0, undefined])
+
+        controller.abort()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect([source.cancels, state.message]).toEqual([1, 'api_error: Bad thing'])
+    })
+
+    test('unowned: the source is cancelled and the reply rejects at once', async () => {
+        const source = openSource()
+        const state = await failing(source, false)
+
+        expect([source.cancels, state.message]).toEqual([1, 'api_error: Bad thing'])
+    })
+})
+
 describe('O: an overload refetch retires the first record before the unowned retry', () => {
     const overloadSetup = (extra: Record<string, unknown> = {}) => installClaude({ antiServerOverloads: true, requestRetrys: 1, ...extra })
 
@@ -750,7 +904,8 @@ describe('O: an overload refetch retires the first record before the unowned ret
         script((call) => claudeOverloadBody(call))
 
         // The Stop lands while the retire is suspended; the refetch must not follow once the retire completes.
-        await ask({ nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) }, 'model', controller.signal)
+        // The loop starts on the first read.
+        await drain(await ask({ nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) }, 'model', controller.signal))
         await new Promise((resolve) => setTimeout(resolve, 50))
 
         expect(consume).toHaveBeenCalledTimes(1)
@@ -770,17 +925,15 @@ describe('O: an overload refetch retires the first record before the unowned ret
         expect(text).toBe('third')
     })
 
-    test('O5: with the setting off the overload text is the reply and nothing is retired while the request runs', async () => {
+    test('O5: with the setting off the overload error fails the reply and nothing is retired while the request runs', async () => {
         overloadSetup({ antiServerOverloads: false })
         script(() => new Response(claudeStart() + claudeBlock() + claudeDelta('partial') + CLAUDE_OVERLOAD, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
 
         const out = await ask({ nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) })
-        const text = await drain(out)
 
+        await expect(drain(out)).rejects.toThrow('overloaded_error: Overloaded')
         expect(calls).toHaveLength(1)
         expect(consume).not.toHaveBeenCalled()
-        expect(text).toContain('Error:')
-        expect(text).toContain('Overloaded')
     })
 
     test('O6: the announced fact the first stamp set is dropped, so the page posts its own notice at the real end', async () => {

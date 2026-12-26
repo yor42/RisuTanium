@@ -28,6 +28,7 @@ import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
+import { raceAbort } from '../abortRace'
 import { fillLang } from 'src/lang/fill'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopGrants, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
@@ -62,6 +63,7 @@ import {
 import { checklistPromptBlock, readChecklist, type ChecklistItem, type ChecklistState } from './conversations/checklist'
 import { registerChecklistSink } from '../mcp/checklistSink'
 import { registerAppDataRun, stillAllowed, type AppDataRunInput } from '../mcp/appdata/appDataRun'
+import { readsEndedByPeer } from '../mcp/appdata/appDataPeerReads'
 import { createIrisCardSink, type IrisCardSink } from '../../iris/irisCardSink'
 import { registerIrisProposalSink } from '../../iris/irisProposalSink'
 import { readIrisCardLimit, readIrisPendingCreateLimit, readIrisPendingDeleteLimit } from '../../iris/irisLimits'
@@ -651,8 +653,9 @@ function failedTurn(turn: UtilityTurn, message: string): void {
 /** Reads the cumulative text of a streamed reply into `turn`; the first key of each chunk holds the whole text so far. */
 async function readStream(stream: ReadableStream<Record<string, string>>, turn: UtilityTurn, signal: AbortSignal): Promise<void> {
     const reader = stream.getReader()
+    let cancelled = null as Promise<void> | null
     const cancelReader = () => {
-        void reader.cancel().catch(() => {})
+        cancelled = reader.cancel().catch(() => {})
     }
     signal.addEventListener('abort', cancelReader, { once: true })
     try {
@@ -678,6 +681,11 @@ async function readStream(stream: ReadableStream<Record<string, string>>, turn: 
     }
     finally {
         signal.removeEventListener('abort', cancelReader)
+    }
+    // A cancel after a Stop may still be recording what the stream was doing. A cancel that never settles must not hold
+    // the run.
+    if (cancelled !== null) {
+        await raceAbort(null, cancelled, { label: 'The stopped reply stream', timeoutMs: 1000 })
     }
 }
 
@@ -1864,7 +1872,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
 
 /** Whether the assistant is still there, accepts work and has the app-data switch on now. */
 function readsAppDataFor(assistantId: string): boolean {
-    return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true
+    return assistantAcceptsWork(assistantId) && findAssistant(assistantId)?.readsAppData === true && !readsEndedByPeer(assistantId, findAssistant(assistantId)?.readsEpoch ?? null)
 }
 
 /**

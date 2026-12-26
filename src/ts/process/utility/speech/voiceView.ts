@@ -17,7 +17,8 @@ export type SilentKey = 'silentSetUp' | 'silentRepair' | 'silentOff' | 'silentRe
 export type ActionKey = 'setUpVoice' | 'fixVoice'
 export type FailureKey =
     | 'failDevice' | 'failPlayback' | 'failVoiceMissing' | 'failServer' | 'failPrivate' | 'failUnplayable' | 'failGeneric'
-    | 'failNoDeviceSpeech' | 'failLanguageData'
+    | 'failNoDeviceSpeech' | 'failLanguageData' | 'failServerPrivate' | 'failServerUnreachable' | 'failBrowserRoute' | 'failRedirect'
+    | 'failVoiceNotHere'
 export type UnusableKey = 'unknownKind' | 'needsKey' | 'invalidAddress' | 'silentRepair'
 
 const SILENT: Record<VoiceSilentReason, SilentKey> = {
@@ -75,8 +76,11 @@ const FAILURE: Record<SpeechFailureKind, FailureKey> = {
     'wrong-content-type': 'failServer',
     'oversized': 'failServer',
     'malformed': 'failUnplayable',
-    'redirect-refused': 'failServer',
+    'redirect-refused': 'failRedirect',
     'blocked-private': 'failPrivate',
+    'server-blocked-private': 'failServerPrivate',
+    'server-unreachable': 'failServerUnreachable',
+    'browser-unreachable': 'failBrowserRoute',
     'insecure-transport': 'failGeneric',
     'network': 'failServer',
     'credential-unavailable': 'failServer',
@@ -84,6 +88,7 @@ const FAILURE: Record<SpeechFailureKind, FailureKey> = {
     'input-too-long': 'failGeneric',
     'unavailable': 'failPlayback',
     'voice-unavailable': 'failVoiceMissing',
+    'voice-not-here': 'failVoiceNotHere',
     'synthesis-error': 'failDevice',
     'language-unavailable': 'failLanguageData',
     'engine-unavailable': 'failNoDeviceSpeech',

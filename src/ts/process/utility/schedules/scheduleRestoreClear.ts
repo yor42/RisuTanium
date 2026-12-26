@@ -12,10 +12,11 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * The two type imports are erased, so the recovery screen's static module graph is this file, `scheduleState.ts` and the claim
  * registry (which imports only `scheduleState.ts` and the pure ledger rules); the Node arm store is loaded on demand, its load
  * started before the clear and awaited after it, so the seal stays synchronous with the call. A failed load answers `ok:false`
- * like a failed Node clear and leaves the Node arms as they were. The native clear (`clearNativeRuns`) runs last, loaded on
- * demand too, and answers `ok:false` the same way when the host cannot clear its due copy and live runs. Whatever a later feature must
- * also clear on a restore (a due-copy store, the pending reminders) joins here under the same result and one composed
- * `release`, so no caller changes.
+ * like a failed Node clear and leaves the Node arms as they were. The native clears run last, loaded on demand too: the
+ * scheduled runs (`clearNativeRuns`) and the reminders (`clearNativeReminders`), both of them even when one fails, and either
+ * failure answers `ok:false`. The reminder module is loaded at the start and marks a sync round owed, so the page sends its
+ * reminders again after a restore that stops. Whatever a later feature must also clear on a restore joins here under the same
+ * result and one composed `release`, so no caller changes.
  *
  * The state clear seals and queues its step synchronously; the runs in flight are aborted right after, so a settle an abort
  * starts queues behind the clear and meets the seal. The Node clear runs after it and relies on that seal: it holds no seal of
@@ -27,6 +28,13 @@ import { clearScheduleArmsForRestore } from './scheduleState'
 export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
     const loading = import('./remindArmsLocal').then(
         (module) => ({ ok: true as const, nodeClear: module.clearRemindArmsForRestore }),
+        (error: unknown) => ({ ok: false as const, error }),
+    )
+    const reminders = import('src/ts/android/remindHost').then(
+        (module) => {
+            module.markRemindOwed()
+            return { ok: true as const, host: module }
+        },
         (error: unknown) => ({ ok: false as const, error }),
     )
     const pending = clearScheduleArmsForRestore()
@@ -58,11 +66,32 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         return { ok: false, detail: node.detail }
     }
     const native = await clearNativeRuns()
+    const reminded = await clearNativeReminders(await reminders)
     if (native.ok === false) {
         release()
         return { ok: false, detail: native.detail }
     }
+    if (reminded.ok === false) {
+        release()
+        return { ok: false, detail: reminded.detail }
+    }
     return { ok: true, release }
+}
+
+/** The host's reminders, cleared after the page arms; a host module that did not load is a failure, not an absent channel. */
+async function clearNativeReminders(
+    loaded: { ok: true, host: typeof import('src/ts/android/remindHost') } | { ok: false, error: unknown },
+): Promise<{ ok: true } | { ok: false, detail: string }> {
+    if (loaded.ok === false) {
+        console.error('Schedules: Failed to load the reminder host:', loaded.error)
+        return { ok: false, detail: 'device-reminders-load' }
+    }
+    try {
+        return await loaded.host.clearRemindNative()
+    } catch (error) {
+        console.error('Schedules: Failed to clear the native reminders:', error)
+        return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+    }
 }
 
 /**

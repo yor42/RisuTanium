@@ -614,6 +614,54 @@ describe('Trigger definitions are not stamped onto shared entries', () => {
     })
 })
 
+describe('v2RunLLM with a stream that fails', () => {
+    function rejectingStream(onPull: () => void = () => {}): ReadableStream<Record<string, string>> {
+        return new ReadableStream<Record<string, string>>({
+            pull(controller) {
+                onPull()
+                controller.error(new Error('Overloaded'))
+            },
+        }, { highWaterMark: 0 })
+    }
+
+    async function runLLMTrigger(signal: AbortSignal | undefined, stream: ReadableStream<Record<string, string>>) {
+        const char = makeCharacter('char-llm', { lowLevelAccess: true })
+        installDb([char])
+        const chat = char.chats[0]
+        char.triggerscript.push(trig('t', 'manual', [
+            v2('v2RunLLM', { value: 'hello', valueType: 'value', model: 'model', streaming: true, outputVar: 'out' }),
+            v2('v2SetCharacterDesc', { value: 'after', valueType: 'value' }),
+        ]))
+        const { requestChatData } = await import('./request/request')
+        vi.mocked(requestChatData).mockResolvedValueOnce({ type: 'streaming', result: stream } as never)
+        const handle = beginWork(char, chat)
+        let threw = false
+        try {
+            await runTrigger(char, 'manual', { chat, manualName: 't', origin: handle!.origin, signal } as never)
+        } catch {
+            threw = true
+        }
+        handle!.end()
+        return { threw, chat: DBState.db.characters[0].chats[0], desc: DBState.db.characters[0].desc }
+    }
+
+    test('C13: the variable is "null" and the next effect runs', async () => {
+        const run = await runLLMTrigger(undefined, rejectingStream())
+
+        expect(run.threw).toBe(false)
+        expect(run.chat.scriptstate?.['$out']).toBe('null')
+        expect(run.desc).toBe('after')
+    })
+
+    test('C14: guard: a run aborted before the stream fails writes no variable and runs no further effect', async () => {
+        const controller = new AbortController()
+        const run = await runLLMTrigger(controller.signal, rejectingStream(() => controller.abort()))
+
+        expect(run.chat.scriptstate?.['$out']).toBeUndefined()
+        expect(run.desc).toBe('char-llm-original-desc')
+    })
+})
+
 describe('A gone origin, in the run', () => {
     test('a chat deleted during the wait stops the run, so its later effect never lands', async () => {
         const char = makeCharacter('char-gonechat')

@@ -196,6 +196,14 @@ describe('Anthropic replay', () => {
         expect(modelText).toBe('<Thoughts>\nt1t2</Thoughts>\n\n')
     })
 
+    test('T21: guard: a body with thinking and a tool call gives the text only', async () => {
+        const call = ev('content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 't1', name: 'lookup', input: {} } })
+            + ev('content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"q":1}' } })
+            + ev('content_block_stop', { type: 'content_block_stop', index: 1 })
+        const { modelText } = await replayAnthropicStream({ bytes: bytesOf(start + thinking('t1') + call + end), complete: true }, createUsageMeter())
+        expect(modelText).toBe('<Thoughts>\nt1</Thoughts>\n\n')
+    })
+
     test('usage reaches the meter through the injected report only', async () => {
         const reports: unknown[] = []
         const meter: UsageMeterState = { report: (u) => { reports.push(u) }, markFailed: () => {}, reported: () => null, failed: () => false }

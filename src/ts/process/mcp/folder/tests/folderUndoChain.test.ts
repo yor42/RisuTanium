@@ -143,7 +143,7 @@ describe('an over-limit current content on a plain undo (J12)', () => {
         rig.fake.file('b.md', 'external')
         const pre = choose(await ops.reply())
         expect(pre.conflicts).toEqual(expect.arrayContaining([{ rel: 'a.md', reason: 'too-large' }, { rel: 'b.md', reason: 'conflict' }]))
-        expect(pre.restoreAnyway).toBe(true)
+        expect(pre.offer).toBe('restore-or-skip')
         const result = await chosen(pre, 'restore-anyway')
         expect(result).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'a.md', reason: 'too-large' }] })
         expect(ops.text('b.md')).toBe('b0')
@@ -718,20 +718,20 @@ describe('eviction pins (J34)', () => {
 })
 
 describe('blocked paths (J35)', () => {
-    test('(a) a deleted file\'s path that is now a directory is skip-only and the other files are restored', async () => {
+    test('(a) a deleted file\'s path that is now a directory is left alone, and Undo the rest restores the other files (MC-16639)', async () => {
         rig.fake.file('d.md', 'D')
         rig.fake.file('a.md', 'a0')
         const removed = await ops.remove('d.md', 'D')
         await ops.edit('a.md', 'a0', 'a1')
         rig.fake.dir('d.md')
         const single = choose(await ops.stepOf(removed))
-        expect(single).toMatchObject({ restoreAnyway: false, conflicts: [{ rel: 'd.md', reason: 'blocked' }] })
+        expect(single).toMatchObject({ offer: 'close', conflicts: [{ rel: 'd.md', reason: 'blocked' }] })
         cancelFolderUndo(single.ticket)
         const pre = choose(await ops.reply())
         expect(pre.conflicts).toEqual([{ rel: 'd.md', reason: 'blocked' }])
-        expect(pre.restoreAnyway).toBe(false)
+        expect(pre.offer).toBe('rest')
         const from = rig.sent.length
-        const result = await chosen(pre, 'restore-anyway')
+        const result = await chosen(pre, 'skip')
         expect(result).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [{ rel: 'd.md', reason: 'blocked' }] })
         expect(mutationsSince(from).map((call) => call.fields.rel)).toEqual(['a.md'])
         expect(ops.text('a.md')).toBe('a0')
@@ -746,7 +746,7 @@ describe('blocked paths (J35)', () => {
         externalDelete('m2.md', 'mov')
         rig.fake.dir('m2.md')
         const pre = choose(await ops.reply())
-        expect(pre.restoreAnyway).toBe(true)
+        expect(pre.offer).toBe('restore-or-skip')
         expect(pre.conflicts).toContainEqual({ rel: 'm2.md', reason: 'blocked' })
         const from = rig.sent.length
         const result = await chosen(pre, 'restore-anyway')
@@ -761,7 +761,7 @@ describe('blocked paths (J35)', () => {
         externalDelete('n.md', 'x')
         rig.fake.dir('n.md')
         const pre = choose(await ops.stepOf(created))
-        expect(pre).toMatchObject({ restoreAnyway: false, conflicts: [{ rel: 'n.md', reason: 'blocked' }] })
+        expect(pre).toMatchObject({ offer: 'close', conflicts: [{ rel: 'n.md', reason: 'blocked' }] })
         const from = rig.sent.length
         const result = await chosen(pre, 'restore-anyway')
         expect(result).toMatchObject({ restored: 0, total: 0, stop: null, skipped: [{ rel: 'n.md', reason: 'blocked' }] })
@@ -781,7 +781,7 @@ describe('blocked paths (J35)', () => {
         rig.store.files.set(seeded.preKey as string, enc('v0'))
         putIndex(rig.store, [seeded])
         const pre = choose(await ops.reply('r9'))
-        expect(pre).toMatchObject({ restoreAnyway: false, conflicts: [{ rel: 'a.md', reason: 'blocked' }] })
+        expect(pre).toMatchObject({ offer: 'close', conflicts: [{ rel: 'a.md', reason: 'blocked' }] })
     })
 })
 
@@ -1004,7 +1004,7 @@ describe('the directory probe and the fake\'s hash answers (J43)', () => {
         })
         putIndex(rig.store, [seeded])
         const pre = choose(await ops.reply('r9'))
-        expect(pre).toMatchObject({ restoreAnyway: true, conflicts: [{ rel: 'x/y.md', reason: 'conflict' }] })
+        expect(pre).toMatchObject({ offer: 'restore-or-skip', conflicts: [{ rel: 'x/y.md', reason: 'conflict' }] })
         const from = rig.sent.length
         const result = await chosen(pre, 'restore-anyway')
         expect(result).toMatchObject({ restored: 1, total: 1, stop: null, skipped: [] })
@@ -1017,6 +1017,6 @@ describe('the directory probe and the fake\'s hash answers (J43)', () => {
         putIndex(rig.store, [entryOf({
             op: 'create', rel: 'x/y.md', run: 'r9', rootKey: await folderRootKey(rig.canon), postHash: sha('Y'),
         })])
-        expect(choose(await ops.reply('r9'))).toMatchObject({ restoreAnyway: true, conflicts: [{ rel: 'x/y.md', reason: 'conflict' }] })
+        expect(choose(await ops.reply('r9'))).toMatchObject({ offer: 'restore-or-skip', conflicts: [{ rel: 'x/y.md', reason: 'conflict' }] })
     })
 })
