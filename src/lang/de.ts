@@ -6562,7 +6562,7 @@ export const languageGerman = {
         "grantFolderFailedNotice": (name: string) => `Der Ordner „${name}“ kann nicht geöffnet werden, daher läuft diese Antwort ohne ihn.`,
         "grantFoldersUnavailableNotice": "Die Ordner des Assistenten können gerade nicht geöffnet werden, daher läuft diese Antwort ohne sie.",
         "appDataAskCharacter": (name: string) => `Soll dieser Assistent "${name}" für diese Antwort lesen dürfen?`,
-        "appDataAskPrivate": (name: string) => `"${name}" ist privat. Soll dieser Assistent Inhalt, angehängte Module und Chat für diese Antwort lesen dürfen? Er kann außerdem Änderungen am geöffneten Charakter vorschlagen, die Sie selbst anwenden. Was er liest, kann in dieser Unterhaltung und im Gedächtnis des Assistenten gespeichert bleiben.`,
+        "appDataAskPrivate": (name: string) => `"${name}" ist privat. Soll dieser Assistent Inhalt, angehängte Module und Chat für diese Antwort lesen dürfen? Was er liest, kann in dieser Unterhaltung und im Gedächtnis des Assistenten gespeichert bleiben.`,
         "appDataAskStop": "Antwort stoppen",
         "appDataAskConversation": "Für diese Unterhaltung erlauben",
         "appDataAskAlways": "Immer zulassen",

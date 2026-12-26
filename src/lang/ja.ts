@@ -6687,7 +6687,7 @@ export const languageJapanese = {
         grantFolderFailedNotice: (name: string) => `フォルダ「${name}」を開けないため、この返信はフォルダなしで実行されます。`,
         grantFoldersUnavailableNotice: "アシスタントのフォルダを現在開けないため、この返信はフォルダなしで実行されます。",
         appDataAskCharacter: (name: string) => `この返信のために、このアシスタントに "${name}" の読み取りを許可しますか？`,
-        appDataAskPrivate: (name: string) => `"${name}" は非公開です。この返信のために、このアシスタントに内容、添付されたモジュール、チャットの読み取りを許可しますか？開いているキャラクターへの変更を提案することもでき、適用はあなた自身が行います。読み取った内容は、この会話とアシスタントのメモリに保持される場合があります。`,
+        appDataAskPrivate: (name: string) => `"${name}" は非公開です。この返信のために、このアシスタントに内容、添付されたモジュール、チャットの読み取りを許可しますか？読み取った内容は、この会話とアシスタントのメモリに保持される場合があります。`,
         appDataAskStop: "返信を停止",
         appDataAskConversation: "この会話では許可",
         appDataAskAlways: "常に許可",

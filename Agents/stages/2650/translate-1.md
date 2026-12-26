@@ -223,3 +223,10 @@ EN SOURCE ISSUES (ambiguity, translated faithfully):
 - "a private one": does not say whether a private OPEN character is included (the first sentence says the open character is read without asking). Translated as "a private character".
 OUT OF SCOPE, for the integrator: ja, vi and de utility.appDataAskPrivate contain an extra sentence ("It can also suggest changes to the open character, which you apply yourself") that en.ts does not have. In ja and vi/de it sits inside the consent question. ko, cn, zh-Hant and es do not have it.
 LOW-CONFIDENCE STRINGS: none serious. vi/es readGrants.heading and empty ("always allowed characters") are slightly stiff in the local language; ja heading/empty likewise.
+
+## Follow-up: appDataAskPrivate (extra sentence removed)
+- ja: appDataAskPrivate: (name: string) => `"${name}" は非公開です。この返信のために、このアシスタントに内容、添付されたモジュール、チャットの読み取りを許可しますか？読み取った内容は、この会話とアシスタントのメモリに保持される場合があります。`,
+- vi: appDataAskPrivate: (name: string) => `"${name}" ở chế độ riêng tư. Cho phép trợ lý này đọc nội dung, các mô-đun đính kèm và cuộc trò chuyện cho câu trả lời này? Nội dung đã đọc có thể được giữ lại trong cuộc trò chuyện này và trong bộ nhớ của trợ lý.`,
+- de: "appDataAskPrivate": (name: string) => `"${name}" ist privat. Soll dieser Assistent Inhalt, angehängte Module und Chat für diese Antwort lesen dürfen? Was er liest, kann in dieser Unterhaltung und im Gedächtnis des Assistenten gespeichert bleiben.`,
+- back (all three): "{name}" is private. Allow this assistant to read its content, attached modules and chat for this reply? What it reads may be kept in this conversation and in the assistant's memory.
+- localeParity after this change: exit 0

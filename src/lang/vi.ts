@@ -6532,7 +6532,7 @@ export const languageVietnamese = {
         grantFolderFailedNotice: (name: string) => `Không thể mở thư mục "${name}", nên câu trả lời này chạy mà không có nó.`,
         grantFoldersUnavailableNotice: "Hiện không thể mở các thư mục của trợ lý, nên câu trả lời này chạy mà không có chúng.",
         appDataAskCharacter: (name: string) => `Cho phép trợ lý này đọc "${name}" cho câu trả lời này?`,
-        appDataAskPrivate: (name: string) => `"${name}" ở chế độ riêng tư. Cho phép trợ lý này đọc nội dung, các mô-đun đính kèm và cuộc trò chuyện cho câu trả lời này? Trợ lý cũng có thể đề xuất thay đổi cho nhân vật đang mở, do bạn tự áp dụng. Nội dung đã đọc có thể được giữ lại trong cuộc trò chuyện này và trong bộ nhớ của trợ lý.`,
+        appDataAskPrivate: (name: string) => `"${name}" ở chế độ riêng tư. Cho phép trợ lý này đọc nội dung, các mô-đun đính kèm và cuộc trò chuyện cho câu trả lời này? Nội dung đã đọc có thể được giữ lại trong cuộc trò chuyện này và trong bộ nhớ của trợ lý.`,
         appDataAskStop: "Dừng trả lời",
         appDataAskConversation: "Cho phép trong cuộc trò chuyện này",
         appDataAskAlways: "Luôn cho phép",
