@@ -1,3 +1,4 @@
+import { isAndroidPage } from 'src/ts/android/remindHost'
 import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
 import { DBState } from '../../../stores.svelte'
 import { canNotify, markNotificationThrew } from './pageCanNotify'
@@ -18,7 +19,7 @@ import { readSchedules, type ScheduleView } from './scheduleList'
 /**
  * The page timer of reminders: it posts a reminder that falls due while this page is open. It runs only while `canNotify()`
  * holds; where the page cannot notify there is no timer, and nothing is posted or toasted. Android never runs it: the native
- * alarm posts there.
+ * alarm posts there, and the sync rounds of `reminderNative` keep its copy.
  *
  * One `setTimeout` waits for the next armed due instant and is capped at 60 seconds, so a zone change or a list another tab
  * changed is seen within a minute; the start, a visibility change, a list or switch change in this page and a `storage` event of
@@ -191,7 +192,7 @@ async function recordClosedMisses(records: { id: string, record: RemindRecord }[
  * the next check, or `null` where this page cannot notify and no timer may run.
  */
 export async function scanReminders(deps: ReminderTimerDeps): Promise<number | null> {
-    if (!deps.canNotify().ok) {
+    if (isAndroidPage() || !deps.canNotify().ok) {
         return null
     }
     const snapshot = await readRemindSnapshot()
@@ -337,10 +338,20 @@ export function bootReminderDeps(): Partial<ReminderTimerDeps> {
     }
 }
 
-/** The launch work of reminders: the page timer, then the removal of delivered reminders older than 30 days. Never throws. */
+/**
+ * The launch work of reminders: the page timer, or in the Android app the first sync round with the host, then the removal of
+ * delivered reminders older than 30 days. Never throws.
+ */
 export async function startReminders(partial?: Partial<ReminderTimerDeps>): Promise<void> {
     try {
-        startReminderTimer({ ...bootReminderDeps(), ...partial })
+        const boot = { ...bootReminderDeps(), ...partial }
+        if (isAndroidPage()) {
+            const rounds = await import('./reminderNative')
+            const { now, zone, toast, isVisible } = { ...defaultReminderTimerDeps(), ...boot }
+            await rounds.startRemindRounds({ now, zone, toast, isVisible })
+        } else {
+            startReminderTimer(boot)
+        }
         await cleanupNotified()
     } catch (error) {
         console.error('Reminders: Failed to start:', error)

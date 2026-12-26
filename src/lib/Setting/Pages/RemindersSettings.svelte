@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount, untrack } from 'svelte'
     import { language } from 'src/lang'
+    import { isAndroidPage } from 'src/ts/android/remindHost'
+    import { openNotificationSettings } from 'src/ts/android/replyNotifications.svelte'
     import { alertConfirm } from 'src/ts/alert'
     import { readNotificationStatus, requestNotifications, type NotificationStatus } from 'src/ts/gui/notificationPermission'
     import { isMobile, isNodeServer } from 'src/ts/platform'
@@ -101,6 +103,12 @@
     const canAllowNotifications = $derived(
         notify.ok === false && notify.reason === 'host' && isNodeServer && !isMobile && typeof isSecureContext !== 'undefined' && isSecureContext && permission === 'default',
     )
+
+    const android = isAndroidPage()
+
+    function needsNotificationSettings(derived: RemindDerived): boolean {
+        return android && derived.kind === 'missed' && derived.reason === REMIND_MISSED_REASONS.notificationsOff
+    }
 
     function instantOf(derived: RemindDerived): number {
         return 'instant' in derived ? derived.instant : Number.MAX_SAFE_INTEGER
@@ -227,6 +235,11 @@
     <p class="mb-2 text-textcolor2" data-testid="reminders-cannot-notify">{listedReasonText(notify.reason)}</p>
 {:else if notify.denied}
     <p class="mb-2 text-textcolor2" data-testid="reminders-notifications-off">{language.reminders.notificationsOffNote}</p>
+    {#if android}
+        <div class="mb-4">
+            <Button className="min-h-11" styled="outlined" onclick={openNotificationSettings}>{language.reminders.openNotificationSettings}</Button>
+        </div>
+    {/if}
 {/if}
 {#if canAllowNotifications}
     <div class="mb-4">
@@ -271,6 +284,9 @@
                         <p class="text-sm text-textcolor2" data-testid="reminder-item-note">{note}</p>
                     {/if}
                     <div class="mt-2 flex flex-wrap gap-2">
+                        {#if needsNotificationSettings(entry.derived)}
+                            <Button className="min-h-11" styled="outlined" onclick={openNotificationSettings}>{language.reminders.openNotificationSettings}</Button>
+                        {/if}
                         {#if canEdit(entry)}
                             <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { editingEntry = entry }}>{language.reminders.edit}</Button>
                         {/if}

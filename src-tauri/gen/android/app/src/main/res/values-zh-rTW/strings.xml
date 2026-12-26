@@ -2,6 +2,8 @@
 <resources>
     <string name="sched_channel_name">排程回覆</string>
     <string name="sched_channel_description">應用程式在背景執行時，一則排程回覆已完成。</string>
+    <string name="remind_channel_name">提醒</string>
+    <string name="remind_channel_description">你設定的提醒。</string>
     <string name="keepalive_restore_percent">正在還原備份：%1$d%%</string>
     <string name="keepalive_restore">正在還原備份</string>
     <string name="keepalive_restore_stalled">還原正在等待備份檔案。</string>

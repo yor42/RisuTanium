@@ -1,3 +1,4 @@
+import { askRemindPermission, isAndroidPage, remindNativeView } from 'src/ts/android/remindHost'
 import { requestNotifications } from 'src/ts/gui/notificationPermission'
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { toPlainJson } from 'src/ts/storage/store2/codec/normalize'
@@ -8,7 +9,7 @@ import { canNotify } from './pageCanNotify'
 import { remindArmHash, remindIsArmed } from './remindArm'
 import {
     REMIND_UPCOMING_CAP, checkLeadTime, countUpcoming, deriveRemindState, hasDuplicate, remindInstant, type RemindCanNotify,
-    type RemindDerived,
+    type RemindDerived, type RemindNativeView,
 } from './remindDue'
 import { matchedEntry, pruneLedgerPatch, selectCleanup, switchPatch, type RemindLedgerEntry } from './remindLedger'
 import { buildRemindItem, isCalendarDate, isWallTime, readRemindFields, type RemindFields } from './remindRule'
@@ -40,6 +41,17 @@ export interface RemindDeps {
     /** Asks for notification permission; a decline or a throw still creates the reminder. */
     askPermission: () => Promise<unknown>
     canNotify: () => RemindCanNotify
+    /** What the states rest on in the Android app; undefined elsewhere. */
+    nativeView: () => RemindNativeView | undefined
+}
+
+/** In the Android app the host asks and the creation does not wait for the answer. */
+async function askForNotifications(): Promise<unknown> {
+    if (isAndroidPage()) {
+        askRemindPermission()
+        return undefined
+    }
+    return await requestNotifications()
 }
 
 export function defaultRemindDeps(): RemindDeps {
@@ -47,8 +59,9 @@ export function defaultRemindDeps(): RemindDeps {
         now: () => Date.now(),
         zone: localZone,
         newId: () => randomUuid(),
-        askPermission: requestNotifications,
+        askPermission: askForNotifications,
         canNotify,
+        nativeView: remindNativeView,
     }
 }
 
@@ -349,6 +362,7 @@ export async function listRemind(partial?: Partial<RemindDeps>): Promise<RemindL
     const now = deps.now()
     const zone = deps.zone()
     const canNotifyNow = deps.canNotify()
+    const native = deps.nativeView()
     const switchOn = snapshot.mode === 'ok' ? snapshot.notify ?? true : true
     const entries: RemindListEntry[] = []
     for (const view of views) {
@@ -363,7 +377,7 @@ export async function listRemind(partial?: Partial<RemindDeps>): Promise<RemindL
             matched = snapshot.ledger === null ? null : matchedEntry(fields, snapshot.ledger)
         }
         const derived = deriveRemindState({
-            view, now, zone, lifeStart: pageLifeStart(), canNotify: canNotifyNow, switchOn, armed, matched, posted: postedKeys(),
+            view, now, zone, lifeStart: pageLifeStart(), canNotify: canNotifyNow, switchOn, armed, matched, posted: postedKeys(), native,
         })
         entries.push({ view, fields, derived })
     }

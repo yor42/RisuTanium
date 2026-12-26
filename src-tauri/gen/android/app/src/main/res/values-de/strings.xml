@@ -2,6 +2,8 @@
 <resources>
     <string name="sched_channel_name">Geplante Antworten</string>
     <string name="sched_channel_description">Eine geplante Antwort wurde beendet, während die App im Hintergrund war.</string>
+    <string name="remind_channel_name">Erinnerungen</string>
+    <string name="remind_channel_description">Von Ihnen eingerichtete Erinnerungen.</string>
     <string name="keepalive_restore_percent">Backup wird wiederhergestellt: %1$d%%</string>
     <string name="keepalive_restore">Backup wird wiederhergestellt</string>
     <string name="keepalive_restore_stalled">Die Wiederherstellung wartet auf die Backup-Datei.</string>

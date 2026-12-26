@@ -49,8 +49,8 @@ class MainActivity : TauriActivity() {
   // The message channel's handler while the channel is in use; main thread only.
   private var hostListener: HostMessageListener? = null
 
-  // The chat a notification tap named, held until the page asks for it; main thread only.
-  private var pendingTarget: NoticeTarget? = null
+  // What a notification tap named, held until the page asks for it; the latest tap wins. Main thread only.
+  private var pendingTarget: LaunchTap? = null
 
   private val replyNotifier by lazy { ReplyNotifier(applicationContext) }
 
@@ -112,6 +112,12 @@ class MainActivity : TauriActivity() {
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
       pushReplyNotificationsState()
       callPage(notificationPermissionResultScript(granted))
+    }
+
+  // The reminders' own launcher: either answer only tells the page to read the reminder state again.
+  private val remindPermissionRequest =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+      RemindAndroid.pageHook.changed()
     }
 
   // The update's two system round trips: the installer and the "Install unknown apps" page. Their
@@ -261,8 +267,8 @@ class MainActivity : TauriActivity() {
   }
 
   // The intent comes from outside the app (the activity is exported); a read that throws is no target.
-  private fun targetOfIntent(source: Intent): NoticeTarget? =
-    targetFromIntent({ source.action }, { name -> source.getStringExtra(name) })
+  private fun targetOfIntent(source: Intent): LaunchTap? =
+    launchTapFromIntent({ source.action }, { name -> source.getStringExtra(name) })
 
   // The intent comes from outside the app; a read that throws names no action.
   private fun actionOfIntent(source: Intent): String? =
@@ -286,7 +292,7 @@ class MainActivity : TauriActivity() {
   private fun answerOpenTarget() {
     val target = pendingTarget
     pendingTarget = null
-    callPage("window.__risuTaniumLaunchTarget?.(${encodeChatTarget(target)})")
+    callPage("window.__risuTaniumLaunchTarget?.(${encodeLaunchTap(target)})")
   }
 
   // A file opened or shared while the app is running (singleTask delivers it here). The queue
@@ -296,7 +302,7 @@ class MainActivity : TauriActivity() {
     setIntent(intent)
     OpenedFilesBridge.enqueue(intent)
     callPage("window.__risuTaniumOpenedFiles?.()")
-    // A later intent that names no chat leaves an earlier, unanswered target alone.
+    // A later intent that names no target leaves an earlier, unanswered target alone.
     val target = targetOfIntent(intent)
     if (target != null) {
       pendingTarget = target
@@ -357,6 +363,7 @@ class MainActivity : TauriActivity() {
     val previous = liveWebView
     liveWebView = webView
     backWebView = webView
+    RemindPageLink.send = { script -> callPage(script) }
     // Files picked from other apps' providers are read through content links. The app's own provider refuses
     // this process (OwnFileProvider), so page code cannot load it.
     webView.settings.allowContentAccess = true
@@ -387,6 +394,7 @@ class MainActivity : TauriActivity() {
         newReplyNotificationsBridge(),
         OpenedFilesBridge(contentResolver),
         newSchedBridge(),
+        newRemindBridge(),
         TtsHost.shared.generation
       )
       try {
@@ -534,7 +542,15 @@ class MainActivity : TauriActivity() {
       { SchedAndroid.graph(applicationContext).rearm.afterClear() },
       SchedAndroid::log
     )
+    // The same holds for the reminders: no page could read or change them here.
+    clearRemindForLegacy({ RemindAndroid.graph(applicationContext) }, RemindAndroid::log)
   }
+
+  private fun newRemindBridge() = RemindBridge(
+    { RemindAndroid.graph(applicationContext) },
+    ::requestRemindNotificationPermission,
+    RemindAndroid::log
+  )
 
   // The channel half of the scheduled-run host. The process graph is built on first use and holds no file.
   private fun newSchedBridge() = SchedBridge(
@@ -707,6 +723,19 @@ class MainActivity : TauriActivity() {
     if (prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, false)) return
     prefs.edit().putBoolean(KEY_NOTIFICATION_PERMISSION_ASKED, true).apply()
     keepAlivePermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+  }
+
+  // Main thread only. The reminders' flag and question are their own, apart from the keep-alive and reply ones.
+  private fun requestRemindNotificationPermission() {
+    askRemindPermission(
+      Build.VERSION.SDK_INT,
+      { checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED },
+      { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
+      RemindPrefsFlags { getSharedPreferences(REMIND_PREFS_NAME, MODE_PRIVATE) },
+      { AndroidRemindPoster(applicationContext).prepare() },
+      { remindPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS) },
+      RemindAndroid::log
+    )
   }
 
   private fun sameId(a: WebView, b: WebView) = a is RustWebView && b is RustWebView && a.id == b.id
