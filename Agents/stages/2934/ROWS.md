@@ -15,7 +15,7 @@ Another program on the PC posted notices every few seconds during the test. Wind
 | W6 (a) no shortcut | PASS | The web view's popup was seen minimized, covered and in the tray; nothing in Windows' list; each click reached the page |
 | W6 (b) switched off while the app runs | PASS | Window visible: in-app toast, `notified`. Minimized and tray: no toast, `missed`, "notifications off". Waiting chat: no Windows notice. Switched on again: seen, clicked, `notified`. No restart needed |
 | W7 quit | PASS | See below |
-| W8 long text | PASS | The longest reminder the app accepts was used (1971 characters; 4000 are refused): 500 characters shown, the markup is text, no button. A 4000-character notice posted by the page itself was cut to 1174 characters (3500 bytes) and accepted |
+| W8 long text | PASS | The longest reminder the app accepts was used (1971 characters; 4000 are refused): 500 characters handed to Windows (the banner shows about four lines of them), the markup is text, no button. A 4000-character notice posted by the page itself was cut to 1174 characters (3500 bytes) and accepted |
 | W9 after Quit | PASS | Reminder and reply stay listed, the waiting notice is gone. A click starts the app, which opens no conversation and asks nothing. A notice of an older run clicked while the app runs: the window comes forward, nothing else |
 | P7 login entry | PASS | See below |
 | H1 hidden start | PASS | See `../2667/H1.md` |
