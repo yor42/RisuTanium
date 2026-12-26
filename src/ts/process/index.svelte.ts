@@ -18,6 +18,7 @@ import { noteLoreUse, renameLoreUseReply } from "./loreUse";
 import { memberName } from "./groupMembers";
 import { findCharacterbyId, getUserName, getAuthorNoteDefaultText, getPersonaPrompt, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand, pickHashRand } from "../util";
 import { requestChatData } from "./request/request";
+import { failedReplyStream } from "./request/streamText";
 import { stableDiff } from "./stableDiff";
 import { processScript, processScriptFull, risuChatParser, type MessageLocator, type MessageRef, type PromptModuleScripts } from "./scripts";
 import { keepOnCbsError, refusesCbsResult } from "./cbsLimits";
@@ -3208,7 +3209,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
     }
 
-    const req = await requestChatData({
+    let req = await requestChatData({
         formated: formated,
         biasString: biases,
         currentChar: currentChar,
@@ -3232,6 +3233,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
 
     console.log(req)
+    // A reply that failed after a tool ran is handled as a stream that fails after its text.
+    if(req.type === 'fail' && req.keptText){
+        req = { type: 'streaming', result: failedReplyStream(req.keptText, req.result), model: req.model }
+    }
     if(req.model){
         generationInfo.model = getGenerationModelString(req.model)
         console.log(generationInfo.model, req.model)

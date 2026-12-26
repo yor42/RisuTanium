@@ -724,7 +724,11 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
         turn.state = 'done'
         return
     }
-    // A failure, or a multi-line result that a Utility request cannot produce.
+    // A failure, or a multi-line result that a Utility request cannot produce. A failure after a tool ran keeps the
+    // text of the finished rounds.
+    if (result.type === 'fail' && result.keptText) {
+        turn.content = result.keptText
+    }
     failedTurn(turn, result.type === 'fail' ? result.result : language.utility.failureUnsupportedReply)
 }
 
@@ -2595,6 +2599,7 @@ async function runSendWith(
                 extractJson: '',
                 noJsonSchema: true,
                 usagePurpose: mode,
+                shownReply: true,
                 usageSink: applyUsage,
                 usageProgress: (soFar) => {
                     runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite

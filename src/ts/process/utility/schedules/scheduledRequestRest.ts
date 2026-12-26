@@ -52,6 +52,8 @@ export function scheduledRequestRest(input: ScheduledRestInput): PresetRequestRe
         rest.tools = input.tools
         rest.useStreaming = false
         delete rest.forceStreaming
+        // The reply lands in a conversation, so it keeps the text written before a tool.
+        rest.keepToolText = true
     }
     return rest
 }
