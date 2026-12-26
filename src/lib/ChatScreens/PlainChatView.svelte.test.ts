@@ -1066,6 +1066,7 @@ describe('U: the chat list beside the view', () => {
         const toggle = button(language.chatList)
         expect(toggle.getAttribute('aria-expanded')).toBe('false')
 
+        sideBarClosing.set(true)
         toggle.focus()
         await openList()
 
