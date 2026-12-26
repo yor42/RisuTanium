@@ -4,8 +4,8 @@ import type { CommitRequest } from './commit'
 import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecError, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
     handleIndexOf, movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousEntryOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
-    chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf, workspacesMatch,
-    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type HandleIndex, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
+    chatSig, readChatListOf, readChatMember, readCoreOf, sameChatFields, sameCoreSideFields, sameKnownFields, sliceChatCheck, sliceCoreSteps, sliceInlaysClean, sliceSizesOf, readWorkspaces, workspacesMatch,
+    type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type EncodedWorkspace, type HandleIndex, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type SliceCoreRead, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase, type VerdictOptions,
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
@@ -246,6 +246,8 @@ export interface SaveEncoder {
      * is not framed again. It changes nothing but the memo and never adopts.
      */
     workspacesMatch(db: Database, against: PreviousEncoding): boolean
+    /** `readWorkspaces` of the database over `against` with the workspace memo, under the same rule as `workspacesMatch`. */
+    readWorkspaces(db: Database, against: PreviousEncoding): EncodedWorkspace[] | null
     /**
      * Drops the shadow of every character not in `residents`. The idle net calls it with the resident ids it computed
      * for the slot, before any early return, so a character that was put back stops being held.
@@ -1732,6 +1734,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             }
         },
         workspacesMatch: (db, against) => workspacesMatch(db, against, { env, lists: options.lists, seq: 0, createdAt: now(), previous: against, workspaceMemo }),
+        readWorkspaces: (db, against) => readWorkspaces(db, against, { env, lists: options.lists, seq: 0, createdAt: now(), previous: against, workspaceMemo }),
         pruneShadows(residents) {
             for (const chaId of [...shadows.keys()]) {
                 if (!residents.has(chaId)) {

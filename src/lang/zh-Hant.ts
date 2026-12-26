@@ -929,6 +929,8 @@ export const languageChineseTraditional = {
             `暫時無法載入已封存的角色 ${characterName}。未做任何變更。再試一次。`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName} 的以下聊天的備選回覆無法讀取，已被略過：${chatNames}。對話本身已完整載入。`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName} 的以下聊天中隨備選回覆儲存的長期記憶無法讀取，已被略過：${chatNames}。如果顯示其中某則回覆，該聊天會保留目前的長期記憶。`,
         "chatAltUnreadable": "無法讀取這段對話的備選回覆，因此無法重新產生回覆或建立分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `無法在此頁面開啟已封存的角色 ${characterName}：此瀏覽器在此處不提供用於存放已封存角色的儲存空間。未做任何變更。`,
@@ -5479,7 +5481,7 @@ export const languageChineseTraditional = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `您的最新變更無法先行儲存，因此不在此備份中。備份內容為 ${savedAt} 時已儲存的資料。`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `有 ${count} 個已儲存項目（任務預設集或備選回覆）已損毀且無法讀取，因此不在備份中。`,
+        `有 ${count} 個已儲存項目（任務預設集、備選回覆或隨備選回覆儲存的長期記憶）已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `有 ${count} 個已儲存的工具和混合對話已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8333,6 +8335,7 @@ export const languageChineseTraditional = {
         "flaggedChatId": (id: string) => `對話（ID ${id}）`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}：${state}（${parts} 個部分）` : `${chat}：${state}`,
         "flaggedChatAltLine": (chat: string, state: string) => `${chat}：其備選回覆${state}；對話本身完好`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}：隨其備選回覆儲存的長期記憶${state}；對話本身完好`,
         "flaggedTaskPresetsHeading": "任務預設集",
         "flaggedTaskPresetLine": (position: number, state: string) => `任務預設集 ${position}：${state}；它會從開啟的使用者資料中排除`,
         "flaggedWorkspaceHeading": (name: string) => `工作區「${name}」`,
@@ -8477,6 +8480,8 @@ export const languageChineseTraditional = {
         "peerKeepBothCopy": "另一個分頁的版本保留在此處，此分頁的版本將作為聊天副本保留。",
         "peerKeepBothRestorePoint": "此分頁的版本保留，另一個分頁的版本將作為還原點保留。還原到該還原點會復原其後儲存的所有內容。",
         "peerKeepBothConversation": "另一個分頁的版本保留在此處，此分頁的版本將作為對話副本保留。",
+        "peerKeepBothWorkspaceFile": "另一個分頁的版本保留原名稱，此分頁的版本將作為名稱中帶有「(Copy)」的第二個檔案新增。",
+        "peerKeepBothWorkspaceRestore": "此分頁的版本保留，另一個分頁儲存的內容將作為還原點保留。還原點是暫時的：較新的還原點會取代它。還原到該還原點會復原其後儲存的所有內容。",
         "peerRecordSetting": "設定：{name}",
         "peerRecordPresets": "預設集",
         "peerRecordPersonas": "人設",
@@ -8493,6 +8498,8 @@ export const languageChineseTraditional = {
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此分頁中被刪除，但另一個分頁變更過它。選擇「保留對方的」會將其還原。",
         "peerRecordConversation": "對話：{title}",
         "peerRecordSideChat": "與{character}的側邊聊天：{title}",
+        "peerRecordWorkspaceFile": "工作區 {workspace}：{path}",
+        "peerRecordWorkspaceSettings": "工作區 {workspace}，有差異的設定：{parts}",
         "moduleEditedTitle": "模組「{name}」在此分頁中被變更，且無法儲存。角色和聊天仍會繼續儲存，但在重新載入之前，對模組的變更不會被儲存，並且如果關閉應用程式，這些變更將遺失。重新載入將捨棄這些變更以及此分頁中其他尚未儲存的內容；也可以繼續工作。",
         "moduleEditedKeep": "繼續工作（重新載入之前不會儲存模組變更）",
         "moduleNotSaved": "無法儲存模組「{name}」。角色和聊天仍會繼續儲存，但在刪除或取代「{name}」之前，對模組的變更不會被儲存，並且如果關閉或重新載入應用程式，這些變更將遺失。"

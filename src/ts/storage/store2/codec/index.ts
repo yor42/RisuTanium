@@ -1,3 +1,4 @@
+export * from './altMemory'
 export * from './assemble'
 export * from './bodies'
 export * from './chat'

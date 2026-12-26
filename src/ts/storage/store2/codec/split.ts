@@ -236,8 +236,8 @@ export class Encoder {
     readonly narrowedIdentities: string[] = []
     /** The items of the database this encode could not read and went on without; the scoped encode reports them. */
     readonly skippedItems: SkippedItem[] = []
-    /** The record extras `emitWorkspaces` wrote, by workspace id; `finishTree` puts them in the index objects. */
-    readonly workspaceExtras = new Map<string, JsonObject>()
+    /** The base entry of each workspace record `emitWorkspaces` wrote or carried, by workspace id; `finishTree` puts them in the index objects. */
+    readonly workspaceBases = new Map<string, JsonObject>()
     /**
      * A preset list, a plugin list or a plugin-data value was carried from the previous encoding instead of being read, so the config
      * inlay list cannot be derived exactly: `finishTree` writes the overflow body, which keeps the sweep from deleting
@@ -1277,13 +1277,13 @@ function storedWorkspaceFileOf(value: JsonValue | undefined): ReusableUnit | und
     return { key, type: UNIT_TYPE.workspaceFile, ref: [tail, bytes, crc] }
 }
 
-/** The previous record's top-level fields beside the known ones, recorded for this encode's index; undefined when none. */
-function keepWorkspaceExtras(id: string, encoder: Encoder): JsonObject | undefined {
-    const extras = encoder.previous?.objects?.workspaces?.get(id)
-    if (extras !== undefined) {
-        encoder.workspaceExtras.set(id, extras)
-    }
-    return extras
+/**
+ * What an encoding keeps of a workspace record (see `PreviousObjects.workspaces`): the whole record, unknown fields
+ * included, without `v` and without each file's `ref`. Neither survives a rekey or means anything apart from the record.
+ */
+export function workspaceBaseOf(record: WorkspaceRecord): JsonObject {
+    const { v: _v, files, ...rest } = record
+    return { ...rest, files: files.map(({ ref: _ref, ...fields }) => fields) } as JsonObject
 }
 
 /**
@@ -1308,9 +1308,12 @@ export function emitWorkspaces(normalized: NormalizedWorkspaces, encoder: Encode
                 return []
             }
             encoder.carried.set(`ws:${item.id}`, held)
-            // The carried record body still holds its extras; the next previous encoding must name them too, or a later
-            // save of the readable workspace would write the record without them.
-            keepWorkspaceExtras(item.id, encoder)
+            // The carried record body is the one the base entry describes, unknown fields included; the next previous
+            // encoding must keep the entry, or a later save of the readable workspace would write the record without them.
+            const base = encoder.previous?.objects?.workspaces?.get(item.id)
+            if (base !== undefined) {
+                encoder.workspaceBases.set(item.id, base)
+            }
             const prefix = `wsf:${item.id}:`
             for (const [identity, unit] of units) {
                 if (identity.startsWith(prefix) && unit.type === UNIT_TYPE.workspaceFile) {
@@ -1340,26 +1343,83 @@ export function emitWorkspaces(normalized: NormalizedWorkspaces, encoder: Encode
             return [{ ...file.fields, ref: refTuple(unit.ref) } as WorkspaceRecord['files'][number]]
         })
         // The previous record's other top-level fields are put back beneath the known ones, which always win.
-        const extras = keepWorkspaceExtras(item.id, encoder)
-        const record: WorkspaceRecord = { ...extras, v: 1, ws: item.ws, files }
+        const record: WorkspaceRecord = { ...encoder.previous?.objects?.workspaces?.get(item.id), v: 1, ws: item.ws, files }
+        encoder.workspaceBases.set(item.id, workspaceBaseOf(record))
         return [refTuple(encoder.putParent(`ws:${item.id}`, UNIT_TYPE.workspace, record).ref)]
     })
 }
 
+/** One file of `readWorkspaces`. */
+export interface EncodedWorkspaceFile {
+    /** The file's fields except `text`, as the live list holds them. */
+    fields: JsonObject
+    text: string | undefined
+    /** The key of the unit the file encodes to. A key `against` does not hold was minted for this read only. */
+    key: string
+    /** That unit's digest. For a file without `text` it is the carried unit's, which may have none. */
+    digest: string | undefined
+}
+
+/** One workspace of `readWorkspaces`. */
+export interface EncodedWorkspace {
+    id: string
+    /** The record the list encodes to, the previous record's unknown fields included. */
+    record: WorkspaceRecord
+    /** The record's key: the one `against` holds exactly when the record and every file Ref are unchanged. */
+    key: string
+    /** In list order, one for each entry of `record.files`. */
+    files: EncodedWorkspaceFile[]
+}
+
+/**
+ * The database's workspace list as it encodes over `against`, one entry per workspace in list order. It encodes every
+ * workspace (it does not stop at the first difference, which would hide the units a faulted or flagged file is carried
+ * by) and adopts nothing. Any fault answers null.
+ */
+export function readWorkspaces(db: Database, against: PreviousEncoding, options: EncodeOptions): EncodedWorkspace[] | null {
+    try {
+        const normalized = normalizeWorkspaces(db, false)
+        const encoder = new Encoder(options, against)
+        emitWorkspaces(normalized, encoder)
+        const units = new Map<string, { key: string, digest?: string }>(encoder.carried)
+        for (const unit of encoder.sink.units) {
+            units.set(unit.identity, unit)
+        }
+        return normalized.items.map((item): EncodedWorkspace => {
+            // Unreachable without `skip`, under which alone a workspace is read as faulted.
+            if ('cause' in item) {
+                throw item.cause
+            }
+            const identity = `ws:${item.id}`
+            const record = encoder.parents.get(identity)?.body as WorkspaceRecord
+            return {
+                id: item.id,
+                record,
+                key: units.get(identity)!.key,
+                files: item.files.map((file): EncodedWorkspaceFile => {
+                    const unit = units.get(`wsf:${item.id}:${file.id}`)!
+                    return { fields: file.fields, text: file.text, key: unit.key, digest: unit.digest }
+                }),
+            }
+        })
+    } catch {
+        return null
+    }
+}
+
 /**
  * Whether the database's workspace list encodes to exactly the records `against` holds, in its order: a record's key
- * stands for its files' keys, so it is also a statement about every file. It encodes every workspace (it does not stop at
- * the first difference, which would hide the units a faulted or flagged file is carried by) and adopts nothing. Any fault
- * answers false, and so does a unit of `against` without a digest, which is never taken as equal.
+ * stands for its files' keys, so it is also a statement about every file. Any fault answers false, and so does a unit of
+ * `against` without a digest, which is never taken as equal.
  */
 export function workspacesMatch(db: Database, against: PreviousEncoding, options: EncodeOptions): boolean {
-    try {
-        const refs = emitWorkspaces(normalizeWorkspaces(db, false), new Encoder(options, against))
-        const held = against.objects?.manifest.fixed.workspaces ?? []
-        return refs.length === held.length && refs.every((ref, index) => keyOfRef(ref) === keyOfRef(held[index]))
-    } catch {
+    const read = readWorkspaces(db, against, options)
+    // An encoding with objects but no manifest names no record list, so it matches nothing.
+    if (read === null || (against.objects !== undefined && against.objects.manifest === undefined)) {
         return false
     }
+    const held = against.objects?.manifest?.fixed.workspaces ?? []
+    return read.length === held.length && read.every((workspace, index) => workspace.key === keyOfRef(held[index]))
 }
 
 /** The first three elements of a Ref and of a ListRef (tail, bytes, crc) agree. */
@@ -2458,7 +2518,7 @@ export function finishTree(
                 ...(chatDrafts?.items === undefined ? {} : { chatDrafts: chatDrafts.items }),
                 // A carried preset list keeps the bodies of the encoding it was carried from; one that held none holds none.
                 ...(presetBodies === undefined ? {} : { presets: presetBodies }),
-                ...(encoder.workspaceExtras.size === 0 ? {} : { workspaces: encoder.workspaceExtras }),
+                ...(encoder.workspaceBases.size === 0 ? {} : { workspaces: encoder.workspaceBases }),
             },
         },
     }

@@ -2,8 +2,12 @@
 import { describe, expect, test } from 'vitest'
 import type { Database } from '../../database.svelte'
 import { createMemoryBackend, type MemoryBackend } from '../../store2/backend'
-import { assembleDatabase, CodecAssembleError, isWrittenUnit, previousFrom, type EncodedTree } from '../../store2/codec'
-import { encodeUnit, FRAME_HEADER_BYTES, keyOfRef, readUnit, refOfFrame, UNIT_TYPE, type Manifest, type WorkspaceRecord } from '../../store2/format'
+import {
+    assembleDatabase, CodecAssembleError, encodeScoped, isWrittenUnit, planScopedEncode, previousFrom,
+    type EncodedTree, type EncodeScope, type PreviousEncoding,
+} from '../../store2/codec'
+import { advancePrevious } from '../../store2/fastForward/advancePrevious'
+import { encodeUnit, FRAME_HEADER_BYTES, keyOfRef, newManifestKey, newShardKey, newUnitKey, readUnit, refOfFrame, UNIT_TYPE, type Manifest, type WorkspaceRecord } from '../../store2/format'
 import { previousOfTree, type StoredTree } from '../../store2/previousOfTree'
 import { readTreeBytes } from '../../store2/treeBytes'
 import { crc32 } from '../../blockFrame'
@@ -291,12 +295,18 @@ describe('T3c boot: a workspace record\'s unknown top-level fields are carried t
         return assembled as unknown as Database
     }
 
-    test('N: the boot previous holds the extras by workspace id, and none for a record without any', async () => {
+    const BASE_W1 = {
+        ws: { id: 'w1', name: 'First', createdAt: 1000 },
+        files: [{ id: 'f1', path: 'AGENTS.md', size: 5, mtime: 5 }, { id: 'f2', path: 'notes/a.md', size: 4, mtime: 5 }],
+    }
+    const BASE_W2 = { ws: { id: 'w2', name: 'Second', createdAt: 2000 }, files: [{ id: 'f3', path: 'x.txt', size: 2, mtime: 5 }] }
+
+    test('N: the boot previous holds every record by workspace id, with the extras of the one that has them', async () => {
         const world = await seedWorld()
         const previous = previousOfTree(withExtras(world, FUTURE))
-        expect([...(previous.objects?.workspaces ?? new Map()).keys()]).toEqual(['w1'])
-        expect(previous.objects?.workspaces?.get('w1')).toEqual(FUTURE)
-        expect(previousOfTree(world.stored).objects?.workspaces).toBeUndefined()
+        expect([...(previous.objects?.workspaces ?? new Map()).keys()]).toEqual(['w1', 'w2'])
+        expect(previous.objects?.workspaces?.get('w1')).toEqual({ ...FUTURE, ...BASE_W1 })
+        expect(previousOfTree(world.stored).objects?.workspaces).toEqual(new Map([['w1', BASE_W1], ['w2', BASE_W2]]))
     })
 
     test('N: the record the next pass writes keeps the extras (boot path), and the other workspace gets none', async () => {
@@ -304,8 +314,8 @@ describe('T3c boot: a workspace record\'s unknown top-level fields are carried t
         const stored = withExtras(world, FUTURE)
         const next = encodeWith(edited(world, stored), { previous: previousOfTree(stored), seq: 2, env: seededEnv(2) })
         expect(recordWritten(next, 'ws:w1')).toMatchObject({ v: 1, ...FUTURE })
-        expect([...(previousFrom(next).objects?.workspaces ?? new Map()).keys()]).toEqual(['w1'])
-        expect(previousFrom(next).objects?.workspaces?.get('w1')).toEqual(FUTURE)
+        expect([...(previousFrom(next).objects?.workspaces ?? new Map()).keys()]).toEqual(['w1', 'w2'])
+        expect(previousFrom(next).objects?.workspaces?.get('w1')).toEqual({ ...FUTURE, ...BASE_W1 })
     })
 
     test('N: an extra named like a known field never overwrites it', async () => {
@@ -333,5 +343,105 @@ describe('T3c boot: a workspace record\'s unknown top-level fields are carried t
         fresh.utilityWorkspaces = [w1, ...fresh.utilityWorkspaces]
         const again = encodeWith(fresh as unknown as Database, { previous: previousFrom(without), seq: 3, env: seededEnv(3) })
         expect(Object.keys(recordWritten(again, 'ws:w1')).sort()).toEqual(['files', 'v', 'ws'])
+    })
+})
+describe('the workspace map of an encoding is the same whichever way the encoding was made', () => {
+    const CHARACTERS: EncodeScope = { modules: false, characters: new Set<string>() }
+    const NOW = 1_700_000_000_000
+
+    /** Workspaces with a field this build does not know on the workspace and on a file. */
+    function unknownFields(): Obj[] {
+        const list = workspaces()
+        list[0].later = { deep: 1 }
+        ;(list[0].files as Obj[])[0].tag = 'kept'
+        return list
+    }
+
+    const BASE = [
+        ['w1', {
+            note: 'record extra',
+            ws: { id: 'w1', name: 'First', createdAt: 1000, later: { deep: 1 } },
+            files: [{ id: 'f1', path: 'AGENTS.md', size: 5, mtime: 5, tag: 'kept' }, { id: 'f2', path: 'notes/a.md', size: 4, mtime: 5 }],
+        }],
+        ['w2', { ws: { id: 'w2', name: 'Second', createdAt: 2000 }, files: [{ id: 'f3', path: 'x.txt', size: 2, mtime: 5 }] }],
+    ] as const
+
+    const baseMap = () => new Map<string, object>(BASE)
+
+    /** A booted page over a store whose record of `w1` also holds an unknown top-level field. */
+    async function booted(): Promise<{ stored: StoredTree, previous: PreviousEncoding, live: () => Obj }> {
+        const world = await seedWorld(profile(unknownFields()))
+        const key = keyOfIdentity(world, 'ws:w1')
+        const record = readUnit(world.stored.source.get(key) as Uint8Array, UNIT_TYPE.workspace)
+        if (record.status !== 'ok') {
+            throw new Error('The record does not read.')
+        }
+        const extra: object = { note: 'record extra' }
+        const bytes = encodeUnit(UNIT_TYPE.workspace, { ...extra, ...record.value.body } as WorkspaceRecord)
+        const manifest: Manifest = JSON.parse(JSON.stringify(world.stored.manifest))
+        manifest.fixed.workspaces = (manifest.fixed.workspaces ?? []).map(ref => keyOfRef(ref) === key ? refOfFrame(key, bytes) : ref)
+        const stored = { ...world.stored, manifest, source: { get: (name: string) => name === key ? bytes : world.stored.source.get(name) } }
+        const live = () => JSON.parse(JSON.stringify(assembleDatabase(stored.manifest, stored.source))) as Obj
+        return { stored, previous: previousOfTree(stored), live }
+    }
+
+    /** The stored tree of a commit over `base`: the units the commit wrote, and beneath them the units it kept. */
+    function committed(tree: EncodedTree, base: StoredTree): StoredTree {
+        const written = new Map(tree.units.filter(isWrittenUnit).map(unit => [unit.key, unit.bytes]))
+        return { manifestKey: tree.manifestKey, manifest: tree.manifest, source: { get: (key: string) => written.get(key) ?? base.source.get(key) } }
+    }
+
+    const options = (previous: PreviousEncoding, seed: number) => ({ env: seededEnv(seed), lists: fakeLists, seq: seed, createdAt: NOW, previous })
+    const listOf = (db: Obj) => db.utilityWorkspaces as (Obj & { files: Obj[] })[]
+
+    test('N: after a boot', async () => {
+        const { stored } = await booted()
+        expect(previousOfTree(stored).objects?.workspaces).toEqual(baseMap())
+    })
+
+    test('N: after a scoped commit that was rekeyed, and editing the live list afterwards changes nothing', async () => {
+        const { stored, previous, live } = await booted()
+        const db = live()
+        listOf(db)[1].files[0].text = 'edited'
+        const plan = await planScopedEncode(asDatabase(db), options(previous, 2), CHARACTERS)
+        const mint = seededEnv(33)
+        const tree = plan.finalize({ mint: { shard: () => newShardKey(mint), unit: () => newUnitKey(mint), manifest: () => newManifestKey(mint) }, seq: 2, now: NOW })
+        const map = previousFrom(tree).objects?.workspaces
+        expect(map).toEqual(baseMap())
+        expect(previousOfTree(committed(tree, stored)).objects?.workspaces).toEqual(map)
+        ;(listOf(db)[0].later as Obj).deep = 2
+        listOf(db)[0].name = 'renamed'
+        listOf(db)[0].files[0].path = 'moved.md'
+        expect(map).toEqual(baseMap())
+    })
+
+    test('N: after a pass that carried a workspace it could not read', async () => {
+        const { stored, previous, live } = await booted()
+        const db = live()
+        listOf(db)[0].self = listOf(db)[0]
+        const tree = await encodeScoped(asDatabase(db), options(previous, 2), { ...CHARACTERS, skipUnsavableItems: true })
+        expect(previousFrom(tree).objects?.workspaces).toEqual(baseMap())
+        expect(previousOfTree(committed(tree, stored)).objects?.workspaces).toEqual(baseMap())
+    })
+
+    test('N: after a take of a workspace change', async () => {
+        const { stored, previous, live } = await booted()
+        const db = live()
+        listOf(db)[1].files[0].path = 'y.txt'
+        const tree = await encodeScoped(asDatabase(db), options(previous, 2), CHARACTERS)
+        const advanced = advancePrevious(previous, committed(tree, stored))
+        expect(advanced.objects?.workspaces).toEqual(previousOfTree(committed(tree, stored)).objects?.workspaces)
+        expect(advanced.objects?.workspaces?.get('w1')).toEqual(BASE[0][1])
+        expect(advanced.objects?.workspaces?.get('w2')).toEqual({ ws: BASE[1][1].ws, files: [{ id: 'f3', path: 'y.txt', size: 2, mtime: 5 }] })
+    })
+
+    test('N: after a take that touches no workspace', async () => {
+        const { stored, previous, live } = await booted()
+        const db = live()
+        db.ffConfigField = 42
+        const tree = await encodeScoped(asDatabase(db), options(previous, 2), CHARACTERS)
+        const advanced = advancePrevious(previous, committed(tree, stored))
+        expect(advanced.objects?.workspaces).toEqual(baseMap())
+        expect(previousOfTree(committed(tree, stored)).objects?.workspaces).toEqual(baseMap())
     })
 })

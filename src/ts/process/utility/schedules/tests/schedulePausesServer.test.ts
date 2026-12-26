@@ -1,0 +1,830 @@
+// @vitest-environment node
+/**
+ * The waiting calls of paused scheduled runs on the Node server: the store and the routes. Entries come from the real entry
+ * builder (`pausedCall.ts`). Rows that need a clock, a fault or a held revision queue drive the real modules directly over a real
+ * save directory; the others go through the routes of a real `server.cjs` child process. Edited entry files are what a newer
+ * writer would leave.
+ */
+import { createRequire } from 'node:module'
+import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { copyFile, rename, rm } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
+import {
+    cleanupTempDirs, createOutboxRig, createRandom, createStateRig, errorWithCode, writeStateDoc, type StateRig,
+} from '../../../../storage/tests/scheduleTestHarness'
+import { startNodeServer, type NodeServerFixture } from '../../../../storage/tests/nodeServerFixture'
+import { FAST_RUNNER_POLL, authedFetch, createKeyPair, loginAndPair, type TestKeyPair } from '../../../../storage/tests/nodeScheduleKeys'
+import { buildPauseEntry, type PauseEntry, type PauseEntryInput } from '../pausedCall'
+import { schedRecordKey } from '../scheduleRecordKey'
+
+type Answer = { status: number, body: Record<string, unknown> }
+type Outbox = {
+    append(request: { header: string, body64: string }): Answer
+    list(query: Record<string, unknown>): Answer
+    consume(input: { key: string, as: string, restoreGen?: number }): Answer
+}
+type Pauses = {
+    create(request: unknown, recheck?: () => Answer | null): Answer
+    list(): Answer
+    readOne(key: string): Promise<Answer>
+    answer(key: string, request: unknown): Promise<Answer>
+    claim(key: string, request: unknown): Promise<Answer>
+    finish(key: string, request: unknown): Answer
+    remove(key: string): Answer
+    releaseEntry(key: string, landing?: boolean): boolean
+}
+
+const requireCjs = createRequire(import.meta.url)
+const SERVER_DIR = '../../../../../../server/node'
+const { createSchedulePauses } = requireCjs(`${SERVER_DIR}/schedulePauses.cjs`) as { createSchedulePauses(options: Record<string, unknown>): Pauses }
+const { createScheduleOutbox, OUTBOX_LIMITS } = requireCjs(`${SERVER_DIR}/scheduleOutbox.cjs`) as {
+    createScheduleOutbox(options: Record<string, unknown>): Outbox
+    OUTBOX_LIMITS: Record<string, number>
+}
+
+const ASSISTANT = '11111111-2222-4333-8444-555555555555'
+const HOUR = 3_600_000
+const EPOCH = 'e'.repeat(32)
+const PAUSES = '__schedule-pauses'
+const GRANTS_HEX = Buffer.from('consent/workspace-tool-grants.json', 'utf-8').toString('hex')
+const keyOf = (n: number) => schedRecordKey(`item-${n}`, '2026-12-25T10:00', 1_000_000 + n, 6)
+
+function entryInput(overrides: Partial<PauseEntryInput> = {}): PauseEntryInput {
+    return {
+        blob: { kind: 'sched', v: 1, id: 'item', slot: '2026-12-25T10:00', slotAt: 1_000_000, conversationId: 'c', stamp: 's', text: 't' },
+        arm: { hash: 'h'.repeat(64), at: 10 },
+        itemAt: 20,
+        assistant: ASSISTANT,
+        call: { name: 'folder_write', url: 'internal:folder', args: { path: 'notes.txt', content: 'hello' }, pre: 'absent' },
+        request: { summary: 'write notes.txt', kind: 'mutating', view: { action: [], instructionTarget: false, replacement: null, offerAlways: false } },
+        report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null },
+        external: null,
+        ...overrides,
+    }
+}
+
+function builtEntry(overrides: Partial<PauseEntryInput> = {}): PauseEntry {
+    const entry = buildPauseEntry(entryInput(overrides))
+    if (entry === null) {
+        throw new Error('the entry builder refused')
+    }
+    return entry
+}
+
+const createBody = (key: string, extra: Record<string, unknown> = {}) => ({ key, restoreGen: 0, hours: 24, pause: builtEntry(), ...extra })
+
+function landingHeader(key: string, extra: { call?: Record<string, unknown>, header?: Record<string, unknown> } = {}): string {
+    return JSON.stringify({
+        v: 1, kind: 'reply', key, restoreGen: 0, at: 5, needs: ['paused-call'], bodyBytes: 0,
+        blob: { ...builtEntry().blob, call: extra.call ?? { name: 'folder_write', summary: 'notes.txt', outcome: 'ran' } },
+        ...extra.header,
+    })
+}
+
+const entryFile = (saveDir: string, key: string) => join(saveDir, PAUSES, `${key}.json`)
+const readEntry = (saveDir: string, key: string) => JSON.parse(readFileSync(entryFile(saveDir, key), 'utf8')) as Record<string, unknown>
+const bytesOf = (saveDir: string, key: string) => readFileSync(entryFile(saveDir, key), 'utf8')
+const editEntry = (saveDir: string, key: string, edit: (entry: Record<string, unknown>) => void) => {
+    const entry = readEntry(saveDir, key)
+    edit(entry)
+    writeFileSync(entryFile(saveDir, key), JSON.stringify(entry))
+}
+
+/* ------------------------------------------------------------- module rig */
+
+interface ModuleRig {
+    rig: StateRig
+    pauses: Pauses
+    outbox: Outbox
+    now: { value: number }
+    auth: { grants: number, epoch: string | null }
+    transaction<T>(fn: () => T | Promise<T>): Promise<T>
+    /** Makes the pause directory sync fail until cleared. */
+    failPauseSync: { on: boolean }
+    create(n: number, extra?: Record<string, unknown>): string
+    answerOnce(key: string, question?: number): Promise<Answer>
+}
+
+function moduleRig(options: { restoreGen?: number, outboxCount?: number } = {}): ModuleRig {
+    const rig = createStateRig()
+    writeStateDoc(rig.dir, 1, { restoreGen: options.restoreGen ?? 0 }, { outboxEpoch: EPOCH })
+    const now = { value: 1_800_000_000_000 }
+    const auth: ModuleRig['auth'] = { grants: 3, epoch: 'a'.repeat(32) }
+    const failPauseSync = { on: false }
+    const pauseDir = resolve(rig.dir, PAUSES)
+    const PAUSE_FD = -77
+    const base = rig.rec.fs
+    const fs: typeof base = {
+        ...base,
+        openSync: (target, flags, mode) => (resolve(target) === pauseDir && flags === 'r' ? PAUSE_FD : base.openSync(target, flags, mode)),
+        fsyncSync: (fd) => {
+            if (fd !== PAUSE_FD) {
+                base.fsyncSync(fd)
+                return
+            }
+            rig.rec.log.push({ op: 'fsyncSync', label: 'pause-dir' })
+            if (failPauseSync.on) {
+                throw errorWithCode('EIO')
+            }
+        },
+        closeSync: (fd) => {
+            if (fd !== PAUSE_FD) {
+                base.closeSync(fd)
+            }
+        },
+    }
+    let tail: Promise<unknown> = Promise.resolve()
+    const transaction = <T,>(fn: () => T | Promise<T>): Promise<T> => {
+        const result = tail.then(fn, fn)
+        tail = result.then(() => undefined, () => undefined)
+        return result
+    }
+    const releases: { pauses?: Pauses } = {}
+    const outbox = createScheduleOutbox({
+        fs, saveDir: rig.dir, lease: rig.lease, state: rig.state, randomBytes: createRandom(3),
+        releaseEntry: (key: string, landing: boolean) => releases.pauses?.releaseEntry(key, landing) ?? false,
+        limits: { ...OUTBOX_LIMITS, count: options.outboxCount ?? OUTBOX_LIMITS.count },
+    })
+    const pauses = createSchedulePauses({
+        fs, saveDir: rig.dir, lease: rig.lease, state: rig.state, outbox, transaction, randomBytes: createRandom(5),
+        grantsRevision: () => auth.grants, epochOf: () => auth.epoch, wallNow: () => now.value,
+    })
+    releases.pauses = pauses
+    return {
+        rig, pauses, outbox, now, auth, transaction, failPauseSync,
+        create(n, extra = {}) {
+            const key = keyOf(n)
+            expect(pauses.create(createBody(key, { restoreGen: options.restoreGen ?? 0, ...extra })).status).toBe(200)
+            return key
+        },
+        answerOnce: (key, question = 1) => pauses.answer(key, { question, d: 'once', auth: { epoch: auth.epoch, grants: auth.grants } }),
+    }
+}
+
+/* ------------------------------------------------------------- server rig */
+
+let fixtures: NodeServerFixture[] = []
+
+afterEach(async () => {
+    for (const fixture of fixtures) {
+        await fixture.stop()
+    }
+    fixtures = []
+    cleanupTempDirs()
+}, 60_000)
+
+interface ServerRig {
+    fixture: NodeServerFixture
+    runner: TestKeyPair
+    viewer(method: string, path: string, body?: unknown): Promise<Response>
+    asRunner(method: string, path: string, body?: unknown): Promise<Response>
+    create(n: number): Promise<string>
+    full(key: string): Promise<Record<string, unknown> & { auth: { epoch: string | null, grants: number }, question: number, state: string }>
+    answerOnce(key: string, auth?: unknown, question?: number): Promise<Response>
+    claim(key: string, id?: string): Promise<Response>
+    finish(key: string, id: string | null, extra?: Parameters<typeof landingHeader>[1]): Promise<Response>
+    writeGrants(text: string): Promise<void>
+    removeGrants(): Promise<void>
+    folder(on: boolean): Promise<void>
+    restart(): Promise<void>
+}
+
+async function serverRig(): Promise<ServerRig> {
+    const fixture = await startNodeServer({ env: { ...FAST_RUNNER_POLL } })
+    fixtures.push(fixture)
+    const runner = await createKeyPair()
+    await loginAndPair(fixture.baseUrl, fixture.saveDir, runner)
+    const viewer = async (method: string, path: string, body?: unknown) => {
+        const headers: Record<string, string> = { 'risu-auth': await fixture.authHeader() }
+        if (body !== undefined) {
+            headers['content-type'] = 'application/json'
+        }
+        return fetch(`${fixture.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    }
+    const asRunner = (method: string, path: string, body?: unknown) => authedFetch(fixture.baseUrl, runner, method, path, body)
+    expect((await viewer('PUT', '/api/schedule/state', { kind: 'change', ifRev: 0, writeId: 'a'.repeat(32), doc: {} })).status).toBe(200)
+    const storage = async (path: string, method: string, body?: string) => {
+        const headers: Record<string, string> = { 'risu-auth': await fixture.authHeader(), 'file-path': GRANTS_HEX }
+        if (body !== undefined) {
+            headers['content-type'] = 'application/octet-stream'
+        }
+        expect((await fetch(`${fixture.baseUrl}${path}`, { method, headers, body })).status).toBe(200)
+    }
+    const self: ServerRig = {
+        fixture, runner, viewer, asRunner,
+        async create(n) {
+            const key = keyOf(n)
+            expect((await asRunner('POST', '/api/schedule/pauses', createBody(key))).status).toBe(200)
+            return key
+        },
+        full: async (key) => await (await viewer('GET', `/api/schedule/pauses/${key}`)).json() as Awaited<ReturnType<ServerRig['full']>>,
+        async answerOnce(key, auth, question = 1) {
+            const shown = auth ?? (await self.full(key)).auth
+            return viewer('POST', `/api/schedule/pauses/${key}/answer`, { question, d: 'once', auth: shown })
+        },
+        claim: (key, id = 'claim-1') => asRunner('POST', `/api/schedule/pauses/${key}/claim`, { claim: id }),
+        finish: (key, id, extra) => asRunner('POST', `/api/schedule/pauses/${key}/finish`, { claim: id, header: landingHeader(key, extra) }),
+        writeGrants: (text) => storage('/api/write', 'POST', text),
+        removeGrants: () => storage('/api/remove', 'GET'),
+        async folder(on) {
+            expect((await viewer('PUT', `/api/workspace/${ASSISTANT}/switch`, { on })).status).toBe(200)
+        },
+        async restart() {
+            await fixture.halt()
+            await rm(join(fixture.saveDir, '__schedule.lock'), { force: true })
+            await fixture.restart()
+        },
+    }
+    await self.folder(true)
+    await self.writeGrants('{"v":1}')
+    return self
+}
+
+const codeOf = async (reply: Response) => (await reply.json() as { code?: string }).code
+
+/** Sends the first bytes of a JSON body, runs `between`, then sends the rest. */
+async function postInTwoParts(rig: ServerRig, path: string, body: unknown, between: () => Promise<void>): Promise<{ status: number, text: string }> {
+    const token = await rig.runner.token()
+    const buffer = Buffer.from(JSON.stringify(body))
+    return new Promise((done, fail) => {
+        const req = httpRequest(`${rig.fixture.baseUrl}${path}`, { method: 'POST', headers: { 'risu-auth': token, 'content-type': 'application/json', 'content-length': String(buffer.length) } }, (res) => {
+            const chunks: Buffer[] = []
+            res.on('data', (chunk: Buffer) => chunks.push(chunk))
+            res.on('end', () => done({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf-8') }))
+        })
+        req.on('error', fail)
+        req.write(buffer.subarray(0, 10))
+        setTimeout(() => between().then(() => req.end(buffer.subarray(10)), fail), 300)
+    })
+}
+
+/* ------------------------------------------------------------------- tests */
+
+describe('the outbox token (O1)', () => {
+    test('O1. a reply that needs paused-call is stored and an unknown token is still refused', () => {
+        const rig = createOutboxRig()
+        writeStateDoc(rig.dir, 1, { restoreGen: 0 }, { outboxEpoch: EPOCH })
+        const append = (needs: string[], n: number) => rig.outbox.append({
+            header: JSON.stringify({ v: 1, kind: 'reply', key: keyOf(n), restoreGen: 0, at: 1, needs, bodyBytes: 0, blob: {} }),
+            body64: '',
+        })
+        expect(append(['paused-call'], 1).status).toBe(200)
+        expect(append(['future-token'], 2).status).toBe(400)
+    })
+})
+
+describe('what an entry holds (P1)', () => {
+    test('P1. members a create does not list are not stored', () => {
+        const rig = moduleRig()
+        const key = keyOf(1)
+        const pause = builtEntry()
+        const marked = { apiKey: 'sk-PRIVATE-KEY', output: 'EARLIER-OUTPUT' }
+        const request = createBody(key, { ...marked, pause: { ...pause, ...marked, arm: { ...pause.arm, ...marked }, ask: { ...pause.ask, ...marked } } })
+
+        expect(rig.pauses.create(request).status).toBe(200)
+
+        const stored = bytesOf(rig.rig.dir, key)
+        expect(stored).toContain('hello')
+        expect(stored).not.toContain('sk-PRIVATE-KEY')
+        expect(stored).not.toContain('EARLIER-OUTPUT')
+    })
+})
+
+describe('an entry this build cannot read, and unknown members (P2)', () => {
+    test('P2. a newer version or an unknown state is kept byte for byte and never acted on', async () => {
+        for (const edit of [(entry: Record<string, unknown>) => { entry.v = 2 }, (entry: Record<string, unknown>) => { entry.state = 'ran' }]) {
+            const m = moduleRig()
+            const key = m.create(1)
+            editEntry(m.rig.dir, key, edit)
+            const before = bytesOf(m.rig.dir, key)
+            expect(m.pauses.list().body.items).toEqual([{ key, class: 'unreadable' }])
+            expect((await m.pauses.readOne(key)).body).toEqual({ key, class: 'unreadable' })
+            expect((await m.answerOnce(key)).body.code).toBe('pause-state')
+            expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
+            expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body.code).toBe('pause-state')
+            expect(m.pauses.create(createBody(key)).body.code).toBe('schedule-pause-conflict')
+            expect(bytesOf(m.rig.dir, key)).toBe(before)
+        }
+    })
+
+    test('P2. unknown members survive the answer and the claim', async () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        editEntry(m.rig.dir, key, (entry) => {
+            entry.done = [{ step: 1 }]
+            ;(entry.pause as { ask: Record<string, unknown> }).ask.later = 'x'
+        })
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ state: 'answered', done: [{ step: 1 }], pause: { ask: { later: 'x' } } })
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ state: 'resuming', done: [{ step: 1 }], pause: { ask: { later: 'x' } } })
+    })
+})
+
+describe('roles (P3)', () => {
+    test('P3. each role is refused on the other role\'s routes, and no token is refused on all', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const caps = await (await r.viewer('GET', '/api/caps')).json() as Record<string, unknown>
+        expect(caps.schedulePause).toBe(1)
+        const auth = (await r.full(key)).auth
+        const before = bytesOf(r.fixture.saveDir, key)
+        const runnerRefused = [
+            ['POST', `/api/schedule/pauses/${key}/answer`, { question: 1, d: 'once', auth }],
+            ['DELETE', `/api/schedule/pauses/${key}`, undefined],
+        ] as const
+        for (const [method, path, body] of runnerRefused) {
+            const reply = await r.asRunner(method, path, body)
+            expect(reply.status, path).toBe(403)
+            expect(await codeOf(reply), path).toBe('schedule-runner-refused')
+        }
+        const viewerRefused = [
+            ['POST', '/api/schedule/pauses', createBody(keyOf(2))],
+            ['POST', `/api/schedule/pauses/${key}/claim`, { claim: 'c1' }],
+            ['POST', `/api/schedule/pauses/${key}/finish`, { claim: null, header: landingHeader(key) }],
+        ] as const
+        for (const [method, path, body] of viewerRefused) {
+            const reply = await r.viewer(method, path, body)
+            expect(reply.status, path).toBe(403)
+            expect(await codeOf(reply), path).toBe('schedule-runner-only')
+        }
+        for (const [method, path] of [['GET', '/api/schedule/pauses'], ['GET', `/api/schedule/pauses/${key}`], ...viewerRefused, ...runnerRefused] as const) {
+            expect((await fetch(`${r.fixture.baseUrl}${path}`, { method })).status, path).toBe(400)
+        }
+        for (const reply of [await r.asRunner('GET', '/api/schedule/pauses'), await r.viewer('GET', '/api/schedule/pauses'), await r.asRunner('GET', `/api/schedule/pauses/${key}`)]) {
+            expect(reply.status).toBe(200)
+            expect(reply.headers.get('cache-control')).toBe('no-store')
+        }
+        expect(bytesOf(r.fixture.saveDir, key)).toBe(before)
+        expect(existsSync(entryFile(r.fixture.saveDir, keyOf(2)))).toBe(false)
+    }, 90_000)
+
+    test('P3. a runner key unbound while its body is read creates, claims and finishes nothing', async () => {
+        const unpaired = async (path: (key: string) => string, body: (key: string) => unknown, check: (r: ServerRig, key: string) => void, prepare = true) => {
+            const r = await serverRig()
+            const key = keyOf(1)
+            if (prepare) {
+                await r.create(1)
+                expect((await r.answerOnce(key)).status).toBe(200)
+            }
+            const reply = await postInTwoParts(r, path(key), body(key), async () => {
+                expect((await r.viewer('DELETE', '/api/schedule/runner')).status).toBe(200)
+            })
+            expect(reply.status).toBe(403)
+            expect(JSON.parse(reply.text)).toMatchObject({ code: 'schedule-runner-only' })
+            check(r, key)
+        }
+        await unpaired(() => '/api/schedule/pauses', (key) => createBody(key), (r, key) => {
+            expect(existsSync(entryFile(r.fixture.saveDir, key))).toBe(false)
+        }, false)
+        await unpaired((key) => `/api/schedule/pauses/${key}/claim`, () => ({ claim: 'c1' }), (r, key) => {
+            expect(readEntry(r.fixture.saveDir, key).state).toBe('answered')
+        })
+        await unpaired((key) => `/api/schedule/pauses/${key}/finish`, (key) => ({ claim: null, header: landingHeader(key) }), (r, key) => {
+            expect(existsSync(entryFile(r.fixture.saveDir, key))).toBe(true)
+        })
+    }, 120_000)
+})
+
+describe('durability (P4)', () => {
+    const order = (ops: string[], first: RegExp, second: RegExp) => {
+        const a = ops.findIndex((op) => first.test(op))
+        const b = ops.findIndex((op) => second.test(op))
+        expect(a, `${first}`).toBeGreaterThanOrEqual(0)
+        expect(b, `${second}`).toBeGreaterThan(a)
+    }
+
+    test('P4. the temp file is synced before the rename and the directory after it, before the 200', async () => {
+        const m = moduleRig()
+        const key = keyOf(1)
+        const check = async (run: () => Answer | Promise<Answer>) => {
+            m.rig.rec.clearLog()
+            expect((await run()).status).toBe(200)
+            const ops = m.rig.rec.ops()
+            order(ops, /^fsyncSync .*\.json\.tmp-/, /^renameSync .*\.json\.tmp-/)
+            order(ops, /^renameSync .*\.json\.tmp-/, /^fsyncSync pause-dir$/)
+        }
+        await check(() => m.pauses.create(createBody(key)))
+        await check(() => m.answerOnce(key))
+        await check(() => m.pauses.claim(key, { claim: 'c1' }))
+    })
+
+    test('P4. a first try that failed at the directory sync is synced by the repeat, and fails again while the sync does', async () => {
+        const m = moduleRig()
+        const key = keyOf(1)
+        const steps: (() => Answer | Promise<Answer>)[] = [
+            () => m.pauses.create(createBody(key)),
+            () => m.answerOnce(key),
+            () => m.pauses.claim(key, { claim: 'c1' }),
+        ]
+        for (const step of steps) {
+            m.failPauseSync.on = true
+            expect((await step()).status).toBe(500)
+            expect((await step()).status).toBe(500)
+            m.failPauseSync.on = false
+            m.rig.rec.clearLog()
+            const repeat = await step()
+            expect(repeat).toMatchObject({ status: 200, body: { exists: true } })
+            expect(m.rig.rec.ops()).toContain('fsyncSync pause-dir')
+        }
+    })
+})
+
+describe('expiry, order of answers and repeats (P5)', () => {
+    test('P5. the wait is clamped to 1 h and 7 d on the server clock', () => {
+        const m = moduleRig()
+        for (const [n, hours, expected] of [[1, 0.001, HOUR], [2, 5000, 7 * 24 * HOUR], [3, 24, 24 * HOUR]] as const) {
+            const key = m.create(n, { hours })
+            expect(readEntry(m.rig.dir, key)).toMatchObject({ storedAt: m.now.value, expires: m.now.value + expected, question: 1, state: 'waiting' })
+        }
+    })
+
+    test('P5. a late answer and a late claim are refused', async () => {
+        const m = moduleRig()
+        const answered = m.create(1, { hours: 1 })
+        expect((await m.answerOnce(answered)).status).toBe(200)
+        const waiting = m.create(2, { hours: 1 })
+        m.now.value += HOUR
+        expect((await m.answerOnce(waiting)).body.code).toBe('pause-state')
+        expect((await m.pauses.claim(answered, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect(readEntry(m.rig.dir, answered).state).toBe('answered')
+    })
+
+    test('P5. the first answer wins, the same one repeats as exists, and another question or a missing auth is refused', async () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        const auth = { epoch: m.auth.epoch, grants: m.auth.grants }
+        expect((await m.pauses.answer(key, { question: 2, d: 'once', auth })).body.code).toBe('pause-state')
+        expect((await m.pauses.answer(key, { question: 1, d: 'once' })).status).toBe(400)
+        expect((await m.pauses.answer(key, { d: 'deny' })).status).toBe(400)
+        expect((await m.answerOnce(key)).body).toMatchObject({ stored: true })
+        expect((await m.pauses.answer(key, { question: 1, d: 'deny' })).body.code).toBe('pause-state')
+        expect(readEntry(m.rig.dir, key)).toMatchObject({ answer: { d: 'once' } })
+        expect((await m.answerOnce(key)).body).toMatchObject({ exists: true })
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.answerOnce(key)).body).toMatchObject({ exists: true })
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body).toMatchObject({ exists: true })
+        expect((await m.pauses.claim(key, { claim: 'other' })).body.code).toBe('pause-state')
+    })
+})
+
+describe('revocation (P6)', () => {
+    const revocations: [string, (r: ServerRig) => Promise<void>][] = [
+        ['a row revoked', (r) => r.writeGrants('{"v":1,"rows":[]}')],
+        ['revoke-all', (r) => r.writeGrants('{"v":1}')],
+        ['revoked and the same row added again', async (r) => { await r.writeGrants('{"v":1,"rows":[]}'); await r.writeGrants('{"v":1}') }],
+        ['the file removed', (r) => r.removeGrants()],
+        ['revoked, then the server restarted', async (r) => { await r.writeGrants('{"v":1,"rows":[]}'); await r.restart() }],
+        ['the folder off and on', async (r) => { await r.folder(false); await r.folder(true) }],
+    ]
+
+    test.each(revocations)('P6. %s: the approval reads as waiting with question 2 and only a new one is claimed', async (_name, revoke) => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const shown = (await r.full(key)).auth
+        expect((await r.answerOnce(key, shown)).status).toBe(200)
+        await revoke(r)
+        const listed = (await (await r.asRunner('GET', '/api/schedule/pauses')).json() as { items: Record<string, unknown>[] }).items
+        expect(listed).toMatchObject([{ key, state: 'waiting', question: 2 }])
+        expect(listed[0].answer).toBeUndefined()
+        expect(await r.full(key)).toMatchObject({ state: 'waiting', question: 2 })
+        expect(await codeOf(await r.claim(key))).toBe('pause-state')
+        expect(await codeOf(await r.answerOnce(key, shown, 1))).toBe('pause-state')
+        expect((await r.answerOnce(key, undefined, 2)).status).toBe(200)
+        expect((await r.claim(key)).status).toBe(200)
+    }, 90_000)
+
+    test('P6. an approval shown before a revoke or a folder toggle, whose only request arrives after it, is refused', async () => {
+        const r = await serverRig()
+        const changes: ((rig: ServerRig) => Promise<void>)[] = [
+            (rig) => rig.writeGrants('{"v":1,"rows":[]}'),
+            async (rig) => { await rig.folder(false); await rig.folder(true) },
+        ]
+        for (const [index, change] of changes.entries()) {
+            const key = await r.create(index + 1)
+            const shown = (await r.full(key)).auth
+            await change(r)
+            expect(await codeOf(await r.answerOnce(key, shown))).toBe('pause-state')
+            expect(await r.full(key)).toMatchObject({ state: 'waiting', question: 1 })
+            expect((await r.answerOnce(key)).status).toBe(200)
+            expect((await r.claim(key)).status).toBe(200)
+        }
+    }, 90_000)
+
+    test('P6. a deny is accepted after a grants write and is never voided', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const shown = (await r.full(key)).auth
+        await r.writeGrants('{"v":1,"rows":[]}')
+        expect((await r.viewer('POST', `/api/schedule/pauses/${key}/answer`, { question: 1, d: 'deny' })).status).toBe(200)
+        await r.writeGrants('{"v":1}')
+        expect(await r.full(key)).toMatchObject({ state: 'answered', question: 1, answer: { d: 'deny' } })
+        expect(await codeOf(await r.answerOnce(key, shown))).toBe('pause-state')
+        expect(await codeOf(await r.answerOnce(key))).toBe('pause-state')
+        expect(await r.full(key)).toMatchObject({ answer: { d: 'deny' } })
+    }, 90_000)
+
+    test('P6. a copy of the same grants file on disk, and a plain restart, void nothing', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        expect((await r.answerOnce(key)).status).toBe(200)
+        const grants = join(r.fixture.saveDir, GRANTS_HEX)
+        await copyFile(grants, `${grants}.copy`)
+        await rename(`${grants}.copy`, grants)
+        utimesSync(grants, new Date(2030, 0, 1), new Date(2030, 0, 1))
+        expect(await r.full(key)).toMatchObject({ state: 'answered', question: 1 })
+        await r.restart()
+        expect(await r.full(key)).toMatchObject({ state: 'answered', question: 1 })
+        expect((await r.claim(key)).status).toBe(200)
+    }, 90_000)
+})
+
+describe('landing and the outbox (P7)', () => {
+    const landed = (m: ModuleRig, key: string) => (m.outbox.list({}).body.items as { key: string }[]).map((item) => item.key).includes(key)
+
+    test('P7. a removal that fails after the append leaves the record listed, and the consume removes the entry first', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        m.rig.rec.fail('unlinkSync', `${key}.json`, { code: 'EPERM' })
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ stored: true })
+        expect(landed(m, key)).toBe(true)
+        expect(m.pauses.list().body.items).toEqual([])
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ exists: true })
+        const refused = m.outbox.consume({ key, as: 'deliver', restoreGen: 0 })
+        expect(refused.status).toBe(500)
+        expect(landed(m, key)).toBe(true)
+        m.rig.rec.clearFaults()
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toMatchObject({ result: 'removed' })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P7. a consume that is refused or finds no record leaves the entry', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toEqual({ result: 'absent' })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+        expect(m.outbox.append({ header: landingHeader(key), body64: '' }).status).toBe(200)
+        expect(m.outbox.consume({ key, as: 'dropped' }).body).toMatchObject({ code: 'schedule-outbox-deliverable' })
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 1 }).body).toMatchObject({ code: 'schedule-outbox-dropped' })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+    })
+
+    test('P7. an append whose directory sync fails keeps the entry until a sync works', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        m.rig.rec.fail('fsyncSync', 'outbox-dir', { code: 'EIO' })
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).status).toBe(500)
+        expect(m.pauses.list().body.items).toEqual([])
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).status).toBe(500)
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+        m.rig.rec.clearFaults()
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ exists: true })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    const replyHeader = (key: string) => landingHeader(key, { header: { needs: undefined } })
+    const absent = { result: 'absent' }
+
+    test('P7. a reply with no waiting call is gone after one failed outbox directory sync', () => {
+        const m = moduleRig()
+        const key = keyOf(1)
+        expect(m.outbox.append({ header: replyHeader(key), body64: '' }).status).toBe(200)
+        m.rig.rec.fail('fsyncSync', 'outbox-dir', { code: 'EIO' }, true)
+
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 })).toMatchObject({ status: 500, body: { code: 'schedule-outbox-flush-failed' } })
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toEqual(absent)
+        expect(landed(m, key)).toBe(false)
+    })
+
+    test.each(['EIO', 'ENOTSUP', 'EACCES'])('P7. a reply with no waiting call still leaves an outbox whose directory sync always fails with %s', (code) => {
+        const m = moduleRig()
+        const key = keyOf(1)
+        m.rig.rec.fail('fsyncSync', 'outbox-dir', { code })
+        expect(m.outbox.append({ header: replyHeader(key), body64: '' }).status).toBe(500)
+        expect(m.outbox.append({ header: replyHeader(key), body64: '' }).body).toMatchObject({ exists: true })
+
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 })).toMatchObject({ status: 500, body: { code: 'schedule-outbox-flush-failed' } })
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toEqual(absent)
+        expect(landed(m, key)).toBe(false)
+    })
+
+    test.each([['a landing record', landingHeader], ['a reply without the token', replyHeader]])('P7. %s whose entry file is there but unreadable never leaves before it', (_name, header) => {
+        const m = moduleRig()
+        const key = m.create(1)
+        writeFileSync(entryFile(m.rig.dir, key), '{ torn')
+        expect(m.outbox.append({ header: header(key), body64: '' }).status).toBe(200)
+        m.rig.rec.fail('unlinkSync', `${key}.json`, { code: 'EPERM' })
+
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).status).toBe(500)
+        expect(landed(m, key)).toBe(true)
+        expect(bytesOf(m.rig.dir, key)).toBe('{ torn')
+
+        m.rig.rec.clearFaults()
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toMatchObject({ result: 'removed' })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P7. a landing record stays while the removal of its entry cannot be synced', () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ stored: true })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+        m.failPauseSync.on = true
+
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).status).toBe(500)
+        expect(landed(m, key)).toBe(true)
+
+        m.failPauseSync.on = false
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).body).toMatchObject({ result: 'removed' })
+    })
+
+    test('P7. a full outbox keeps the entry', () => {
+        const m = moduleRig({ outboxCount: 0 })
+        const key = m.create(1)
+        expect(m.pauses.finish(key, { claim: null, header: landingHeader(key) }).body).toMatchObject({ code: 'schedule-outbox-full' })
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+    })
+})
+
+describe('dropped entries (P8)', () => {
+    test.each([['the restore generation', 1], ['the epoch alone', 0]])('P8. a restore clear that changes %s drops every entry', async (_name, restoreGen) => {
+        const r = await serverRig()
+        const answered = await r.create(1)
+        expect((await r.answerOnce(answered)).status).toBe(200)
+        const waiting = await r.create(2)
+        const state = JSON.parse(readFileSync(join(r.fixture.saveDir, '__schedule-state.json'), 'utf8')) as { rev: number }
+        const shown = (await r.full(waiting)).auth
+        const cleared = await r.viewer('PUT', '/api/schedule/state', { kind: 'restore-clear', ifRev: state.rev, writeId: 'b'.repeat(32), doc: restoreGen === 0 ? {} : { restoreGen } })
+        expect(cleared.status).toBe(200)
+        const before = [bytesOf(r.fixture.saveDir, answered), bytesOf(r.fixture.saveDir, waiting)]
+        const listed = (await (await r.viewer('GET', '/api/schedule/pauses')).json() as { items: { class: string }[] }).items
+        expect(listed.map((item) => item.class)).toEqual(['dropped', 'dropped'])
+        expect(await codeOf(await r.answerOnce(waiting, shown))).toBe('pause-state')
+        expect(await codeOf(await r.claim(answered))).toBe('pause-state')
+        expect(await codeOf(await r.finish(waiting, null, { header: { restoreGen } }))).toBe('schedule-outbox-stale')
+        expect([bytesOf(r.fixture.saveDir, answered), bytesOf(r.fixture.saveDir, waiting)]).toEqual(before)
+        expect((await r.viewer('DELETE', `/api/schedule/pauses/${waiting}`)).status).toBe(200)
+        expect(existsSync(entryFile(r.fixture.saveDir, waiting))).toBe(false)
+    }, 90_000)
+
+    test('P8. answer and claim on an unreadable entry change no byte, and a live one cannot be deleted', async () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        expect(m.pauses.remove(key).body.code).toBe('pause-state')
+        editEntry(m.rig.dir, key, (entry) => { entry.v = 9 })
+        const before = bytesOf(m.rig.dir, key)
+        expect((await m.answerOnce(key)).body.code).toBe('pause-state')
+        expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
+        expect(m.pauses.remove(key).body.code).toBe('pause-state')
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
+    })
+})
+
+describe('the cap (P9) and the generation (P10)', () => {
+    test('P9. a ninth entry is refused; unreadable ones count and dropped ones do not', () => {
+        const m = moduleRig()
+        for (let n = 1; n <= 8; n++) {
+            m.create(n)
+        }
+        const ninth = createBody(keyOf(9))
+        expect(m.pauses.create(ninth).body.code).toBe('schedule-pause-full')
+        expect(m.pauses.create(createBody(keyOf(1))).body).toMatchObject({ exists: true })
+        editEntry(m.rig.dir, keyOf(1), (entry) => { entry.v = 2 })
+        expect(m.pauses.create(ninth).body.code).toBe('schedule-pause-full')
+        editEntry(m.rig.dir, keyOf(2), (entry) => { entry.epoch = 'f'.repeat(32) })
+        expect(m.pauses.create(ninth).status).toBe(200)
+        expect(readdirSync(join(m.rig.dir, PAUSES)).length).toBe(9)
+    })
+
+    test('P10. a create from before a restore is refused and writes nothing', () => {
+        const m = moduleRig({ restoreGen: 2 })
+        const reply = m.pauses.create(createBody(keyOf(1), { restoreGen: 1 }))
+        expect(reply.body.code).toBe('schedule-outbox-stale')
+        expect(existsSync(entryFile(m.rig.dir, keyOf(1)))).toBe(false)
+        expect(m.pauses.create(createBody(keyOf(1), { restoreGen: 2 })).status).toBe(200)
+    })
+})
+
+describe('finish (P11)', () => {
+    test('P11. another key, a report, a body or a deny that was never given are refused and the entry stays', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const before = bytesOf(r.fixture.saveDir, key)
+        const refusals: [string, Parameters<typeof landingHeader>[1], number][] = [
+            ['another key', { header: { key: keyOf(2) } }, 400],
+            ['a report', { header: { kind: 'exception-report', needs: ['tool-outcomes', 'paused-call'] } }, 400],
+            ['a body', { header: { bodyBytes: 1 } }, 400],
+            ['no token', { header: { needs: [] } }, 400],
+            ['denied by the user without a deny', { call: { name: 'folder_write', summary: '', outcome: 'denied', reason: 'user' } }, 409],
+        ]
+        for (const [name, extra, status] of refusals) {
+            expect((await r.finish(key, null, extra)).status, name).toBe(status)
+        }
+        expect((await r.finish(key, 'c1')).status).toBe(409)
+        expect(bytesOf(r.fixture.saveDir, key)).toBe(before)
+        expect(existsSync(join(r.fixture.saveDir, '__schedule-outbox'))).toBe(false)
+        expect((await r.viewer('POST', `/api/schedule/pauses/${key}/answer`, { question: 1, d: 'deny' })).status).toBe(200)
+        expect((await r.finish(key, null, { call: { name: 'folder_write', summary: '', outcome: 'denied', reason: 'user' } })).status).toBe(200)
+        expect(existsSync(entryFile(r.fixture.saveDir, key))).toBe(false)
+        expect(await (await r.finish(key, null)).json()).toMatchObject({ exists: true })
+        expect(await (await r.finish(keyOf(3), null)).json()).toEqual({ absent: true })
+    }, 90_000)
+
+    test('P11. a resuming entry is finished only with its own claim id', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        expect((await r.answerOnce(key)).status).toBe(200)
+        expect((await r.claim(key)).status).toBe(200)
+        expect((await r.finish(key, null)).status).toBe(409)
+        expect((await r.finish(key, 'other')).status).toBe(409)
+        expect((await r.finish(key, 'claim-1')).status).toBe(200)
+    }, 90_000)
+})
+
+describe('a claim after expiry and after a revoke (P12)', () => {
+    test('P12. the same claim id is refused after the deadline, and after a revoke repeats as exists while both reads say voided', async () => {
+        const m = moduleRig()
+        const expiring = m.create(1, { hours: 1 })
+        expect((await m.answerOnce(expiring)).status).toBe(200)
+        expect((await m.pauses.claim(expiring, { claim: 'c1' })).status).toBe(200)
+        m.now.value += HOUR
+        expect((await m.pauses.claim(expiring, { claim: 'c1' })).body.code).toBe('pause-state')
+
+        const revoked = m.create(2)
+        expect((await m.answerOnce(revoked)).status).toBe(200)
+        expect((await m.pauses.claim(revoked, { claim: 'c2' })).status).toBe(200)
+        expect((await m.pauses.readOne(revoked)).body).toMatchObject({ voided: false })
+        m.auth.grants += 1
+        expect((await m.pauses.claim(revoked, { claim: 'c2' })).body).toMatchObject({ exists: true })
+        expect((await m.pauses.readOne(revoked)).body).toMatchObject({ state: 'resuming', voided: true })
+        const items = m.pauses.list().body.items as Record<string, unknown>[]
+        expect(items.find((item) => item.key === revoked)).toMatchObject({ state: 'resuming', voided: true, expired: false })
+        expect(items.find((item) => item.key === expiring)).toMatchObject({ expired: true })
+    })
+
+    test('P12. the listing has no arguments and no card view, and the full read has both', async () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        const [item] = m.pauses.list().body.items as { pause: { ask: Record<string, unknown> } }[]
+        expect(item.pause.ask).not.toHaveProperty('args')
+        expect(item.pause.ask).not.toHaveProperty('view')
+        const full = (await m.pauses.readOne(key)).body as { pause: { ask: Record<string, unknown> } }
+        expect(full.pause.ask).toHaveProperty('args')
+        expect(full.pause.ask).toHaveProperty('view')
+    })
+})
+
+describe('the revision queue (P13)', () => {
+    test('P13. a full read and an answer wait for a grants write that is taken back, and a later revoke voids the answer', async () => {
+        const m = moduleRig()
+        const key = m.create(1)
+        const before = (await m.pauses.readOne(key)).body.auth as { epoch: string, grants: number }
+        let release: () => void = () => undefined
+        const held = new Promise<void>((done) => { release = done })
+        const writing = m.transaction(async () => {
+            m.auth.grants += 1
+            await held
+            m.auth.grants -= 1
+        })
+        await Promise.resolve()
+        const reading = m.pauses.readOne(key)
+        const answering = m.pauses.answer(key, { question: 1, d: 'once', auth: before })
+        release()
+        await writing
+        expect((await reading).body.auth).toEqual(before)
+        expect((await answering).status).toBe(200)
+        m.auth.grants += 1
+        expect((await m.pauses.readOne(key)).body).toMatchObject({ state: 'waiting', question: 2 })
+    })
+})
+
+describe('an approval while the folder is off (P14)', () => {
+    test('P14. with the folder off a once is refused and changes nothing, a deny is accepted', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const denied = await r.create(2)
+        const shown = (await r.full(key)).auth
+        await r.folder(false)
+        const before = bytesOf(r.fixture.saveDir, key)
+        expect((await r.full(key)).auth.epoch).toBeNull()
+        expect(await codeOf(await r.answerOnce(key, shown))).toBe('pause-folder-off')
+        expect(bytesOf(r.fixture.saveDir, key)).toBe(before)
+        expect((await r.viewer('POST', `/api/schedule/pauses/${denied}/answer`, { question: 1, d: 'deny' })).status).toBe(200)
+        await r.folder(true)
+        expect((await r.answerOnce(key)).status).toBe(200)
+        expect((await r.claim(key)).status).toBe(200)
+    }, 90_000)
+
+    test('P14. with the switch file unreadable a once is refused', async () => {
+        const r = await serverRig()
+        const key = await r.create(1)
+        const shown = (await r.full(key)).auth
+        writeFileSync(join(r.fixture.saveDir, '__workspace-state.json'), 'torn')
+        await r.restart()
+        expect(await codeOf(await r.answerOnce(key, shown))).toBe('pause-folder-off')
+        expect((await r.full(key)).state).toBe('waiting')
+    }, 90_000)
+})

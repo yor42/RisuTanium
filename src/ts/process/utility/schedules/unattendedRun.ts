@@ -49,6 +49,13 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
     loop.conversation = { key: `${run.mode}:${run.conversationId}`, mode: run.mode }
     applyTurnScope(loop, scope)
     bindAuditRunId(loop, runId)
+    // Set only for a run that may hold a call or repeat one; any other loop has neither and refuses as its policy says.
+    if (run.approve !== undefined) {
+        loop.approve = run.approve
+    }
+    if (run.authorityCeiling !== undefined) {
+        loop.authorityCeiling = run.authorityCeiling
+    }
 
     let dispatched = 0
     let mainReported = 0

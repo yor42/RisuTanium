@@ -14,6 +14,7 @@ import { DBState } from '../../../../stores.svelte'
 import type { ScheduleActionRule } from '../scheduleActions'
 import { SCHEDULE_LIST_MAX_BYTES, SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedule, readSchedules, type ScheduleView } from '../scheduleList'
 import { createSchedule, deleteSchedule, setSchedulePaused, updateSchedule } from '../scheduleStore'
+import { scheduleArmHashInput } from '../scheduleArmHash'
 
 const ACTIONS: Readonly<Record<string, ScheduleActionRule>> = Object.assign(Object.create(null) as Record<string, ScheduleActionRule>, {
     test: { read: (raw: JsonObject) => (raw.ok === false ? 'inert' : 'readable') } satisfies ScheduleActionRule,
@@ -218,6 +219,48 @@ describe('setSchedulePaused', () => {
         seed([big])
         expect(setSchedulePaused(viewOf(0), true, ACTIONS)).toEqual({ ok: true })
         expect((stored() as JsonObject[])[0].paused).toBe(true)
+    })
+})
+
+describe('setSchedulePaused on a run item', () => {
+    const run = (extra: Record<string, unknown> = {}): JsonObject => ({
+        v: 1, id: 'r1', action: 'run', target: { kind: 'utility', conversationId: 'conv-1' },
+        trigger: { kind: 'wall', time: { h: 7, m: 30 }, repeat: { kind: 'daily' } }, run: { presetId: 'p1' }, text: 'say hi', createdAt: 1, updatedAt: 10, ...extra,
+    } as JsonObject)
+    const first = (): ScheduleView => {
+        const state = readSchedules(stored())
+        if (state.kind !== 'list') {
+            throw new Error('no list')
+        }
+        return state.items[0]
+    }
+    const armInput = () => scheduleArmHashInput((stored() as JsonObject[])[0], { kind: 'global', model: 'm' } as never)
+
+    test('U1. a pause raises updatedAt and leaves what the arm confirmed', () => {
+        seed([run()])
+        const before = armInput()
+        expect(before).not.toBeNull()
+        expect(setSchedulePaused(first(), true, undefined, 500)).toEqual({ ok: true })
+        expect((stored() as JsonObject[])[0]).toMatchObject({ paused: true, updatedAt: 500 })
+        expect(armInput()).toBe(before)
+    })
+
+    test('U1. a pause made by an earlier clock still raises the stored value', () => {
+        seed([run()])
+        expect(setSchedulePaused(first(), true, undefined, 1)).toEqual({ ok: true })
+        expect((stored() as JsonObject[])[0].updatedAt).toBe(11)
+    })
+
+    test('U2. resuming a run and pausing or resuming a reminder leave updatedAt', () => {
+        seed([run({ paused: true })])
+        expect(setSchedulePaused(first(), false, undefined, 500)).toEqual({ ok: true })
+        expect((stored() as JsonObject[])[0]).toMatchObject({ paused: false, updatedAt: 10 })
+        seed([{
+            v: 1, id: 'm1', action: 'remind', target: { kind: 'utility', conversationId: 'conv-1' },
+            trigger: { kind: 'wall', time: { h: 7, m: 30 }, repeat: { kind: 'once', date: '2026-12-25' } }, text: 'ping', createdAt: 1, updatedAt: 10,
+        }])
+        expect(setSchedulePaused(first(), true, undefined, 500)).toEqual({ ok: true })
+        expect((stored() as JsonObject[])[0]).toMatchObject({ paused: true, updatedAt: 10 })
     })
 })
 
