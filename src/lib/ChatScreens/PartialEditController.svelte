@@ -437,8 +437,8 @@
     }
 
     // Back does what each layer's own Cancel does; registered only while a layer is open. The overlays lie above the
-    // sidebar and no swipe opens one under them. It declines for the layout whose chat surface has a
-    // backdrop-filter, which keeps the overlays under the sidebar.
+    // sidebar and no swipe opens one under them. It declines while the sidebar covers the chat: in the layout whose
+    // chat surface has a backdrop-filter, the overlays lie under it.
     const layerOpen = $derived(isEditing || isConfirmingDelete || showMatchFailedModal || matchingState.mode !== null);
     $effect(() => {
         if (!layerOpen) return;
