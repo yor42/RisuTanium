@@ -24,6 +24,20 @@ export function isAssistantImageKey(value: unknown): value is string {
     return typeof value === 'string' && CHAR_META_ASSET_PATH.test(value)
 }
 
+/** The state names a status display uses; `states` is open-keyed, so a later name needs no format change. */
+export const ASSISTANT_STATUS_NAMES = ['idle', 'thinking', 'working', 'waiting-approval', 'error', 'done'] as const
+
+/** The state whose image stands in for a state that has none of its own. */
+export const ASSISTANT_DEFAULT_STATE = 'default'
+
+export const ASSISTANT_EMOTION_METHODS = ['device', 'model', 'decision'] as const
+export type AssistantEmotionMethod = 'off' | (typeof ASSISTANT_EMOTION_METHODS)[number]
+
+/** The stored method only when it is exactly a known one; anything else reads as off and stays as stored. */
+export function readEmotionMethod(stored: unknown): AssistantEmotionMethod {
+    return ASSISTANT_EMOTION_METHODS.find((method) => method === stored) ?? 'off'
+}
+
 export interface AssistantView {
     /** The stored entry itself, whatever it is; a writer finds its record by object identity in the live list. */
     raw: unknown
@@ -44,6 +58,8 @@ export interface AssistantView {
     icon: string | null
     /** State name to image key: empty when absent, null when the stored value is not a plain object; invalid entries are left out. */
     states: ReadonlyMap<string, string> | null
+    /** How the novel view picks an emotion image after a reply; `'off'` when the key is absent or unknown. */
+    emotionMethod: AssistantEmotionMethod
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -85,7 +101,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
     const seen = new Set<string>()
     return stored.map((raw: unknown, index): AssistantView => {
         const record = isObject(raw) ? raw : null
-        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, readsEpoch: null, persona: null, icon: null, states: null }
+        const unreadable: AssistantView = { raw, index, readable: false, id: null, presetId: null, name: null, memory: false, readsAppData: false, readsEpoch: null, persona: null, icon: null, states: null, emotionMethod: 'off' }
         if (record === null || record.v !== 1 || !nonEmptyString(record.id) || !nonEmptyString(record.presetId) || seen.has(record.id)) {
             return unreadable
         }
@@ -103,6 +119,7 @@ export function readAssistants(stored: unknown): AssistantView[] {
             persona: record.persona === undefined ? '' : typeof record.persona === 'string' ? record.persona : null,
             icon: readIcon(record.icon),
             states: readStates(record.states),
+            emotionMethod: readEmotionMethod(record.emotionMethod),
         }
     })
 }
