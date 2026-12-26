@@ -3,6 +3,7 @@
  * with the type 25 units of its chats replaced by units of today's form built by `sharedAltFixture` (the form an earlier
  * build leaves), or one the real writer wrote as it is.
  */
+import type { JsonObject } from '../../blockFrame'
 import { sealChunks, assembleDatabase } from '../../store2/codec'
 import { createMemoryBackend, type MemoryBackend } from '../../store2/backend'
 import { previousOfTree } from '../../store2/previousOfTree'
@@ -37,7 +38,7 @@ export function holderOf(...chats: Obj[]): Database {
     return dbWithCharacters([sparseCharacter(rng, prosePool(rng, 5, 10, 40), 'holder', 'Holder', chats, [])])
 }
 
-export function todayUnits(records: readonly Obj[]): BuiltUnit[] {
+export function todayUnits(records: readonly JsonObject[]): BuiltUnit[] {
     return sealChunks(records).map(plainUnit)
 }
 
@@ -78,7 +79,7 @@ export async function bootToday(chats: Obj[]): Promise<Booted> {
         if (one.alt === undefined) {
             continue
         }
-        installAlt(memory, seeded.manifestKey, one.id as string, todayUnits(one.alt as Obj[]))
+        installAlt(memory, seeded.manifestKey, one.id as string, todayUnits(one.alt as JsonObject[]))
     }
     return open(memory, seeded.manifestKey)
 }

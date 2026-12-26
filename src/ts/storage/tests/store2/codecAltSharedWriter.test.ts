@@ -26,7 +26,7 @@ import {
     assembleDatabase, CHUNK_CAP_BYTES, emitCharacter, Encoder, encodeDatabase, chatKeysOf, normalizeCharacter, normalizeCharacterFromPlain, normalizeCharacterNarrowed, resolveAlt, sealChunks, unitMapSource,
     unitsToWrite, type ChatCarry, type EncodedTree, type PreviousEncoding,
 } from '../../store2/codec'
-import { encodeUnit, keyOfRef, parseChatAlt, UNIT_TYPE, type ChatAltBody, type ShardEntry } from '../../store2/format'
+import { encodeUnit, keyOfRef, parseChatAlt, UNIT_TYPE, type ChatAltBody, type ChatAltUnit, type ShardEntry } from '../../store2/format'
 import { createKeyMint } from '../../store2/commit'
 import { createSaveEncoder, type SaveEncoder } from '../../store2/saveEncoder'
 import { createListDerivation } from '../../store2/lists/derive'
@@ -113,6 +113,19 @@ describe('reproducer: a kept reroll stores its memory once per chat', () => {
             after.chat.alt!.splice(Math.floor(after.chat.alt!.length / 2), 1)
         })
         expect(written.units, `${written.units} units, ${written.bytes} bytes`).toBeLessThanOrEqual(4)
+    }, 120_000)
+
+    // Records of several kilobytes fill many units, so sealing by length alone would move every later boundary.
+    test('W3: with many record units, a record removed near the start still writes at most 4 type 25 units', () => {
+        const records = Array.from({ length: 200 }, (_, n) => ({
+            m: { role: 'char', data: `kept ${n} ${'w'.repeat(6_000)}`, chatId: `k-${n}` }, p: 'msg-1', a: n + 1,
+            mem: { hypaV3Data: { summaries: [summary('a'), summary('b')] } },
+        }))
+        const first = encodeWith(holder(chatOf('c-many', records)))
+        expect(altUnits(first).length).toBeGreaterThan(9)
+        const next = encodeWith(holder(chatOf('c-many', records.filter((_, n) => n !== 20))), { previous: previousFrom(first), env: seededEnv(2), seq: 2 })
+        const written = unitsToWrite(next).filter(unit => unit.type === UNIT_TYPE.chatAlt)
+        expect(written.length, `${written.length} of ${altUnits(next).length} units`).toBeLessThanOrEqual(4)
     }, 120_000)
 
     test('W4: the same bound for HypaV2-shaped memory', () => {
@@ -527,9 +540,10 @@ describe('W14: two items with one id keep the chat in the form of today', () => 
         }
         const bodies = writtenAltBodies(tree, CONVERT)
         expect(bodies.length).toBeGreaterThan(0)
-        expect(bodies.every(body => body.v === 1)).toBe(true)
+        const today = bodies.filter((body): body is ChatAltUnit => body.v === 1)
+        expect(today).toHaveLength(bodies.length)
         expect(tree.manifest.req).toContain(SHARED)
-        expect(stored(bodies.flatMap(body => body.recs))).toBe(stored(chatsOf(db)[0].alt))
+        expect(stored(today.flatMap(body => body.recs))).toBe(stored(chatsOf(db)[0].alt))
         add('second')
         const again = encodeOver(db, previousFrom(tree), 3)
         expect(writtenAltBodies(again, CONVERT).every(body => body.v === 2)).toBe(true)

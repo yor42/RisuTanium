@@ -12,6 +12,12 @@ vi.mock(import('src/ts/stores.svelte'), async () => {
         loadedStore: writable(false),
     } as unknown as typeof import('src/ts/stores.svelte')
 })
+// While on, the writer shares nothing, so a commit stores kept rerolls in the form of today, as an earlier build does.
+const todayOnly = vi.hoisted(() => ({ on: false }))
+vi.mock(import('src/ts/storage/store2/codec/altShare'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return { ...actual, hasSharedList: (records: Parameters<typeof actual.hasSharedList>[0]) => !todayOnly.on && actual.hasSharedList(records) }
+})
 vi.mock(import('src/ts/platform'), () => ({
     isTauri: false,
     isNodeServer: false,
@@ -40,6 +46,8 @@ vi.mock(import('src/ts/storage/store/appStore'), () => ({
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { characterMatchesAcknowledged, freshEntry, type PreviousEncoding } from 'src/ts/storage/store2/codec'
+import { previousOfTree } from 'src/ts/storage/store2/previousOfTree'
+import { readTreeBytes } from 'src/ts/storage/store2/treeBytes'
 import { summary } from './sharedAltFixture'
 import { createFastForward, setFastForwardHostForTest, type FastForwardFrame } from 'src/ts/storage/store2/fastForward'
 import { defaultKeyEnv } from 'src/ts/storage/store2/format'
@@ -343,5 +351,115 @@ describe('kept rerolls through fast forward', () => {
         expect(kept).toHaveLength(3)
         expect(kept.find(one => one.note === 'mine note')?.alt).toEqual([reroll('a', base), reroll('b', base)])
         expect(kept.map(one => one.alt)).toContainEqual([reroll('a', base), reroll('b', base), reroll('c', peer)])
+    })
+})
+
+/**
+ * Kept rerolls stored in the form of today although their lists qualify for sharing, as a store written by an earlier
+ * build holds them. A take, a conflict and keep both leave such a chat in that form while its kept rerolls are unchanged.
+ */
+describe.each(FF_HOSTS)('kept rerolls in the form of today whose memory qualifies (%s host)', (mode) => {
+    useFfHost(mode)
+
+    const kept = (tag: string) => ({ m: { role: 'char', data: `kept ${tag}`, chatId: `k-${tag}` }, p: null, a: 1, mem: { hypaV3Data: { summaries: [summary(tag)] } } })
+    const START = [kept('a'), kept('b')]
+    type Held = { id?: string, note?: string, alt?: unknown[], message: unknown[] }
+    const heldChats = (db: Database) => chatsAt(db, 3) as unknown as Held[]
+
+    async function todayWorld() {
+        const w = await mergeWorld({
+            before: async (page) => {
+                todayOnly.on = true
+                await page.commitEdit((db) => { heldChats(db)[1].alt = clone(START) })
+                todayOnly.on = false
+            },
+        })
+        expect(await storedForm(w, heldChats(w.b.db)[1].id)).toEqual({ form: 'today', token: false })
+        return w
+    }
+
+    /** The form of the units the current tree names for the chat `cid`, and whether its manifest carries the token. */
+    async function storedForm(w: Awaited<ReturnType<typeof mergeWorld>>, cid: string | undefined) {
+        const read = await readTreeBytes(w.memory, (await parsedKey(w.memory)).current!.key)
+        if (read.status !== 'ok') {
+            throw new Error(`The tree read ${read.status}.`)
+        }
+        const stored = previousOfTree(read.tree).objects!.shards.flatMap(shard => shard.entries).flatMap(entry => entry.chats).find(one => one.cid === cid)
+        if (stored?.alt === undefined) {
+            throw new Error(`The tree names no alternatives for the chat ${cid}.`)
+        }
+        return { form: stored.alt.some(ref => ref[3] === 0) ? 'shared' : 'today', token: read.tree.manifest.req.includes('chat-alt-shared') }
+    }
+
+    async function noParks(w: Awaited<ReturnType<typeof mergeWorld>>): Promise<void> {
+        for (const result of w.run.mock.results) {
+            expect(await result.value).not.toMatchObject({ kind: 'park' })
+        }
+        expect(w.b.peer.asked).toEqual([])
+    }
+
+    const clean = (w: Awaited<ReturnType<typeof mergeWorld>>) => characterMatchesAcknowledged(chars(w.b.db)[3] as never, { env: defaultKeyEnv, lists: fakeLists, previous: w.b.context.encoder.acknowledged() })
+
+    const takes: [string, (db: Database) => void][] = [
+        ['a note of the chat', (db) => { heldChats(db)[1].note = 'peer note' }],
+        ['a reply in the chat', (db) => { heldChats(db)[1].message.push({ role: 'char', data: 'peer reply', chatId: 'peer-reply' }) }],
+        ['another chat of the character', (db) => { heldChats(db)[0].note = 'peer note elsewhere' }],
+        ['the character card', (db) => { chars(db)[3].personality = 'peer card' }],
+    ]
+
+    test.each(takes)('a take of %s is applied and the chat stays in the form of today', async (_name, edit) => {
+        const w = await todayWorld()
+        const cid = heldChats(w.b.db)[1].id
+        hostHandle.host.state.inUse.add(chaIdOf(w.b.db, 3))
+        expect(await peerCommits(w, edit)).toEqual({ kind: 'applied' })
+        expect(heldChats(w.b.db)[1].alt).toEqual(START)
+        expect(await storedForm(w, cid)).toEqual({ form: 'today', token: false })
+        expect(clean(w)).toBe('clean')
+        await noParks(w)
+    })
+
+    test('a take of a kept reroll the peer added is applied, converted', async () => {
+        const w = await todayWorld()
+        const cid = heldChats(w.b.db)[1].id
+        hostHandle.host.state.inUse.add(chaIdOf(w.b.db, 3))
+        expect(await peerCommits(w, db => { heldChats(db)[1].alt!.push(kept('c')) })).toEqual({ kind: 'applied' })
+        expect(heldChats(w.b.db)[1].alt).toEqual([...START, kept('c')])
+        expect(await storedForm(w, cid)).toEqual({ form: 'shared', token: true })
+        expect(clean(w)).toBe('clean')
+        await noParks(w)
+    })
+
+    type Sides = [name: string, mine: (chat: Held) => void, peer: (chat: Held) => void]
+    const conflicts: Sides[] = [
+        ['both in the form of today', chat => { chat.note = 'mine note' }, chat => { chat.note = 'peer note' }],
+        ['a converted peer side', chat => { chat.note = 'mine note' }, chat => { chat.alt!.push(kept('p')) }],
+        ['a converted side here', chat => { chat.note = 'mine note'; chat.alt!.push(kept('m')) }, chat => { chat.note = 'peer note' }],
+    ]
+
+    test.each(conflicts)('a conflict with %s, answered keep both, parks nothing and keeps both chats', async (name, mine, peer) => {
+        const w = await todayWorld()
+        const cid = heldChats(w.b.db)[1].id
+        const held = resolver(w)
+        mine(heldChats(w.b.db)[1])
+        const mineAlt = clone(heldChats(w.b.db)[1].alt)
+        await peerCommits(w, db => { peer(heldChats(db)[1]) })
+        await takenBy(w.b, w.memory)
+        expect(held.calls[0][0]).toMatchObject({ keepBoth: 'copy' })
+        const both = heldChats(w.b.db)
+        expect(both).toHaveLength(3)
+        expect(both.find(one => one.note === 'mine note')?.alt).toEqual(mineAlt)
+        const theirs = both.find(one => one.id === cid)!
+        const peerChanged = name === 'a converted peer side'
+        expect(theirs.alt).toEqual(peerChanged ? [...START, kept('p')] : START)
+        // The loop saves the copy; the chat that took the peer side keeps the form the peer stored.
+        await until(async () => {
+            const read = await readTreeBytes(w.memory, (await parsedKey(w.memory)).current!.key)
+            return read.status === 'ok' && previousOfTree(read.tree).objects!.shards.flatMap(shard => shard.entries).flatMap(entry => entry.chats).some(one => one.cid === both.find(chat => chat.note === 'mine note')!.id)
+        }, 'the copy to be saved', 8000)
+        expect(await storedForm(w, cid)).toEqual({ form: peerChanged ? 'shared' : 'today', token: true })
+        // The copy is a new chat with no units of its own yet, so it is written in the shared form.
+        expect((await storedForm(w, both.find(one => one.note === 'mine note')!.id)).form).toBe('shared')
+        expect(clean(w)).toBe('clean')
+        await noParks(w)
     })
 })
