@@ -159,7 +159,7 @@ describe('T30b a question whose run went on', () => {
         await settle()
 
         expect(stopOf(root)!.disabled).toBe(false)
-        expect(root.textContent).toContain(failureText({ ok: false, reason: 'store-refused' }))
+        expect(root.textContent).toContain(failureText({ reason: 'store-refused' }))
     })
 
     test('a page that only reads offers none', async () => {

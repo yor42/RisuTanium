@@ -371,4 +371,19 @@ describe('what a part records', () => {
         expect(next.asks).toHaveLength(1)
         expect(next.loop.rows!()).toEqual([])
     })
+
+    test('a change that failed is not recorded, and the same change may be made after it', async () => {
+        await always()
+        const next = await part()
+        const change = { path: 'a.txt', text: 'x\n' }
+
+        rig.failNext('folder_write', 'io')
+        await next.call('folder_write', change)
+        expect(next.steps.map((step) => step.outcome)).toEqual(['error'])
+        expect(next.loop.rows!()).toEqual([])
+
+        await next.call('folder_write', change)
+        expect(fileText('a.txt')).toBe('x\n')
+        expect(next.loop.rows!()).toEqual([ran('folder_write', 'a.txt', change, { made: true })])
+    })
 })
