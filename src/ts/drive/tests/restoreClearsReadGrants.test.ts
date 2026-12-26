@@ -199,6 +199,19 @@ describe('the page restore (installRtbRestore)', () => {
         store.failWrite = null
         expect(await page.reads.addReadGrant('a1', 'c2', 'e1')).toBe(true)
     })
+
+    test('P2 a commit that fails after the clear stops the restore and releases the seal: the file is empty and takes a new permission', async () => {
+        await seed(GOLDEN_GRANTS)
+        const page = await load()
+        const r = rig(page)
+        r.plan.target.committer.commit = async () => ({ status: 'failed', cause: new Error('disk full') }) as unknown as CommitResult
+
+        const end = await page.install.installRtbRestore(r.plan, r.hold, r.deps)
+
+        expect(end.kind).toBe('stopped')
+        expect(stored()).toBe(EMPTY_V1)
+        expect(await page.reads.addReadGrant('a1', 'c2', 'e1')).toBe(true)
+    })
 })
 
 describe('the start-up restore (runRtbBootRestore)', () => {
@@ -212,7 +225,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
     } as unknown as VerifiedRtb
     const INSTALLED = { status: 'installed', manifestKey: 'm', value: null as unknown as CommitKey, flushed: true, repair: { dropped: 0, changed: 0, recovered: 0 } } as BootImportFinish
 
-    function bootRig(page: Loaded) {
+    function bootRig(page: Loaded, finish: BootImportFinish = INSTALLED) {
         const errors: string[] = []
         let installerStarted = false
         const hold = { busy: {}, release: async () => { } } as unknown as RestoreHold
@@ -224,7 +237,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
                     return { entry: 'exit', outcome: { status: 'not-started' } }
                 }
                 installerStarted = true
-                return { entry: 'exit', outcome: INSTALLED }
+                return { entry: 'exit', outcome: finish }
             },
         }
         const deps: Partial<RtbBootDeps> = {
@@ -265,6 +278,18 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         expect(await r.run()).toEqual({ kind: 'finished', result: INSTALLED })
 
         expect(stored()).toBe(EMPTY_V1)
+    })
+
+    test('P2 an installer that does not land after the clear releases the seal: the file is empty and takes a new permission', async () => {
+        await seed(GOLDEN_GRANTS)
+        const page = await load()
+        const r = bootRig(page, { status: 'reclassify' })
+
+        expect(await r.run()).toEqual({ kind: 'finished', result: { status: 'reclassify' } })
+
+        expect(r.installerStarted()).toBe(true)
+        expect(stored()).toBe(EMPTY_V1)
+        expect(await page.reads.addReadGrant('a1', 'c2', 'e1')).toBe(true)
     })
 
     test('P2 a clear that fails ends cancelled with its message: no installer, and the store is usable again', async () => {

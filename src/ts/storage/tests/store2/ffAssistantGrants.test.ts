@@ -56,7 +56,10 @@ import { bootB, ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, resolver,
  * A fast-forward that lands a peer's assistant list ends the conversation-long read grants of every assistant the new list no
  * longer holds as readable and reading. Every row runs the real save loop over a line-seeded store (or `createFastForward().run`
  * with no apply override), with assistant records shaped like the store's own (`v`, `id`, `presetId`, `name`, `readsAppData`).
- * R = regression reproducer (the hook is absent on the base), C = compatibility guard, D = diagnostic.
+ * An "off" that does not land yet (it waits behind a deferral, sits in an open conflict or its pass parks) ends that assistant's
+ * permissions and its running reply's reads too.
+ * R = regression reproducer (the hook is absent on the base), C = compatibility guard, D = diagnostic, F = a peer change that has
+ * not landed, reproducers and guards alike.
  */
 
 let hostHandle: ReturnType<typeof ffSetup>

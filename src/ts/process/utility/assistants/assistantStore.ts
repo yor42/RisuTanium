@@ -345,7 +345,8 @@ export function setAssistantReadsAppData(id: string, on: boolean): AssistantWrit
     if (!on) {
         clearAssistantConversationGrants(id)
     }
-    // Either way the write mints a new epoch, so every remembered permission is spent; turning on also drops what an older build left.
+    // The remembered permissions go in both directions, whether or not the write lands: a landed write mints a new epoch, which
+    // spends them anyway, and after a refused one the assistant asks again.
     void forgetAssistantReadGrants(id)
     const list = liveList()
     if (list === null) {
