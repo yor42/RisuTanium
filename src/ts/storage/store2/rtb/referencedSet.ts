@@ -7,7 +7,7 @@ import {
 import { createLeafFallback } from '../leafFallback'
 import { deriveCharacterAssets, deriveModuleAssets, InlayIdCollector } from '../lists'
 import { AssetKeySet } from '../sweep/assetKey'
-import type { FlaggedLeaf } from '../treeBytes'
+import { altPartOf, type FlaggedLeaf } from '../treeBytes'
 
 /**
  * The asset and inlay files a `.rtb` export must carry, taken from the derived lists of the closure it exports.
@@ -242,7 +242,7 @@ export class ReferencedSetBuilder {
         for (const chat of entry.chats) {
             for (const ref of chat.alt ?? []) {
                 if (omittedKeys.has(keyOfRef(ref))) {
-                    flagged.push({ kind: 'chat', chaId: entry.chaId, chatId: chat.cid, part: 'alt', key: keyOfRef(ref), why: 'damaged' })
+                    flagged.push({ kind: 'chat', chaId: entry.chaId, chatId: chat.cid, part: altPartOf(ref), key: keyOfRef(ref), why: 'damaged' })
                 }
             }
         }

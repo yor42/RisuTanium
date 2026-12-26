@@ -2,14 +2,15 @@ import type { JsonObject } from '../blockFrame'
 import { isStore2Key } from '../store/keyRules'
 import { Store2BackendError } from './backend/errors'
 import type { Store2Backend } from './backend/types'
+import { firstUnresolved } from './codec/altMemory'
 import { bodyCountMismatch, checkUnit, type UnitCheck } from './codec/assemble'
 import type { ConfigBody, PluginBody } from './codec/bodies'
 import { moduleHandles, moduleIndexOfParts } from './codec/modules'
 import type { UnitSource } from './codec/types'
 import { classifyCommitRead } from './commitKey'
 import {
-    keyOfRef, readUnit, UNIT_TYPE,
-    type ContentBody, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
+    isAltPoolRef, keyOfRef, readUnit, UNIT_TYPE,
+    type ChatAltBody, type ContentBody, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
 } from './format'
 import type { StoredTree } from './previousOfTree'
 import { checkManifestKey, readBatch } from './tree'
@@ -36,8 +37,16 @@ import { checkManifestKey, readBatch } from './tree'
 
 export type CharacterPart = 'core' | 'lore' | 'scripts' | 'al' | 'il'
 
-/** The unit of a chat a flag names: its core, a message chunk, or an alternatives unit. */
-export type ChatPart = 'core' | 'chunk' | 'alt'
+/**
+ * The unit of a chat a flag names: its core, a message chunk, an alternatives unit that holds records (`alt`), or the
+ * memory those records share (`altMemory`: a pool unit, or a record unit that names an item no pool unit holds).
+ */
+export type ChatPart = 'core' | 'chunk' | 'alt' | 'altMemory'
+
+/** The part a flag on the alternatives unit `ref` names carries; known from the Ref alone, before any body is read. */
+export function altPartOf(ref: Ref): 'alt' | 'altMemory' {
+    return isAltPoolRef(ref) ? 'altMemory' : 'alt'
+}
 
 export type FlaggedLeaf =
     | { kind: 'chat', chaId: string, chatId: string, part: ChatPart, key: string, why: 'missing' | 'damaged' }
@@ -245,6 +254,31 @@ function checkChunkCounts(wanted: readonly Wanted[], bodies: Map<string, unknown
     }
 }
 
+/**
+ * Flags, per chat, the first record unit that names a memory item no pool unit holds (part `altMemory`, `why: 'missing'`),
+ * which happens when a pool Ref is gone from the entry. The record unit's bytes stay in the source: its records are read,
+ * without that memory. A chat whose pool unit did not check is already flagged and is skipped.
+ */
+function checkAltMemory(entries: readonly ShardEntry[], bodies: ReadonlyMap<string, unknown>, findings: Findings): void {
+    for (const entry of entries) {
+        for (const chat of entry.chats) {
+            const refs = chat.alt ?? []
+            if (refs.length === 0 || refs.some(ref => isAltPoolRef(ref) && !bodies.has(keyOfRef(ref)))) {
+                continue
+            }
+            const held = refs.flatMap((ref) => {
+                const key = keyOfRef(ref)
+                const body = bodies.get(key) as ChatAltBody | undefined
+                return body === undefined ? [] : [{ key, body }]
+            })
+            const index = firstUnresolved(held.map(unit => unit.body))
+            if (index >= 0) {
+                findings.flagged.push({ kind: 'chat', chaId: entry.chaId, chatId: chat.cid, part: 'altMemory', key: held[index].key, why: 'missing' })
+            }
+        }
+    }
+}
+
 export async function readTreeBytes(backend: Store2Backend, manifestKey: string, options: TreeBytesOptions = {}): Promise<TreeBytesRead> {
     const refused = checkManifestKey(manifestKey)
     if (refused !== null) {
@@ -399,11 +433,11 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
             second.push({ ref: entry.il, type: UNIT_TYPE.inlayList, role: fixed, count: null })
         }
     }
-    for (const shard of shards) {
-        for (const entry of shard?.entries ?? []) {
-            if (resident === null || resident.has(entry.u)) {
-                second.push(...leavesOf(entry))
-            }
+    const residentEntries = shards.flatMap(shard => shard?.entries ?? []).filter(entry => resident === null || resident.has(entry.u))
+    for (const entry of residentEntries) {
+        // One at a time: a chat count in the tens of thousands overflows the stack when spread into one call.
+        for (const leaf of leavesOf(entry)) {
+            second.push(leaf)
         }
     }
     const rest = await readAndCheck(second)
@@ -411,6 +445,7 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
         return { status: 'unreadable', manifestKey, cause: rest.cause }
     }
     checkChunkCounts(second, rest.bodies, reader, findings)
+    checkAltMemory(residentEntries, rest.bodies, findings)
 
     if (findings.tooNew.length > 0) {
         return recheck(backend, manifestKey, { status: 'too-new', manifestKey, keys: findings.tooNew, reason: findings.tooNewReason })
@@ -435,7 +470,8 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
 export type EntityBytesRead =
     /**
      * Every unit of the entity checked, except that an alternatives unit may be absent or damaged: `source` holds the
-     * bytes of the units that checked, `bytes` is their total length, and `droppedAlt` lists the alternatives units left out.
+     * bytes of the units that checked, `bytes` is their total length, and `droppedAlt` lists the alternatives units left out
+     * (part `alt` or `altMemory`) and the record units whose memory could not be resolved (part `altMemory`; their bytes stay).
      */
     | { status: 'ok', source: UnitSource, bytes: number, droppedAlt: readonly FlaggedLeaf[] }
     /** A unit other than an alternatives unit is absent or damaged (a flag of the boot read, whatever its role). */
@@ -450,7 +486,7 @@ export type EntityBytesRead =
  * Reads the units of one entity for a load. It judges them as the boot read judges the leaves of a resident entity
  * (the same check and the same flags), but an entity that is opened as a whole cannot go on without a part: any
  * absent or damaged unit makes the read `damaged`, with no fallback and no partial result. The one exception is an
- * alternatives unit: the conversation opens without it, which `droppedAlt` reports. `manifestKey` is the manifest of the
+ * alternatives unit, or the memory it shares: the conversation opens without it, which `droppedAlt` reports. `manifestKey` is the manifest of the
  * encoding the entry came from; with it, a read that drops alternatives first confirms that the commit key still names
  * that manifest, because a moved key is a peer commit or a collection pass, not damage.
  */
@@ -464,11 +500,13 @@ export async function readEntityBytes(
         return { status: 'unreadable', cause: loaded.cause }
     }
     const findings = newFindings()
-    checkChunkCounts(wanted, checkWanted(wanted, reader, findings), reader, findings)
+    const bodies = checkWanted(wanted, reader, findings)
+    checkChunkCounts(wanted, bodies, reader, findings)
+    checkAltMemory([entry], bodies, findings)
     if (findings.tooNew.length > 0) {
         return { status: 'too-new', keys: findings.tooNew, reason: findings.tooNewReason }
     }
-    const droppedAlt = findings.flagged.filter(leaf => leaf.kind === 'chat' && leaf.part === 'alt')
+    const droppedAlt = findings.flagged.filter(leaf => leaf.kind === 'chat' && (leaf.part === 'alt' || leaf.part === 'altMemory'))
     if (findings.flagged.length > droppedAlt.length) {
         const first = findings.flagged.find(leaf => !droppedAlt.includes(leaf)) ?? findings.flagged[0]
         return { status: 'damaged', flagged: findings.flagged, reason: first.why === 'missing' ? `${first.key} is missing.` : `${first.key} is damaged.` }
@@ -567,7 +605,7 @@ function leavesOf(entry: ShardEntry): Wanted[] {
             wanted.push({ ref, type: UNIT_TYPE.chatChunk, role: { kind: 'leaf', flag: flag('chunk') }, count: UNIT_TYPE.chatChunk })
         }
         for (const ref of chat.alt ?? []) {
-            wanted.push({ ref, type: UNIT_TYPE.chatAlt, role: { kind: 'leaf', flag: flag('alt') }, count: UNIT_TYPE.chatAlt })
+            wanted.push({ ref, type: UNIT_TYPE.chatAlt, role: { kind: 'leaf', flag: flag(altPartOf(ref)) }, count: UNIT_TYPE.chatAlt })
         }
     }
     return wanted

@@ -12,7 +12,12 @@ const val EXTRA_TARGET_CHAT_ID = "chatId"
 // The longest id; the page applies the same limit.
 const val CHAT_TARGET_MAX_LENGTH = 200
 
+// A reminder notification's tap names a conversation instead of a chat.
+const val ACTION_OPEN_CONVERSATION = "io.github.yor42.risutanium.OPEN_CONVERSATION"
+const val EXTRA_CONVERSATION_ID = "conversationId"
+
 private const val TARGET_URI_PREFIX = "risutanium-notice://chat/"
+private const val CONVERSATION_URI_PREFIX = "risutanium-notice://conversation/"
 private const val HEX = "0123456789ABCDEF"
 private const val LOWER_HEX = "0123456789abcdef"
 
@@ -35,6 +40,28 @@ fun targetFromIntent(readAction: () -> String?, readExtra: (String) -> String?):
     null
   }
 }
+
+// What a notification tap opens.
+sealed class LaunchTap {
+  data class Chat(val target: NoticeTarget) : LaunchTap()
+  data class Conversation(val id: String) : LaunchTap()
+}
+
+// The action decides which extras are read, so extras of the other kind are ignored. A read that throws is
+// no tap.
+fun launchTapFromIntent(readAction: () -> String?, readExtra: (String) -> String?): LaunchTap? {
+  return try {
+    when (readAction()) {
+      ACTION_OPEN_CHAT -> targetFromIntent({ ACTION_OPEN_CHAT }, readExtra)?.let { LaunchTap.Chat(it) }
+      ACTION_OPEN_CONVERSATION -> readExtra(EXTRA_CONVERSATION_ID)?.takeIf { idFits(it) }?.let { LaunchTap.Conversation(it) }
+      else -> null
+    }
+  } catch (error: Exception) {
+    null
+  }
+}
+
+fun conversationDataUri(id: String): String = CONVERSATION_URI_PREFIX + percentEncoded(id)
 
 // The data of the notification's intent. Intents with the same action, component and data are one
 // PendingIntent, and its extras would be replaced by the latest, so every target needs a data of its
@@ -62,6 +89,13 @@ private fun percentEncoded(value: String): String {
 fun encodeChatTarget(target: NoticeTarget?): String {
   if (target == null) return "null"
   return "{\"chaId\":\"" + escaped(target.chaId) + "\",\"chatId\":\"" + escaped(target.chatId) + "\"}"
+}
+
+// The page's literal for a tap: the chat object above, {"conversationId":...}, or null.
+fun encodeLaunchTap(tap: LaunchTap?): String = when (tap) {
+  null -> encodeChatTarget(null)
+  is LaunchTap.Chat -> encodeChatTarget(tap.target)
+  is LaunchTap.Conversation -> "{\"conversationId\":\"" + escaped(tap.id) + "\"}"
 }
 
 private fun escaped(value: String): String {

@@ -929,6 +929,8 @@ export const languageChinese = {
             `暂时无法加载已归档的角色 ${characterName}。未做任何更改。请重试。`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName} 的以下聊天的备选回复无法读取，已被略过：${chatNames}。对话本身已完整加载。`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName} 的以下聊天中随备选回复保存的长期记忆无法读取，已被略过：${chatNames}。如果显示其中某条回复，该聊天会保留当前的长期记忆。`,
         "chatAltUnreadable": "无法读取此对话的备选回复，因此无法重新生成回复或创建分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `无法在此页面打开已归档的角色 ${characterName}：此浏览器在此处不提供用于存放已归档角色的存储空间。未做任何更改。`,
@@ -4912,7 +4914,6 @@ export const languageChinese = {
         "allowNotifications": "允许通知",
         "listedHost": "此页面目前无法显示通知。提醒仅以列表形式显示。",
         "listedApp": "此应用在此处无法显示通知。提醒仅以列表形式显示。",
-        "listedLater": "通知将在后续更新中提供。提醒仅以列表形式显示。",
         "notificationsOffNote": "此应用的通知已关闭。",
         "missedWhileOff": (count: number) => `提醒关闭期间错过 ${count} 条`,
         "unreadableBanner": "无法读取此设备的提醒记录。不会发出任何提醒，您的提醒会保留。",
@@ -4937,6 +4938,9 @@ export const languageChinese = {
         "missedAppNotOpen": "应用未打开",
         "missedRemindersOff": "提醒已关闭",
         "missedNotificationsOff": "通知已关闭",
+        "missedNotDelivered": "通知未送达",
+        "missedNotDeliveredToast": (count: number) => `错过了 ${count} 条提醒`,
+        "openNotificationSettings": "打开通知设置",
         "missedCannotShow": "此浏览器无法显示通知",
         "missedNotArmed": "未开启",
         "missedCannotNotify": "此主机无法显示通知",
@@ -5434,7 +5438,7 @@ export const languageChinese = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `您的最新更改无法先行保存，因此不在此备份中。备份内容为 ${savedAt} 时已保存的数据。`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `有 ${count} 个已保存项目（任务预设或备选回复）已损坏且无法读取，因此不在备份中。`,
+        `有 ${count} 个已保存项目（任务预设、备选回复或随备选回复保存的长期记忆）已损坏且无法读取，因此不在备份中。`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `有 ${count} 个已保存的工具和混合对话已损坏且无法读取，因此不在备份中。`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8289,6 +8293,7 @@ export const languageChinese = {
         "flaggedChatId": (id: string) => `聊天（ID ${id}）`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}：${state}（${parts} 个部分）` : `${chat}：${state}`,
         "flaggedChatAltLine": (chat: string, state: string) => `${chat}：其备选回复${state}；对话本身完好`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}：随其备选回复保存的长期记忆${state}；对话本身完好`,
         "flaggedTaskPresetsHeading": "任务预设",
         "flaggedTaskPresetLine": (position: number, state: string) => `任务预设 ${position}：${state}；它会从打开的用户资料中排除`,
         "flaggedWorkspaceHeading": (name: string) => `工作区“${name}”`,

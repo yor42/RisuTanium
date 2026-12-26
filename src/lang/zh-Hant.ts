@@ -929,6 +929,8 @@ export const languageChineseTraditional = {
             `暫時無法載入已封存的角色 ${characterName}。未做任何變更。再試一次。`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName} 的以下聊天的備選回覆無法讀取，已被略過：${chatNames}。對話本身已完整載入。`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName} 的以下聊天中隨備選回覆儲存的長期記憶無法讀取，已被略過：${chatNames}。如果顯示其中某則回覆，該聊天會保留目前的長期記憶。`,
         "chatAltUnreadable": "無法讀取這段對話的備選回覆，因此無法重新產生回覆或建立分支。",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `無法在此頁面開啟已封存的角色 ${characterName}：此瀏覽器在此處不提供用於存放已封存角色的儲存空間。未做任何變更。`,
@@ -4958,7 +4960,6 @@ export const languageChineseTraditional = {
         "allowNotifications": "允許通知",
         "listedHost": "此頁面目前無法顯示通知。提醒僅以清單形式顯示。",
         "listedApp": "此應用程式在此處無法顯示通知。提醒僅以清單形式顯示。",
-        "listedLater": "通知將在後續更新中提供。提醒僅以清單形式顯示。",
         "notificationsOffNote": "此應用程式的通知已關閉。",
         "missedWhileOff": (count: number) => `提醒關閉期間錯過 ${count} 則`,
         "unreadableBanner": "無法讀取此裝置的提醒記錄。不會發出任何提醒，您的提醒會保留。",
@@ -4983,6 +4984,9 @@ export const languageChineseTraditional = {
         "missedAppNotOpen": "應用程式未開啟",
         "missedRemindersOff": "提醒已關閉",
         "missedNotificationsOff": "通知已關閉",
+        "missedNotDelivered": "通知未送達",
+        "missedNotDeliveredToast": (count: number) => `錯過了 ${count} 則提醒`,
+        "openNotificationSettings": "開啟通知設定",
         "missedCannotShow": "此瀏覽器無法顯示通知",
         "missedNotArmed": "未開啟",
         "missedCannotNotify": "此主機無法顯示通知",
@@ -5479,7 +5483,7 @@ export const languageChineseTraditional = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `您的最新變更無法先行儲存，因此不在此備份中。備份內容為 ${savedAt} 時已儲存的資料。`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `有 ${count} 個已儲存項目（任務預設集或備選回覆）已損毀且無法讀取，因此不在備份中。`,
+        `有 ${count} 個已儲存項目（任務預設集、備選回覆或隨備選回覆儲存的長期記憶）已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `有 ${count} 個已儲存的工具和混合對話已損毀且無法讀取，因此不在備份中。`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8333,6 +8337,7 @@ export const languageChineseTraditional = {
         "flaggedChatId": (id: string) => `對話（ID ${id}）`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}：${state}（${parts} 個部分）` : `${chat}：${state}`,
         "flaggedChatAltLine": (chat: string, state: string) => `${chat}：其備選回覆${state}；對話本身完好`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}：隨其備選回覆儲存的長期記憶${state}；對話本身完好`,
         "flaggedTaskPresetsHeading": "任務預設集",
         "flaggedTaskPresetLine": (position: number, state: string) => `任務預設集 ${position}：${state}；它會從開啟的使用者資料中排除`,
         "flaggedWorkspaceHeading": (name: string) => `工作區「${name}」`,

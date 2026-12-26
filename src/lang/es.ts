@@ -933,6 +933,8 @@ export const languageSpanish = {
             `No se pudo cargar el personaje archivado ${characterName} en este momento. No se cambió nada. Inténtalo de nuevo.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `No se pudieron leer las respuestas alternativas de estos chats de ${characterName} y se omitieron: ${chatNames}. Las conversaciones en sí se cargaron intactas.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `No se pudo leer la memoria a largo plazo guardada con las respuestas alternativas de estos chats de ${characterName} y se omitió: ${chatNames}. Al mostrar una de estas respuestas, el chat conserva su memoria a largo plazo actual.`,
         "chatAltUnreadable": "No se pueden leer las respuestas alternativas de este chat. No es posible regenerar la respuesta ni crear una rama.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `No se puede abrir el personaje archivado ${characterName} en esta página: este navegador no ofrece aquí almacenamiento para personajes archivados. No se cambió nada.`,
@@ -4918,7 +4920,6 @@ export const languageSpanish = {
         "allowNotifications": "Permitir notificaciones",
         "listedHost": "Esta página no puede mostrar notificaciones ahora mismo. Los recordatorios solo aparecen en la lista.",
         "listedApp": "Esta app no puede mostrar notificaciones aquí. Los recordatorios solo aparecen en la lista.",
-        "listedLater": "Las notificaciones llegarán en una actualización posterior. Los recordatorios solo aparecen en la lista.",
         "notificationsOffNote": "Las notificaciones están desactivadas para esta app.",
         "missedWhileOff": (count: number) => `${count} ${count === 1 ? 'perdido' : 'perdidos'} mientras los recordatorios estaban desactivados`,
         "unreadableBanner": "No se pueden leer los registros de recordatorios de este dispositivo. No se publicará ningún recordatorio, pero tus recordatorios se conservan.",
@@ -4943,6 +4944,9 @@ export const languageSpanish = {
         "missedAppNotOpen": "La app no estaba abierta",
         "missedRemindersOff": "Los recordatorios estaban desactivados",
         "missedNotificationsOff": "Las notificaciones estaban desactivadas",
+        "missedNotDelivered": "La notificación no se entregó",
+        "missedNotDeliveredToast": (count: number) => count === 1 ? 'Se perdió 1 recordatorio' : `Se perdieron ${count} recordatorios`,
+        "openNotificationSettings": "Abrir ajustes de notificaciones",
         "missedCannotShow": "Este navegador no pudo mostrar la notificación",
         "missedNotArmed": "No estaba activado",
         "missedCannotNotify": "Este host no puede mostrar notificaciones",
@@ -5439,7 +5443,7 @@ export const languageSpanish = {
     "rtbExportSaved": "Respaldo guardado en la ubicación que elegiste.",
     "rtbExportUnsavedExcluded": (savedAt: string) => `No se pudieron guardar antes tus últimos cambios, así que no están en este respaldo. Contiene lo que estaba guardado el ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        count === 1 ? '1 elemento guardado (un preset de tarea o una respuesta alternativa) está dañado y no se pudo leer, así que no está en el respaldo.' : `${count} elementos guardados (presets de tarea o respuestas alternativas) están dañados y no se pudieron leer, así que no están en el respaldo.`,
+        count === 1 ? '1 elemento guardado (un preset de tarea, una respuesta alternativa o la memoria a largo plazo guardada con respuestas alternativas) está dañado y no se pudo leer, así que no está en el respaldo.' : `${count} elementos guardados (presets de tarea, respuestas alternativas o la memoria a largo plazo guardada con respuestas alternativas) están dañados y no se pudieron leer, así que no están en el respaldo.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         count === 1 ? '1 conversación de utilidad o híbrida guardada está dañada y no se pudo leer, así que no está en el respaldo.' : `${count} conversaciones de utilidad e híbridas guardadas están dañadas y no se pudieron leer, así que no están en el respaldo.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8304,6 +8308,7 @@ export const languageSpanish = {
         flaggedChatId: (id: string) => `chat (id ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} partes)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: respuestas alternativas: ${state}; la conversación en sí está intacta`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: memoria a largo plazo guardada con las respuestas alternativas: ${state}; la conversación en sí está intacta`,
         flaggedTaskPresetsHeading: "Presets de tarea",
         flaggedTaskPresetLine: (position: number, state: string) => `preset de tarea ${position}: ${state}; se deja fuera del perfil abierto`,
         flaggedWorkspaceHeading: (name: string) => `Espacio de trabajo "${name}"`,

@@ -1,7 +1,7 @@
 import { checkUnit, bodyCountMismatch } from '../codec/assemble'
 import {
     ASSET_REF_V, FRAME_FMT, FRAME_OVERHEAD, IL_REF_V, KNOWN_REQ, UNIT_TYPE, decodeFrame, isKnownUnitType, keyOfRef, keyOfTail, refOfFrame,
-    type AssetList, type ChatAltUnit, type ChatChunk, type ConversationChunk, type InlayList, type Ref, type UnitBody, type UnitType,
+    type AssetList, type ChatAltBody, type ChatChunk, type ConversationChunk, type InlayList, type Ref, type UnitBody, type UnitType,
 } from '../format'
 
 /**
@@ -119,7 +119,7 @@ export function classifyRtbUnitAlone(tail: string, frameType: number, frame: Uin
             }
             const items = frameType === UNIT_TYPE.chatChunk
                 ? (checked.body as ChatChunk).msgs.length
-                : frameType === UNIT_TYPE.chatAlt ? (checked.body as ChatAltUnit).recs.length
+                : frameType === UNIT_TYPE.chatAlt ? (checked.body as ChatAltBody).recs.length
                 : frameType === UNIT_TYPE.utilityTurnChunk ? (checked.body as ConversationChunk).turns.length : null
             return { cls: { status: 'ok', body: checked.body }, items }
         }

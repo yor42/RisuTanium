@@ -11,6 +11,8 @@ import { encodeFrame, keyOfTail, refOfFrame, tailOfKey, UNIT_TYPE, type Conversa
 import { readUnit } from 'src/ts/storage/store2/format'
 import { classifyRtbUnit, classifyRtbUnitAlone } from 'src/ts/storage/store2/rtb/unitCheck'
 import { newerTypeFrame, rtbWorld, type RtbWorld } from './rtbFixtures'
+import { oracleFrame } from './goldenVectors'
+import { memoryRecords, sharedUnits } from './sharedAltFixture'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -124,5 +126,23 @@ describe('classifyRtbUnitAlone', () => {
         badMagic[5] = 99
         expect(classifyRtbUnitAlone(tail, 99, badMagic).cls.status).toBe('damaged')
         expect(classifyRtbUnitAlone(tail, 99, newerTypeFrame(frame)).cls.status).toBe('newer')
+    })
+})
+
+describe('type 25 units of the shared-memory form, judged alone', () => {
+    const judge = (payload: string) => classifyRtbUnitAlone('t', UNIT_TYPE.chatAlt, oracleFrame(UNIT_TYPE.chatAlt, payload))
+
+    test('a record unit counts its records and a pool unit counts none (new rule)', () => {
+        const built = sharedUnits(memoryRecords())
+        expect(judge(built.records[0].payload)).toMatchObject({ cls: { status: 'ok' }, items: 3 })
+        expect(judge(built.pools[0].payload)).toMatchObject({ cls: { status: 'ok' }, items: 0 })
+    })
+
+    test.each([
+        ['a number that is not finite', '{"pool":[{"x":1e999}],"recs":[],"v":2}'],
+        ['a list nested 1,001 deep', `{"pool":[${'['.repeat(1001)}${']'.repeat(1001)}],"recs":[],"v":2}`],
+        ['a list nested 20,000 deep', `{"pool":[${'['.repeat(20000)}${']'.repeat(20000)}],"recs":[],"v":2}`],
+    ])('a pool item with %s is damaged, and nothing throws (new rule)', (_name, payload) => {
+        expect(judge(payload).cls.status).toBe('damaged')
     })
 })

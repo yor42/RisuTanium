@@ -34,6 +34,7 @@ class HostMessageListener(
   private val replyNotifications: ReplyNotificationsBridge,
   private val openedFiles: OpenedFilesBridge,
   private val sched: SchedBridge,
+  private val remind: RemindBridge,
   // The device-voice generation this listener was built for; a command of an older WebView's listener is dropped.
   private val ttsGeneration: Long
 ) : WebViewCompat.WebMessageListener {
@@ -231,6 +232,8 @@ class HostMessageListener(
         reply(replyProxy, encodeUpdateReply(command.id, command.method, UpdateReply.Failure(UpdateErrorCode.OTHER)))
       // The work runs on the sched worker; the answer is posted back to the main thread.
       is BridgeCommand.SchedCommand -> sched.run(command) { answer -> mainHandler.post { reply(replyProxy, answer) } }
+      // The work runs on the reminder worker; the answer is posted back to the main thread.
+      is BridgeCommand.RemindCommand -> remind.run(command) { answer -> mainHandler.post { reply(replyProxy, answer) } }
       // The device voice answers each event to the proxy that spoke it, so the proxy of this message is handed over.
       is BridgeCommand.TtsCommand -> TtsHost.shared.handle(ttsGeneration, replyProxy, command)
     }

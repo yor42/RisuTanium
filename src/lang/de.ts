@@ -957,6 +957,8 @@ export const languageGerman = {
             `Der archivierte Charakter ${characterName} konnte gerade nicht geladen werden. Es wurde nichts verändert. Versuchen Sie es erneut.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `Die alternativen Antworten der folgenden Chats von ${characterName} konnten nicht gelesen werden und wurden ausgelassen: ${chatNames}. Die Unterhaltungen selbst wurden unversehrt geladen.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `Das mit den alternativen Antworten gespeicherte Langzeitgedächtnis der folgenden Chats von ${characterName} konnte nicht gelesen werden und wurde ausgelassen: ${chatNames}. Wenn eine dieser Antworten angezeigt wird, behält der Chat sein aktuelles Langzeitgedächtnis.`,
         "chatAltUnreadable": "Die alternativen Antworten in diesem Chat sind nicht lesbar. Antworten können deshalb nicht neu generiert und der Chat nicht verzweigt werden.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `Der archivierte Charakter ${characterName} kann auf dieser Seite nicht geöffnet werden: Dieser Browser bietet hier keinen Speicher für archivierte Charaktere. Es wurde nichts verändert.`,
@@ -4918,7 +4920,6 @@ export const languageGerman = {
         "allowNotifications": "Benachrichtigungen erlauben",
         "listedHost": "Diese Seite kann derzeit keine Benachrichtigungen anzeigen. Erinnerungen werden nur aufgelistet.",
         "listedApp": "Diese App kann hier keine Benachrichtigungen anzeigen. Erinnerungen werden nur aufgelistet.",
-        "listedLater": "Benachrichtigungen folgen in einem späteren Update. Erinnerungen werden nur aufgelistet.",
         "notificationsOffNote": "Benachrichtigungen sind für diese App ausgeschaltet.",
         "missedWhileOff": (count: number) => `${count} verpasst, während Erinnerungen ausgeschaltet waren`,
         "unreadableBanner": "Die Erinnerungsdaten dieses Geräts können nicht gelesen werden. Es werden keine Erinnerungen ausgegeben, Ihre Erinnerungen bleiben erhalten.",
@@ -4943,6 +4944,9 @@ export const languageGerman = {
         "missedAppNotOpen": "Die App war nicht geöffnet",
         "missedRemindersOff": "Erinnerungen waren ausgeschaltet",
         "missedNotificationsOff": "Benachrichtigungen waren ausgeschaltet",
+        "missedNotDelivered": "Die Benachrichtigung wurde nicht zugestellt",
+        "missedNotDeliveredToast": (count: number) => count === 1 ? '1 Erinnerung wurde verpasst' : `${count} Erinnerungen wurden verpasst`,
+        "openNotificationSettings": "Benachrichtigungseinstellungen öffnen",
         "missedCannotShow": "Dieser Browser konnte die Benachrichtigung nicht anzeigen",
         "missedNotArmed": "Nicht eingeschaltet",
         "missedCannotNotify": "Dieser Host kann keine Benachrichtigungen anzeigen",
@@ -5457,7 +5461,7 @@ export const languageGerman = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `Ihre neuesten Änderungen konnten nicht vorher gespeichert werden und sind daher nicht in diesem Backup enthalten. Es enthält den Stand von ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        count === 1 ? '1 gespeichertes Element (eine Aufgaben-Voreinstellung oder eine alternative Antwort) ist beschädigt und konnte nicht gelesen werden, daher ist es nicht im Backup enthalten.' : `${count} gespeicherte Elemente (Aufgaben-Voreinstellungen oder alternative Antworten) sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
+        count === 1 ? '1 gespeichertes Element (eine Aufgaben-Voreinstellung, eine alternative Antwort oder das mit alternativen Antworten gespeicherte Langzeitgedächtnis) ist beschädigt und konnte nicht gelesen werden, daher ist es nicht im Backup enthalten.' : `${count} gespeicherte Elemente (Aufgaben-Voreinstellungen, alternative Antworten oder das mit alternativen Antworten gespeicherte Langzeitgedächtnis) sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         count === 1 ? '1 gespeicherte Dienstprogramm- oder Hybrid-Unterhaltung ist beschädigt und konnte nicht gelesen werden, daher ist sie nicht im Backup enthalten.' : `${count} gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8321,7 +8325,8 @@ export const languageGerman = {
         "flaggedChatPosition": (position: number) => `Chat ${position}`,
         "flaggedChatId": (id: string) => `Chat (ID ${id})`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} Teile)` : `${chat}: ${state}`,
-        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Die alternativen Antworten sind ${state}; die Unterhaltung selbst ist unversehrt`,
+        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Alternative Antworten: ${state}; die Unterhaltung selbst ist unversehrt`,
+        "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}: Mit den alternativen Antworten gespeichertes Langzeitgedächtnis: ${state}; die Unterhaltung selbst ist unversehrt`,
         "flaggedTaskPresetsHeading": "Aufgaben-Voreinstellungen",
         "flaggedTaskPresetLine": (position: number, state: string) => `Aufgaben-Voreinstellung ${position}: ${state}; sie wird aus dem geöffneten Profil ausgelassen`,
         "flaggedWorkspaceHeading": (name: string) => `Arbeitsbereich „${name}“`,

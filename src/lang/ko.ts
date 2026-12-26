@@ -929,6 +929,8 @@ export const languageKorean = {
             `보관된 캐릭터 ${characterName}을(를) 지금은 불러올 수 없습니다. 변경된 내용은 없습니다. 다시 시도하세요.`,
         "coldStorageAltRepliesDropped": (characterName: string, chatNames: string) =>
             `${characterName}의 다음 채팅에 있는 다른 답변을 읽을 수 없어 제외했습니다: ${chatNames}. 대화 자체는 온전히 불러왔습니다.`,
+        "coldStorageAltMemoryDropped": (characterName: string, chatNames: string) =>
+            `${characterName}의 다음 채팅에 있는 다른 답변과 함께 저장된 장기 기억을 읽을 수 없어 제외했습니다: ${chatNames}. 이 답변 중 하나를 표시해도 채팅의 현재 장기 기억은 그대로 유지됩니다.`,
         "chatAltUnreadable": "이 채팅의 다른 답변을 읽을 수 없어 답변 재생성과 채팅 분기를 사용할 수 없습니다.",
         "coldStorageNamedRestoreUnavailable": (characterName: string) =>
             `보관된 캐릭터 ${characterName}을(를) 이 페이지에서는 열 수 없습니다. 이 브라우저는 여기서 보관된 캐릭터를 위한 저장소를 제공하지 않습니다. 변경된 내용은 없습니다.`,
@@ -4911,7 +4913,6 @@ export const languageKorean = {
         "allowNotifications": "알림 허용",
         "listedHost": "이 페이지는 지금 알림을 표시할 수 없습니다. 리마인더는 목록에만 표시됩니다.",
         "listedApp": "이 앱은 여기서 알림을 표시할 수 없습니다. 리마인더는 목록에만 표시됩니다.",
-        "listedLater": "알림은 이후 업데이트에서 제공됩니다. 리마인더는 목록에만 표시됩니다.",
         "notificationsOffNote": "이 앱의 알림이 꺼져 있습니다.",
         "missedWhileOff": (count: number) => `리마인더가 꺼져 있는 동안 ${count}개를 놓쳤습니다`,
         "unreadableBanner": "이 기기의 리마인더 기록을 읽을 수 없습니다. 리마인더 알림은 전송되지 않으며, 리마인더는 그대로 보관됩니다.",
@@ -4936,6 +4937,9 @@ export const languageKorean = {
         "missedAppNotOpen": "앱이 열려 있지 않았습니다",
         "missedRemindersOff": "리마인더가 꺼져 있었습니다",
         "missedNotificationsOff": "알림이 꺼져 있었습니다",
+        "missedNotDelivered": "알림이 전달되지 않았습니다",
+        "missedNotDeliveredToast": (count: number) => `리마인더 ${count}개를 놓쳤습니다`,
+        "openNotificationSettings": "알림 설정 열기",
         "missedCannotShow": "이 브라우저에서 알림을 표시하지 못했습니다",
         "missedNotArmed": "켜져 있지 않았습니다",
         "missedCannotNotify": "이 호스트는 알림을 표시할 수 없습니다",
@@ -5433,7 +5437,7 @@ export const languageKorean = {
     "rtbExportUnsavedExcluded": (savedAt: string) =>
         `최신 변경 사항을 먼저 저장할 수 없어 이 백업에 포함되지 않았습니다. ${savedAt}에 저장된 내용이 들어 있습니다.`,
     "rtbExportUnitsLeftOut": (count: number) =>
-        `저장된 항목 ${count}개(작업 프리셋 또는 다른 답변)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
+        `저장된 항목 ${count}개(작업 프리셋, 다른 답변 또는 다른 답변과 함께 저장된 장기 기억)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsLeftOut": (count: number) =>
         `저장된 유틸리티 및 하이브리드 대화 ${count}개가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
     "rtbExportConversationsConfirm": (count: number, names: string[]) =>
@@ -8289,6 +8293,7 @@ export const languageKorean = {
         flaggedChatId: (id: string) => `채팅 (ID ${id})`,
         flaggedChatLine: (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts}개 부분)` : `${chat}: ${state}`,
         flaggedChatAltLine: (chat: string, state: string) => `${chat}: 다른 답변 ${state}, 대화 자체는 온전합니다`,
+        flaggedChatAltMemoryLine: (chat: string, state: string) => `${chat}: 다른 답변과 함께 저장된 장기 기억 ${state}, 대화 자체는 온전합니다`,
         flaggedTaskPresetsHeading: "작업 프리셋",
         flaggedTaskPresetLine: (position: number, state: string) => `작업 프리셋 ${position}: ${state}; 열린 프로필에서 제외됩니다`,
         flaggedWorkspaceHeading: (name: string) => `워크스페이스 "${name}"`,
