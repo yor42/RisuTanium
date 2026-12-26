@@ -627,6 +627,14 @@ describe('what a save writes of the pause choice (T25, T26)', () => {
         expect(memberOf('r1')).toEqual({ tools: true, onException: 'pause', pauseHours: 72 })
     })
 
+    test('T21 the stored item of a run that pauses is byte for byte what it was before a run could go on', async () => {
+        clock.now = NOW
+
+        expect((await createRun({ ...INPUT, conversationId: 'c3', authority: { ...allowed, onException: 'pause', pauseHours: 6 } }, deps())).ok).toBe(true)
+
+        expect(JSON.stringify(itemOf('run1'))).toBe('{"v":1,"id":"run1","action":"run","target":{"kind":"utility","conversationId":"c3"},"trigger":{"kind":"wall","time":{"h":13,"m":0},"repeat":{"kind":"daily"}},"run":{"presetId":"p2"},"text":"Check the plants","createdAt":1797681600000,"updatedAt":1797681600000,"tools":true,"onException":"pause","pauseHours":6}')
+    })
+
     test.each(['deny', 'skip', 'notify'] as const)('T26 picking %s removes the hours', async (onException) => {
         storedRun('r1', { tools: true, onException: 'pause', pauseHours: 5 })
         expect((await editRun(viewOf('r1'), { ...FIELDS, authority: { ...allowed, onException } }, deps())).ok).toBe(true)

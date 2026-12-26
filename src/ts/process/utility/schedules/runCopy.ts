@@ -251,6 +251,10 @@ export type PauseStateFacts = { state: string, answer?: { d: string } | null, ex
  * the time limit too, so it is asked before expiry; an answer given in time that has not started by then does not count.
  */
 export function pauseStateText(question: PauseStateFacts, zone?: string): string {
+    // The answer of a run that is going on has been acted on, whatever it was and however late it is.
+    if (question.state === 'continuing') {
+        return language.scheduledRuns.pauseContinuing
+    }
     if (question.answer?.d === 'deny') {
         return language.scheduledRuns.pauseDenied
     }
@@ -290,6 +294,20 @@ export function pausedStepText(outcome: string, reason: string | undefined): str
     }
     const words: Readonly<Record<string, string>> = text.toolBlockedReason
     return Object.hasOwn(words, reason) ? text.pauseStepBecause(words[reason]) : text.pauseStepUnavailable
+}
+
+/** Why a run that was asked and went on gave no reply; a reason this build does not know reads as the generic line. */
+export function pausedThenText(noReply: string): string {
+    const text = language.scheduledRuns
+    switch (noReply) {
+        case 'rounds': return text.pauseThenRounds
+        case 'tool-errors': return text.pauseThenToolErrors
+        case 'cap-tokens': return text.pauseThenDayLimit
+        case 'timeout': return text.pauseThenTimeout
+        case 'stopped': return text.pauseThenStopped
+        case 'interrupted': return text.pauseThenInterrupted
+        default: return text.pauseThenEnded
+    }
 }
 
 /** One reason line of Settings on a Node page. `key` names the line (the section's test id suffix); `warn` is a problem, `info` a fact. */

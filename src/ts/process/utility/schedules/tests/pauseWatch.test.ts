@@ -413,7 +413,7 @@ describe('a visible page', () => {
         start()
         await flush()
         expect(pausedQuestions.rows).toEqual([{
-            key, id: 'item-1', name: NAME, state: 'answered', answer: { d: 'deny', at: now.value }, question: 1, expired: false,
+            key, id: 'item-1', name: NAME, slot: '2026-12-25T10:00', slotAt: 1_000_001, state: 'answered', answer: { d: 'deny', at: now.value }, question: 1, firstQuestion: 1, expired: false,
             expires: now.value + 24 * HOUR,
         }])
     })

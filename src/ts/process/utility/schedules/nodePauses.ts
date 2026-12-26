@@ -1,6 +1,10 @@
 import { randomUuid } from '../../../util/randomUuid'
-import { pauseClaim, pauseCreate, pauseFinish, pauseList, pauseRead, schedulePauseCapable, type RunnerAnswer } from './nodeRunnerTransport'
-import type { PauseCreateBody } from './pausedCall'
+import {
+    pauseAgain, pauseClaim, pauseContinue, pauseCreate, pauseFinish, pauseList, pauseRead, scheduleContinueCapable, schedulePauseCapable,
+    type RunnerAnswer,
+} from './nodeRunnerTransport'
+import type { PauseCreateBody, PauseEntry } from './pausedCall'
+import { chargeScheduleDay, type DayChargeResult } from './scheduleClaimPort'
 import { dropGranted, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket } from './scheduleClaimRegistry'
 import type { ScheduleAbortCause, ScheduleOwner } from './scheduleLedger'
 
@@ -21,8 +25,16 @@ export interface NodePauseSeams {
     read: (key: string) => Promise<RunnerAnswer>
     /** Claims one answered waiting call. Rejects on a transport failure. */
     claim: (key: string, claim: string) => Promise<RunnerAnswer>
-    /** Ends one waiting call with its landing record. Rejects on a transport failure. */
-    finish: (key: string, claim: string | null, header: string) => Promise<RunnerAnswer>
+    /** Ends one waiting call with its landing record, and the reply when it has one. Rejects on a transport failure. */
+    finish: (key: string, claim: string | null, header: string, body64?: string) => Promise<RunnerAnswer>
+    /** Whether the server lets a run go on after an answer; false means an answered call ends without a reply. */
+    goesOn: boolean
+    /** Says that the approved change is made and the run goes on. Rejects on a transport failure. */
+    proceed: (key: string, claim: string) => Promise<RunnerAnswer>
+    /** Stores the next question of a run that went on. Rejects on a transport failure. */
+    again: (key: string, claim: string, hours: number, pause: PauseEntry) => Promise<RunnerAnswer>
+    /** Adds a continuation's tokens to the day (`chargeScheduleDay`). Never rejects. */
+    chargeDay: (ticket: { id: string, slot: string, slotAt: number }, tokens: number, last: boolean, now: () => number) => Promise<DayChargeResult>
     /** Registers a resume as going on; `abort` is what stops it. */
     hold: (ticket: { id: string, slot: string, slotAt: number }, abort: (cause: ScheduleAbortCause) => void) => void
     /** Ends a hold. It starts no pass and settles nothing. */
@@ -37,6 +49,7 @@ export async function createNodePauseSeams(tickets: Map<string, ScheduleClaimTic
     if (!await schedulePauseCapable()) {
         return null
     }
+    const goesOn = await scheduleContinueCapable()
     const owner: ScheduleOwner = { host: 'node-runner', incarnation: randomUuid(), instance: randomUuid() }
     return {
         create: pauseCreate,
@@ -44,6 +57,10 @@ export async function createNodePauseSeams(tickets: Map<string, ScheduleClaimTic
         read: pauseRead,
         claim: pauseClaim,
         finish: pauseFinish,
+        goesOn,
+        proceed: pauseContinue,
+        again: pauseAgain,
+        chargeDay: chargeScheduleDay,
         hold(ticket, abort) {
             const held: ScheduleClaimTicket = { id: ticket.id, slot: ticket.slot, slotAt: ticket.slotAt, owner }
             recordGrant(held, true, (cause) => abort(cause))

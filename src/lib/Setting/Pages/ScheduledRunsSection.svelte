@@ -50,6 +50,8 @@
     let nodeZone = $state<string | null>(null)
     // The runs a Stop was sent for, by id, with the claimed slot it named; an id leaves once a refresh shows another entry.
     let stopping = $state<Record<string, string>>({})
+    // The continuing questions a Stop was sent for, by key, with their question number; the button is off until that changes.
+    let stoppedQuestions = $state<Record<string, number>>({})
 
     // A refresh that finishes after a newer one started is dropped, so a slow read never shows an older list.
     let refreshes = 0
@@ -195,6 +197,22 @@
                 const { [id]: _freed, ...rest } = stopping
                 stopping = rest
             }
+            return result
+        })
+    }
+
+    async function onStopQuestion(row: (typeof pausedQuestions.rows)[number]): Promise<void> {
+        await run(async () => {
+            if (stoppedQuestions[row.key] === row.question) {
+                return { ok: true }
+            }
+            stoppedQuestions = { ...stoppedQuestions, [row.key]: row.question }
+            const result = await stopRun(row.id, { key: row.key, slot: row.slot, slotAt: row.slotAt })
+            if (result.ok === false) {
+                const { [row.key]: _freed, ...rest } = stoppedQuestions
+                stoppedQuestions = rest
+            }
+            requestPauseRead()
             return result
         })
     }
@@ -402,6 +420,9 @@
                                         <p class="text-sm text-textcolor">{pauseStateText(row, nodeZone ?? undefined)}</p>
                                         {#if row.state === 'waiting' && !row.expired}
                                             <span class="contents" data-testid="scheduled-run-answer"><Button className="min-h-11" styled="outlined" onclick={() => { answerPausedQuestion(row.key) }}>{language.scheduledRuns.pauseAnswer}</Button></span>
+                                        {/if}
+                                        {#if row.state === 'continuing' && nodeActionsOpen && $pageStorageModeStore.kind !== 'read-only'}
+                                            <span class="contents" data-testid="scheduled-run-question-stop"><Button className="min-h-11" styled="outlined" disabled={busy || stoppedQuestions[row.key] === row.question} onclick={() => { void onStopQuestion(row) }}>{language.utility.stop}</Button></span>
                                         {/if}
                                     </div>
                                 {/each}

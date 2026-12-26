@@ -718,6 +718,20 @@ describe('the pauses seam of the booted runner', () => {
         expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'restoreGen'])
     })
 
+    // The probe holds back the page's reload, so a ticket it cannot see lets the reload cut an approved change or a continued run.
+    test('the page probe reads a ticket the pause seam holds as held, until its release', async () => {
+        net.pauseCaps = true
+        const booted = await bootedSeams()
+        const pauses = await booted.nodeRunner!.pauses!()
+        expect(pauses).not.toBeNull()
+        const ticket = { id: 'r1', slot: 's', slotAt: 7 }
+        expect(page.probe?.()).toBe(false)
+        pauses!.hold(ticket, () => { })
+        expect(page.probe?.()).toBe(true)
+        pauses!.release(ticket)
+        expect(page.probe?.()).toBe(false)
+    })
+
     /**
      * One pass of the real runner over the booted seams, for an entry that says `pause`. The request plays a file write no saved
      * permission covers: it is put to the run's approver when the run has one.

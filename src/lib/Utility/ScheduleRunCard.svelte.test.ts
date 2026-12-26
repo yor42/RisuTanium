@@ -1142,7 +1142,7 @@ describe('the pause choice (T27 to T29)', () => {
         mocks.scheduleToolHost.mockResolvedValue(true)
         mocks.fileOperationsAvailable.mockResolvedValue(files)
         mocks.pauseAvailable.mockResolvedValue(pause)
-        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada' })
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', goesOn: true })
     }
 
     const editing = (stored: RunFields, files = true) => ({ view, fields: stored, auth: { tools: true as const, files } })
