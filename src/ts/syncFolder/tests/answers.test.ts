@@ -18,7 +18,7 @@ import {
     baseAsTip, baseDiverged, baseReplaced, baseRolledBack, baseUnlinked, emptyJoinWithStore, hasKeptCharacter, KEPT_CHARACTER,
     LATER_NOTE, MORE_SCENES, SCENES, type LossScene,
 } from '../../drive/sync/tests/syncScenes'
-import { answerFor, CHOICES, optionsFor, sameQuestion, type AskOption, type StorePick, type StorePicks } from '../answers'
+import { answerFor, changedSinceChoice, CHOICES, optionsFor, type AskOption, type StorePick, type StorePicks } from '../answers'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -208,7 +208,7 @@ describe('T1-ANSWERS: whose sync a choice names', () => {
     })
 })
 
-describe('sameQuestion: the line that something changed is left out only where the answer counted', () => {
+describe('changedSinceChoice: the line that something changed is shown only where the answer did not count', () => {
     async function brokenUse(): Promise<{ world: RunWorld, asked: SyncAsk, again: SyncAsk }> {
         const world = await syncedWorld()
         const t = await world.advanceB('one')
@@ -223,7 +223,7 @@ describe('sameQuestion: the line that something changed is left out only where t
         const { asked, again } = await brokenUse()
         expect(asked.broken).toBeNull()
         expect(again.broken).not.toBeNull()
-        expect(sameQuestion(asked, again)).toBe(true)
+        expect(changedSinceChoice(asked, again)).toBe(false)
         const [, use] = optionsFor(again).choices
         expect(use).toMatchObject({ kind: 'use', broken: 'missing' })
     })
@@ -235,25 +235,25 @@ describe('sameQuestion: the line that something changed is left out only where t
         expect(third.case).toBe(again.case)
         expect(third.broken).toEqual(again.broken)
         expect(third.fingerprint).toEqual(again.fingerprint)
-        expect(sameQuestion(again, third)).toBe(true)
+        expect(changedSinceChoice(again, third)).toBe(false)
     })
 
     test('the second confirmation', async () => {
         const held = await emptyJoinWithStore()
-        expect(sameQuestion(held.first, held.asked)).toBe(true)
+        expect(changedSinceChoice(held.first, held.asked)).toBe(false)
     })
 
     test('any question after the store question', async () => {
         const stores = (await asking('held-store')).asked
         const changed = (await asking('diverged')).asked
-        expect(sameQuestion(stores, changed)).toBe(true)
+        expect(changedSinceChoice(stores, changed)).toBe(false)
     })
 
     test('otherwise a new question means that the answer did not count', async () => {
         const first = (await asking('join')).asked
         const later = (await asking('diverged')).asked
-        expect(sameQuestion(first, later)).toBe(false)
-        expect(sameQuestion(first, first)).toBe(false)
+        expect(changedSinceChoice(first, later)).toBe(true)
+        expect(changedSinceChoice(first, first)).toBe(true)
     })
 })
 

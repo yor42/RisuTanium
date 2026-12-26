@@ -171,9 +171,10 @@ export function answerFor(ask: SyncAsk, option: AskOption, stores: StorePicks = 
 }
 
 /**
- * Whether `next` is where the answer to `previous` leads, so that no line says something changed since the person chose:
- * the second confirmation, anything after the store question, and a question about a sync that could not come in.
+ * Whether `next`, asked after the answer to `previous`, opens with the line that something changed since the person chose.
+ * The answer counted, and there is no line, for the second confirmation, for anything after the store question, and for a
+ * question about a sync that could not come in.
  */
-export function sameQuestion(previous: SyncAsk, next: SyncAsk): boolean {
-    return next.case === 'empty-publish' || previous.case === 'held-store' || next.broken !== null
+export function changedSinceChoice(previous: SyncAsk, next: SyncAsk): boolean {
+    return next.case !== 'empty-publish' && previous.case !== 'held-store' && next.broken === null
 }
