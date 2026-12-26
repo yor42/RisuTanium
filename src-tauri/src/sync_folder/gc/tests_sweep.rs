@@ -305,6 +305,22 @@ fn s6_wait_only_the_third_sync_deletes_and_a_long_session_is_no_earlier_sync() {
     assert_eq!(world.pack_there('p'), (true, true));
 }
 
+/// A file that is due opens the way to the deletes, but not for a file found unused in this Sync.
+#[test]
+fn s6_wait_a_due_file_takes_no_file_along_that_this_sync_found() {
+    let world = World::new();
+    world.ripen(NOW, &['p', 'e']);
+    world.plant_record(|file| {
+        file.gc.get_mut(&key('e')).unwrap().as_object_mut().unwrap().remove("ripeAt");
+    });
+    let mut lease = world.looked(NOW);
+    // The sweep of a session that stayed open: by its own clock the finding has settled.
+    let reply = sweep(&mut lease, NOW + 30 * HOUR);
+    assert_eq!((reply.stop, reply.packs.deleted), (None, 1));
+    assert_eq!(world.pack_there('p'), (false, false));
+    assert_eq!(world.pack_there('e'), (true, true));
+}
+
 #[test]
 fn s6_age_a_session_gives_once() {
     let world = World::new();
