@@ -29,7 +29,9 @@ import {
     decodeBaseRead, decodeFlush, decodeHeads, decodeLocates, decodeProbe, decodeStageLen, decodeStageRead, decodeStaged, encodeOids, encodeProbeKeys, encodePullBegin, encodePullReplacing,
     encodeSnapOids, encodeStageRead, KEY_CAP, STAGE_LEN_CHUNK, probeBatches, probeKeyViolation, PROBE_BODY_CAP, PROBE_MAX_KEYS, pullFreeOf, PULL_OID_BATCH, type PullBeginBody, type PullReplacing,
     encodeHeldSide, encodePullCommitting, encodePullLanded, encodePushBegin, type BeginOver, type HeldSide, type HeldSides, type JsonValue, type PushOver, type PullCommitting,
+    type CleanApplyReply, type CleanListReply, type CleanStop, type NamedSync, type RetentionStop, type SweepReply, type SweepStop, type SyncGap,
 } from '../syncNative'
+import { unreadableOf } from '../syncCases'
 import parityTable from 'src/ts/storage/tests/assetKeyParity.json'
 import { FakeSyncNative, flushPlanOf, FolderModel, type FakePending, type FakeRecord, type FakeReplacing } from './syncNativeFake'
 import {
@@ -2005,5 +2007,120 @@ describe('S6-MARK: the two committed trees give every WALK_TABLE row a target (g
         })
         const all = WALK_TABLE.map(rowId)
         expect(all.filter(id => !filled.includes(id))).toEqual([])
+    })
+})
+
+// ---------------------------------------------------------------- S6-WIRE and S6-RECORD, the page half of rust.s6
+
+const rustS6 = (): Obj => asObj(asObj(readVectors().rust).s6)
+
+/** The closed unions of the wrappers, as a key each: a code added or dropped here fails to type or to compare. */
+const SWEEP_STOPS: Record<SweepStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'clock': true, 'io': true, 'blocked': true, 'vanished': true,
+    'no-head': true, 'absence': true, 'damaged-root': true, 'damaged-index': true, 'arriving': true, 'incomplete': true, 'not-verified': true,
+}
+const RETENTION_STOPS: Record<RetentionStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'io': true, 'blocked': true, 'vanished': true, 'damaged-root': true,
+    'no-head': true, 'not-verified': true,
+}
+const CLEAN_STOPS: Record<CleanStop, true> = {
+    'newer': true, 'set-up-twice': true, 'delete-rules': true, 'clock': true, 'io': true, 'blocked': true, 'vanished': true,
+    'no-head': true, 'absence': true, 'damaged-root': true, 'damaged-index': true, 'arriving': true, 'incomplete': true, 'record': true,
+}
+
+describe('S6-WIRE: the replies of the sweep and the clean-up are the wrappers\' types (guard; mutant G-W1: a reply field renamed)', () => {
+    const replies = (): Obj => asObj(rustS6().replies)
+    const named: NamedSync = { snapId: 's'.repeat(26), device: 'Test PC', createdAt: 13 }
+    const gap: SyncGap = { snapId: 'g'.repeat(26), device: 'Laptop', createdAt: 14, count: 15 }
+    const none = { deleted: 0, failed: 0 }
+
+    test('sweep: every member filled once, every optional one null once', () => {
+        const filled: SweepReply = {
+            stop: 'clock', retention: { stop: 'no-head', deleted: 1, failed: 2 }, packs: { deleted: 3, failed: 4 }, halves: { deleted: 5, failed: 6 },
+            temps: { deleted: 7, failed: 8 }, freedBytes: 9, deadBytes: 10, waiting: { count: 11, bytes: 12 }, by: named, gaps: [gap], logged: true,
+        }
+        const empty: SweepReply = {
+            stop: null, retention: { stop: null, ...none }, packs: none, halves: none, temps: none, freedBytes: 0, deadBytes: 0,
+            waiting: { count: 0, bytes: 0 }, by: null, gaps: [], logged: false,
+        }
+        expect(replies().sweep).toStrictEqual([filled, empty])
+    })
+
+    test('clean list: every item kind, both reasons of a root, and the stop for everything', () => {
+        const item = (kind: CleanListReply['items'][number]['kind'], name: string, why: 'bytes' | 'body' | null = null): CleanListReply['items'][number] =>
+            ({ kind, name, size: 1, bytes: 2, firstSeen: 3, why })
+        const filled: CleanListReply = {
+            stop: 'damaged-root', by: named,
+            items: [
+                item('root', `${'r'.repeat(26)}.rts`, 'bytes'), item('root', `${'s'.repeat(26)}.rts`, 'body'), item('index', `${'i'.repeat(26)}.rti`),
+                item('pack', `${'p'.repeat(26)}.rtp`), item('half', `${'h'.repeat(26)}.rtp`), item('temp', `abcdefgh-${'t'.repeat(26)}.tmp`),
+                item('stray', 'a copy.rtp'),
+            ],
+            held: [{ name: 'a root copy.rts', size: 4 }], waiting: { count: 11, bytes: 12 }, gaps: [gap],
+        }
+        const empty: CleanListReply = { stop: null, by: null, items: [], held: [], waiting: null, gaps: [] }
+        expect(replies().cleanList).toStrictEqual([filled, empty])
+    })
+
+    test('clean apply', () => {
+        const filled: CleanApplyReply = { stop: 'arriving', by: named, moved: 1, deleted: 2, failed: 3, skipped: 4, freedBytes: 5, logged: true }
+        const empty: CleanApplyReply = { stop: null, by: null, moved: 0, deleted: 0, failed: 0, skipped: 0, freedBytes: 0, logged: false }
+        expect(replies().cleanApply).toStrictEqual([filled, empty])
+    })
+
+    test('every stop code Rust answers is in the union, and the unions hold no other', () => {
+        const stops = asObj(rustS6().stops)
+        const sorted = (list: Json | undefined): string[] => asArr(list).map(str).sort()
+        expect(sorted(stops.sweep)).toEqual(Object.keys(SWEEP_STOPS).sort())
+        expect(sorted(stops.retention)).toEqual(Object.keys(RETENTION_STOPS).sort())
+        expect(sorted(stops.clean)).toEqual(Object.keys(CLEAN_STOPS).sort())
+    })
+})
+
+describe('S6-RECORD: a record with every kind of age reads on the page and adds no member an S5 record lacks (guard; mutant G-A5)', () => {
+    const section = (): Obj => asObj(rustS6().record)
+
+    function replyBytes(): Uint8Array {
+        const reply = asObj(section().reply)
+        const text = new TextEncoder().encode(JSON.stringify(reply.summary))
+        const out = new Uint8Array(5 + text.length)
+        out[0] = num(reply.status)
+        new DataView(out.buffer).setUint32(1, text.length, true)
+        out.set(text, 5)
+        return out
+    }
+
+    test('the page\'s reader takes the summary and the fake shows the same record back', async () => {
+        const record = asObj(section().record)
+        const gc = asObj(record.gc)
+        expect(Object.keys(gc).map(key => key.split(':')[0]).sort()).toEqual(['lastCount', 'pack', 'rti', 'rts', 'stray', 'tmp'])
+        expect(Object.values(gc).filter(entry => typeof entry === 'object' && entry !== null && 'ripeAt' in entry)).toHaveLength(2)
+        expect(Object.keys(asObj(record.seen))).toHaveLength(2)
+
+        const read = baseReadOf(decodeBaseRead(replyBytes()))
+        if (read.kind !== 'ok') {
+            throw new Error(`The record read as ${read.kind}.`)
+        }
+        expect(read.record.base?.snapId).toBe(asObj(record.base).snapId)
+        const shown = recordOfHex(hex(replyBytes()))
+        const summary = asObj(shown.summary ?? undefined)
+        const fake = new FakeSyncNative(str(summary.folderId))
+        fake.record = recordOfSummary(summary)
+        expect(await recordAfter(fake, await opened(fake))).toEqual({ status: 'ok', summary })
+    })
+
+    test('no top-level member is new against the S5 records', () => {
+        const earlier = new Set(asArr(asObj(rustS5().replies).baseRead).flatMap(item => Object.keys(JSON.parse(str(asObj(item).record)) as Obj)))
+        expect(earlier.size).toBeGreaterThan(0)
+        expect(Object.keys(asObj(section().record)).filter(key => !earlier.has(key))).toEqual([])
+    })
+})
+
+describe('S6: the page calls a damaged sync "still arriving" for exactly as long as Rust waits (guard; mutant: another time on one side)', () => {
+    test('arriving until graceMs after it was first seen', () => {
+        const graceMs = num(rustS6().graceMs)
+        const arriving = (age: number): boolean => unreadableOf([{ snapId: 's'.repeat(26), sightings: 2, firstSeen: 1_000 }], 1_000 + age)[0].arriving
+        expect(arriving(graceMs - 1)).toBe(true)
+        expect(arriving(graceMs)).toBe(false)
     })
 })

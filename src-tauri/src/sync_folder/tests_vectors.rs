@@ -13,7 +13,11 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 
-use super::base::{decode_base, is_token, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::base::{decode_base, is_token, BaseFile, BaseInfo, BaseState, ASSET_REF_CAP, REF_CAP};
+use super::clean::{ApplyReply, Chosen, Held, Item, ListReply};
+use super::gc::{
+    index_key, AgeEntry, Ages, Gap, NamedSync, RetentionReply, SweepReply, Tally, Waiting, GRACE_MS,
+};
 use super::envelope::{Entry, IdSpec, SealSpec, Sealer, KIND_ROOT};
 use super::ids::{index_id32, oid_of, root_id32};
 use super::keys::{derive_key, KeyLabel};
@@ -148,6 +152,7 @@ pub(super) fn rust_section() -> Value {
         "s4a": s4a_section().clone(),
         "s4b": s4b_section().clone(),
         "s5": s5_section().clone(),
+        "s6": s6_section().clone(),
     }))
 }
 
@@ -2507,5 +2512,182 @@ fn s6_max_a_root_above_this_build_stops_the_repair_and_a_recorded_choice() {
         assert_eq!(stopped, Err(SessionCode::Newer), "{}", case["name"]);
         let begun = run_push_begin(&mut viewed(&rig), &RealOps, &push_body('c', json!({ "choice": s5_choice() })), 5);
         assert_eq!(begun.map(|reply| reply.carried), Err(SessionCode::Newer), "{}", case["name"]);
+    }
+}
+
+// ---------------------------------------------------------------- S6, the Rust section
+
+/// The codes a sweep, its retention and a clean-up can answer, in the order the page's unions list them.
+const S6_SWEEP_STOPS: [&str; 14] = [
+    "newer", "set-up-twice", "delete-rules", "clock", "io", "blocked", "vanished", "no-head", "absence",
+    "damaged-root", "damaged-index", "arriving", "incomplete", "not-verified",
+];
+const S6_RETENTION_STOPS: [&str; 9] =
+    ["newer", "set-up-twice", "delete-rules", "io", "blocked", "vanished", "damaged-root", "no-head", "not-verified"];
+const S6_CLEAN_STOPS: [&str; 14] = [
+    "newer", "set-up-twice", "delete-rules", "clock", "io", "blocked", "vanished", "no-head", "absence",
+    "damaged-root", "damaged-index", "arriving", "incomplete", "record",
+];
+
+fn s6_named(c: char, device: &str, created_at: u64) -> NamedSync {
+    NamedSync { snap_id: id(c).as_str().to_owned(), device: device.to_owned(), created_at }
+}
+
+fn s6_gap(c: char) -> Gap {
+    Gap { snap_id: id(c).as_str().to_owned(), device: "Laptop".to_owned(), created_at: 14, count: 15 }
+}
+
+fn s6_item(kind: &'static str, name: &str, why: Option<&'static str>) -> Item {
+    Item { kind, name: name.to_owned(), size: 1, bytes: 2, first_seen: 3, why }
+}
+
+/// The reply values of the three commands: every member filled once and every optional one null once.
+fn s6_replies() -> Value {
+    let sweep_full = SweepReply {
+        stop: Some("clock"),
+        retention: RetentionReply { stop: Some("no-head"), deleted: 1, failed: 2 },
+        packs: Tally { deleted: 3, failed: 4 },
+        halves: Tally { deleted: 5, failed: 6 },
+        temps: Tally { deleted: 7, failed: 8 },
+        freed_bytes: 9,
+        dead_bytes: 10,
+        waiting: Waiting { count: 11, bytes: 12 },
+        by: Some(s6_named('s', "Test PC", 13)),
+        gaps: vec![s6_gap('g')],
+        logged: true,
+    };
+    let list_full = ListReply {
+        stop: Some("damaged-root"),
+        by: Some(s6_named('s', "Test PC", 13)),
+        items: vec![
+            s6_item("root", "rrrrrrrrrrrrrrrrrrrrrrrrrr.rts", Some("bytes")),
+            s6_item("root", "ssssssssssssssssssssssssss.rts", Some("body")),
+            s6_item("index", "iiiiiiiiiiiiiiiiiiiiiiiiii.rti", None),
+            s6_item("pack", "pppppppppppppppppppppppppp.rtp", None),
+            s6_item("half", "hhhhhhhhhhhhhhhhhhhhhhhhhh.rtp", None),
+            s6_item("temp", "abcdefgh-tttttttttttttttttttttttttt.tmp", None),
+            s6_item("stray", "a copy.rtp", None),
+        ],
+        held: vec![Held { name: "a root copy.rts".to_owned(), size: 4 }],
+        waiting: Some(Waiting { count: 11, bytes: 12 }),
+        gaps: vec![s6_gap('g')],
+    };
+    let apply_full = ApplyReply {
+        stop: Some("arriving"),
+        by: Some(s6_named('s', "Test PC", 13)),
+        moved: 1,
+        deleted: 2,
+        failed: 3,
+        skipped: 4,
+        freed_bytes: 5,
+        logged: true,
+    };
+    json!({
+        "sweep": [sweep_full, SweepReply::default()],
+        "cleanList": [list_full, ListReply::default()],
+        "cleanApply": [apply_full, ApplyReply::default()],
+    })
+}
+
+/// A record that holds every kind of age, with and without `ripeAt`, and a `seen` entry of each kind.
+fn s6_record() -> BaseFile {
+    let entry = |ripe_at, sizes| AgeEntry { first_seen: 1_700_000_000_000, ripe_at, sizes };
+    let ripe = Some(1_700_600_000_000);
+    let mut ages = Ages { last_count: Some(1_700_700_000_000), ..Ages::default() };
+    ages.entries.insert(format!("pack:{}", id('a').as_str()), entry(ripe, [Some(200), Some(50)]));
+    ages.entries.insert(format!("tmp:abcdefgh-{}", id('b').as_str()), entry(None, [Some(30), None]));
+    ages.entries.insert("stray:0123456789abcdef0123456789abcdef".to_owned(), entry(None, [Some(5), None]));
+    ages.entries.insert(format!("rts:{}", id('c').as_str()), entry(ripe, [Some(400), None]));
+    ages.entries.insert(index_key(&id('d')), entry(None, [Some(90), None]));
+    let seen = json!({
+        "rti:dddddddddddddddddddddddddd": { "firstSeen": 1_700_000_000_000u64, "sightings": 2 },
+        "rts:cccccccccccccccccccccccccc": { "firstSeen": 1_700_000_000_000u64, "sightings": 2 },
+    });
+    let mut file = BaseFile::fresh(&folder());
+    file.base = Some(BaseInfo {
+        snap_id: id('e').as_str().to_owned(),
+        state: "st-a".to_owned(),
+        manifest_oid: "m-a".to_owned(),
+        lineage: Vec::new(),
+        table_gen: 1,
+        table_check: "c-a".to_owned(),
+        supersedes: Vec::new(),
+    });
+    file.seen = seen.as_object().expect("an object").clone();
+    file.gc = ages.to_map();
+    file
+}
+
+/// The record and what `base_read` answers over it.
+fn s6_record_json() -> Value {
+    let rig = Rig::new();
+    let file = s6_record();
+    fs::write(rig.base_path(), serde_json::to_vec(&file).expect("json")).expect("the record");
+    let mut lease = viewed(&rig);
+    let bytes = run_base_read(&mut lease, &RealOps).expect("base_read");
+    let len = u32::from_le_bytes(bytes[1..5].try_into().unwrap()) as usize;
+    let summary: Value = serde_json::from_slice(&bytes[5..5 + len]).expect("a summary");
+    json!({ "record": file, "reply": { "status": bytes[0], "summary": summary } })
+}
+
+fn s6_section() -> &'static Value {
+    static SECTION: OnceLock<Value> = OnceLock::new();
+    SECTION.get_or_init(|| {
+        sorted(&json!({
+            "graceMs": GRACE_MS,
+            "record": s6_record_json(),
+            "replies": s6_replies(),
+            "stops": { "sweep": S6_SWEEP_STOPS, "retention": S6_RETENTION_STOPS, "clean": S6_CLEAN_STOPS },
+        }))
+    })
+}
+
+#[test]
+fn s6_wire_rust_producer_regenerates_the_committed_section() {
+    let built = s6_section();
+    if writing() {
+        // `rust_section` carries the `s6` member, so the S2 producer test writes it.
+        return;
+    }
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    assert_committed("s6", committed["rust"].get("s6"), built);
+}
+
+#[test]
+fn s6_wire_the_listed_items_read_back_as_the_items_an_apply_takes() {
+    let listed = &s6_section()["replies"]["cleanList"][0]["items"];
+    let chosen: Vec<Chosen> = serde_json::from_value(listed.clone()).expect("items");
+    let listed = listed.as_array().expect("items");
+    assert_eq!(chosen.len(), listed.len());
+    for (chosen, item) in chosen.iter().zip(listed) {
+        assert_eq!(json!([chosen.kind, chosen.name, chosen.size]), json!([item["kind"], item["name"], item["size"]]));
+    }
+}
+
+/// An S5 build denies an unknown member of the record, so the ages add none.
+#[test]
+fn s6_record_reads_writes_back_equal_and_has_no_member_an_s5_record_lacks() {
+    let committed = read_file().expect("syncVectors.json exists and parses");
+    let record = &committed["rust"]["s6"]["record"]["record"];
+    let BaseState::Ok(file) = decode_base(&serde_json::to_vec(record).expect("json"), &folder()) else {
+        panic!("the committed record reads");
+    };
+    assert_eq!(&serde_json::to_value(&file).expect("json"), record);
+    assert_eq!(Ages::from_map(&file.gc).to_map(), file.gc);
+    assert_eq!(Ages::from_map(&file.gc).entries.len(), 5);
+    let earlier: std::collections::BTreeSet<String> = committed["rust"]["s5"]["replies"]["baseRead"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .flat_map(|case| {
+            let text = case["record"].as_str().expect("a record text");
+            let value: Value = serde_json::from_str(text).expect("json");
+            value.as_object().expect("a record").keys().cloned().collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(!earlier.is_empty());
+    let built = serde_json::to_value(s6_record()).expect("json");
+    for key in built.as_object().expect("a record").keys() {
+        assert!(earlier.contains(key), "{key}");
     }
 }

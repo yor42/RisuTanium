@@ -4029,6 +4029,333 @@
           "shortIndexes": []
         }
       }
+    },
+    "s6": {
+      "graceMs": 604800000,
+      "record": {
+        "record": {
+          "bad": {},
+          "base": {
+            "lineage": [],
+            "manifestOid": "m-a",
+            "snapId": "eeeeeeeeeeeeeeeeeeeeeeeeee",
+            "state": "st-a",
+            "tableCheck": "c-a",
+            "tableGen": 1
+          },
+          "folderId": "ffffffffffffffffffffffffff",
+          "gc": {
+            "lastCount": 1700700000000,
+            "pack:aaaaaaaaaaaaaaaaaaaaaaaaaa": {
+              "firstSeen": 1700000000000,
+              "ripeAt": 1700600000000,
+              "sizes": [
+                200,
+                50
+              ]
+            },
+            "rti:dddddddddddddddddddddddddd": {
+              "firstSeen": 1700000000000,
+              "sizes": [
+                90,
+                null
+              ]
+            },
+            "rts:cccccccccccccccccccccccccc": {
+              "firstSeen": 1700000000000,
+              "ripeAt": 1700600000000,
+              "sizes": [
+                400,
+                null
+              ]
+            },
+            "stray:0123456789abcdef0123456789abcdef": {
+              "firstSeen": 1700000000000,
+              "sizes": [
+                5,
+                null
+              ]
+            },
+            "tmp:abcdefgh-bbbbbbbbbbbbbbbbbbbbbbbbbb": {
+              "firstSeen": 1700000000000,
+              "sizes": [
+                30,
+                null
+              ]
+            }
+          },
+          "pending": null,
+          "runSeq": 0,
+          "seen": {
+            "rti:dddddddddddddddddddddddddd": {
+              "firstSeen": 1700000000000,
+              "sightings": 2
+            },
+            "rts:cccccccccccccccccccccccccc": {
+              "firstSeen": 1700000000000,
+              "sightings": 2
+            }
+          },
+          "v": 1,
+          "verifyFailed": []
+        },
+        "reply": {
+          "status": 0,
+          "summary": {
+            "base": {
+              "lineage": [],
+              "manifestOid": "m-a",
+              "snapId": "eeeeeeeeeeeeeeeeeeeeeeeeee",
+              "state": "st-a",
+              "tableCheck": "c-a",
+              "tableGen": 1
+            },
+            "folderId": "ffffffffffffffffffffffffff",
+            "pending": null,
+            "table": "missing",
+            "v": 1,
+            "verifyFailed": []
+          }
+        }
+      },
+      "replies": {
+        "cleanApply": [
+          {
+            "by": {
+              "createdAt": 13,
+              "device": "Test PC",
+              "snapId": "ssssssssssssssssssssssssss"
+            },
+            "deleted": 2,
+            "failed": 3,
+            "freedBytes": 5,
+            "logged": true,
+            "moved": 1,
+            "skipped": 4,
+            "stop": "arriving"
+          },
+          {
+            "by": null,
+            "deleted": 0,
+            "failed": 0,
+            "freedBytes": 0,
+            "logged": false,
+            "moved": 0,
+            "skipped": 0,
+            "stop": null
+          }
+        ],
+        "cleanList": [
+          {
+            "by": {
+              "createdAt": 13,
+              "device": "Test PC",
+              "snapId": "ssssssssssssssssssssssssss"
+            },
+            "gaps": [
+              {
+                "count": 15,
+                "createdAt": 14,
+                "device": "Laptop",
+                "snapId": "gggggggggggggggggggggggggg"
+              }
+            ],
+            "held": [
+              {
+                "name": "a root copy.rts",
+                "size": 4
+              }
+            ],
+            "items": [
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "root",
+                "name": "rrrrrrrrrrrrrrrrrrrrrrrrrr.rts",
+                "size": 1,
+                "why": "bytes"
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "root",
+                "name": "ssssssssssssssssssssssssss.rts",
+                "size": 1,
+                "why": "body"
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "index",
+                "name": "iiiiiiiiiiiiiiiiiiiiiiiiii.rti",
+                "size": 1,
+                "why": null
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "pack",
+                "name": "pppppppppppppppppppppppppp.rtp",
+                "size": 1,
+                "why": null
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "half",
+                "name": "hhhhhhhhhhhhhhhhhhhhhhhhhh.rtp",
+                "size": 1,
+                "why": null
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "temp",
+                "name": "abcdefgh-tttttttttttttttttttttttttt.tmp",
+                "size": 1,
+                "why": null
+              },
+              {
+                "bytes": 2,
+                "firstSeen": 3,
+                "kind": "stray",
+                "name": "a copy.rtp",
+                "size": 1,
+                "why": null
+              }
+            ],
+            "stop": "damaged-root",
+            "waiting": {
+              "bytes": 12,
+              "count": 11
+            }
+          },
+          {
+            "by": null,
+            "gaps": [],
+            "held": [],
+            "items": [],
+            "stop": null,
+            "waiting": null
+          }
+        ],
+        "sweep": [
+          {
+            "by": {
+              "createdAt": 13,
+              "device": "Test PC",
+              "snapId": "ssssssssssssssssssssssssss"
+            },
+            "deadBytes": 10,
+            "freedBytes": 9,
+            "gaps": [
+              {
+                "count": 15,
+                "createdAt": 14,
+                "device": "Laptop",
+                "snapId": "gggggggggggggggggggggggggg"
+              }
+            ],
+            "halves": {
+              "deleted": 5,
+              "failed": 6
+            },
+            "logged": true,
+            "packs": {
+              "deleted": 3,
+              "failed": 4
+            },
+            "retention": {
+              "deleted": 1,
+              "failed": 2,
+              "stop": "no-head"
+            },
+            "stop": "clock",
+            "temps": {
+              "deleted": 7,
+              "failed": 8
+            },
+            "waiting": {
+              "bytes": 12,
+              "count": 11
+            }
+          },
+          {
+            "by": null,
+            "deadBytes": 0,
+            "freedBytes": 0,
+            "gaps": [],
+            "halves": {
+              "deleted": 0,
+              "failed": 0
+            },
+            "logged": false,
+            "packs": {
+              "deleted": 0,
+              "failed": 0
+            },
+            "retention": {
+              "deleted": 0,
+              "failed": 0,
+              "stop": null
+            },
+            "stop": null,
+            "temps": {
+              "deleted": 0,
+              "failed": 0
+            },
+            "waiting": {
+              "bytes": 0,
+              "count": 0
+            }
+          }
+        ]
+      },
+      "stops": {
+        "clean": [
+          "newer",
+          "set-up-twice",
+          "delete-rules",
+          "clock",
+          "io",
+          "blocked",
+          "vanished",
+          "no-head",
+          "absence",
+          "damaged-root",
+          "damaged-index",
+          "arriving",
+          "incomplete",
+          "record"
+        ],
+        "retention": [
+          "newer",
+          "set-up-twice",
+          "delete-rules",
+          "io",
+          "blocked",
+          "vanished",
+          "damaged-root",
+          "no-head",
+          "not-verified"
+        ],
+        "sweep": [
+          "newer",
+          "set-up-twice",
+          "delete-rules",
+          "clock",
+          "io",
+          "blocked",
+          "vanished",
+          "no-head",
+          "absence",
+          "damaged-root",
+          "damaged-index",
+          "arriving",
+          "incomplete",
+          "not-verified"
+        ]
+      }
     }
   },
   "ts": {
