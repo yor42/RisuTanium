@@ -463,6 +463,46 @@ export function capTextFor(loop: ToolLoopState): string {
     return toolLoopLimitText(roundLimitOf(loop))
 }
 
+/**
+ * What a Stop keeps of a reply that arrives whole, for one `requestChatData` or `requestChatDataMain` call. `text` is
+ * what a Stop keeps now; `closed` is what the next round is joined to.
+ */
+export type KeptRounds = { text: string, closed: string }
+
+/**
+ * Notes a charged tool round before its first tool runs, so a Stop keeps the round's text also while that tool runs, and
+ * returns the function that writes it again with the marks of the calls finished so far. Parts are joined with one blank
+ * line. With `leavesOut` the round's text is dropped once a later round begins. Without a note it does nothing.
+ */
+export function keepRound(arg: Pick<RequestDataArgumentExtended, 'keptRounds'>, roundText: string | null | undefined, leavesOut: boolean): (marks: string) => void {
+    const kept = arg.keptRounds
+    if(!kept){
+        return () => { }
+    }
+    const before = kept.closed
+    const text = roundText ?? ''
+    const join = (...parts: string[]) => parts.filter((part) => part !== '').join('\n\n')
+    const write = (marks: string) => {
+        kept.text = join(before, text, marks)
+        kept.closed = join(before, leavesOut ? '' : text, marks)
+    }
+    write('')
+    return write
+}
+
+/** The result of a stopped reply that wrote something before its Stop, or null when there is nothing to keep. */
+export function stoppedResult(kept: KeptRounds): requestDataResponse | null {
+    if(kept.text.trim() === ''){
+        return null
+    }
+    return {
+        type: 'fail',
+        result: 'Aborted',
+        endsTurn: true,
+        keptText: kept.text
+    }
+}
+
 /** The failure of a turn whose tool budget is spent: no retry, no fallback model, and the error names the cap. */
 export function capResult(): requestDataResponse {
     return {

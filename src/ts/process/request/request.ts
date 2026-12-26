@@ -22,7 +22,7 @@ import { createRunSubject, type RunSubject } from "../chatOrigin";
 import { moduleLoadFailedText, unloadedModulesOf } from "../moduleRefList";
 import { requestClaude } from './anthropic';
 import { claudeMidSystemOn, midSystemPlacement } from './claudeMidSystem';
-import { newToolLoop, rootOf, type ToolLoopState } from './toolLoop';
+import { newToolLoop, rootOf, stoppedResult, type KeptRounds, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
@@ -88,8 +88,9 @@ interface requestDataArgument{
     // Set only by a Utility run. Keeps the global JSON schema out of the request body.
     noJsonSchema?: boolean
     // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: the
-    // OpenAI-compatible tool loop keeps the text already shown unchanged and marks its tool rounds, and OpenAI's own
-    // refused answers are read for their message. Never handed to a plugin: the plugin provider builds its own argument.
+    // OpenAI-compatible and Claude tool loops keep the text already shown unchanged and mark their tool rounds, Claude
+    // retries an overload without its notice, taking the unfinished part away, and OpenAI's own refused answers are read
+    // for their message. Never handed to a plugin: the plugin provider builds its own argument.
     liveRunStream?: boolean
     // One per user turn: shared by every tool round, retry, fallback and nested internal:aiaccess call of the turn.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
@@ -100,6 +101,9 @@ interface requestDataArgument{
     // The usage statistics label of this call; a Utility run or a plugin call sets it, otherwise the mode decides.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     usagePurpose?: UsagePurpose
+    // Set only by the request code, one per call: what a Stop keeps of a reply that arrives whole. Never handed to a
+    // plugin: the plugin provider builds its own argument.
+    keptRounds?: KeptRounds
     // Set only by the main chat send: the input token count it already computed, so no second count is made.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     usageInputEstimate?: number
@@ -165,7 +169,8 @@ export type requestDataResponse = {
     model?: string
     // On a failure: the text and remembered tool calls of the rounds finished before it. A chat stores it, any other
     // caller ignores it. A follow-up that stays refused always sets it, also when it is empty (the Responses tool loop
-    // reads its presence); a failure before any tool round never has it.
+    // reads its presence); a failure before any tool round never has it. A reply stopped after a tool round was charged
+    // carries what it had written, unless that is blank.
     keptText?: string
 }|{
     type: "streaming",
@@ -348,6 +353,19 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
         }
         tools = listed.value
     }
+    // What the running attempt's reply would keep at a Stop; `requestChatDataMain` empties it for each attempt.
+    const keptRounds: KeptRounds = { text: '', closed: '' }
+    // The result of a Stop that came after an attempt began: its kept text, if it has any.
+    const stoppedAttempt = (model: string | undefined): requestDataResponse => {
+        const stopped = stoppedResult(keptRounds)
+        if(stopped?.type !== 'fail' || stopped.keptText === undefined){
+            return { type: 'fail', result: 'Aborted' }
+        }
+        if(arg.escape){
+            stopped.keptText = risuEscape(stopped.keptText)
+        }
+        return model ? { ...stopped, model } : stopped
+    }
     // The selected model is attempt 0 (the blank name); the list follows it.
     fallBackModels.unshift('')
     let da:requestDataResponse
@@ -501,16 +519,14 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                     tools: tools,
                     keyRotation,
                     nativeReplyGrant: offeredGrant,
+                    keptRounds,
                 }, model, abortSignal)
             }
             catch(e){
                 // A throw caused by the caller's own Stop reports the same
                 // silent result as a Stop noticed after the await.
                 if(abortSignal?.aborted){
-                    return {
-                        type: 'fail',
-                        result: 'Aborted'
-                    }
+                    return stoppedAttempt(fallBackModels[fallbackIndex])
                 }
                 if(e instanceof PluginsReloadedError || endedByReload()){
                     return reloadEndedResult()
@@ -519,10 +535,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
             }
 
             if(abortSignal?.aborted){
-                return {
-                    type: 'fail',
-                    result: 'Aborted'
-                }
+                return stoppedAttempt(fallBackModels[fallbackIndex] || da.model)
             }
 
             // A tool of this call ran: another request would run it again, so this attempt's answer is final.
@@ -573,10 +586,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                         const replaced = await raceAbort(abortSignal, () => replacer(current, model), { label: 'An after-request replacer' })
                         if(!replaced.settled){
                             // Never the half-replaced success.
-                            return {
-                                type: 'fail',
-                                result: 'Aborted'
-                            }
+                            return stoppedAttempt(fallBackModels[fallbackIndex] || da.model)
                         }
                         da.result = replaced.value
                     }
@@ -765,12 +775,20 @@ export function formatOwnsReply(format:LLMFormat, streaming:boolean):boolean {
 export async function requestChatDataMain(arg:requestDataArgument, model:ModelModeExtended, abortSignal:AbortSignal=null):Promise<requestDataResponse> {
     // Each call is one attempt with its own meter, whatever meter a reused argument object still carries.
     beginUsageCapture(arg)
+    const kept = arg.keptRounds ??= { text: '', closed: '' }
+    kept.text = ''
+    kept.closed = ''
     let result:requestDataResponse
     try{
         result = await requestChatDataByFormat(arg, model, abortSignal)
     }
     catch(error){
         settleUsageFailure(arg, model)
+        // A transport that throws for the Stop must not lose what the reply had written.
+        const stopped = abortSignal?.aborted ? stoppedResult(kept) : null
+        if(stopped){
+            return stopped
+        }
         if(error instanceof ConnectionPinError){
             return {
                 type: 'fail',
@@ -788,7 +806,16 @@ export async function requestChatDataMain(arg:requestDataArgument, model:ModelMo
         }
         throw error
     }
-    return settleUsage(arg, model, result)
+    const settled = settleUsage(arg, model, result)
+    // The usage ledger has seen the provider's own result before a Stop replaces it.
+    if(settled.type === 'streaming' || !abortSignal?.aborted){
+        return settled
+    }
+    const stopped = stoppedResult(kept)
+    if(!stopped){
+        return settled
+    }
+    return settled.model ? { ...stopped, model: settled.model } : stopped
 }
 
 /**

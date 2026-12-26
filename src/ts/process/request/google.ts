@@ -17,7 +17,7 @@ import { applyAdditionalParameters, applyParameters, requestAdditionalParameters
 import { notifyBodyInterceptors } from "./bodyInterceptors"
 import { isSecretRef } from "src/ts/secretRef"
 import { limitedField, readKeyField, sendArgKey, sendKeyLine, sendPinnedOr } from "./secretKey"
-import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from "./toolLoop"
+import { beginToolRound, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from "./toolLoop"
 import { isAndroidTransport } from "src/ts/storage/tauriByteTransport"
 import { parseJsonBody, readBodyText } from "src/ts/network/frozenBody"
 import { parseGoogleUsage } from "../../usage/usageParse"
@@ -868,6 +868,9 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         const functionParts: GeminiPart[] = []
         const callCodes: string[] = []
         const tools = arg?.tools ?? []
+        // Read once: a JSON extraction changes `rDatas` in place, so a second call would extract twice.
+        const roundText = processTextResponse(rDatas)
+        const keepMarks = keepRound(arg, roundText, !!db.simplifiedToolUse)
         
         // Handle tool calls
         for(const call of calls){
@@ -892,8 +895,8 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
                     })
                 }
                 
-                // Store the encoded tool call history for later use
-                if(arg.rememberToolUsage){
+                // Store the encoded tool call history for later use. A call the Stop overtook is not remembered.
+                if(arg.rememberToolUsage && !runAborted(arg)){
                     callCodes.push(await encodeToolCall({
                         call: {
                             id: call.id,
@@ -902,6 +905,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
                         },
                         response: result
                     }))
+                    keepMarks(callCodes.join('\n\n'))
                 }
                 
                 for(let i=0;i<result.length;i++){
@@ -967,7 +971,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         }
 
         // Does not include the text response if simplifiedToolUse is enabled
-        const result = (db.simplifiedToolUse ? '' : processTextResponse(rDatas) + '\n\n') + callCodes.join('\n\n')
+        const result = (db.simplifiedToolUse ? '' : roundText + '\n\n') + callCodes.join('\n\n')
 
         // If the next request fails, only the responses so far are returned
         if(resRec.type === 'fail'){
@@ -1121,6 +1125,8 @@ function wrapToolStream(
                         const parts: GeminiPart[] = []
                         const callCodes: string[] = []
                         const tools = arg?.tools ?? []
+                        const roundHead = (thoughts + lastThought ? `<Thoughts>\n\n${thoughts + lastThought}\n\n</Thoughts>\n\n` : '')
+                            + (content ? content + '\n\n' : '')
                         // Handle tool calls
                         for(const call of calls){
                             const blockGate = toolBlockGate(arg)
@@ -1142,8 +1148,9 @@ function wrapToolStream(
                                         }
                                     })
                                 }
-                                // Store the encoded tool call history for later use
-                                if(arg.rememberToolUsage){
+                                // Store the encoded tool call history for later use. This stream has no cancel, so the
+                                // Stop is read from the signal.
+                                if(arg.rememberToolUsage && !runAborted(arg)){
                                     callCodes.push(await encodeToolCall({
                                         call: {
                                             id: call.id,
@@ -1152,6 +1159,9 @@ function wrapToolStream(
                                         },
                                         response: result
                                     }))
+                                    // Sent now, before the next call starts: a Stop drops whatever is sent later. It keeps
+                                    // the round's text, which is on screen, also with simplified tool usage.
+                                    controller.enqueue({"0": prefix + roundHead + callCodes.join('\n\n')})
                                 }
                                 for(let i=0;i<result.length;i++){
                                     let response:any = result[i].text
@@ -1250,9 +1260,7 @@ function wrapToolStream(
                             prefix += callCodes.join('\n\n')
                         }
                         else {
-                            prefix += (thoughts + lastThought ? `<Thoughts>\n\n${thoughts + lastThought}\n\n</Thoughts>\n\n` : '')
-                                + (content ? content + '\n\n' : '')
-                                + callCodes.join('\n\n')
+                            prefix += roundHead + callCodes.join('\n\n')
                         }
 
                         controller.enqueue({"0": prefix})
