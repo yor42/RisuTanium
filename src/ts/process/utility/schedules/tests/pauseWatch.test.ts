@@ -13,6 +13,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 const page = vi.hoisted(() => ({ posts: true, threw: 0 }))
 const answering = vi.hoisted(() => ({ calls: [] as string[], release: null as (() => void) | null }))
 
+vi.mock('src/ts/storage/store/appStore', async () => {
+    const { rig } = await import('./scheduledRunRig')
+    return {
+        AppStoreUnavailableError: class extends Error { },
+        getAppStore: async () => rig.store,
+        getAppStoreKind: async () => rig.kind,
+    }
+})
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: { utilitySchedules: [] as unknown[] } }, selIdState: { selId: -1 } }))
 vi.mock('../pageCanNotify', () => ({
     pagePostsHere: () => page.posts,
@@ -36,8 +44,10 @@ import { noteNodeStateRevision } from '../nodeStateRevision'
 import { buildPauseEntry } from '../pausedCall'
 import { answerPausedQuestion, pausedQuestions, requestPauseRead, resetPausedQuestionsForTests } from '../pausedQuestions.svelte'
 import { startPauseWatch } from '../pauseWatch'
+import { createRun } from '../runCommands'
 import { registerIntake, resetHostLifecycleForTests } from '../scheduleHostLifecycle'
 import { schedRecordKey } from '../scheduleRecordKey'
+import { NOW, buildWorld } from './runCommandsFixture'
 
 type Answer = { status: number, body: Record<string, unknown> }
 type Pauses = {
@@ -275,9 +285,19 @@ describe('T18 a hidden page', () => {
     })
 
     test('a schedule set to pause after the start makes the hidden page read', async () => {
+        // The command's own world: its conversations, presets and arm store, with no schedule yet.
+        vi.stubGlobal('safeStructuredClone', structuredClone)
+        buildWorld()
         start()
         await flush()
-        schedules(item('item-1', { onException: 'pause' }))
+        const created = await createRun(
+            {
+                conversationId: 'c3', text: NAME, h: 13, m: 0, repeat: { kind: 'daily' },
+                authority: { tools: true, files: true, onException: 'pause', pauseHours: 24 },
+            },
+            { now: () => NOW, zone: () => 'UTC', newId: () => 'run1' },
+        )
+        expect(created).toMatchObject({ ok: true })
         setVisibility('hidden')
         const before = reads()
         await advance(60_000)

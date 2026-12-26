@@ -5,11 +5,14 @@
     import { failureText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { localZone } from 'src/ts/process/utility/schedules/remindRuntime'
+    import { pauseNoticesPossible } from 'src/ts/process/utility/schedules/pauseNotify'
     import { wallFieldsAt } from 'src/ts/process/utility/schedules/scheduleDue'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { requestNotifications } from 'src/ts/gui/notificationPermission'
+    import { isMobile } from 'src/ts/platform'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
@@ -96,7 +99,8 @@
 
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
-    function startAuthority(): { tools: boolean, files: boolean, onException: ScheduleOnException } {
+    type ExceptionChoice = ScheduleOnException | 'pause'
+    function startAuthority(): { tools: boolean, files: boolean, onException: ExceptionChoice } {
         return { tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny' }
     }
     const authorityStart = startAuthority()
@@ -106,8 +110,8 @@
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
     let files = $state(authorityStart.files)
-    let onException = $state<ScheduleOnException>(authorityStart.onException)
-    let filesLimits = $state('')
+    let onException = $state<ExceptionChoice>(authorityStart.onException)
+    let fileLimits = $state<{ changes: number, megabytes: number } | null>(null)
     // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
     let filesHost = $state(false)
     // The picks start as the arm stores them, each with the definition hash it was ticked with.
@@ -120,6 +124,27 @@
     let servicesHost = $state(false)
     let privateAllowed = $state(false)
     const EXCEPTIONS: ScheduleOnException[] = ['deny', 'skip', 'notify']
+    // A stored pause stays shown and saved, also where this page cannot offer it.
+    const storedPause = authorityStart.onException === 'pause'
+    const PAUSE_HOURS = [1, 6, 24, 72, 168]
+    const startHours = editing?.fields.pauseHours ?? 24
+    // A stored time that is not one of the five is one more choice, so a save cannot change it unseen.
+    const hourChoices = PAUSE_HOURS.includes(startHours) ? PAUSE_HOURS : [...PAUSE_HOURS, startHours].sort((a, b) => a - b)
+    let pauseHours = $state(startHours)
+    // Hours the person did not choose are never written over the stored ones.
+    let hoursTouched = false
+    /** Whether the server holds waiting calls; set before `toolHost`. A pause is offered only with `filesHost` too. */
+    let pauseHost = $state(false)
+    let noticesPossible = $state(false)
+    let permissionAsked = false
+    let askingPermission = $state(false)
+    let pauseOffered = $derived(pauseHost && filesHost)
+    /** Only then can a run pause, so only then do the card's words speak of it. */
+    let pauseInForce = $derived(pauseOffered && tools && files && onException === 'pause')
+    let exceptionChoices = $derived<ExceptionChoice[]>(pauseOffered || storedPause ? [...EXCEPTIONS, 'pause'] : EXCEPTIONS)
+    let filesLimits = $derived(fileLimits === null ? ''
+        : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
+            : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
@@ -131,6 +156,8 @@
         const filesAnswer = fileOperationsAvailable().catch(() => false)
         const servicesAnswer = libraryServersAvailable().catch(() => false)
         const privateAnswer = libraryPrivateAllowed().catch(() => false)
+        // Asked only where there are file operations to pause for.
+        const pauseAnswer = filesAnswer.then((ok) => ok ? pauseAvailable() : false).catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -154,8 +181,11 @@
             const filesOk = await filesAnswer
             const servicesOk = await servicesAnswer
             const privateOk = await privateAnswer
+            const pauseOk = await pauseAnswer
             if (current) {
                 filesHost = filesOk
+                pauseHost = pauseOk
+                noticesPossible = pauseOk && pauseNoticesPossible()
                 servicesHost = servicesOk
                 privateAllowed = privateOk
                 toolHost = host
@@ -166,13 +196,13 @@
 
     $effect(() => {
         if (!fullControls || !filesHost) {
-            filesLimits = ''
+            fileLimits = null
             return
         }
         let current = true
         void fileOperationLimits().then((found) => {
             if (current) {
-                filesLimits = language.scheduledRuns.cardFilesLimits(found.changes, found.megabytes)
+                fileLimits = found
             }
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the file limits:', caught)
@@ -180,11 +210,25 @@
         return () => { current = false }
     })
 
-    function exceptionLabel(value: ScheduleOnException): string {
+    /** The browser shows its permission question only for a press, so nothing is awaited before the request. */
+    function pickedException(value: ExceptionChoice): void {
+        if (value !== 'pause' || permissionAsked || !isSecureContext || isMobile) {
+            return
+        }
+        permissionAsked = true
+        askingPermission = true
+        void requestNotifications().then(() => {
+            noticesPossible = pauseNoticesPossible()
+            askingPermission = false
+        })
+    }
+
+    function exceptionLabel(value: ExceptionChoice): string {
         switch (value) {
             case 'deny': return language.scheduledRuns.cardExceptionDeny
             case 'skip': return language.scheduledRuns.cardExceptionSkip
             case 'notify': return language.scheduledRuns.cardExceptionNotify
+            case 'pause': return language.scheduledRuns.cardExceptionPause
         }
     }
 
@@ -204,7 +248,8 @@
     function authorityInput(): RunInput['authority'] {
         if (fullControls) {
             const services = servicesInput()
-            return { tools, files: tools && files && filesHost, onException, ...(services.length === 0 ? {} : { services }) }
+            const hours = onException === 'pause' && (!storedPause || hoursTouched) ? { pauseHours } : {}
+            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }) }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -349,14 +394,39 @@
         <div class="flex flex-col gap-1" role="radiogroup" aria-labelledby="{uid}-exceptions" data-testid="schedule-run-exceptions">
             <span id="{uid}-exceptions" class="text-textcolor2">{language.scheduledRuns.cardExceptionLabel}</span>
             <div class="flex flex-wrap gap-2">
-                {#each EXCEPTIONS as value (value)}
-                    <label class="relative flex min-h-11 items-center {tools ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}">
-                        <input class="peer sr-only" type="radio" name="{uid}-exception" value={value} disabled={!tools} data-testid="schedule-run-exception-{value}" bind:group={onException} />
+                {#each exceptionChoices as value (value)}
+                    {@const enabled = tools && (value !== 'pause' || (pauseOffered && files))}
+                    <label class="relative flex min-h-11 items-center {enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}">
+                        <input class="peer sr-only" type="radio" name="{uid}-exception" value={value} disabled={!enabled} data-testid="schedule-run-exception-{value}" bind:group={onException} onchange={() => pickedException(value)} />
                         <span class="flex min-h-11 items-center rounded-md border border-darkborderc px-3 risu-focus-ring-peer {onException === value ? 'bg-selected text-textcolor' : 'bg-darkbutton text-textcolor2'}">{exceptionLabel(value)}</span>
                     </label>
                 {/each}
             </div>
         </div>
+        {#if tools && pauseOffered && !files}
+            <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-files-off">{language.scheduledRuns.cardPauseFilesOff}</span>
+        {/if}
+        {#if pauseInForce}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-pause">
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-note">{language.scheduledRuns.cardPauseNote}</span>
+                <label class="flex min-w-40 flex-col gap-1">
+                    <span class="text-textcolor2">{language.scheduledRuns.cardPauseHours}</span>
+                    <select
+                        class="min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                        data-testid="schedule-run-pause-hours"
+                        onchange={() => { hoursTouched = true }}
+                        bind:value={pauseHours}
+                    >
+                        {#each hourChoices as hours (hours)}
+                            <option value={hours}>{language.scheduledRuns.cardPauseHoursOption(hours)}</option>
+                        {/each}
+                    </select>
+                </label>
+                {#if !askingPermission && !noticesPossible}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-in-app">{language.scheduledRuns.cardPauseInAppOnly}</span>
+                {/if}
+            </div>
+        {/if}
         {#if filesHost}
             <div class="flex flex-col gap-1" data-testid="schedule-run-files">
                 <CheckInput bind:check={files} name={language.scheduledRuns.cardFilesLabel} disabled={!tools} />

@@ -58,7 +58,7 @@ import { addFolderTierGrant, resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { flushAudit, listAudit, resetToolAuditForTests, TOOL_AUDIT_KEY, type AuditEntry } from '../toolAudit'
 import { folderRootKey, settleFolderJournalForTests } from '../folder/folderUndo'
-import { FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
+import { FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_INDEX_KEY } from '../folder/folderUndoPlan'
 import { readFolderChangeLimit, reserveFolderCover } from '../folder/folderTier'
 import { createRig, type Rig } from '../folder/tests/folderUndoRig'
 
@@ -237,6 +237,36 @@ describe('A1 a pausable tier miss reaches the approver', () => {
         expect(target.rows).toEqual([])
         expect(target.steps.map((step) => [step.outcome, step.via])).toEqual([['ran', 'dialog']])
         expect((await entries()).map((entry) => [entry.dec, entry.src, entry.cap, entry.tool, entry.tgt])).toEqual([['once', 'dialog', 'folder-write', 'folder_write', 'a.txt']])
+    })
+})
+
+describe('a file too large for an Undo copy', () => {
+    const large = 'x'.repeat(FOLDER_UNDO_BLOB_MAX + 1)
+
+    test('a move of it reaches the approver as no-undo-copy', async () => {
+        await coverWrites()
+        rig.fake.file('big.txt', large)
+        const target = harness({ answer: { decision: 'deny', by: 'user' } })
+
+        await call(target, 'folder_move', { from: 'big.txt', to: 'moved.txt' })
+
+        expect(target.asks).toHaveLength(1)
+        expect(target.asks[0].call.name).toBe('folder_move')
+        expect(target.rows.map((row) => row.reason)).toEqual(['no-undo-copy'])
+        expect(mutations()).toEqual([])
+    })
+
+    test('a write over it never reaches the approver and changes nothing', async () => {
+        await coverWrites()
+        rig.fake.file('big.txt', large)
+        const target = harness()
+
+        await call(target, 'folder_write', { path: 'big.txt', text: 'new\n' })
+
+        expect(target.asks).toHaveLength(0)
+        expect(h.asked).toHaveLength(0)
+        expect(mutations()).toEqual([])
+        expect(fileText('big.txt')).toBe(large)
     })
 })
 
