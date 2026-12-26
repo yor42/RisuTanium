@@ -8449,6 +8449,8 @@ export const languageChinese = {
         "peerKeepBothCopy": "另一个标签页的版本保留在此处，此标签页的版本将作为聊天副本保留。",
         "peerKeepBothRestorePoint": "此标签页的版本保留，另一个标签页的版本将作为还原点保留。还原到该还原点会撤销其后保存的所有内容。",
         "peerKeepBothConversation": "另一个标签页的版本保留在此处，此标签页的版本将作为对话副本保留。",
+        "peerKeepBothWorkspaceFile": "另一个标签页的版本保留原名称，此标签页的版本将作为名称中带有 \"(Copy)\" 的第二个文件添加。",
+        "peerKeepBothWorkspaceRestore": "此标签页的版本保留，另一个标签页保存的内容将作为还原点保留。还原点是临时的：较新的还原点会替换它。还原到该还原点会撤销其后保存的所有内容。",
         "peerRecordSetting": "设置：{name}",
         "peerRecordPresets": "预设",
         "peerRecordPersonas": "人设",
@@ -8465,6 +8467,8 @@ export const languageChinese = {
         "peerRecordChatDeletedHere": "{character}：聊天 {chat} 已在此标签页中被删除，但另一个标签页更改过它。选择“保留对方的”会将其恢复。",
         "peerRecordConversation": "对话：{title}",
         "peerRecordSideChat": "与{character}的侧边聊天：{title}",
+        "peerRecordWorkspaceFile": "工作区 {workspace}：{path}",
+        "peerRecordWorkspaceSettings": "工作区 {workspace}，存在差异的设置：{parts}",
         "moduleEditedTitle": "模块“{name}”在此标签页中被更改，且无法保存。角色和聊天仍会继续保存，但在重新加载之前，对模块的更改不会被保存，并且如果关闭应用，这些更改将丢失。重新加载将丢弃这些更改以及此标签页中其他尚未保存的内容；也可以继续工作。",
         "moduleEditedKeep": "继续工作（重新加载之前不会保存模块更改）",
         "moduleNotSaved": "无法保存模块“{name}”。角色和聊天仍会继续保存，但在删除或替换“{name}”之前，对模块的更改不会被保存，并且如果关闭或重新加载应用，这些更改将丢失。"

@@ -9,7 +9,8 @@ import type { ScheduleActionRule } from './scheduleActions'
  * with `repeat.kind` `once` (`date` a real `YYYY-MM-DD`), `daily`, `weekdays` or `weekly` (`days` a non-empty array of distinct
  * integers 0-6, 0 = Sunday), and non-empty string `run.presetId` and `text`. Any other shape is inert, so a newer build's entry is
  * kept and never run. Two optional members are checked when present: `tools` must be exactly `true` and `onException` a string
- * (`deny`, `skip` or `notify`; any other string reads `deny`). A member this build does not know never makes an entry inert.
+ * (`deny`, `skip` or `notify`; `pause` is read by `runPauseOf` only and reads `deny` here, as any other string does). A member
+ * this build does not know never makes an entry inert.
  * The rule never throws.
  */
 
@@ -66,6 +67,22 @@ export function runToolsOf(raw: JsonObject): boolean {
 /** What a refused tool step does: `skip` and `notify` as stored, every other value (absent, unknown string) is `deny`. */
 export function runOnExceptionOf(raw: JsonObject): ScheduleOnException {
     return raw.onException === 'skip' || raw.onException === 'notify' ? raw.onException : 'deny'
+}
+
+/** The longest and the default time a paused call waits for an answer, in hours. */
+const PAUSE_HOURS_MAX = 168
+const PAUSE_HOURS_DEFAULT = 24
+
+/**
+ * What a runner that can hold a call reads from an entry whose `onException` is `pause`: how long the question waits, from the
+ * optional `pauseHours` (an integer from 1 to 168; absent or anything else is 24). Null for every other entry.
+ */
+export function runPauseOf(raw: JsonObject): { hours: number } | null {
+    if (raw.onException !== 'pause') {
+        return null
+    }
+    const hours = raw.pauseHours
+    return { hours: typeof hours === 'number' && isInteger(hours, 1, PAUSE_HOURS_MAX) ? hours : PAUSE_HOURS_DEFAULT }
 }
 
 export const runRule: ScheduleActionRule = {

@@ -218,6 +218,7 @@ export function createDeferredSaveEncoder(deferred: DeferredPrevious, options: O
         contentVerdictOf: (slot) => force().contentVerdictOf(slot),
         frontVerdictOf: async (db) => force().frontVerdictOf(db),
         workspacesMatch: (db, against) => force().workspacesMatch(db, against),
+        readWorkspaces: (db, against) => force().readWorkspaces(db, against),
         pruneShadows: (residents) => { inner?.pruneShadows(residents) },
         shadowStats: () => inner === null ? { ...NO_STATS } : inner.shadowStats(),
         chunkMemoStats: () => inner === null ? { ...NO_STATS } : inner.chunkMemoStats(),

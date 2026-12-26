@@ -81,6 +81,8 @@
     import { streamTextHold } from 'src/ts/chatShell/streamTextHold';
     import { holdRowLayout, releaseRowHoldAfterFrames } from 'src/ts/gui/legacyRowVisibility';
     import { touchInput } from 'src/ts/gui/classicChatLayout';
+    import { backCloseHandler, registerBackHandler } from 'src/ts/backHandlers';
+    import { sidebarCoversChat } from 'src/ts/sidebarCover';
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
 
@@ -144,6 +146,27 @@
         seenCloseEpoch = epoch
         openMenu = false
         toggleStickers = false
+    })
+    // Registered only while open, so the newest open layer closes first. Each declines while the sidebar covers the chat.
+    $effect(() => {
+        if(!openMenu){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => openMenu && !sidebarCoversChat(),
+            snapshot: () => openMenu,
+            close: () => { openMenu = false },
+        }))
+    })
+    $effect(() => {
+        if(!toggleStickers){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => toggleStickers && !sidebarCoversChat(),
+            snapshot: () => toggleStickers,
+            close: () => { toggleStickers = false },
+        }))
     })
     let currentCharacter = $derived(DBState.db.characters[$selectedCharID])
     // Onboarding entries need the chat's real variables, so none shows while the chat is still a cold-storage pointer.

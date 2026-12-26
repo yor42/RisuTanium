@@ -690,12 +690,26 @@ export async function listAudit(): Promise<AuditEntry[]> {
 
 /**
  * Whether the log holds a folder write the run was let through: an entry of that run id whose capability is `folder-write` and
- * whose decision is `covered` or `auto-create`. Both are logged and awaited before the call may go, so the entry is a sound
- * "a write was let through" signal; it can also be true for a run whose writes then failed. A refused or denied entry never counts.
+ * whose decision is `covered`, `auto-create` or `once`, not taken back by a later `revoked` entry of the same tool. All three
+ * are logged and awaited before the call may go (asked of scheduled run ids, where a `once` is an unattended run's), so
+ * the entry is a sound "a write was let through" signal; it can also be true for a run whose writes then failed. A refused or
+ * denied entry never counts.
  */
 export async function auditShowsRunWrite(run: string): Promise<boolean> {
-    const entries = await listAudit()
-    return entries.some((entry) => entry.run === run && entry.cap === 'folder-write' && (entry.dec === 'covered' || entry.dec === 'auto-create'))
+    const passed = new Map<string | null, number>()
+    // Oldest first, so a `revoked` entry takes back one that came before it.
+    for (const entry of (await listAudit()).reverse()) {
+        if (entry.run !== run || entry.cap !== 'folder-write') {
+            continue
+        }
+        const count = passed.get(entry.tool) ?? 0
+        if (entry.dec === 'covered' || entry.dec === 'auto-create' || entry.dec === 'once') {
+            passed.set(entry.tool, count + 1)
+        } else if (entry.dec === 'revoked' && count > 0) {
+            passed.set(entry.tool, count - 1)
+        }
+    }
+    return [...passed.values()].some((count) => count > 0)
 }
 
 function isRenderable(element: StoredElement): element is AuditEntry {
