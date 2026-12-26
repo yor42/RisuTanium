@@ -76,3 +76,12 @@ Kind: scope cut
 - Decided: on Windows and in Node pages a click on a "has replied" notice only brings the window forward, as today.
 - Deferred part: opening the chat that replied, as an Android tap does. Follow-up issue: to be filed with the PR.
 - Related: `MC-16671`, `MC-1374`, `MC-1385`.
+
+### MC-16828 — A login start that stays in the tray shows no window first (#2667)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Include in this PR", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: at a login start with the tray on, the window is created hidden and is shown only when the tray icon is missing. The fix is part of this PR, and the hidden start is switched on with it.
+- Measured before: the window was visible for 0.46 to 1.57 s at each hidden start (debug build).
+- Related: `MC-13305`, `MC-14722`, `MC-14791`, `MC-16821`.
