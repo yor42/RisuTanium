@@ -8323,7 +8323,7 @@ export const languageGerman = {
         "flaggedChatPosition": (position: number) => `Chat ${position}`,
         "flaggedChatId": (id: string) => `Chat (ID ${id})`,
         "flaggedChatLine": (chat: string, state: string, parts: number) => parts > 1 ? `${chat}: ${state} (${parts} Teile)` : `${chat}: ${state}`,
-        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Die alternativen Antworten sind ${state}; die Unterhaltung selbst ist unversehrt`,
+        "flaggedChatAltLine": (chat: string, state: string) => `${chat}: Alternative Antworten: ${state}; die Unterhaltung selbst ist unversehrt`,
         "flaggedChatAltMemoryLine": (chat: string, state: string) => `${chat}: Mit den alternativen Antworten gespeichertes Langzeitgedächtnis: ${state}; die Unterhaltung selbst ist unversehrt`,
         "flaggedTaskPresetsHeading": "Aufgaben-Voreinstellungen",
         "flaggedTaskPresetLine": (position: number, state: string) => `Aufgaben-Voreinstellung ${position}: ${state}; sie wird aus dem geöffneten Profil ausgelassen`,
