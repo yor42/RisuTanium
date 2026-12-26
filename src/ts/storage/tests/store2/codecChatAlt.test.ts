@@ -342,9 +342,10 @@ describe('an alternatives Ref is read as type 25 and never as a message chunk (n
         expect(parseChatAlt({ v: 1, recs: [] }).status).toBe('damaged')
         expect(parseChatAlt({ v: 1, recs: [{ m: {}, p: null }] }).status).toBe('damaged')
         expect(parseChatAlt({ v: 1, recs: [{ m: {}, p: 1, a: 1 }] }).status).toBe('damaged')
-        expect(parseChatAlt({ v: 2, recs: [{ m: {}, p: null, a: 1 }] }).status).toBe('too-new')
+        expect(parseChatAlt({ v: 2, recs: [{ m: {}, p: null, a: 1 }] }).status).toBe('damaged')
+        expect(parseChatAlt({ v: 3, recs: [{ m: {}, p: null, a: 1 }] }).status).toBe('too-new')
         const ok = parseChatAlt({ v: 1, recs: [{ m: {}, p: null, a: 1, extra: [1] }] })
-        expect(ok.status === 'ok' && ok.value.recs[0].extra).toEqual([1])
+        expect(ok.status === 'ok' && ok.value.v === 1 && ok.value.recs[0].extra).toEqual([1])
     })
 
     test('splitChat of a chat with alternatives returns units in list order and none for an empty or malformed list', () => {

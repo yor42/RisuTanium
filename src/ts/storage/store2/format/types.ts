@@ -146,11 +146,52 @@ export interface AltRecord {
     [field: string]: JsonValue
 }
 
-/** Type 25: records in ascending departure order; never empty. */
+/** Type 25 with the records in full: records in ascending departure order; never empty. */
 export interface ChatAltUnit {
     v: 1
     recs: AltRecord[]
 }
+
+declare const storedAltRecord: unique symbol
+
+/**
+ * A record of the `refs` form as stored: its referenced memory lists are `null`. It is not assignable to `AltRecord` or to
+ * any JSON value type, so it cannot reach a chat before `resolveAlt` has put the lists back.
+ */
+export interface StoredAltRecord {
+    readonly [storedAltRecord]: true
+}
+
+/**
+ * `refs[i]` of the `refs` form belongs to `recs[i]`: `null` when the record is stored in full, else, per store key under
+ * the record's `mem`, per list key of that store, the ids of the list's items as one string of 16-character ids.
+ */
+export type ChatAltRefEntry = null | { [store: string]: { [list: string]: string } }
+
+/**
+ * Type 25 of the shared-memory form, record unit: `mem.<store>.<list>` of each record is `null` and the items are in pool
+ * units, named by `refs`. A target must be a list directly inside a store under `mem`, and the store's absent key must mean
+ * "not parked", because that is what a damaged pool leaves behind.
+ */
+export interface ChatAltRefsUnit {
+    v: 2
+    recs: StoredAltRecord[]
+    refs: ChatAltRefEntry[]
+}
+
+/**
+ * Type 25 of the shared-memory form, pool unit: items of the chat's memory lists, without ids. An item's id is the first 16
+ * base64url characters of the SHA-256 of its canonical JSON. Its Ref carries count 0. A pool item's lists and objects nest
+ * at most `POOL_ITEM_MAX_DEPTH` deep and every number is finite.
+ */
+export interface ChatAltPoolUnit {
+    v: 2
+    recs: []
+    pool: JsonValue[]
+}
+
+/** A type 25 body: records in full, records with references, or a pool of referenced items. */
+export type ChatAltBody = ChatAltUnit | ChatAltRefsUnit | ChatAltPoolUnit
 
 export interface ModuleEntry {
     id: string
@@ -323,6 +364,6 @@ export interface ContentBody {
 }
 
 export type UnitBody =
-    | CommitKey | Manifest | Shard | ChatCore | ChatChunk | ChatAltUnit | ModuleIndexRoot | ModuleBucket | AssetList
+    | CommitKey | Manifest | Shard | ChatCore | ChatChunk | ChatAltBody | ModuleIndexRoot | ModuleBucket | AssetList
     | LegacyList | InlayList | SweepRecord | FenceRecord | DeletionSnapshot | PluginBucket | WorkspaceRecord
     | ConversationPage | ConversationChunk | ContentBody
