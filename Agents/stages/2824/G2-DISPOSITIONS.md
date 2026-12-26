@@ -11,7 +11,7 @@
 
 ## Mechanism for E1
 The server must know whether a page's token is older than its own or came from elsewhere (a restored `.rtb`, a rollback, an old tab).
-- An entry gets `known`: SHA-256 hashes of the refresh tokens that a saved copy may hold, which are those a caller sent and those the server handed to a page (`token` with `refresh`, and `sync`). At most 32, oldest dropped first. A token that only the server has seen is not added, so many renewals with no page open do not use up the list. The runner sends the same saved token each time, which adds nothing.
+- An entry gets `known`: SHA-256 hashes of the refresh tokens that a saved copy may hold, which are those a caller sent and those the server handed to a page (`token` with `refresh`, and `sync`). At most 1024 (32 until round 2), oldest dropped first. A token that only the server has seen is not added, so many renewals with no page open do not use up the list. The runner sends the same saved token each time, which adds nothing.
 - A hash is in the file before the token it names is answered, under the same rules as a renewed token.
 - A page's token is `foreign` when the entry holds a live token, the page's token is not empty, is not that token and is not in `known`.
 - `sync`: a foreign token gets no change.
@@ -19,7 +19,15 @@ The server must know whether a page's token is older than its own or came from e
 - A token that is not foreign: as today (cached token, then the stored one first).
 - An entry without `known` is valid and counts as an empty list. No released version wrote this file.
 
+## Round 2 (re-check at 9882d9022, [REJECT], `g2-r2.md`)
+| Finding | Disposition |
+|---|---|
+| F1 | FIX. The limit becomes 1024: 32 page renewals are about a day of use, so an ordinary older backup lost its place in the list. A full list is about 70 KB for each sign-in. |
+| F2 | FIX in STAGE_HANDOFF and the PR body: the remaining number is named. |
+| F3 | No action: a failed write plus a restart plus a further event. |
+| F4 | No action: rare. |
+
 ## Left as they are (reported in `rem-1.md`)
-Both need a page whose token is older than the server's and not in `known`: a backup or rollback from before the server knew the sign-in, or a token pushed out by 32 newer ones. main sends the same used token in that case. Rare, one line in the PR body.
+Both need a page whose token is older than the server's and not in `known`: a backup or rollback from before the server knew the sign-in, or one more than 1024 renewals old. main sends the same used token in that case. Rare, one line in the PR body.
 - H1: a provider that ends the whole sign-in when a used token is sent again ends the newer one too.
 - H2: a provider that answers a used token with something other than `invalid_grant` leaves the page on it until a new sign-in.

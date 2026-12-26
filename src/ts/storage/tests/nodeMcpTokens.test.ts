@@ -561,19 +561,42 @@ describe('known tokens', () => {
         expect(known()).toEqual([hash('REFRESH-1')])
     })
 
-    test('the list holds 32 and drops the oldest first', async () => {
+    test('the list holds 1024 and drops the oldest first', async () => {
+        const older = Array.from({ length: 1022 }, (_value, n) => hash(`OLD-${n}`))
+        await writeFile(join(dir, FILE), JSON.stringify({ v: 1, entries: [{ ...item(), t: clock, known: older }] }))
         const tokens = make()
-        // The page saves each token it is handed and sends it with the next request.
-        let previous: string | undefined
-        let saved = 'REFRESH-1'
-        for (let n = 0; n < 40; n++) {
-            const body = (await read(tokens, { stale: previous, refresh: saved })).body
-            previous = body.token
-            saved = body.refresh!
-        }
-        // REFRESH-1 to REFRESH-41 were listed in order.
-        expect(known()).toEqual(Array.from({ length: 32 }, (_value, n) => hash(`REFRESH-${n + 10}`)))
+        const first = (await read(tokens)).body
+        expect(known()).toEqual([...older, hash('REFRESH-1'), hash('REFRESH-2')])
+        await read(tokens, { stale: first.token, refresh: first.refresh })
+        expect(known()).toEqual([...older.slice(1), hash('REFRESH-1'), hash('REFRESH-2'), hash('REFRESH-3')])
     })
+
+    test('a backup 300 page renewals old takes the newest token and never sends its own, to a provider that ends the sign-in on reuse', async () => {
+        const used = new Set<string>()
+        let ended = false
+        provider.override = (hit) => {
+            ended ||= used.has(hit.form.refresh_token)
+            used.add(hit.form.refresh_token)
+            return ended ? { status: 400, headers: { 'content-type': 'application/json' }, body: '{"error":"invalid_grant"}' } : undefined
+        }
+        const tokens = make()
+        let page = (await read(tokens)).body
+        const backup = page.refresh!
+        for (let n = 0; n < 300; n++) {
+            page = (await read(tokens, { stale: page.token, refresh: page.refresh })).body
+        }
+        const newestToken = page.refresh!
+        expect(provider.hits).toHaveLength(301)
+
+        expect(copy(tokens, backup)).toEqual(newest(newestToken))
+        clock += 4_000_000
+        const restored = (await read(tokens, { refresh: backup })).body
+        expect(restored.minted).toBe(true)
+        expect(spent().slice(301)).toEqual([newestToken])
+        expect(ended).toBe(false)
+        expect((await read(tokens, { stale: restored.token, refresh: restored.refresh })).body.minted).toBe(true)
+        expect(new Set(spent()).size).toBe(spent().length)
+    }, 30_000)
 
     test('nothing is written when nothing changed', async () => {
         let writes = 0

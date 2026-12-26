@@ -8,7 +8,7 @@
 // last refused, and an empty `refresh`. The client secret is never stored and
 // access tokens stay in memory.
 //
-// `known` holds the SHA-256 of up to 32 refresh tokens that a saved copy may
+// `known` holds the SHA-256 of up to 1024 refresh tokens that a saved copy may
 // hold: those a caller sent and those a page was handed. A token only this
 // server has seen is not listed. A page's token that is neither the stored one
 // nor listed is foreign, possibly newer than the stored one: `sync` leaves it,
@@ -46,7 +46,7 @@ const SYNC_ITEM_LIMIT = 64;
 const URL_LIMIT = 2048;
 const CLIENT_ID_LIMIT = 1024;
 const TEXT_LIMIT = 8192;
-const KNOWN_LIMIT = 32;
+const KNOWN_LIMIT = 1024;
 const DECODERS = new Map([['gzip', zlib.gunzipSync], ['deflate', zlib.inflateSync], ['br', zlib.brotliDecompressSync]]);
 
 const ERRORS = {
