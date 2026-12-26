@@ -13,6 +13,7 @@
     import TextInput from '../UI/GUI/TextInput.svelte'
     import McpServerEditor from './McpServerEditor.svelte'
     import { libraryOnNodePage, refusalText, rowRunState } from './mcpServerRows'
+    import { createNodeProgramStateView } from './nodeProgramState.svelte'
 
     interface Props {
         onclose: () => void
@@ -30,9 +31,13 @@
 
     const list = $derived(readServerList(DBState.db.utilityMcpServers))
     const desktop = $derived(stdioSpawnRefusal() === null)
-    // Programs never run on a Node page: its readable program records and program starters are not shown (render only, nothing is written).
+    // A Node page runs programs only while its server has them on. Otherwise its readable program records and program
+    // starters are not shown (render only, nothing is written).
     const nodePage = libraryOnNodePage()
-    const starters = MCP_STARTERS.filter((starter) => !(nodePage && starter.kind === 'stdio'))
+    const programState = createNodeProgramStateView()
+    const hostRuns = $derived(nodePage && programState.current === 'on')
+    const hidePrograms = $derived(nodePage && !hostRuns)
+    const starters = $derived(MCP_STARTERS.filter((starter) => !(hidePrograms && starter.kind === 'stdio')))
     // On a Node page whether a private address works is the server's own setting; unknown (null) shows no label yet.
     let serverLan = $state<boolean | null>(null)
 
@@ -55,7 +60,7 @@
     }
 
     function hiddenOnNode(entry: ServerListEntry): boolean {
-        return nodePage && entry.read.ok && entry.read.record.kind === 'stdio'
+        return hidePrograms && entry.read.ok && entry.read.record.kind === 'stdio'
     }
 
     function rawIdOf(raw: unknown): string | null {
@@ -149,6 +154,9 @@
     <div class="flex flex-col gap-3 rounded-md border border-darkborderc bg-bgcolor p-4" data-testid="server-library">
         <h3 class="text-lg font-bold">{text.heading}</h3>
         <p class="text-sm text-textcolor2">{text.intro}</p>
+        {#if nodePage && programState.current === 'off'}
+            <p class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-programs-off">{text.programsOff}</p>
+        {/if}
 
         <div class="flex flex-wrap gap-2">
             {#if list.ok}
@@ -178,7 +186,7 @@
                                     <span class="min-w-0 break-all text-sm text-textcolor2" data-testid="server-target">{targetOf(record)}</span>
                                     <span class="flex flex-wrap gap-2 text-sm text-textcolor2">
                                         <span data-testid="server-kind">{record.kind === 'http' ? text.kindHttp : text.kindStdio}</span>
-                                        {#if record.kind === 'stdio' && !desktop}
+                                        {#if record.kind === 'stdio' && !desktop && !hostRuns}
                                             <span data-testid="server-desktop-only">{text.desktopOnly}</span>
                                         {/if}
                                         {#if needsServerLan(record)}
@@ -211,13 +219,13 @@
                     <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="server-starter">
                         <div class="flex min-w-0 flex-1 basis-40 flex-col">
                             <span class="min-w-0 break-words font-bold">{starter.name}</span>
-                            {#if starter.desktopOnly}
+                            {#if starter.desktopOnly && !hostRuns}
                                 <span class="text-sm text-textcolor2" data-testid="server-starter-desktop-only">{text.desktopOnly}</span>
                             {/if}
                             {#if starter.id === 'filesystem'}
-                                <span id="server-starter-folder-label" class="mt-1 text-sm text-textcolor2">{text.folderLabel}</span>
+                                <span id="server-starter-folder-label" class="mt-1 text-sm text-textcolor2">{hostRuns ? text.folderLabelHost : text.folderLabel}</span>
                                 <TextInput id="server-starter-folder" labelId="server-starter-folder-label" className="min-h-11 min-w-0" fullwidth bind:value={folder} />
-                                <span class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-starter-folder-rights">{text.folderRightsNote}</span>
+                                <span class="min-w-0 break-words text-sm text-textcolor2" data-testid="server-starter-folder-rights">{hostRuns ? text.folderRightsNoteHost : text.folderRightsNote}</span>
                                 {#if folderNotice}
                                     <span class="min-w-0 break-words text-sm text-draculared" role="alert" data-testid="server-folder-notice">{folderNotice}</span>
                                 {/if}

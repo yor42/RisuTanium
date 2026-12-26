@@ -2,7 +2,7 @@ import { getDatabase } from "src/ts/storage/database.svelte";
 import { MCPClient, type MCPTool, type RPCToolCallContent } from "./mcplib";
 import { DBState } from "src/ts/stores.svelte";
 import { getModuleMcpEntries, getModuleMcps } from "../modules";
-import { parseMcpUrl } from "./stdioSpec";
+import { parseMcpUrl, type StdioSpec } from "./stdioSpec";
 import { admitStdio, type StdioOwner } from "./stdioApproval";
 import { alertError, alertInput, alertNormal } from "src/ts/alert";
 import { ALERT_INPUT_CANCEL } from "src/ts/alertCancel";
@@ -26,6 +26,7 @@ import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "./workspaceServer
 import { getRunServerClient } from "./runServerClients";
 import { capResult } from "./serverToolText";
 import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
+import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink, type NodeProgramState } from "./nodePrograms";
 import { SCRIPT_URL } from "./toolCapability";
 
 export type MCPToolWithURL = MCPTool & {
@@ -56,6 +57,22 @@ type RegistryEntry = {
 
 const registry = new Map<string, RegistryEntry>();
 const creations = new Map<string, Promise<MCPClientInstance | undefined>>();
+
+/**
+ * A module's program on a Node server, by the client that talks to it. `ended`: the server's program is gone, so the
+ * client must not be registered or kept.
+ */
+type ModuleProgram = { link: NodeProgramLink, ended: boolean };
+
+const modulePrograms = new WeakMap<MCPClientInstance, ModuleProgram>();
+
+/** A program address on a build that cannot start programs itself: what its server does, and the modules that name it. */
+type HostProgram = { state: NodeProgramState, owners: StdioOwner[] };
+
+/** A module program on a Node server that has not answered its start by then is left. */
+const NODE_PROGRAM_START_MS = 20_000;
+/** A live module program on a Node server not heard from for this long is asked about before it is used. */
+const NODE_PROGRAM_QUIET_MS = 15_000;
 
 /**
  * A client that no running activity lists is kept this long after it was last created, listed, scanned or
@@ -109,7 +126,63 @@ function sweepMCPs(selectionUrls:string[], activityUrls:string[]) {
     }
 }
 
-async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined> {
+/** The text of a refusal to start that names its reason, or null for every other failure. */
+function moduleRefusalText(code:string, moduleName:string, command:string):string | null {
+    switch(code) {
+        case 'not-installed': return language.utility.servers.notInstalled(moduleName, command);
+        case 'not-allowed': return language.utility.servers.notAllowed(moduleName);
+        case 'too-many': return language.utility.servers.hostBusy(moduleName);
+        default: return null;
+    }
+}
+
+/**
+ * Starts a module's program on the Node server and returns its handshaken client. The start is bound and ends when the
+ * program does. Stopping the client only leaves the program, which other pages may use. A program that ends by itself
+ * takes its client out of the registry; the client is not destroyed, so an open call still gets its error answer.
+ */
+async function startModuleProgram(mcp:string, spec:StdioSpec, owners:StdioOwner[]):Promise<MCPClient> {
+    const link = createNodeProgramLink({ owners: owners.map((owner) => `mod:${owner.moduleId}`), endForAll: () => false });
+    const program:ModuleProgram = { link, ended: false };
+    const start = new AbortController();
+    const bound = setTimeout(() => start.abort(), NODE_PROGRAM_START_MS);
+    let client:MCPClient | undefined;
+    try {
+        client = await spawnStdioClient(mcp, spec.command, spec.args, spec.env, {
+            client: {},
+            signal: start.signal,
+            loadShell: link.loadShell,
+            beforeCreate: () => true,
+            onClose: () => {
+                program.ended = true;
+                start.abort();
+                if(client !== undefined && MCPs[mcp] === client) {
+                    delete MCPs[mcp];
+                    registry.delete(mcp);
+                }
+            },
+        });
+        modulePrograms.set(client, program);
+        return client;
+    } catch (error) {
+        const refusal = error instanceof NodeProgramRefusal ? moduleRefusalText(error.code, owners[0].moduleName, spec.command) : null;
+        if(refusal !== null) {
+            throw new Error(refusal);
+        }
+        // A program that ended or hung before its handshake reads as one that never answered.
+        if(start.signal.aborted) {
+            throw new Error('MCP did not respond');
+        }
+        if(error instanceof Error && error.message === 'MCP did not respond') {
+            throw error;
+        }
+        throw new Error(`Failed to parse MCP JSON: ${error}`);
+    } finally {
+        clearTimeout(bound);
+    }
+}
+
+async function createMCPClient(mcp:string, host?:HostProgram):Promise<MCPClientInstance | undefined> {
     // A workspace server's client belongs to one run (`runServerClients`); this registry never builds, stores or
     // sweeps one, whatever the module or the caller names.
     if(isWorkspaceServerUrl(mcp)) {
@@ -206,6 +279,16 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
         }
     }
     if(mcp.startsWith('stdio:')){
+        // These refusals and failures keep their own texts, so they stay outside the wrapper below.
+        if(host !== undefined && host.state !== 'absent') {
+            const program = parseMcpUrl(mcp);
+            if(program.kind === 'stdio-spawn') {
+                if(host.state === 'off') {
+                    throw new Error(language.errors.mcpHostProgramsOff(host.owners[0].moduleName));
+                }
+                return await startModuleProgram(mcp, program.spec, host.owners);
+            }
+        }
         try {
             const parsed = parseMcpUrl(mcp);
             if(parsed.kind === 'stdio-url') {
@@ -264,13 +347,25 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
 /**
  * The live client of `url`, created when there is none. Concurrent callers share one creation, and a
  * creation is forgotten once it settles, so a failed one can be retried. A network failure yields no
- * client; an unknown `internal:` URL or a `stdio:` URL outside the desktop app rejects. A URL that names a
- * program to start yields no client, live or new, unless `stdioAdmitted`, which only the consent gate sets.
+ * client; an unknown `internal:` URL or a `stdio:` URL that neither this build nor its server can run rejects.
+ * A URL that names a program to start yields no client, live or new, unless `stdioAdmitted`, which only the
+ * consent gate sets. `host` is given for such a URL where this build cannot start programs itself.
  */
-async function ensureMCP(url:string, stdioAdmitted:boolean):Promise<MCPClientInstance | undefined> {
-    if(stdioSpawnRefusal() === null && !stdioAdmitted && parseMcpUrl(url).kind === 'stdio-spawn') {
+async function ensureMCP(url:string, stdioAdmitted:boolean, host?:HostProgram):Promise<MCPClientInstance | undefined> {
+    if((stdioSpawnRefusal() === null || host?.state === 'on') && !stdioAdmitted && parseMcpUrl(url).kind === 'stdio-spawn') {
         return undefined;
     }
+    // No module owns the address, so there is nothing to refuse by name.
+    if(host?.state === 'off' && host.owners.length === 0) {
+        return undefined;
+    }
+    const known = MCPs[url];
+    const program = known ? modulePrograms.get(known) : undefined;
+    if(program && program.link.quietFor() >= NODE_PROGRAM_QUIET_MS) {
+        // A program that is gone takes its client out of the registry before this returns.
+        await program.link.check();
+    }
+    // Read after the wait: another caller may have dropped the client or started its successor meanwhile.
     const live = MCPs[url];
     if(live) {
         stampMCP(url);
@@ -280,8 +375,8 @@ async function ensureMCP(url:string, stdioAdmitted:boolean):Promise<MCPClientIns
     if(!creation) {
         creation = (async () => {
             try {
-                const client = await createMCPClient(url);
-                if(client) {
+                const client = await createMCPClient(url, host);
+                if(client && modulePrograms.get(client)?.ended !== true) {
                     registerMCP(url, client);
                 }
                 return client;
@@ -323,7 +418,8 @@ function activityUrlsOf(extraUrls:string[], subject?:RunSubject, extraOwners?:Ma
 /**
  * Starts an activity: stamps the clients it lists, sweeps, then ensures `ensureUrls` (its whole list unless
  * given). Returns the client each ensure returned, in list order, skipping a URL that yielded none. A URL that
- * names a program to start is ensured only after the consent gate admitted it for one of its `owners`.
+ * names a program to start is ensured only after the consent gate admitted it for one of its `owners`. Where
+ * this build cannot start programs, its server is asked whether it runs them, only when such a URL is ensured.
  */
 async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Map<string, StdioOwner[]>, ensureUrls:string[] = urls) {
     for(const url of urls) {
@@ -331,15 +427,24 @@ async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Ma
     }
     sweepMCPs(selectionUrls, urls);
     const ensured:[string, MCPClientInstance][] = [];
+    let serverState:NodeProgramState | null = null;
     for(const url of ensureUrls) {
         let admitted = false;
-        if(stdioSpawnRefusal() === null) {
-            const parsed = parseMcpUrl(url);
-            if(parsed.kind === 'stdio-spawn') {
+        let host:HostProgram | undefined;
+        const parsed = parseMcpUrl(url);
+        if(parsed.kind === 'stdio-spawn') {
+            if(stdioSpawnRefusal() === null) {
                 admitted = await admitStdio(parsed.spec, owners.get(url) ?? [], url);
             }
+            else {
+                serverState ??= await nodeProgramState();
+                host = { state: serverState, owners: owners.get(url) ?? [] };
+                if(host.state === 'on') {
+                    admitted = await admitStdio(parsed.spec, host.owners, url);
+                }
+            }
         }
-        const client = await ensureMCP(url, admitted);
+        const client = await ensureMCP(url, admitted, host);
         if(client) {
             ensured.push([url, client]);
         }
