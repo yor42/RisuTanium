@@ -365,6 +365,7 @@ export const languageEnglish = {
     settingsShellDataBackup: 'Backup',
     settingsShellDataTransfer: 'Export and import',
     settingsShellDataStorage: 'Storage',
+    settingsShellDataSyncFolder: 'Sync folder',
     settingsShellDataMakeBackup: 'Make a backup',
     settingsShellDataMakeBackupHint: 'Saves your data to a file you can restore later.',
     settingsShellDataRestoreFile: 'Restore from a backup file',
@@ -6368,6 +6369,7 @@ export const languageEnglish = {
             unsavedTitle: "Some changes on this PC aren't saved yet.",
             unsavedText: "They couldn't be saved before the sync. If you continue, the synced data replaces them, and they can't be restored. If you cancel, nothing is replaced, and the next Sync starts over.",
             discard: "Discard changes",
+            pickFirst: "Choose a copy to keep first.",
         },
         diff: {
             changedBoth: "Changed on both",

@@ -380,7 +380,8 @@ class Press {
         }
         let status = await ports.folder.status()
         const unusable = STATUS_TEXTS[status.state]
-        if (unusable !== null) {
+        // Choosing a folder writes a new record over one that cannot be read, so it is the way out of that state.
+        if (unusable !== null && !(pickFirst && status.state === 'unreadable')) {
             return message(unusable())
         }
         if (status.running) {
@@ -619,7 +620,6 @@ async function appPorts(): Promise<FlowPorts> {
     const keys = await import('../drive/sync/syncKeys')
     const page = await import('../drive/sync/pageDeps')
     const commit = await import('../drive/sync/pullCommit')
-    const prompt = await import('../passwordPrompt')
     const reload = await import('../drive/restoreReload')
     const guard = await import('../reloadGuard')
     const database = await import('../storage/database.svelte')
@@ -633,7 +633,10 @@ async function appPorts(): Promise<FlowPorts> {
         landed: commit.pageHoldsLandedPull,
         flush: page.savePageQuietly,
         finishLanded: page.keepLandedPage,
-        askPassword: text => prompt.askPassword({ message: text }),
+        askPassword: async message => {
+            const reply = await openScreen({ kind: 'password', message })
+            return reply.kind === 'password' ? reply.password : null
+        },
         restart: async () => {
             guard.markAppInitiatedReload()
             await reload.reloadAfterRestore()
@@ -642,6 +645,16 @@ async function appPorts(): Promise<FlowPorts> {
         formats: appFormats(),
     }
 }
+
+/** The state of the sync folder of this PC, for the row of the Data page. */
+export async function readFolderStatus(): Promise<SyncFolderStatus> {
+    const { tauriSyncFolderCommands } = await import('../drive/sync/syncNative')
+    return await tauriSyncFolderCommands.status()
+}
+
+/** The chunk of the screens, which a press loads before anything starts. The import is here, not in the row, because the
+ *  Settings screen does not render those screens: App.svelte mounts them. */
+export const loadSyncHost = () => import('../../lib/SyncFolder/SyncHost.svelte')
 
 const appFlow = createSyncFlow(appPorts)
 

@@ -9,12 +9,14 @@
     import DataPluginImportRow from './data/DataPluginImportRow.svelte'
     import DataRestoreFileRow from './data/DataRestoreFileRow.svelte'
     import DataRestoreSnapshotRow from './data/DataRestoreSnapshotRow.svelte'
+    import DataSyncFolderRow from './data/DataSyncFolderRow.svelte'
 
     // The action rows take no context; the page hands every shell component the same props.
     const components: Record<string, Component<{ ctx: SettingContext }>> = {
         DataBackupRow,
         DataRestoreFileRow,
         DataRestoreSnapshotRow,
+        DataSyncFolderRow,
         DataDatasetRow,
         DataCleanUpRow,
         DataPluginImportRow,

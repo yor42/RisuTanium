@@ -1,7 +1,7 @@
 /**
  * Which screen of the sync folder is open and the promise it answers. One screen at a time. The drafts (the typed PC name and
  * the store picks) live here and not in the component, so a screen that steps aside for another alert comes back with them.
- * No password is ever held here: a set-up form hands the typed text to the answer and nothing keeps it.
+ * No password is ever held here: a set-up form and the password prompt hand the typed text to the answer and nothing keeps it.
  */
 import type { SyncAsk } from '../drive/sync/syncAsk'
 import type { AskOption, StorePick } from './answers'
@@ -13,6 +13,7 @@ export type SetupProblem = 'name' | 'password'
 export type ScreenBody =
     | { readonly kind: 'setup', readonly mode: SetupMode, readonly folderLabel: string, readonly problem: SetupProblem | null }
     | { readonly kind: 'pick-warning', readonly warnings: readonly string[] }
+    | { readonly kind: 'password', readonly message: string }
     | { readonly kind: 'question', readonly ask: SyncAsk, readonly dialog: DialogText }
     | { readonly kind: 'confirm-empty', readonly ask: SyncAsk, readonly dialog: DialogText }
     /** `behind` is the screen the question is asked on top of. */
@@ -29,6 +30,7 @@ export type HostScreen = ScreenBody & { readonly id: number }
 export type ScreenAnswer =
     | { readonly kind: 'setup', readonly name: string, readonly password: string }
     | { readonly kind: 'warning', readonly choice: 'continue' | 'another' }
+    | { readonly kind: 'password', readonly password: string }
     | { readonly kind: 'choice', readonly option: AskOption }
     | { readonly kind: 'prompt', readonly confirmed: boolean }
     | { readonly kind: 'ok' }
