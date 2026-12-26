@@ -18,8 +18,9 @@ vi.mock('src/ts/process/utility/assistants/assistantLifecycle', () => ({ assista
 vi.mock('src/ts/process/utility/assistants/assistantModel', () => ({ findAssistant: () => undefined }))
 
 import {
-    changeDefault, connectionEditConfirms, profileEditConfirm, routeConfirm, type RouteConfirm,
+    changeDefault, confirmLines, connectionEditConfirms, profileEditConfirm, routeConfirm, type RouteConfirm,
 } from 'src/ts/manager/voiceEdits'
+import { language } from 'src/lang'
 import { previewAdapterChange } from '../capabilityPreview'
 import * as voiceApi from '../voiceUiEntry'
 import {
@@ -350,26 +351,6 @@ describe('which changes of the sender ask first on a Node page (T13)', () => {
         expect(profileEditConfirm(voiceApi, getVoiceSnapshot(), 'p-r', { voice: 'nova' }, env)).toBeNull()
     })
 
-    it.each([['in the app', { inApp: true, nodePage: false }], ['on a plain web page', { inApp: false, nodePage: false }]])('T13g c: %s nothing names a sender and no confirm is added', async (_name, other) => {
-        await upsertConnection('d', { adapter: 'device-speech' })
-        await upsertProfile('pd', { connectionId: 'd' })
-        await seedServer('r', PUBLIC, undefined, 'nova')
-        await seedServer('s', PUBLIC, 'server', 'nova')
-        await seedServer('n', PUBLIC)
-        expect(connectionEditConfirms(voiceApi, getVoiceSnapshot(), 'r', serverPatch(PUBLIC, 'server'), other)).toEqual([])
-        expect(connectionEditConfirms(voiceApi, getVoiceSnapshot(), 'n', serverPatch(PUBLIC, 'server'), other)).toEqual([])
-        expect(connectionEditConfirms(voiceApi, getVoiceSnapshot(), 'd', serverPatch(LOOP, 'server'), other)).toEqual([])
-        expect(connectionEditConfirms(voiceApi, getVoiceSnapshot(), 'n', serverPatch('https://other.example.com/v1'), other)).toEqual([])
-        expect(routeConfirm(voiceApi, getVoiceSnapshot(), null, 'p-n', other)).toBeNull()
-        expect(routeConfirm(voiceApi, getVoiceSnapshot(), 'pd', 'p-n', other)).toBeNull()
-        expect((await changeDefault(voiceApi, 'p-n', other, false)).kind).toBe('done')
-        expect(routeConfirm(voiceApi, getVoiceSnapshot(), 'p-r', 'p-s', other)).toBeNull()
-        expect(profileEditConfirm(voiceApi, getVoiceSnapshot(), 'p-r', { connectionId: 's' }, other)).toBeNull()
-        const confirmed = routeConfirm(voiceApi, getVoiceSnapshot(), null, 'p-r', other)
-        expect(confirmed).not.toBeNull()
-        expect(confirmed).not.toHaveProperty('sender')
-    })
-
     it('T13g d: an edit that keeps the sender and the address adds no confirm', async () => {
         await seedServer('r', PUBLIC, 'server', 'nova')
         await seedServer('s', PUBLIC, 'server', 'nova')
@@ -377,6 +358,93 @@ describe('which changes of the sender ask first on a Node page (T13)', () => {
         expect(connectionEditConfirms(voiceApi, getVoiceSnapshot(), 'r', patch, env)).toEqual([])
         expect(routeConfirm(voiceApi, getVoiceSnapshot(), 'p-r', 'p-s', env)).toBeNull()
         expect(profileEditConfirm(voiceApi, getVoiceSnapshot(), 'p-r', { connectionId: 's' }, env)).toBeNull()
+    })
+})
+
+describe.each([['in the app', { inApp: true, nodePage: false }], ['on a plain web page', { inApp: false, nodePage: false }]])('which changes ask first for a server voice without a voice name, %s', (_where, env) => {
+    const LOOP = 'http://127.0.0.1:8880/v1'
+    const PUBLIC = 'https://tts.example.com/v1'
+    const OTHER = 'https://other.example.com/v1'
+    const originOf = (address: string) => new URL(address).origin
+    const text = () => language.utility.voice
+    const serverPatch = (baseUrl: string, route?: string) => ({ adapter: 'openai-speech', settings: { baseUrl, model: 'tts-1', format: 'mp3', allowPrivate: true, ...(route === undefined ? {} : { route }) } })
+    async function seedServer(id: string, baseUrl: string, route?: string, voice?: string): Promise<void> {
+        await upsertConnection(id, serverPatch(baseUrl, route))
+        await upsertProfile(`p-${id}`, { connectionId: id, ...(voice === undefined ? {} : { voice }) })
+    }
+    async function seedDevice(profile: object = {}): Promise<void> {
+        await upsertConnection('d', { adapter: 'device-speech' })
+        await upsertProfile('pd', { connectionId: 'd', ...profile })
+    }
+    const edit = (id: string, patch: Record<string, unknown>) => confirmLines(connectionEditConfirms(voiceApi, getVoiceSnapshot(), id, patch, env), 'adapter')
+    const pick = (from: string | null, to: string) => { const c = routeConfirm(voiceApi, getVoiceSnapshot(), from, to, env); return c === null ? null : confirmLines([c], 'route') }
+
+    it.each([PUBLIC, LOOP])('R: asks, naming the server, when a device connection in use becomes a speech server at %s', async (address) => {
+        await seedDevice()
+        expect(edit('d', serverPatch(address))).toEqual([text().confirmNetwork(originOf(address))])
+    })
+    it('R: a voice with a rate and a language is told the server before what would be lost', async () => {
+        await seedDevice({ settings: { rate: 1.2 }, language: 'en-US' })
+        const lines = edit('d', serverPatch(PUBLIC))
+        expect(lines).toHaveLength(3)
+        expect(lines[0]).toBe(text().confirmNetwork(originOf(PUBLIC)))
+    })
+    it('R: asks when the address changes to another origin', async () => {
+        await seedServer('n', PUBLIC)
+        expect(edit('n', serverPatch(OTHER))).toEqual([text().confirmNetwork(originOf(OTHER))])
+    })
+    it.each([['no voice', null], ['a device voice', 'pd'], ['a named voice on another server', 'p-o']])('R: asks on a pick from %s', async (_from, from) => {
+        await seedDevice()
+        await seedServer('n', PUBLIC)
+        await seedServer('o', OTHER, undefined, 'nova')
+        expect(pick(from, 'p-n')).toEqual([text().confirmNetwork(originOf(PUBLIC))])
+    })
+    it('R: asks before the voice becomes the device default', async () => {
+        await seedServer('n', PUBLIC)
+        const change = await changeDefault(voiceApi, 'p-n', env, false)
+        expect(change.kind === 'confirm' && confirmLines([change.confirm], 'route')).toEqual([text().confirmNetwork(originOf(PUBLIC))])
+    })
+    it('G: naming a voice whose connection is already a speech server asks nothing', async () => {
+        await seedServer('n', PUBLIC)
+        expect(profileEditConfirm(voiceApi, getVoiceSnapshot(), 'p-n', { voice: 'nova' }, env)).toBeNull()
+    })
+    it('G: a difference in the stored route alone asks nothing', async () => {
+        await seedServer('n', PUBLIC)
+        await seedServer('m', PUBLIC, 'server')
+        await seedServer('r', PUBLIC, undefined, 'nova')
+        await seedServer('s', PUBLIC, 'server', 'nova')
+        expect(edit('n', serverPatch(PUBLIC, 'server'))).toEqual([])
+        expect(edit('r', serverPatch(PUBLIC, 'server'))).toEqual([])
+        expect(pick('p-n', 'p-m')).toBeNull()
+        expect(pick('p-r', 'p-s')).toBeNull()
+        expect(profileEditConfirm(voiceApi, getVoiceSnapshot(), 'p-r', { connectionId: 's' }, env)).toBeNull()
+    })
+    it('G: a pick or an edit that keeps the origin asks nothing', async () => {
+        await seedDevice()
+        await seedServer('n', PUBLIC)
+        await seedServer('m', PUBLIC)
+        expect(pick('p-n', 'p-m')).toBeNull()
+        expect(edit('n', serverPatch('https://tts.example.com/v2'))).toEqual([])
+        expect(pick('p-n', 'pd')).toBeNull()
+    })
+    it('G: a confirm for a named voice keeps its lines', async () => {
+        await seedDevice({ voice: 'Alex' })
+        await seedServer('n', LOOP, undefined, 'nova')
+        expect(edit('d', serverPatch(LOOP))).toEqual([text().confirmDestination(text().placeDevice, originOf(LOOP)), text().confirmVoiceReset])
+        expect(pick(null, 'p-n')).toEqual([text().confirmDestination(text().placeDevice, originOf(LOOP))])
+        expect(edit('n', serverPatch(PUBLIC))).toEqual([text().confirmNetwork(originOf(PUBLIC)), text().confirmDestination(originOf(LOOP), originOf(PUBLIC)), text().confirmOffDevice, text().confirmVoiceReset])
+    })
+    it('G: a pick from an unnamed voice to a named voice on the same server still asks', async () => {
+        await seedServer('n', PUBLIC)
+        await seedServer('m', PUBLIC, undefined, 'nova')
+        expect(pick('p-n', 'p-m')).toEqual([text().confirmNetwork(originOf(PUBLIC)), text().confirmDestination(text().placeDevice, originOf(PUBLIC))])
+    })
+
+    it('R: a pick between two loopback servers does not say that speech leaves the device', async () => {
+        const next = 'http://127.0.0.1:9000/v1'
+        await seedServer('n', LOOP, undefined, 'nova')
+        await seedServer('m', next)
+        expect(pick('p-n', 'p-m')).toEqual([text().confirmNetwork(originOf(next))])
     })
 })
 
