@@ -1,11 +1,14 @@
+import { invoke } from '@tauri-apps/api/core'
+import { type as osType } from '@tauri-apps/plugin-os'
 import { isAndroidPage } from 'src/ts/android/remindHost'
 import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
 import { DBState } from '../../../stores.svelte'
+import { postConversationNotice } from './conversationNotice'
 import { canNotify, markNotificationThrew } from './pageCanNotify'
 import { cleanupNotified } from './remindCommands'
 import { remindIsArmed } from './remindArm'
 import { localizedReminderLabels } from './remindCopy'
-import { remindInstant, remindTag, type RemindCanNotify } from './remindDue'
+import { cutText, remindInstant, remindTag, type RemindCanNotify } from './remindDue'
 import {
     REMIND_MISSED_REASONS, matchedEntry, readRemindLedger, settles, transitionLedger, type RemindRecord,
 } from './remindLedger'
@@ -27,6 +30,10 @@ import { readSchedules, type ScheduleView } from './scheduleList'
  * - before this page life started and no ledger entry matches: recorded `missed` as "the app wasn't open", one toast for all,
  *   never a post;
  * - at or after the start and not settled: delivered, with the due time in the body when it is more than 5 minutes late.
+ *
+ * The text of a delivery is cut at 500 code points before the due time is added. The Windows app asks its native side, once per
+ * scan with something due, whether notifications are turned off in Windows and whether the window is visible: with them off
+ * nothing is posted, and the window has to be visible to both the page and the native side for a toast to count.
  *
  * A delivery is one step of the store (Tauri: a chain step of the state file; Node: one callback under the store lock) that
  * re-reads the arm, the item and the ledger, skips what is settled, edited or no longer armed, posts and returns the ledger
@@ -54,6 +61,12 @@ export const DEFAULT_REMINDER_LABELS: ReminderLabels = {
     missedToast: (count) => (count === 1 ? '1 reminder was missed while the app was closed' : `${count} reminders were missed while the app was closed`),
 }
 
+/** What the native side of the Windows app says about its notices and window. */
+export interface HostNotices {
+    off: boolean
+    visible: boolean
+}
+
 export interface ReminderTimerDeps {
     now: () => number
     zone: () => string
@@ -64,7 +77,25 @@ export interface ReminderTimerDeps {
     isVisible: () => boolean
     permission: () => NotificationStatus
     /** Posts the system notification; throws where the host refuses. */
-    post: (title: string, options: { body: string, tag: string }) => void
+    post: (title: string, options: { body: string, tag: string }, conversationId: string) => void
+    /** The state of the host's notices, or null where the host has nothing to say or the question failed. */
+    hostNotices: () => Promise<HostNotices | null>
+}
+
+async function readHostNotices(): Promise<HostNotices | null> {
+    try {
+        if (osType() !== 'windows') {
+            return null
+        }
+        const answer: unknown = await invoke('win_notice_state')
+        if (typeof answer !== 'object' || answer === null) {
+            return null
+        }
+        const { off, visible } = answer as { off?: unknown, visible?: unknown }
+        return typeof off === 'boolean' && typeof visible === 'boolean' ? { off, visible } : null
+    } catch {
+        return null
+    }
 }
 
 export function defaultReminderTimerDeps(): ReminderTimerDeps {
@@ -76,7 +107,8 @@ export function defaultReminderTimerDeps(): ReminderTimerDeps {
         toast: () => { },
         isVisible: () => typeof document !== 'undefined' && document.visibilityState === 'visible',
         permission: readNotificationStatus,
-        post: (title, options) => { new Notification(title, options) },
+        post: postConversationNotice,
+        hostNotices: readHostNotices,
     }
 }
 
@@ -119,7 +151,7 @@ function record(fields: RemindFields, instant: number, at: number, state: 'notif
     return made
 }
 
-async function deliver(item: DueItem, deps: ReminderTimerDeps): Promise<Delivery> {
+async function deliver(item: DueItem, deps: ReminderTimerDeps, host: HostNotices | null): Promise<Delivery> {
     const { view, fields, instant, hash } = item
     const tag = remindTag(fields)
     const answer = await claimRemindDeliver<Delivery>((stored) => {
@@ -143,11 +175,12 @@ async function deliver(item: DueItem, deps: ReminderTimerDeps): Promise<Delivery
             return missed(REMIND_MISSED_REASONS.remindersOff)
         }
         const zone = deps.zone()
-        const body = at - instant > LATE_LABEL_MS ? deps.labels.late(fields.text, dueText(fields.slot, at, zone)) : fields.text
+        const text = cutText(fields.text)
+        const body = at - instant > LATE_LABEL_MS ? deps.labels.late(text, dueText(fields.slot, at, zone)) : text
         const done = { record: { id: fields.id, record: record(fields, instant, at, 'notified') }, result: 'notified' as const }
-        if (deps.permission() === 'granted') {
+        if (host?.off !== true && deps.permission() === 'granted') {
             try {
-                deps.post(deps.labels.title, { body, tag })
+                deps.post(deps.labels.title, { body, tag }, fields.conversationId)
             } catch (error) {
                 console.error('Reminders: The notification could not be shown:', error)
                 markNotificationThrew()
@@ -156,7 +189,7 @@ async function deliver(item: DueItem, deps: ReminderTimerDeps): Promise<Delivery
             markPosted(tag)
             return done
         }
-        if (deps.isVisible()) {
+        if (deps.isVisible() && (host === null || host.visible)) {
             deps.toast(body)
             markPosted(tag)
             return done
@@ -239,8 +272,9 @@ export async function scanReminders(deps: ReminderTimerDeps): Promise<number | n
             deps.toast(deps.labels.missedToast(recorded))
         }
     }
+    const host = due.length > 0 ? await deps.hostNotices() : null
     for (const item of due) {
-        await deliver(item, deps)
+        await deliver(item, deps, host)
     }
     // A post that threw has just made this page unable to notify: no timer then.
     return deps.canNotify().ok ? nextCheck(deps.now(), future) : null

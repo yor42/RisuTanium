@@ -8,7 +8,7 @@ import { language } from 'src/lang'
 import { DBState } from '../../../stores.svelte'
 import { busyKinds } from '../../memory/busyActions'
 import { remindIsArmed } from './remindArm'
-import { remindInstant, remindTag, type RemindReplyOutcome, type RemindReplyView } from './remindDue'
+import { cutText, remindInstant, remindTag, type RemindReplyOutcome, type RemindReplyView } from './remindDue'
 import { REMIND_MISSED_REASONS, matchedEntry, readRemindLedger, settles, transitionLedger, type RemindRecord } from './remindLedger'
 import { readRemindFields, type RemindFields } from './remindRule'
 import { cachedArmHash, onRescanRequest } from './remindRuntime'
@@ -36,8 +36,6 @@ declare global {
 }
 
 const TICK_MS = 60 * 1000
-/** The most code points of a reminder the host is given. */
-const TEXT_MAX_CODE_POINTS = 500
 
 export interface RemindRoundDeps {
     now: () => number
@@ -89,10 +87,6 @@ function remindViews(views: readonly ScheduleView[]): { view: ScheduleView, fiel
         }
     }
     return out
-}
-
-function cutText(text: string): string {
-    return Array.from(text).slice(0, TEXT_MAX_CODE_POINTS).join('')
 }
 
 function syncItem(current: Current): RemindSyncItem {

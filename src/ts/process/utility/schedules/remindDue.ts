@@ -17,6 +17,13 @@ const DAY_MS = 24 * 60 * MINUTE_MS
 /** A reminder must be at least this far ahead when it is created, edited or confirmed. */
 export const REMIND_MIN_LEAD_MS = MINUTE_MS
 export const REMIND_UPCOMING_CAP = 50
+/** The most of a reminder's text a notification shows. */
+const TEXT_MAX_CODE_POINTS = 500
+
+/** The start of `text` up to the notification limit, never splitting a code point. */
+export function cutText(text: string): string {
+    return Array.from(text).slice(0, TEXT_MAX_CODE_POINTS).join('')
+}
 
 const formatters = new Map<string, Intl.DateTimeFormat | null>()
 

@@ -3385,6 +3385,8 @@ dependencies = [
  "tauri-plugin-updater",
  "url",
  "uuid",
+ "webview2-com",
+ "windows",
  "windows-registry 0.6.1",
  "wry",
  "zeroize",

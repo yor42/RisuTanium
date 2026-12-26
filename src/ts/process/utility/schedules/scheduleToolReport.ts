@@ -4,6 +4,7 @@ import { DBState } from '../../../stores.svelte'
 import { postToast } from 'src/ts/toast/toastHost.svelte'
 import { getSavedConversation } from '../conversations/conversationStore'
 import { readAssistantBinding, type Turn } from '../conversations/conversationModel'
+import { postConversationNotice } from './conversationNotice'
 import { nodeWorkspaceCanon, nodeWorkspaceScopeKey } from '../nodeWorkspace/nodeWorkspaceAddress'
 import { noticeName, toolReasonText } from './runCopy'
 import { clipToolName, schedRunId, type ToolsMember } from './schedTools'
@@ -107,11 +108,11 @@ export async function reportRecord(_key: string, blob: IntakeBlob): Promise<void
     const sub = language.scheduledRuns.toolsBlockedSub(name, reasonsOf(member))
     postToast({ kind: 'warning', text: language.scheduledRuns.toolsBlocked, sub })
     if (member.policy === 'notify') {
-        await notifyOnce(language.scheduledRuns.toolsBlocked, sub)
+        await notifyOnce(language.scheduledRuns.toolsBlocked, sub, blob.conversationId)
     }
 }
 
-async function notifyOnce(title: string, body: string): Promise<void> {
+async function notifyOnce(title: string, body: string, conversationId: string | null): Promise<void> {
     try {
         const { canNotify, markNotificationThrew, pagePostsHere } = await import('./pageCanNotify')
         if (!pagePostsHere()) {
@@ -122,7 +123,7 @@ async function notifyOnce(title: string, body: string): Promise<void> {
             return
         }
         try {
-            new Notification(title, { body })
+            postConversationNotice(title, { body }, conversationId)
         } catch {
             markNotificationThrew()
         }

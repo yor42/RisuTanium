@@ -18,14 +18,12 @@
  * same way, over whatever is open; a chat or a conversation it opens counts as user navigation: a pending
  * restore pick ends superseded.
  */
-import { get } from 'svelte/store'
 import { changeCharOrAlert } from '../characterPick'
 import { openChatOf } from '../chatShell/chatOpen'
-import { restoreInProgress } from '../drive/restoreInProgress'
 import { resolveRestoreIndex } from '../lastCharacterMemory'
 import { startLastCharacterRestore } from '../lastCharacterRestore'
 import { readAt } from '../process/chatOrigin'
-import { busyKinds } from '../process/memory/busyActions'
+import { noticeOpenBlocked, openConversationTarget } from '../process/utility/schedules/conversationOpen'
 import { readStartupResume } from '../../lib/Utility/startupResumePref'
 import { getDatabase } from '../storage/database.svelte'
 import { onKeepAliveHost, type KeepAliveHostObject } from './keepAliveService'
@@ -111,7 +109,7 @@ function targetOf(raw: unknown): LaunchTarget | null {
  * cannot be opened still resolves, because it then leads to Settings > Reminders.
  */
 function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
-    if (restoreInProgress() || busyKinds().some((kind) => kind === 'import' || kind === 'backupLoad')) {
+    if (noticeOpenBlocked()) {
         console.warn('A notification tap was dropped while a restore or an import runs')
         return null
     }
@@ -124,34 +122,6 @@ function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
         return null
     }
     return { ...target, index }
-}
-
-/**
- * Opens the saved conversation on the Utility screen, asking before an unsaved one is left, and then leaves
- * whatever lies over it. Settings > Reminders instead when this page offers no Utility, the conversation is not
- * opened (gone, declined, a send being prepared) or anything fails. The Utility modules load here so the launch
- * does not carry them.
- */
-async function openConversationTarget(conversationId: string): Promise<void> {
-    try {
-        const { utilityVisible } = await import('../../lib/Utility/utilityGate')
-        const { pageStorageModeStore } = await import('../storage/pageStorageMode')
-        if (utilityVisible(get(pageStorageModeStore))) {
-            const entry = await import('../../lib/Utility/hybridEntry')
-            if (await entry.openHomeConversation(conversationId)) {
-                await entry.openWaitingQuestions()
-                return
-            }
-        }
-    } catch (error) {
-        console.error(error)
-    }
-    try {
-        const { openRemindersSettings } = await import('../../lib/Utility/remindersSettingsEntry')
-        openRemindersSettings()
-    } catch (error) {
-        console.error(error)
-    }
 }
 
 /**

@@ -11,7 +11,7 @@ import { change, cleanupTempDirs, createOutboxRig, type OutboxRig } from 'src/ts
 import { rig } from './scheduledRunRig'
 
 const posted = vi.hoisted(() => ({ toasts: [] as Array<Record<string, unknown>>, tasks: [] as Array<Record<string, unknown>>, fail: false }))
-const notifier = vi.hoisted(() => ({ android: false, can: { ok: true } as { ok: boolean, denied?: true }, made: [] as Array<{ title: string, body?: string }>, throws: false, marked: 0 }))
+const notifier = vi.hoisted(() => ({ android: false, can: { ok: true } as { ok: boolean, denied?: true }, made: [] as Array<{ title: string, body?: string }>, throws: false, marked: 0, instances: [] as Array<{ onclick: (() => void) | null }> }))
 
 vi.mock('src/ts/toast/toastHost.svelte', () => ({
     postToast: (init: Record<string, unknown>) => {
@@ -33,6 +33,9 @@ vi.mock('../pageCanNotify', () => ({
     markNotificationThrew: () => { notifier.marked += 1 },
     pagePostsHere: () => !notifier.android && notifier.can.ok,
 }))
+const entry = vi.hoisted(() => ({ open: vi.fn(async () => true), leave: vi.fn(async () => {}) }))
+vi.mock('src/lib/Utility/hybridEntry', () => ({ openHomeConversation: entry.open, openWaitingQuestions: entry.leave }))
+vi.mock('src/lib/Utility/utilityGate', () => ({ utilityVisible: () => true }))
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
     return {
@@ -92,12 +95,17 @@ beforeEach(() => {
     notifier.throws = false
     notifier.marked = 0
     notifier.android = false
+    notifier.instances = []
+    entry.open.mockClear()
+    entry.leave.mockClear()
     vi.stubGlobal('Notification', class {
+        onclick: (() => void) | null = null
         constructor(title: string, options?: { body?: string }) {
             if (notifier.throws) {
                 throw new Error('no notification')
             }
             notifier.made.push({ title, ...(options?.body === undefined ? {} : { body: options.body }) })
+            notifier.instances.push(this)
         }
     })
 })
@@ -170,6 +178,18 @@ describe('reportRecord', () => {
         await reportRecord('k', blobOf(member('notify', [row('a', 'class')])))
         expect(notifier.made).toEqual([])
         expect(posted.toasts).toHaveLength(3)
+    })
+
+    test('a click on the notification focuses the window and opens the run\'s conversation', async () => {
+        const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+        await reportRecord('k', blobOf(member('notify', [row('a', 'class')])))
+        expect(notifier.instances).toHaveLength(1)
+
+        notifier.instances[0].onclick?.()
+
+        expect(focus).toHaveBeenCalledTimes(1)
+        await vi.waitFor(() => expect(entry.leave).toHaveBeenCalledTimes(1))
+        expect(entry.open).toHaveBeenCalledWith('c1')
     })
 
     test('in the Android app no notification is made, only the toast', async () => {
