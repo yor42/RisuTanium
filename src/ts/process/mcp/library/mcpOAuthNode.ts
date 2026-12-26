@@ -102,6 +102,10 @@ function isExpiry(value: unknown): value is number | null {
     return value === null || isDuration(value)
 }
 
+function isOptionalText(value: unknown): value is string | undefined {
+    return value === undefined || (typeof value === 'string' && value !== '')
+}
+
 /** One access token for `request`. Anything unexpected is `retry`: only the server's `dead` answer may end a sign-in. */
 export async function requestNodeToken(request: NodeTokenRequest, signal: AbortSignal): Promise<NodeTokenAnswer> {
     const answer = await post('token', request, TOKEN_LIMIT_MS, signal)
@@ -118,7 +122,7 @@ export async function requestNodeToken(request: NodeTokenRequest, signal: AbortS
     const { token, minted, expiresInMs, lifetimeMs, refresh } = body
     if (status !== 200 || typeof token !== 'string' || token === '' || typeof minted !== 'boolean'
         || !isExpiry(expiresInMs) || !isDuration(lifetimeMs)
-        || !(refresh === undefined || (typeof refresh === 'string' && refresh !== ''))) {
+        || !isOptionalText(refresh)) {
         return { kind: 'retry' }
     }
     return { kind: 'token', token, minted, expiresInMs, lifetimeMs, ...(refresh === undefined ? {} : { refresh }) }

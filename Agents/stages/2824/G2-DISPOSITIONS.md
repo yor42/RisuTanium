@@ -28,6 +28,10 @@ The server must know whether a page's token is older than its own or came from e
 | F4 | No action: rare. |
 
 ## Left as they are (reported in `rem-1.md`)
-Both need a page whose token is older than the server's and not in `known`: a backup or rollback from before the server knew the sign-in, or one more than 1024 renewals old. main sends the same used token in that case. Rare, one line in the PR body.
+Both need a page whose token is older than the server's and not in `known`: a backup or rollback from before the server knew the sign-in, or one 1024 or more renewals old. main sends the same used token in that case. Rare, one line in the PR body.
 - H1: a provider that ends the whole sign-in when a used token is sent again ends the newer one too.
 - H2: a provider that answers a used token with something other than `invalid_grant` leaves the page on it until a new sign-in.
+
+## Round 3 and after
+`g2-r3.md`: [APPROVE] at 5b9a6a15d; its two wording points are applied.
+CI's type check then refused one expression in `mcpOAuthNode.ts`. It is now the guard `isOptionalText` with the same accepted values; an independent review of that change gave [APPROVE].

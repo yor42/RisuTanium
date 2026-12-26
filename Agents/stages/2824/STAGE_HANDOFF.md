@@ -15,13 +15,13 @@ Branch `claude/runneroauth`, PR #3014, Tier 2, one PR (built as 1 server, 2 open
 - Without the route (an older server) attended pages renew as before; the runner page never renews by itself.
 
 ## Evidence (this folder)
-`SIZING.md`, `GRILL.md`, `PLAN.md`, `g1-r1.md`, `G1-DISPOSITIONS.md`, `impl-1.md` to `impl-3.md`, `mutants-2.md`, `l10n.md`, `g2-r1.md` ([EDITORIAL]), `G2-DISPOSITIONS.md`, `rem-1.md` `g2-r2.md` ([REJECT]: the list was too short), `rem-2.md` and `g2-r3.md` (the re-check of that fix).
+`SIZING.md`, `GRILL.md`, `PLAN.md`, `g1-r1.md`, `G1-DISPOSITIONS.md`, `impl-1.md` to `impl-3.md`, `mutants-2.md`, `l10n.md`, `g2-r1.md` ([EDITORIAL]), `G2-DISPOSITIONS.md`, `rem-1.md`, `g2-r2.md` ([REJECT]: the list was too short), `rem-2.md` and `g2-r3.md` (the re-check of that fix).
 
 ## Limits
 - Not tried with a real provider or a real runner page.
 - A new sign-in is needed when the server process dies between the provider's answer and the file write.
 - An old tab left open across the update can clear the saved sign-in; the next page load brings it back while the server's token is live. After a rollback to 0.1.5 a new sign-in is needed when a run renewed since the last page copy.
-- A `.rtb` or a rollback from before the server knew the sign-in, or more than 1024 renewals old, brings back a used token, which is tried first. A provider that ends the whole sign-in on reuse, or that answers something other than `invalid_grant`, then needs a new sign-in, as before this change.
+- A `.rtb` or a rollback from before the server knew the sign-in, or 1024 or more renewals old, brings back a used token, which is tried first. A provider that ends the whole sign-in on reuse, or that answers something other than `invalid_grant`, then needs a new sign-in, as before this change.
 - When `save/__mcp-tokens.json` cannot be read, runs report "couldn't be reached" until the person signs in again.
 - A server removed or unticked in the moment a run waits for its token may still get that run's first request.
 - A `.rtb` moved to another device shares one rotating sign-in with this server; whichever renews first can end the other.
