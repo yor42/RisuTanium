@@ -315,7 +315,10 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         for(let i=0;i<chat.content.length;i++){
             let content = chat.content[i]
             if(content.type === 'text'){
+                let tookMark = false
+                let lastResult = null as Claude3ToolResponseBlock | null
                 content.text = await replaceAsync(content.text,/<tool_call>(.*?)<\/tool_call>/g, async (match:string, p1:string) => {
+                    tookMark = true
                     try {
                         const parsed = await decodeToolCall(p1)
                         if(parsed?.call && parsed?.response){
@@ -362,6 +365,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                             })
                             j+=2
                             chat = claudeChat[j]
+                            lastResult = toolResponse
                             return ''
                         }
                     } catch (error) {
@@ -370,7 +374,28 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
 
                     return ''
                 })
+                // The API refuses a text block without text, so one that held only calls is not sent.
+                if(tookMark && content.text.trim() === ''){
+                    const cacheControl = content.cache_control
+                    chat.content.splice(i, 1)
+                    i--
+                    if(cacheControl){
+                        // The cache point stays: on the result of the block's last call, else on the block before it.
+                        let before = j - 1
+                        while(before >= 0 && claudeChat[before].role === 'system'){
+                            before--
+                        }
+                        const holder = lastResult ?? chat.content[i] ?? claudeChat[before]?.content[claudeChat[before].content.length - 1]
+                        if(holder){
+                            holder.cache_control = cacheControl
+                        }
+                    }
+                }
             }
+        }
+        if(chat.content.length === 0){
+            claudeChat.splice(j, 1)
+            j--
         }
     }
 
@@ -1073,7 +1098,7 @@ function claudeStreamSource(options: {
                     const fed = parser.feed(value)
                     if(fed === 'overload'){
                         current.cancel().catch(() => {})
-                        return { type: 'overload' }
+                        return { type: 'overload', text: parser.finish() }
                     }
                     if(fed === 'error'){
                         parser.reportUsage()

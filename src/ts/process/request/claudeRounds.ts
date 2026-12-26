@@ -24,8 +24,8 @@ export type ClaudeOpened = { type: 'opened' } | { type: 'refused', result: strin
 
 export type ClaudeRoundRead =
     | { type: 'done', text: string, turn: ClaudeTurn, stopReason: string | undefined, verdict: ClaudeTurnVerdict }
-    /** The provider answered an overload that is to be retried; the text of this round is discarded. */
-    | { type: 'overload' }
+    /** The provider answered an overload that is to be retried; `text` is the round's text so far, closed. */
+    | { type: 'overload', text: string }
     | { type: 'stopped' }
     /** A batch that ended canceled. */
     | { type: 'canceled' }
@@ -324,6 +324,10 @@ export function claudeRoundStream(options: {
                     break
                 }
                 if(read.type === 'overload'){
+                    // A refused refetch keeps the text that was shown; a round that showed none keeps none.
+                    if(partial !== ''){
+                        partial = read.text
+                    }
                     emit(prefix + 'Overload detected, retrying...')
                     retries++
                     await pause()

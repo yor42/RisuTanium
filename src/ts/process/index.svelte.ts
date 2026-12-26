@@ -1199,15 +1199,21 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         return /^\s*(?:<Thoughts>\s*(?:<\/Thoughts>\s*)?)?$/.test(text)
     }
 
-    // Removes the emptied reply of a failed stream, only while it is still empty. A reply whose record the native side
-    // holds goes only once that record is gone, so a restart cannot bring the error back as a reply. After a Stop, a
-    // refused consume or a slow one the message stays.
+    // Removes the emptied reply of a failed stream, only while it is still empty. As the chat's only message it stays
+    // when the chat holds alternatives or summary memory, which emptying the chat would delete. A reply whose record
+    // the native side holds goes only once that record is gone, so a restart cannot bring the error back as a reply.
+    // After a Stop, a refused consume or a slow one the message stays.
     async function removeBlankFailedReply():Promise<void>{
-        const stillEmpty = () => {
+        const removable = () => {
             const target = resolveReply()
-            return target && target.ctx.chat.message[target.index].data === '' ? target : null
+            if(!target || target.ctx.chat.message[target.index].data !== ''){
+                return null
+            }
+            const { message, alt, supaMemoryData } = target.ctx.chat
+            const clearsChat = message.length === 1 && ((alt?.length ?? 0) > 0 || Boolean(supaMemoryData))
+            return clearsChat ? null : target
         }
-        const key = stillEmpty()?.replyId
+        const key = removable()?.replyId
         if(key === undefined){
             return
         }
@@ -1218,7 +1224,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 return
             }
         }
-        const target = stillEmpty()
+        const target = removable()
         if(!target){
             return
         }

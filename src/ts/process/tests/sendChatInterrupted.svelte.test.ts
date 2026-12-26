@@ -503,6 +503,7 @@ import { activeStreams, isActiveStreamReply, resetActiveStreamsForTest, streamWr
 import { resetChatStreamingState } from 'src/ts/storage/characterDefaults'
 import { clearRunningSends } from './activeUnits.test-helpers'
 import { detachTail, endTarget } from 'src/ts/process/chatTree'
+import { withSupaRepoint } from 'src/ts/process/memory/supaResume'
 import { claimReloadReport } from 'src/ts/plugins/pluginReload'
 import { trimUntilPunctuation } from 'src/ts/util'
 import { language } from 'src/lang'
@@ -1107,5 +1108,53 @@ describe('a failed stream leaves no empty reply (S13)', () => {
 
         expect(datas(oneChat())).toEqual(['Hi', 'c0'])
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    /** Runs a send whose stream is open, applies `change` to the chat, then fails the stream before any text. */
+    async function failAfter(change: () => void): Promise<void> {
+        const source = failableStream()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.stream })
+        const outcome = settled(() => sendChat())
+        await waitForReply('char-0', 'chat-0', 2)
+
+        change()
+        source.fail(new Error('Overloaded'))
+        expect(await outcome).toBe(false)
+    }
+
+    /** The user deletes their own message, which leaves the empty reply as the only one. */
+    const deleteUserMessage = () => withSupaRepoint(oneChat(), () => { oneChat().message.splice(0, 1) })
+
+    test('the only message stays when the chat holds alternative replies', async () => {
+        installSingleChat()
+        const chat = oneChat()
+        chat.message.push(msg('char', 'old reply', { chatId: 'old-reply' }))
+        chat.message[0].chatId = 'user-1'
+        detachTail(chat, 1)
+
+        await failAfter(deleteUserMessage)
+
+        expect(datas(oneChat())).toEqual([''])
+        expect(oneChat().alt?.map((record) => record.m.data)).toEqual(['old reply'])
+    })
+
+    test('the only message stays when the chat holds summary memory', async () => {
+        installSingleChat()
+
+        await failAfter(() => {
+            oneChat().supaMemoryData = 'hypa:synthetic'
+            deleteUserMessage()
+        })
+
+        expect(datas(oneChat())).toEqual([''])
+        expect(oneChat().supaMemoryData).toBe('hypa:synthetic')
+    })
+
+    test('guard: the only message of a chat with neither is removed', async () => {
+        installSingleChat()
+
+        await failAfter(deleteUserMessage)
+
+        expect(datas(oneChat())).toEqual([])
     })
 })

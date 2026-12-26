@@ -349,6 +349,21 @@ describe('the follow-up request', () => {
         expect(last(outcome)).toBe('A\n\ndone')
     })
 
+    test('the retry count starts again in each round', async () => {
+        h.db.requestRetrys = 1
+        respondWith(
+            reply(toolReply('A', 'toolu_1')), reply('', 500),
+            reply(toolReply('B', 'toolu_2')), reply('', 500),
+            reply(textReply('done')),
+        )
+
+        const outcome = await run()
+
+        expect(outcome.error).toBeNull()
+        expect(last(outcome)).toBe('A\n\nB\n\ndone')
+        expect(fetchNativeMock).toHaveBeenCalledTimes(5)
+    })
+
     test('T9: a follow-up that stays refused fails the reply with the server answer and keeps the text', async () => {
         h.db.requestRetrys = 2
         respondWith(reply(toolReply('A', 'toolu_1')), reply('', 500), reply('', 500), reply('', 500))
@@ -596,6 +611,105 @@ describe('a failed reply', () => {
 
         expect(outcome.texts).toEqual(['Overload detected, retrying...', ''])
         expect(outcome.error?.message).toBe(message)
+    })
+
+    test('an overload inside a thought, then a refused refetch: the kept text closes the thought', async () => {
+        Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
+        const parts = [
+            messageStart() + blockStart(0, { type: 'thinking', thinking: '', signature: '' }) + delta(0, { type: 'thinking_delta', thinking: 'hmm' }),
+            OVERLOAD,
+        ]
+        const overloaded = () => new Response(new ReadableStream<Uint8Array>({
+            pull(controller) {
+                const part = parts.shift()
+                if (part === undefined) { controller.close() }
+                else { controller.enqueue(encoder.encode(part)) }
+            },
+        }), { status: 200 })
+        respondWith(overloaded, reply('', 529))
+
+        const outcome = await run()
+
+        expect(outcome.texts).toEqual(['<Thoughts>\nhmm', 'Overload detected, retrying...', '<Thoughts>\nhmm</Thoughts>\n\n'])
+        expect(outcome.error?.message).toBe('FAILBODY')
+    })
+})
+
+// ---- a stored reply that leaves no text once its calls are taken out ----
+
+describe('a stored reply of remembered calls only', () => {
+    const mark = (id: string) => `<tool_call>${id}\uf100lookup</tool_call>\n\n`
+    const toolUse = (id: string) => ({ role: 'assistant', content: [{ type: 'tool_use', id, name: 'lookup', input: { q: 2 } }] })
+    const toolResult = (id: string, cache?: object) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'old' }], ...cache }] })
+    const textTurn = (role: string, text: string, proxy: boolean) => ({ role, content: proxy ? text : [{ type: 'text', text }] })
+
+    const decodes = () => vi.mocked(decodeToolCall).mockImplementation(async (value: string) => ({
+        call: { id: value.split('\uf100')[0], name: 'lookup', arg: { q: 2 } }, response: [{ type: 'text', text: 'old' }],
+    }))
+
+    /** Sends `hello`, the stored reply, `go on` and returns the messages of the request. */
+    async function sent(stored: string, extra: Record<string, unknown> = {}, cachePoint = false) {
+        respondWith(reply(textReply('done')))
+        await run({
+            tools: [],
+            formated: [
+                { role: 'user', content: 'hello' },
+                { role: 'assistant', content: stored, cachePoint },
+                { role: 'user', content: 'go on' },
+            ],
+            ...extra,
+        })
+        return sentBody(0).messages
+    }
+
+    const PROXY = { aiModel: 'reverse_proxy', customURL: 'https://api.example.invalid/v1/messages', key: 'plain-key' }
+
+    test.each([
+        ['one call, direct', ['toolu_1'], false],
+        ['two calls, direct', ['toolu_1', 'toolu_2'], false],
+        ['one call, reverse proxy', ['toolu_1'], true],
+        ['two calls, reverse proxy', ['toolu_1', 'toolu_2'], true],
+    ])('%s: no empty text block and no empty content is sent', async (_name, ids, proxy) => {
+        decodes()
+
+        const messages = await sent(ids.map(mark).join(''), proxy ? PROXY : {})
+
+        expect(messages).toEqual([
+            textTurn('user', 'hello', proxy),
+            ...ids.flatMap((id) => [toolUse(id), toolResult(id)]),
+            textTurn('user', 'go on', proxy),
+        ])
+    })
+
+    test('the cache point of a dropped block moves to the result of its last call', async () => {
+        decodes()
+
+        const messages = await sent(mark('toolu_1') + mark('toolu_2'), {}, true)
+
+        expect(messages[2]).toEqual(toolResult('toolu_1'))
+        expect(messages[4]).toEqual(toolResult('toolu_2', { cache_control: { type: 'ephemeral' } }))
+    })
+
+    test('a mark that cannot be read leaves no empty message, and its cache point stays on the block before', async () => {
+        vi.mocked(decodeToolCall).mockResolvedValue(undefined as never)
+
+        const messages = await sent(mark('toolu_1'), {}, true)
+
+        expect(messages).toEqual([
+            { role: 'user', content: [{ type: 'text', text: 'hello', cache_control: { type: 'ephemeral' } }] },
+            textTurn('user', 'go on', false),
+        ])
+    })
+
+    test('guard: text beside a mark and a block without a mark go out unchanged', async () => {
+        decodes()
+
+        const beside = await sent('Before\n\n' + mark('toolu_1') + 'After')
+        fetchNativeMock.mockReset()
+        const blank = await sent('  ')
+
+        expect(beside.at(-2)).toEqual(textTurn('assistant', 'Before\n\n\n\nAfter', false))
+        expect(blank[1]).toEqual(textTurn('assistant', '  ', false))
     })
 })
 

@@ -438,6 +438,28 @@ describe('Stop on a batched reply', () => {
         expect(world.statusPolls).not.toContain('b2')
     })
 
+    test('a Stop while the first creation is open cancels the batch it still returns, and nothing is polled', async () => {
+        let answer: () => void = () => {}
+        const world = serve({
+            creations: [(id) => new Promise<Response>((resolve) => { answer = () => resolve(json({ id })) })],
+            results: { b1: textTurn('late') },
+        })
+        const abort = new AbortController()
+        const pending = streamOf({ abortSignal: abort.signal })
+        await vi.waitFor(() => expect(world.creations).toHaveLength(1))
+
+        abort.abort()
+        answer()
+        const stream = await pending
+        await later()
+
+        expect(world.cancels).toEqual(['b1'])
+        await stream.getReader().cancel()
+        await later()
+        expect(world.cancels).toEqual(['b1'])
+        expect(world.statusPolls).toEqual([])
+    })
+
     test('T48: guard: an abort that does not cancel the reader still delivers a finished text and runs no tool', async () => {
         const abort = new AbortController()
         serve({ results: { b1: toolTurn('A', 'toolu_1') }, status: () => { abort.abort(); return json({ processing_status: 'ended' }) } })

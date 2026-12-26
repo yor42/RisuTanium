@@ -268,6 +268,8 @@ import { getDatabase } from '../../storage/database.svelte'
 import { claudeRoundStream, type ClaudeRoundSource } from '../request/claudeRounds'
 import { createReconciler } from '../../nativeReply/reconcile'
 import { encodeStreamReplyBlob } from '../../nativeReply/blob'
+import { detachTail } from 'src/ts/process/chatTree'
+import { withSupaRepoint } from 'src/ts/process/memory/supaResume'
 import { createUsageMeter } from '../../usage/usageMeter'
 import type { ReplyListing } from '../../nativeReply/store'
 
@@ -1173,6 +1175,47 @@ describe('sendChat: a failed stream that left no text removes its record before 
         expect(await next).toBe(true)
 
         expect(dataOf()).toEqual(['Hi', 'continued'])
+    })
+
+    const chatOf = () => DBState.db.characters[0].chats[0]
+
+    /** Puts one alternative reply into the chat, as a reroll does. */
+    function addAlternative(): void {
+        chatMessages()[0].chatId = 'user-1'
+        chatMessages().push({ role: 'char', data: 'old reply', chatId: 'old-reply' })
+        detachTail(chatOf(), 1)
+    }
+
+    const deleteUserMessage = () => withSupaRepoint(chatOf(), () => { chatOf().message.splice(0, 1) })
+
+    test('the only message of a chat with alternatives is not consumed before the commit, and stays', async () => {
+        addAlternative()
+        const run = await startOwnedSend({ firstChunk: false })
+        await waitFor(() => chatMessages().length === 2, 'the reply')
+
+        deleteUserMessage()
+        run.source.fail(new Error('Overloaded'))
+        expect(await run.outcome).toBe(false)
+        await settle()
+
+        expect(consume).not.toHaveBeenCalled()
+        expect(dataOf()).toEqual([''])
+        expect(chatOf().alt).toHaveLength(1)
+        landCommit()
+        await settle()
+        expect(consume).toHaveBeenCalledTimes(1)
+    })
+
+    test('a message that becomes the only one while the consume is open stays with the alternatives', async () => {
+        addAlternative()
+        const { run, answer } = await untilConsumeIsOpen()
+
+        deleteUserMessage()
+        answer()
+
+        expect(await run.outcome).toBe(false)
+        expect(dataOf()).toEqual([''])
+        expect(chatOf().alt).toHaveLength(1)
     })
 
     test.each([
