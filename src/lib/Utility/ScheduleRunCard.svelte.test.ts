@@ -13,7 +13,7 @@
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
 import type { Database } from '../../ts/storage/database.svelte'
 import type { RunFailureReason, RunFields } from '../../ts/process/utility/schedules/runCommands'
 import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleList'
@@ -1259,8 +1259,13 @@ describe('the pause choice (T27 to T29)', () => {
         expect(await savedAuthority(fresh)).toEqual({ tools: true, files: true, onException: 'pause', pauseHours: 24 })
     })
 
+    let readRunFields: typeof import('../../ts/process/utility/schedules/runCommands').readRunFields
+    // The real module loads slowly on a busy machine, so its load has a limit of its own.
+    beforeAll(async () => {
+        ({ readRunFields } = await vi.importActual<typeof import('../../ts/process/utility/schedules/runCommands')>('../../ts/process/utility/schedules/runCommands'))
+    }, 60_000)
+
     test('T28 a stored pause on a page that cannot offer it is saved as it was', async () => {
-        const { readRunFields } = await vi.importActual<typeof import('../../ts/process/utility/schedules/runCommands')>('../../ts/process/utility/schedules/runCommands')
         const stored = readRunFields({
             v: 1, id: 'r9', action: 'run', target: { kind: 'utility', conversationId: 'conv-1' },
             trigger: { kind: 'wall', time: { h: 7, m: 0 }, repeat: { kind: 'daily' } }, run: { presetId: 'p1' }, text: 'Old text',

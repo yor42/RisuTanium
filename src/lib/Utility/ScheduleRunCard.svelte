@@ -100,8 +100,11 @@
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
     type ExceptionChoice = ScheduleOnException | 'pause'
-    function startAuthority(): { tools: boolean, files: boolean, onException: ExceptionChoice } {
-        return { tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny' }
+    function startAuthority(): { tools: boolean, files: boolean, onException: ExceptionChoice, pauseHours: number } {
+        return {
+            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny',
+            pauseHours: editing?.fields.pauseHours ?? 24,
+        }
     }
     const authorityStart = startAuthority()
     const markedAtOpen = authorityStart.tools
@@ -127,7 +130,7 @@
     // A stored pause stays shown and saved, also where this page cannot offer it.
     const storedPause = authorityStart.onException === 'pause'
     const PAUSE_HOURS = [1, 6, 24, 72, 168]
-    const startHours = editing?.fields.pauseHours ?? 24
+    const startHours = authorityStart.pauseHours
     // A stored time that is not one of the five is one more choice, so a save cannot change it unseen.
     const hourChoices = PAUSE_HOURS.includes(startHours) ? PAUSE_HOURS : [...PAUSE_HOURS, startHours].sort((a, b) => a - b)
     let pauseHours = $state(startHours)

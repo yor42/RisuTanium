@@ -1268,7 +1268,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
             const rest = scheduledRequestRest({
-                formated: promptMessages(copy, saved, null),
+                // On the runner page no turn holds the schedule's message, so the request adds it.
+                formated: promptMessages(copy, saved, seams.nodeRunner === undefined ? null : item.text),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,

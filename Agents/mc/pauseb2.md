@@ -53,3 +53,11 @@ Kind: product ruling
 
 - Ruling: "Fixed choices": "1 hour, 6 hours, 1 day, 3 days or 7 days." The default stays 24 hours (MC-14705).
 - Rejected: a field for the number of hours.
+
+### MC-16787 — #2601: the server run that never sends its message is fixed in this PR, 2026-12-26
+
+Kind: product ruling
+
+- Found in the manual try: on a Node server the request of a scheduled run holds the older conversation, but not the schedule's own message. It is in 0.1.4 and 0.1.5.
+- Ruling: "In this PR": PR #3015 fixes it too, with its own test and review.
+- Rejected: its own ticket and PR.

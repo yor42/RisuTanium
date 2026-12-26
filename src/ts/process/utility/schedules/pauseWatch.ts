@@ -10,10 +10,11 @@ import { readSchedules } from './scheduleList'
 import { runPauseOf } from './scheduleRunRule'
 
 /**
- * The only reader of the waiting calls of paused scheduled runs that a signed-in Node page shows. It reads at its start, when the
- * schedule state's revision moves, when the page becomes visible and after an answer. A visible page with a known question also
- * reads every `VISIBLE_MS`. A hidden page reads every `HIDDEN_MS`, only while a schedule can pause or a question is known, and
- * does nothing else with what it reads than to show it: no intake, no drain and no state read. A failed read keeps the rows.
+ * The only reader of the waiting calls of paused scheduled runs that a signed-in Node page shows. It reads at its start, when
+ * the schedule state's revision moves, when the page becomes visible, when the Settings list opens and after an answer. A
+ * visible page with a known question also reads every `VISIBLE_MS`. A hidden page reads every `HIDDEN_MS`, only while a
+ * schedule can pause or a question is known, and does nothing else with what it reads than to show it: no intake, no drain and
+ * no state read. A failed read keeps the rows.
  */
 
 const VISIBLE_MS = 10_000
