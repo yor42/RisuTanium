@@ -43,6 +43,22 @@ At every start the server logs the limits in use, for example `[Workspace] Undo 
 - When one reply makes more changes than the limits keep, its first changes can no longer be undone. "Undo this reply" then says so and asks before it restores the changes that are still kept. It can't say so for replies made before this version, or for changes made by a page still running an older version. Check the files after you undo a long reply.
 - High limits use more disk space and make file changes and the Undo list slower. The list is slowest the first time a page shows it.
 
+## Notifications
+
+Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`.
+
+Allow notifications for this address in the browser's site settings. While the browser has not decided yet, Settings > Reminders also offers to allow them.
+
+What notifies:
+
+- a reminder that falls due;
+- a scheduled run whose tools were blocked, when its schedule is set to notify;
+- a scheduled run that waits for your permission;
+- a chat that waits for your answer (this one never asks for permission by itself);
+- a finished reply, when the "Notification" setting is on.
+
+A click opens the conversation, or the question that is waiting. A click on a finished-reply notification only brings the page forward. A reminder that falls due while no page is open shows as missed.
+
 ## Schedule runner pairing
 
 One browser key can be bound as the schedule runner. These files in `save/` belong to it, and all of them are invisible to the key routes:

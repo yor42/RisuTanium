@@ -45,6 +45,8 @@ mod store2_put_batch;
 mod store_keys;
 mod streamed_fetch;
 mod sync_folder;
+#[cfg(any(windows, test))]
+mod win_notice;
 mod writeback;
 use launch_inputs::LaunchInputs;
 use std::sync::Mutex;
@@ -983,11 +985,18 @@ pub fn run() {
             if desktop_shell::on_second_launch(desktop_shell::is_quitting(app)) == desktop_shell::SecondLaunch::Drop {
                 return;
             }
+            // A clicked Windows notice arrives as a second launch that carries the notice's link.
+            #[cfg(windows)]
+            let notice = args.iter().skip(1).find_map(|arg| launch_inputs::notice_key_of(arg)).map(str::to_string);
             queue_launch_inputs(
                 app,
                 launch_inputs::classify(args.into_iter().map(Into::into), Some(std::path::Path::new(&cwd))),
             );
             quick_chat_shortcut::reveal_main_window(app);
+            #[cfg(windows)]
+            if let Some(key) = notice {
+                win_notice::on_launch(app, &key);
+            }
         }));
         // Right after single-instance, so a second launch ends before it could take a marker. The setup runs inside
         // Builder::build, before any webview exists, so the restart answer is decided before the page can ask.
@@ -1018,6 +1027,12 @@ pub fn run() {
             desktop_shell::setup(app.handle());
             #[cfg(desktop)]
             login_launch::repair_at_start(app.handle());
+            // The guard releases the notices on every exit that drops Tauri's resources.
+            #[cfg(windows)]
+            {
+                win_notice::install(app.handle());
+                win_notice::ExitGuard::add(app.handle(), win_notice::release);
+            }
             #[cfg(target_os = "linux")]
             appimage_register::run(app.handle());
             // The write-temp walk starts with the process so that the boot does not wait on it.
@@ -1213,6 +1228,9 @@ pub fn run() {
             sync_folder::pull::sync_folder_pull_free,
             sync_folder::pull::sync_folder_pull_probe_keys,
             sync_folder::pull::sync_folder_pull_flush,
+            // Stands this late because its `cfg` attribute closes a bracket, where the handler-list source scans stop.
+            #[cfg(windows)]
+            win_notice::win_notice_state,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,

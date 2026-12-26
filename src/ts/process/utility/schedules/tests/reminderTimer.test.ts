@@ -23,6 +23,12 @@ vi.mock('src/ts/storage/store/appStore', () => {
     return { AppStoreUnavailableError, getAppStore: async () => rig.store, getAppStoreKind: async () => 'tauri' }
 })
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+const entry = vi.hoisted(() => ({ open: vi.fn(async () => true), leave: vi.fn(async () => {}) }))
+vi.mock('src/lib/Utility/hybridEntry', () => ({ openHomeConversation: entry.open, openWaitingQuestions: entry.leave }))
+vi.mock('src/lib/Utility/utilityGate', () => ({ utilityVisible: () => true }))
+const host = vi.hoisted(() => ({ os: 'windows', invoke: vi.fn() }))
+vi.mock('@tauri-apps/plugin-os', () => ({ type: () => host.os }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: host.invoke }))
 vi.mock('../pageCanNotify', () => ({
     canNotify: () => rig.can,
     markNotificationThrew: () => { rig.can = { ok: false, reason: 'app' } },
@@ -33,7 +39,7 @@ import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { DBState } from '../../../../stores.svelte'
 import { remindArmHash } from '../remindArm'
 import { createRemind, editRemind, listRemind, setSwitch } from '../remindCommands'
-import { nextCheck, rescanReminders, startReminderTimer, stopReminderTimer, type ReminderTimerDeps } from '../reminderTimer'
+import { defaultReminderTimerDeps, nextCheck, rescanReminders, startReminderTimer, stopReminderTimer, type ReminderTimerDeps } from '../reminderTimer'
 import { requestRescan, resetRemindRuntimeForTests } from '../remindRuntime'
 import { writeRemindArm } from '../remindStore'
 import { makeArm } from '../scheduleArmHash'
@@ -46,11 +52,14 @@ class FakeNotification {
     static permission: NotificationPermission = 'granted'
     static calls: { title: string, options: { body: string, tag: string } }[] = []
     static throws: Error | null = null
+    static instances: FakeNotification[] = []
+    onclick: (() => void) | null = null
     constructor(title: string, options: { body: string, tag: string }) {
         if (FakeNotification.throws !== null) {
             throw FakeNotification.throws
         }
         FakeNotification.calls.push({ title, options })
+        FakeNotification.instances.push(this)
     }
 }
 
@@ -99,6 +108,11 @@ beforeEach(() => {
     FakeNotification.permission = 'granted'
     FakeNotification.calls = []
     FakeNotification.throws = null
+    FakeNotification.instances = []
+    entry.open.mockClear()
+    entry.leave.mockClear()
+    host.os = 'windows'
+    host.invoke.mockReset().mockResolvedValue({ off: false, visible: true })
     vi.stubGlobal('Notification', FakeNotification)
     toast.mockClear()
     DBState.db = {} as unknown as Database
@@ -487,6 +501,163 @@ describe('delivery rules', () => {
         await idle()
 
         expect(posts()).toHaveLength(1)
+    })
+})
+
+describe('a click on a reminder notice', () => {
+    test('focuses the window and opens the reminder\'s conversation, then what lies over it is left', async () => {
+        const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+        await seed('a', '2026-12-19', 9, 0)
+        at('2026-12-19T08:59:00Z')
+        startReminderTimer(deps())
+        await idle()
+        at('2026-12-19T09:00:05Z')
+        await rescanReminders()
+        expect(FakeNotification.instances).toHaveLength(1)
+
+        FakeNotification.instances[0].onclick?.()
+
+        expect(focus).toHaveBeenCalledTimes(1)
+        // The modules of the open load in real time, which the fake clock does not measure.
+        for (let round = 0; round < 40 && entry.leave.mock.calls.length === 0; round++) {
+            await idle()
+        }
+        expect(entry.leave).toHaveBeenCalledTimes(1)
+        expect(entry.open).toHaveBeenCalledTimes(1)
+        expect(entry.open).toHaveBeenCalledWith('conv-1')
+    })
+})
+
+describe('notifications turned off in the host', () => {
+    const scanTwice = async (host: { off: boolean, visible: boolean }, pageVisible: boolean): Promise<void> => {
+        rig.visible = pageVisible
+        await seed('a', '2026-12-19', 9, 0)
+        at('2026-12-19T08:59:00Z')
+        startReminderTimer(deps({ hostNotices: async () => host }))
+        await idle()
+        at('2026-12-19T09:00:05Z')
+        await rescanReminders()
+        at('2026-12-19T09:05:00Z')
+        await rescanReminders()
+    }
+
+    test('a hidden page posts and toasts nothing and records the miss', async () => {
+        await scanTwice({ off: true, visible: false }, false)
+
+        expect(posts()).toHaveLength(0)
+        expect(toast).not.toHaveBeenCalled()
+        expect(ledger().a).toMatchObject({ state: 'missed', reason: 'notifications off' })
+    })
+
+    test('a visible window toasts once, records notified and marks the reminder posted', async () => {
+        await scanTwice({ off: true, visible: true }, true)
+
+        expect(posts()).toHaveLength(0)
+        expect(toast).toHaveBeenCalledTimes(1)
+        expect(toast).toHaveBeenCalledWith('text a')
+        expect(ledger().a).toMatchObject({ state: 'notified' })
+    })
+
+    test('a page that reads visible while the window does not records the miss', async () => {
+        await scanTwice({ off: true, visible: false }, true)
+
+        expect(posts()).toHaveLength(0)
+        expect(toast).not.toHaveBeenCalled()
+        expect(ledger().a).toMatchObject({ state: 'missed', reason: 'notifications off' })
+    })
+
+    test('notifications on: the post goes out as before, whatever the window shows', async () => {
+        await scanTwice({ off: false, visible: false }, false)
+
+        expect(posts()).toHaveLength(1)
+        expect(ledger().a).toMatchObject({ state: 'notified' })
+    })
+
+    test('notifications on without permission: a window the host calls hidden records the miss', async () => {
+        FakeNotification.permission = 'default'
+        await scanTwice({ off: false, visible: false }, true)
+
+        expect(toast).not.toHaveBeenCalled()
+        expect(ledger().a).toMatchObject({ state: 'missed', reason: 'notifications off' })
+    })
+
+    test('the host is asked once per scan with something due, and not at all otherwise', async () => {
+        const asked = vi.fn(async () => ({ off: false, visible: true }))
+        await seed('a', '2026-12-19', 9, 0)
+        await seed('b', '2026-12-19', 9, 0)
+        at('2026-12-19T08:59:00Z')
+        startReminderTimer(deps({ hostNotices: asked }))
+        await idle()
+        expect(asked).not.toHaveBeenCalled()
+
+        at('2026-12-19T09:00:05Z')
+        await rescanReminders()
+        await rescanReminders()
+
+        expect(posts()).toHaveLength(2)
+        expect(asked).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the question to the Windows app', () => {
+    const ask = () => defaultReminderTimerDeps().hostNotices()
+
+    test('is not asked off Windows', async () => {
+        host.os = 'linux'
+
+        await expect(ask()).resolves.toBeNull()
+        expect(host.invoke).not.toHaveBeenCalled()
+    })
+
+    test('is the command win_notice_state on Windows', async () => {
+        host.invoke.mockResolvedValue({ off: true, visible: false })
+
+        await expect(ask()).resolves.toEqual({ off: true, visible: false })
+        expect(host.invoke).toHaveBeenCalledWith('win_notice_state')
+    })
+
+    test.each([
+        ['nothing', undefined],
+        ['null', null],
+        ['a string', 'off'],
+        ['a missing member', { off: true }],
+        ['a member of the wrong type', { off: 'yes', visible: true }],
+    ])('reads an answer of %s as no answer', async (_name, answer) => {
+        host.invoke.mockResolvedValue(answer)
+
+        await expect(ask()).resolves.toBeNull()
+    })
+
+    test('reads a failed call as no answer, and the reminder is then posted', async () => {
+        host.invoke.mockRejectedValue(new Error('no command'))
+        await expect(ask()).resolves.toBeNull()
+        await seed('a', '2026-12-19', 9, 0)
+        at('2026-12-19T08:59:00Z')
+        startReminderTimer(deps())
+        await idle()
+
+        at('2026-12-19T09:00:05Z')
+        await rescanReminders()
+
+        expect(posts()).toHaveLength(1)
+        expect(ledger().a).toMatchObject({ state: 'notified' })
+    })
+})
+
+describe('a long reminder', () => {
+    test('is cut at 500 code points before the due time is added', async () => {
+        const text = 'a' + '\u{1F600}'.repeat(3999)
+        expect(createSchedule(remindRaw('a', '2026-12-19', 9, 0, { made: Date.now() - 1000, text }))).toEqual({ ok: true })
+        const view = viewOf('a')
+        expect((await writeRemindArm('a', makeArm((await remindArmHash(view.raw)) as string, Date.now()))).ok).toBe(true)
+        at('2026-12-19T08:59:00Z')
+        startReminderTimer(deps())
+        await idle()
+
+        at('2026-12-19T09:30:00Z')
+        await rescanReminders()
+
+        expect(posts().map((call) => call.options.body)).toEqual(['a' + '\u{1F600}'.repeat(499) + '\n(due 09:00)'])
     })
 })
 
