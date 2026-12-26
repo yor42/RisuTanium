@@ -1263,3 +1263,119 @@ describe('D: a non-200 head whose body errors is the page ending its read', () =
         expect(trigger).not.toHaveBeenCalled()
     })
 })
+
+describe('T17: a server error on an owned OpenAI-format stream waits for the source before the reply fails', () => {
+    const CHAT_ERROR = 'data: {"choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}\n\n'
+        + 'data: {"error":{"message":"Bad thing"},"choices":[{"index":0,"delta":{},"finish_reason":"error"}]}\n\n'
+    const RESP_ERROR = respEvent('response.output_text.delta', { delta: 'partial' })
+        + respEvent('response.failed', { response: { status: 'failed', error: { message: 'Bad thing' } } })
+
+    const PROVIDERS = [
+        { name: 'chat', body: CHAT_ERROR, model: {} as Record<string, unknown> },
+        { name: 'Responses', body: RESP_ERROR, model: { aiModel: RESPONSES_MODEL, subModel: RESPONSES_MODEL } },
+    ]
+
+    interface Source {
+        response: Response
+        cancels: number
+        end: () => void
+        fail: () => void
+    }
+
+    /** A source that sends the error event and then stays open until it is ended, failed or cancelled. */
+    function openSource(body: string): Source {
+        let controller!: ReadableStreamDefaultController<Uint8Array>
+        const source = { cancels: 0 } as Source
+        const stream = new ReadableStream<Uint8Array>({
+            start(c) { controller = c; c.enqueue(encoder.encode(body)) },
+            cancel() { source.cancels++ },
+        })
+        source.response = new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        source.end = () => controller.close()
+        source.fail = () => controller.error(new Error('transport lost'))
+        return source
+    }
+
+    function setVisibility(state: 'visible' | 'hidden'): void {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    afterEach(() => {
+        vi.useRealTimers()
+        Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    /** Asks, reads the kept text and leaves the next read pending; `message` is set once the reply rejects. */
+    async function failing(provider: (typeof PROVIDERS)[number], owned = true, signal: AbortSignal | null = null) {
+        installDb(provider.model)
+        const source = openSource(provider.body)
+        script(() => source.response)
+        const out = await ask(owned ? { nativeReplyGrant: issueNativeReplyGrant(KEY, parseBase) } : {}, 'model', signal)
+        const reader = (out.result as ReadableStream<Record<string, string>>).getReader()
+        vi.useFakeTimers()
+        const state: { first: string | undefined, message: string | undefined } = { first: (await reader.read()).value?.['0'], message: undefined }
+        // A Responses stream emits once per event, so the reader takes what is left before it meets the failure.
+        void (async () => {
+            while (!(await reader.read()).done) { /* drain */ }
+        })().catch((error: Error) => { state.message = error.message })
+        await vi.advanceTimersByTimeAsync(0)
+        return { source, state }
+    }
+
+    const failure = expect.stringContaining('Bad thing')
+
+    describe.each(PROVIDERS)('$name', (provider) => {
+        test('the source ends after 1 s: no rejection before that and no cancel', async () => {
+            const { source, state } = await failing(provider)
+            await vi.advanceTimersByTimeAsync(1000)
+            expect(state).toEqual({ first: 'partial', message: undefined })
+            source.end()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(state.message).toEqual(failure)
+            expect(source.cancels).toBe(0)
+        })
+
+        test('the source never ends: after 2 s it is cancelled once, then the reply rejects', async () => {
+            const { source, state } = await failing(provider)
+            await vi.advanceTimersByTimeAsync(1999)
+            expect([source.cancels, state.message]).toEqual([0, undefined])
+            await vi.advanceTimersByTimeAsync(1)
+            expect([source.cancels, state.message]).toEqual([1, failure])
+        })
+
+        test('the source fails during the wait: the reply rejects with the server error', async () => {
+            const { source, state } = await failing(provider)
+            source.fail()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(state.message).toEqual(failure)
+        })
+
+        test('a hidden page does not count: no cancel for 10 s, then 2 s after it is shown', async () => {
+            const { source, state } = await failing(provider)
+            setVisibility('hidden')
+            await vi.advanceTimersByTimeAsync(10_000)
+            expect([source.cancels, state.message]).toEqual([0, undefined])
+            setVisibility('visible')
+            await vi.advanceTimersByTimeAsync(1999)
+            expect([source.cancels, state.message]).toEqual([0, undefined])
+            await vi.advanceTimersByTimeAsync(1)
+            expect([source.cancels, state.message]).toEqual([1, failure])
+        })
+
+        test('a Stop while the page is hidden ends the wait at once, with the server error', async () => {
+            const controller = new AbortController()
+            const { source, state } = await failing(provider, true, controller.signal)
+            setVisibility('hidden')
+            expect([source.cancels, state.message]).toEqual([0, undefined])
+            controller.abort()
+            await vi.advanceTimersByTimeAsync(0)
+            expect([source.cancels, state.message]).toEqual([1, failure])
+        })
+
+        test('unowned: the source is cancelled and the reply rejects at once', async () => {
+            const { source, state } = await failing(provider, false)
+            expect([source.cancels, state.message]).toEqual([1, failure])
+        })
+    })
+})

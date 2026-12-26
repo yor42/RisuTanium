@@ -1098,14 +1098,14 @@ function startNativeReply(): void {
                 import('./usage/usageMeter'),
             ])
             const meter = createUsageMeter()
-            const { modelText, signatures, stopReason } = await replayStreamRecord(
+            const { modelText, signatures, stopReason, failed } = await replayStreamRecord(
                 blob,
                 bytes,
                 complete,
                 createRunSubject({ chaId: blob.target.chaId, chatId: blob.target.chatId }),
                 meter,
             )
-            return { modelText, meter, signatures, stopReason }
+            return { modelText, meter, signatures, stopReason, failed }
         },
         applyStream: async (input) => (await import('./process/index.svelte')).applyRecoveredStreamReply(input),
         settleUsage: (blob, meter, how, modelText) => {

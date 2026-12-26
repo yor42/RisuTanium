@@ -171,6 +171,8 @@ const finish = (reason: string) => line({ ...base, choices: [{ index: 0, delta: 
 const usage = line({ ...base, choices: [], usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 } })
 const DONE = 'data: [DONE]\n\n'
 const failure = line({ error: { message: 'boom', type: 'server_error' } })
+/** An error beside a choice that finishes with `error`, as a router sends it in the middle of a stream. */
+const routedFailure = line({ ...base, provider: 'p', error: { code: 'server_error', message: 'boom' }, choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }] })
 
 type Call = { id: string, name?: string, args: string }
 /** The chunks of the calls: id and name with empty arguments first, then the argument pieces. */
@@ -580,11 +582,20 @@ describe('a failed reply keeps its text', () => {
         expect(result).toMatchObject({ type: 'fail', result: '{"error":{"message":"bad key"}}' })
     })
 
-    test('guard: T23 without the option a stream error is ignored', async () => {
-        answer(role + text('Half') + failure)
+    test('a stream error fails the reply without the option too, with its text kept', async () => {
+        answer(role + text('Half') + routedFailure + DONE)
         const out = await drain(await send({ liveRunStream: false }))
-        expect(out.error).toBeNull()
+        expect(out.error?.message).toBe(httpError('boom'))
         expect(out.last).toBe('Half')
+    })
+
+    test('without the option, an error after a tool round fails the reply and keeps the text of both rounds', async () => {
+        answer(toolRound([lookup('a')], 'A'), role + text('B') + routedFailure + DONE)
+        const out = await drain(await send({ liveRunStream: false }))
+        expect(out.error?.message).toBe(httpError('boom'))
+        expect(out.last).toBe('A\n\n\n\nB')
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(h.bodies).toHaveLength(2)
     })
 
     test.each([

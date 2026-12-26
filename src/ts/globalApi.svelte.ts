@@ -92,6 +92,7 @@ import { hasLocalDrafts } from "./localDrafts";
 import { beginChokePoint, busyKinds } from "./process/memory/busyActions";
 import { installNetHold } from "./storage/measureExportHold";
 import { isAndroidTransport, shouldBypassFrozenPagePaths } from "./storage/tauriByteTransport";
+import { saveDialogExtensions } from "./saveDialogTypes";
 import { decidePlainFetch } from "./network/androidHttp";
 import { wholeUseUrlWithheld, forgetStoredAssetSizes, rememberWholeReadUrl, type AssetUse, type WholeReadBudget } from "./storage/assetUrlGate";
 import { parseJsonBody } from "./network/frozenBody";
@@ -2660,7 +2661,7 @@ export class LocalWriter {
                 ...(suggestedFileName ? { defaultPath: suggestedFileName } : {}),
                 filters: [{
                     name: name,
-                    extensions: ext
+                    extensions: saveDialogExtensions(ext)
                 }]
             });
             if (!filePath) {

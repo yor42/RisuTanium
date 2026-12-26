@@ -68,7 +68,7 @@ export interface AnthropicStreamIo {
     /** The bytes are Bedrock's binary event-stream frames, each carrying one event, not server-sent-event text lines. */
     eventStreamFrames?: boolean
     /**
-     * Set by the live request only: an error event that is not retried adds no text, makes `feed` answer `'error'` and
+     * Set by the live request and a replay: an error event that is not retried adds no text, makes `feed` answer `'error'` and
      * gives its message through `error`. Unset, the message joins the text.
      */
     raiseErrors?: boolean

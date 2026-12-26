@@ -4,6 +4,7 @@ import { isTauri } from "./platform"
 import { isAndroidTransport } from "./storage/tauriByteTransport"
 import { TauriWriter, withFileIncompleteSentence } from "./exportWriters"
 import { writeUserFile } from "./storage/tauriUserFile"
+import { saveDialogExtensions } from "./saveDialogTypes"
 
 export interface DownloadFileOptions {
     /** Runs the Android save picker's open through the caller; the desktop and web routes never call it. */
@@ -20,7 +21,7 @@ async function saveThroughPicker(name: string, data: Uint8Array, aroundPicker: D
     const ext = dot > 0 ? name.slice(dot + 1) : ''
     const openPicker = () => save({
         defaultPath: name,
-        filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : []
+        filters: ext ? [{ name: ext.toUpperCase(), extensions: saveDialogExtensions([ext]) }] : []
     })
     const path = aroundPicker ? await aroundPicker(openPicker) : await openPicker()
     if (!path) {
