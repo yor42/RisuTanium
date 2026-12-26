@@ -84,7 +84,7 @@ describe('T9 the assistants in the store2 format', () => {
         for (const fields of [{ utilityAssistants: [READABLE] }, { utilityAssistants: [READABLE, NEWER_RECORD], defaultUtilityAssistantId: 'a-1' }, { utilityAssistants: [] }, { utilityAssistants: { v: 9 } }]) {
             expect(encodeWith(withAssistants(fields)).manifest.req).toEqual(base)
         }
-        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
+        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'chat-alt-shared', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
     })
 
     test('E2b-T30 G: the side-chat assistant id (string and non-string) and a record sideChatOf extra round-trip verbatim, with no requirement token', () => {

@@ -91,6 +91,6 @@ describe('T-A8 the assistant memory in the store2 format', () => {
         for (const container of [V1_CONTAINER, V2_CONTAINER, NON_ARRAY_MEMBER, { v: 1 }]) {
             expect(encodeWith(withMemory(container)).manifest.req).toEqual(base)
         }
-        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
+        expect([...KNOWN_REQ].sort()).toEqual(['chat-alt', 'chat-alt-shared', 'task-presets', 'module-buckets', 'utility-workspaces', 'chat-drafts', 'utility-conversations', 'skill-library', 'mcp-servers'].sort())
     })
 })

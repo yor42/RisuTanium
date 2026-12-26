@@ -20,12 +20,18 @@ export const FRAME_RESERVED = 0
 export const ASSET_REF_V = 1
 /** Version of the derived inlay list (`v` of type 21, `iv` of type 20). */
 export const IL_REF_V = 1
-/** `v` of every other versioned body. */
+/** `v` of every other versioned body, and of the alternatives unit that holds its records in full. */
 export const BODY_V = 1
+/** `v` of an alternatives unit of the shared-memory form (see `ChatAltBody`); no other body accepts it. */
+export const CHAT_ALT_SHARED_V = 2
 
 /**
  * The `req` tokens this build understands. `chat-alt` marks a store in which some chat has alternatives (type 25 units):
  * a build without the token goes read-only before it reads a unit, so it can neither drop nor garbage-collect them.
+ *
+ * `chat-alt-shared` marks a store in which some alternatives unit holds memory items in pool units (see `ChatAltBody`). Every
+ * manifest that names a pool unit must hold it. A build without it goes read-only for the same reason: it cannot read the
+ * items, and would write the records without them.
  *
  * `task-presets` marks a store that holds a task preset (type 26 units); an older build goes read-only on it for the same reason.
  * `module-buckets` marks a manifest whose module entries live in type 27 units.
@@ -43,6 +49,7 @@ export const BODY_V = 1
  * would keep the field on a save but drop it when a `.bin` import replaces the database.
  */
 export const REQ_CHAT_ALT = 'chat-alt'
+export const REQ_CHAT_ALT_SHARED = 'chat-alt-shared'
 export const REQ_TASK_PRESETS = 'task-presets'
 export const REQ_MODULE_BUCKETS = 'module-buckets'
 export const REQ_WORKSPACES = 'utility-workspaces'
@@ -51,7 +58,7 @@ export const REQ_CONVERSATIONS = 'utility-conversations'
 export const REQ_SKILL_LIBRARY = 'skill-library'
 export const REQ_MCP_SERVERS = 'mcp-servers'
 export const MODULE_INDEX_V = 2
-export const KNOWN_REQ: ReadonlySet<string> = new Set<string>([REQ_CHAT_ALT, REQ_TASK_PRESETS, REQ_MODULE_BUCKETS, REQ_WORKSPACES, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_SKILL_LIBRARY, REQ_MCP_SERVERS])
+export const KNOWN_REQ: ReadonlySet<string> = new Set<string>([REQ_CHAT_ALT, REQ_CHAT_ALT_SHARED, REQ_TASK_PRESETS, REQ_MODULE_BUCKETS, REQ_WORKSPACES, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_SKILL_LIBRARY, REQ_MCP_SERVERS])
 
 export const UNIT_TYPE = {
     commit: 1,
