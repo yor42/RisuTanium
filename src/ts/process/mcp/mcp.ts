@@ -474,6 +474,13 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     const unattended = unattendedOf(toolLoop);
     if(unattended !== undefined) {
         noteExecutionRefusal(unattended, methodName, mcpURL, args, outcome, tag);
+        if(unattended.onDone !== undefined) {
+            try {
+                await unattended.onDone(methodName, mcpURL, args, outcome);
+            } catch(error) {
+                console.error(error);
+            }
+        }
     }
     reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag?.undo !== undefined ? { undo: tag.undo } : undefined);
     return withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome);

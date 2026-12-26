@@ -939,10 +939,34 @@ describe('what a run did so far (T19a)', () => {
         ['args that are no hash', runOf(1, { rows: [{ ...ROW_RAN, args: 'hello' }] })],
         ['made that is not true', runOf(1, { rows: [{ ...ROW_RAN, made: false }] })],
         ['byAnswer that is not true', runOf(1, { rows: [{ ...ROW_RAN, byAnswer: 1 }] })],
+        ['a count of 0', runOf(1, { rows: [{ ...ROW_CALLED, count: 0 }] })],
+        ['a count that is not whole', runOf(1, { rows: [{ ...ROW_CALLED, count: 1.5 }] })],
+        ['a count that is text', runOf(1, { rows: [{ ...ROW_CALLED, count: '2' }] })],
+        ['a count past the safe integers', runOf(1, { rows: [{ ...ROW_CALLED, count: 2 ** 53 }] })],
     ])('a create with a run that is %s is refused and writes nothing', (_name, run) => {
         const m = moduleRig()
         expect(m.pauses.create(createBody(keyOf(1), withRun(run))).status).toBe(400)
         expect(existsSync(entryFile(m.rig.dir, keyOf(1)))).toBe(false)
+    })
+
+    test('a count of calls is kept by create and again, and left out when absent', async () => {
+        const m = moduleRig()
+        const counted = (asked: number) => runOf(asked, { rows: [{ ...ROW_CALLED, count: 3 }, ROW_CALLED] })
+        const stored = (key: string) => (readEntry(m.rig.dir, key).pause as { run: { rows: unknown[] } }).run.rows
+        const key = await continued(m, 1, counted(1))
+        expect(stored(key)).toEqual([{ ...ROW_CALLED, count: 3 }, ROW_CALLED])
+
+        expect((await m.pauses.again(key, agains('c1', 2, { pause: pauseWithRun(counted(2)) }))).status).toBe(200)
+        expect(stored(key)).toEqual([{ ...ROW_CALLED, count: 3 }, ROW_CALLED])
+    })
+
+    test('again refuses a wrong count', async () => {
+        const m = moduleRig()
+        const key = await continued(m)
+        const before = bytesOf(m.rig.dir, key)
+        const wrong = pauseWithRun(runOf(2, { rows: [{ ...ROW_CALLED, count: 0 }] }))
+        expect((await m.pauses.again(key, agains('c1', 2, { pause: wrong }))).status).toBe(400)
+        expect(bytesOf(m.rig.dir, key)).toBe(before)
     })
 
     test('run has 16 KiB of its own beside the group limit, which is unchanged', () => {
@@ -987,7 +1011,7 @@ describe('the state continuing and the claim of a Deny (T19a)', () => {
         }
     })
 
-    test.each<[string, unknown]>([['a text', 'x'], ['without rows', { asked: 1, rounds: 0, covers: 0 }], ['a row this build cannot use', runOf(1, { rows: [{ tool: 't', outcome: 'sent' }] })]])(
+    test.each<[string, unknown]>([['a text', 'x'], ['without rows', { asked: 1, rounds: 0, covers: 0 }], ['a row this build cannot use', runOf(1, { rows: [{ tool: 't', outcome: 'sent' }] })], ['a row with a count of 0', runOf(1, { rows: [{ ...ROW_CALLED, count: 0 }] })]])(
         'a stored run that is %s leaves the entry live: an approval is as before, and a Deny is not claimed', async (_name, run) => {
             const m = moduleRig()
             const approved = m.create(1, withRun())

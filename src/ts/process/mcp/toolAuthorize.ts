@@ -796,6 +796,19 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(folderPlan && stopped()) {
         return stoppedBefore(name, cap)
     }
+    // A change the unattended run may not make again is refused here, before any cover or question. Nothing awaits.
+    if(folderPlan?.ok && unattendedRun?.already !== undefined) {
+        let repeat: 'denied' | 'done' | null
+        try {
+            repeat = unattendedRun.already(name, { op: folderPlan.binding.op, rels: folderPlan.binding.rels, args })
+        } catch (error) {
+            console.error(error)
+            repeat = 'done'
+        }
+        if(repeat !== null) {
+            return folderRefusal(refused(`Tool ${name} was not run: this change ${repeat === 'denied' ? 'was not allowed' : 'was already done'} earlier in this task.`), cap)
+        }
+    }
     // A mutating risuai tool is planned against the live data first: a call that cannot run is refused here with
     // no dialog, and the plan supplies the structured approval and the binding the handler holds the write to.
     // The planner is loaded only for this server: it pulls in the character and module stores, which every other
@@ -937,7 +950,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             if(!subjectHolds()) {
                 return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
             }
-            if(ceilingAllows(autoTier.loop, { cap, url, ws: autoTier.ws }) && takeAutoCreate(autoEntry)) {
+            if(ceilingAllows(autoTier.loop, { cap, url, ws: autoTier.ws, change: autoTier.binding }) && takeAutoCreate(autoEntry)) {
                 const written = await appendAuditAwaited({ dec: 'auto-create', src: null, cap, tool: name, url, args, toolLoop: info.toolLoop, target: null, ...(autoTier.audit === undefined ? {} : { folderGrant: autoTier.audit }) }, signal)
                 if(stopped()) {
                     return stoppedBefore(name, cap)
@@ -1007,7 +1020,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             if(folderArgsJson(args) !== tier.binding.argsJson) {
                 return folderRefusal(refused(folderArgsChangedText(name)), cap)
             }
-            if(!switchHolds() || !subjectHolds() || !ceilingAllows(tier.loop, { cap, url, ws: tier.ws })) {
+            if(!switchHolds() || !subjectHolds() || !ceilingAllows(tier.loop, { cap, url, ws: tier.ws, change: tier.binding })) {
                 tierOffers = false
             } else if(!reserveFolderCover(tier.loop, tierLimit)) {
                 tierSpent = true
@@ -1135,7 +1148,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(folderPlan?.ok) {
         // The card shows one exact change. A widening answer is offered only for an eligible change while the reply's count has
         // room, and the ceiling is asked again here; an ineligible or spent card offers none, so "always" never seems to cover it.
-        const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws })
+        const offers = tier !== null && tierOffers && !tierSpent && switchHolds() && ceilingAllows(tier.loop, { cap, url, ws: tier.ws, change: tier.binding })
         // A Remembered grant's "always" is offered only while the grants file can hold it; an assistant folder's file-changes
         // "always" only with a live epoch to stamp it under (this reply is offered without one).
         const offerAlways = offers && (!nodeScope || deleteTier || nodeEpoch !== null) && toolGrantsOffered() && alwaysOfferable
@@ -1152,7 +1165,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             ...(tierSpent ? { capReached: tierLimit } : {}),
             ...(grantEntry !== null ? { grantFolder: escapeBidiControls(grantEntry.alias) } : {}),
             ...(grantEntry !== null && offerAlways && grantEntry.duration === 'session' ? { grantSession: true } : {}),
-            ...(grantEntry !== null && name === 'folder_write' && cap === base && !auditBroken && autoReadOk && ceilingAllows(info.toolLoop, { cap, url, ws: folderGrantScope(grantEntry.grant) })
+            ...(grantEntry !== null && name === 'folder_write' && cap === base && !auditBroken && autoReadOk && ceilingAllows(info.toolLoop, { cap, url, ws: folderGrantScope(grantEntry.grant), change: folderPlan.binding })
                 ? autoReasonOf(grantEntry, folderPlan.binding)
                 : {}),
         }

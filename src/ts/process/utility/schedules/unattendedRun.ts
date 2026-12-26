@@ -1,5 +1,6 @@
 import type { PresetRequestRest } from '../../mcp/delegateSink'
-import type { UnattendedException } from '../../request/toolLoop'
+import type { UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
+import type { RunRow } from './runContinuation'
 import type { LoopRun, RunLoop } from './scheduledRun'
 import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type ToolsReport } from './schedTools'
 
@@ -14,12 +15,103 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * from the run's `services`, opened before the scope is assembled. The day's remaining tokens end the run between
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
  * A run that may use files and got no folder reports it, unless the server says the assistant's switch is off.
+ *
+ * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
+ * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.
  */
 
 type UsageProgress = NonNullable<PresetRequestRest['usageProgress']>
 
+/** `LoopRun` for a part of a run that goes on: what its earlier parts did. */
+export type ContinuedLoopRun = LoopRun & { earlier?: readonly RunRow[] }
+
+/** `RunLoop` with the record of a run that may hold a call or goes on: the earlier rows and this part's, calls grouped. */
+export type RecordingRunLoop = RunLoop & { rows?: () => RunRow[] }
+
+/** What a recording run adds to the unattended seam, the services it must call through and the rows so far. */
+type Recorder = {
+    seams: Pick<UnattendedRun, 'already' | 'onDone'>
+    services: UnattendedServices | undefined
+    rows: () => RunRow[]
+}
+
+async function recordRun(run: ContinuedLoopRun): Promise<Recorder> {
+    const [{ argsHashOf, groupRows, repeatedChange }, { parseWorkspaceServerUrl }, { DBState }] = await Promise.all([
+        import('./runContinuation'),
+        import('../../mcp/workspaceServerUrl'),
+        import('../../../stores.svelte'),
+    ])
+    // The rows the part started with; only they are compared with, never the rows this part adds.
+    const earlier = groupRows(run.earlier ?? [])
+    const current: RunRow[] = []
+    // What was judged, per arguments object, as it read then.
+    const judged = new WeakMap<object, { op: string, rels: readonly string[], hash: string | null }>()
+
+    const serverName = (url: string): string => {
+        const id = parseWorkspaceServerUrl(url)?.id
+        const library: unknown = DBState.db.utilityMcpServers
+        const record = Array.isArray(library)
+            ? (library as unknown[]).find((entry) => typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === id)
+            : undefined
+        const name = (record as { name?: unknown } | undefined)?.name
+        return typeof name === 'string' && name !== '' ? clipToolName(name) : 'outside server'
+    }
+
+    const inner = run.services
+    const services: UnattendedServices | undefined = inner === undefined ? undefined : {
+        ready: (url) => inner.ready(url),
+        call: async (url, name, args) => {
+            const note = (): void => {
+                current.push({ tool: clipToolName(name), server: serverName(url), outcome: 'called' })
+            }
+            let answer: Awaited<ReturnType<UnattendedServices['call']>>
+            try {
+                answer = await inner.call(url, name, args)
+            } catch (error) {
+                // Whether it was sent is unknown, so it counts as sent.
+                note()
+                throw error
+            }
+            if (answer.notSent !== true) {
+                note()
+            }
+            return answer
+        },
+    }
+
+    return {
+        services,
+        rows: () => groupRows([...earlier, ...current]),
+        seams: {
+            already: (name, change) => {
+                const hash = argsHashOf(change.args)
+                if (typeof change.args === 'object' && change.args !== null) {
+                    judged.set(change.args, { op: change.op, rels: change.rels, hash })
+                }
+                return repeatedChange(name, change.rels, hash, earlier)
+            },
+            onDone: (name, url, args, outcome) => {
+                if (url !== 'internal:folder' || outcome !== 'ran' || typeof args !== 'object' || args === null) {
+                    return
+                }
+                const change = judged.get(args)
+                if (change === undefined) {
+                    return
+                }
+                const [path, to] = change.rels
+                current.push({
+                    tool: name, path, outcome: 'ran',
+                    ...(to === undefined ? {} : { to }),
+                    ...(change.hash === null ? {} : { args: change.hash }),
+                    ...(change.op === 'create' ? { made: true as const } : {}),
+                })
+            },
+        },
+    }
+}
+
 /** The loop of one run, or null when the arm holds no tool authority (the run is then tool-free). */
-export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
+export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<RecordingRunLoop | null> {
     const auth = await run.readAuth()
     if (auth === null || !auth.tools) {
         return null
@@ -64,9 +156,12 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
     const rows = new Map<string, ToolExceptionRow>()
     let overflow = 0
 
+    const record = run.approve !== undefined || run.earlier !== undefined ? await recordRun(run) : null
+
     loop.unattended = {
         policy: run.policy,
-        services: run.services,
+        services: record === null ? run.services : record.services,
+        ...record?.seams,
         snapshot: async () => {
             const read = await run.readAuth()
             return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services }
@@ -135,5 +230,5 @@ export async function unattendedLoopFor(run: LoopRun): Promise<RunLoop | null> {
         mainReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
     }
     const report = (): ToolsReport => ({ ran: dispatched, policy: run.policy, rows: [...rows.values()].map((row) => ({ ...row })), overflow, undo })
-    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, usageProgress }
+    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, usageProgress, ...(record === null ? {} : { rows: record.rows }) }
 }

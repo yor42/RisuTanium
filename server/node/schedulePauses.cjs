@@ -96,14 +96,18 @@ function jsonBytes(value) {
 }
 
 // One row of `run` with exactly the listed members, or null. A call to an
-// outside server has `server`; a file change has `path`.
+// outside server has `server` and, for several calls, `count`; a file change
+// has `path`.
 function readRow(row) {
     if (!isPlainObject(row) || typeof row.tool !== 'string' || row.tool === '') {
         return null;
     }
-    const { tool, outcome, server, path: from, to, args, made, byAnswer } = row;
+    const { tool, outcome, server, count, path: from, to, args, made, byAnswer } = row;
     if (outcome === 'called') {
-        return typeof server === 'string' ? { tool, server, outcome } : null;
+        if (typeof server !== 'string' || (count !== undefined && (!Number.isSafeInteger(count) || count < 1))) {
+            return null;
+        }
+        return { tool, server, outcome, ...(count === undefined ? {} : { count }) };
     }
     if ((outcome !== 'ran' && outcome !== 'denied') || typeof from !== 'string'
         || (to !== undefined && typeof to !== 'string')
