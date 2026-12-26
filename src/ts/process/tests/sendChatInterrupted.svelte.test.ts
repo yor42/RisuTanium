@@ -502,6 +502,11 @@ afterEach(() => {
 import { activeStreams, isActiveStreamReply, resetActiveStreamsForTest, streamWroteText } from 'src/ts/process/activeStreams'
 import { resetChatStreamingState } from 'src/ts/storage/characterDefaults'
 import { clearRunningSends } from './activeUnits.test-helpers'
+import { detachTail, endTarget } from 'src/ts/process/chatTree'
+import { withSupaRepoint } from 'src/ts/process/memory/supaResume'
+import { claimReloadReport } from 'src/ts/plugins/pluginReload'
+import { trimUntilPunctuation } from 'src/ts/util'
+import { language } from 'src/lang'
 
 type StreamingMode = 'off' | 'balanced' | 'strong'
 
@@ -666,7 +671,7 @@ describe('the interrupted flag on a streaming reply', () => {
         source.fail(new Error('connection lost'))
         const result = await outcome
 
-        expect(result).toBeInstanceOf(Error)
+        expect(result).toBe(false)
         expect('interrupted' in lastMessage('char-0', 'chat-0')).toBe(false)
         expect(activeStreams()).toEqual([])
     })
@@ -926,5 +931,230 @@ describe('the flag after a load', () => {
 
         expect(chat.isStreaming).toBe(false)
         expect(chat.message[1].interrupted).toBe(true)
+    })
+})
+
+/** A stream that delivers `chunks` and then fails with `error`. */
+function streamThenFail(error: Error, ...chunks: string[]): ReadableStream<{ data: string }> {
+    let i = 0
+    return new ReadableStream<{ data: string }>({
+        pull(controller) {
+            if (i < chunks.length) {
+                controller.enqueue({ data: chunks[i] })
+                i++
+            } else {
+                controller.error(error)
+            }
+        },
+    }, { highWaterMark: 0 })
+}
+
+function mockFailingReply(...chunks: string[]): void {
+    requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: streamThenFail(new Error('Overloaded'), ...chunks) })
+}
+
+const oneChat = (): Chat => chatById('char-0', 'chat-0')
+
+describe('a failed stream leaves no empty reply (S13)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        vi.mocked(console.error).mockRestore()
+    })
+
+    test('C1: a failure before the first chunk removes the new message and leaves a detached reply where it is', async () => {
+        installSingleChat()
+        const chat = oneChat()
+        chat.message.push(msg('char', 'old reply', { chatId: 'old-reply' }))
+        chat.message[0].chatId = 'user-1'
+        detachTail(chat, 1)
+        const altBefore = JSON.stringify(chat.alt)
+        mockFailingReply()
+
+        const result = await settled(() => sendChat())
+
+        expect(result).toBe(false)
+        expect(datas(chat)).toEqual(['Hi'])
+        expect(JSON.stringify(chat.alt)).toBe(altBefore)
+        expect(endTarget(chat)).toBe('old-reply')
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(alertErrorMock.mock.calls[0][0]).toBe('Overloaded')
+    })
+
+    test.each([
+        ['whitespace', '  \n '],
+        ['an open thought', '<Thoughts>\n'],
+        ['a closed empty thought', '<Thoughts>\n</Thoughts>'],
+    ])('C6: blank text (%s) leaves no message', async (_name, chunk) => {
+        installSingleChat()
+        mockFailingReply(chunk)
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(oneChat())).toEqual(['Hi'])
+    })
+
+    test('C6: blank text that a script decorates leaves no message', async () => {
+        installSingleChat()
+        processScriptFullMock.mockImplementation(async (_char: unknown, text: string) => ({ data: `[${text}]`, emoChanged: false }))
+        mockFailingReply('  ')
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(oneChat())).toEqual(['Hi'])
+    })
+
+    test.each([
+        ['thinking text', '<Thoughts>\nweighing it</Thoughts>'],
+        ['a remembered call', '<tool_call>abc</tool_call>'],
+    ])('C6: %s is not blank and stays', async (_name, chunk) => {
+        installSingleChat()
+        mockFailingReply(chunk)
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(oneChat().message).toHaveLength(2)
+        expect(oneChat().message[1].data).toContain(chunk.includes('weighing') ? 'weighing it' : 'tool_call')
+    })
+
+    test('C6: with "Remove incomplete response" on, a text without punctuation is not blank', async () => {
+        installSingleChat({ removeIncompleteResponse: true })
+        vi.mocked(trimUntilPunctuation).mockImplementation(() => '')
+        mockFailingReply('no punctuation here')
+        try {
+            expect(await settled(() => sendChat())).toBe(false)
+        } finally {
+            vi.mocked(trimUntilPunctuation).mockImplementation((s: string) => s)
+        }
+
+        expect(oneChat().message).toHaveLength(2)
+    })
+
+    test('C7: a group member that fails before any text ends the walk and leaves no message of its own', async () => {
+        installGroupWorld(['member-1', 'member-2', 'member-3'])
+        mockStreamingReply('first reply')
+        mockFailingReply()
+
+        const result = await settled(() => sendChat())
+
+        expect(result).toBe(false)
+        expect(datas(chatById('group-1', 'group-chat'))).toEqual(['Hi', 'first reply'])
+        expect(requestChatDataMock).toHaveBeenCalledTimes(2)
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('C8: guard: a Stop before any text keeps the empty message and shows no error', async () => {
+        installSingleChat()
+        const source = failableStream()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.stream })
+        const outcome = settled(() => sendChat())
+        await waitForReply('char-0', 'chat-0', 2)
+
+        stopAllReplyWork()
+        source.fail(new Error('aborted'))
+
+        expect(await outcome).toBe(false)
+        expect(datas(oneChat())).toEqual(['Hi', ''])
+        expect(alertErrorMock).not.toHaveBeenCalled()
+    })
+
+    test('C9: a reply deleted while it streams leaves the other messages when the read then fails', async () => {
+        installSingleChat()
+        oneChat().message.push(msg('char', 'earlier'))
+        const source = failableStream()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.stream })
+        const outcome = settled(() => sendChat())
+        await waitForReply('char-0', 'chat-0', 3)
+
+        oneChat().message.pop()
+        source.fail(new Error('connection lost'))
+
+        expect(await outcome).toBe(false)
+        expect(datas(oneChat())).toEqual(['Hi', 'earlier'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('C12: a reload error that this send already reported shows nothing again', async () => {
+        installSingleChat()
+        requestChatDataMock.mockImplementationOnce(async (_args: unknown, _model: string, signal: AbortSignal) => {
+            claimReloadReport(signal)
+            return { type: 'streaming', result: streamThenFail(new Error(language.pluginsPage.reloadEndedSend)) }
+        })
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expect(datas(oneChat())).toEqual(['Hi'])
+    })
+
+    test('C20: only the overload notice was shown: no message with the notice is left', async () => {
+        installSingleChat()
+        mockFailingReply('Overload detected, retrying...', '')
+
+        expect(await settled(() => sendChat())).toBe(false)
+
+        expect(datas(oneChat())).toEqual(['Hi'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('C20: on a Continue the old text is back', async () => {
+        installSingleChat()
+        oneChat().message.push(msg('char', 'c0'))
+        mockFailingReply('Overload detected, retrying...', '')
+
+        expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
+
+        expect(datas(oneChat())).toEqual(['Hi', 'c0'])
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+    })
+
+    /** Runs a send whose stream is open, applies `change` to the chat, then fails the stream before any text. */
+    async function failAfter(change: () => void): Promise<void> {
+        const source = failableStream()
+        requestChatDataMock.mockResolvedValueOnce({ type: 'streaming', result: source.stream })
+        const outcome = settled(() => sendChat())
+        await waitForReply('char-0', 'chat-0', 2)
+
+        change()
+        source.fail(new Error('Overloaded'))
+        expect(await outcome).toBe(false)
+    }
+
+    /** The user deletes their own message, which leaves the empty reply as the only one. */
+    const deleteUserMessage = () => withSupaRepoint(oneChat(), () => { oneChat().message.splice(0, 1) })
+
+    test('the only message stays when the chat holds alternative replies', async () => {
+        installSingleChat()
+        const chat = oneChat()
+        chat.message.push(msg('char', 'old reply', { chatId: 'old-reply' }))
+        chat.message[0].chatId = 'user-1'
+        detachTail(chat, 1)
+
+        await failAfter(deleteUserMessage)
+
+        expect(datas(oneChat())).toEqual([''])
+        expect(oneChat().alt?.map((record) => record.m.data)).toEqual(['old reply'])
+    })
+
+    test('the only message stays when the chat holds summary memory', async () => {
+        installSingleChat()
+
+        await failAfter(() => {
+            oneChat().supaMemoryData = 'hypa:synthetic'
+            deleteUserMessage()
+        })
+
+        expect(datas(oneChat())).toEqual([''])
+        expect(oneChat().supaMemoryData).toBe('hypa:synthetic')
+    })
+
+    test('guard: the only message of a chat with neither is removed', async () => {
+        installSingleChat()
+
+        await failAfter(deleteUserMessage)
+
+        expect(datas(oneChat())).toEqual([])
     })
 })
