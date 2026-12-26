@@ -40,11 +40,12 @@ vi.mock(import('src/ts/storage/store/appStore'), () => ({
 
 import type { Database } from 'src/ts/storage/database.svelte'
 import { characterMatchesAcknowledged, freshEntry, type PreviousEncoding } from 'src/ts/storage/store2/codec'
+import { summary } from './sharedAltFixture'
 import { createFastForward, setFastForwardHostForTest, type FastForwardFrame } from 'src/ts/storage/store2/fastForward'
 import { defaultKeyEnv } from 'src/ts/storage/store2/format'
 import { fakeLists } from './codecFixtures'
 import { chaIdOf, chars, clone, parsedKey, until } from './lineFixtures'
-import { bootB, chatsAt, FF_HOSTS, ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, testHost, useFfHost, type PageB } from './ffFixtures'
+import { bootB, chatsAt, FF_HOSTS, ffSetup, ffTeardown, ffWorld, mergeWorld, peerCommits, resolver, takenBy, testHost, useFfHost, type PageB } from './ffFixtures'
 
 /**
  * The fast-forward's oracle, the caught `after` hooks and the content rules of the steps (O, K, G rows of stage 3B).
@@ -295,5 +296,52 @@ describe.each(FF_HOSTS)('what the steps write (K1, K2, G1 to G3, G5 to G7) (%s h
         await until(() => w.world.state.saved >= 1, 'the holder\'s commit', 8000)
         const read = await w.page.freeze()
         expect(chatsAt(read.db, 3)[1].note).toBe('holder wrote this')
+    })
+})
+
+/**
+ * Kept rerolls in the form of today (their lists are too small to share) and in the shared form (their lists qualify), on
+ * either side of a take, a conflict and keep both. The fresh encode of the taken database must equal the peer's tree, or
+ * the oracle parks: a conflict resolves with no park only when it does.
+ */
+describe('kept rerolls through fast forward', () => {
+    const reroll = (tag: string, form: 'today' | 'shared') => ({
+        m: { role: 'char', data: `kept ${tag}`, chatId: `k-${tag}` }, p: null, a: 1,
+        mem: { hypaV3Data: { summaries: [form === 'shared' ? summary(tag) : { t: tag }] } },
+    })
+    type Forms = [base: 'today' | 'shared', peer: 'today' | 'shared']
+    const FORMS: Forms[] = [['today', 'today'], ['today', 'shared'], ['shared', 'shared']]
+    const altOf = (db: Database): unknown[] => (chatsAt(db, 3)[1] as unknown as { alt: unknown[] }).alt
+
+    async function worldWith(base: 'today' | 'shared') {
+        return mergeWorld({
+            before: async (page) => {
+                await page.commitEdit((db) => {
+                    ;(chatsAt(db, 3)[1] as unknown as { alt: unknown[] }).alt = [reroll('a', base), reroll('b', base)]
+                })
+            },
+        })
+    }
+
+    test.each(FORMS)('a take of a chat whose kept rerolls changed (base %s, peer %s) is applied', async (base, peer) => {
+        const w = await worldWith(base)
+        hostHandle.host.state.inUse.add(chaIdOf(w.b.db, 3))
+        expect(await peerCommits(w, db => { altOf(db).push(reroll('c', peer)) })).toEqual({ kind: 'applied' })
+        expect(altOf(w.b.db)).toEqual([reroll('a', base), reroll('b', base), reroll('c', peer)])
+        expect(characterMatchesAcknowledged(chars(w.b.db)[3] as never, { env: defaultKeyEnv, lists: fakeLists, previous: w.b.context.encoder.acknowledged() })).toBe('clean')
+    })
+
+    test.each(FORMS)('a conflict on such a chat (base %s, peer %s), answered keep both, takes the peer chat and keeps this one', async (base, peer) => {
+        const w = await worldWith(base)
+        const held = resolver(w)
+        ;(chatsAt(w.b.db, 3)[1] as unknown as { note: string }).note = 'mine note'
+        await peerCommits(w, db => { altOf(db).push(reroll('c', peer)) })
+        await takenBy(w.b, w.memory)
+        expect(held.calls[0][0]).toMatchObject({ keepBoth: 'copy' })
+        expect(w.b.peer.asked).toEqual([])
+        const kept = chatsAt(w.b.db, 3) as unknown as { note?: string, alt: unknown[] }[]
+        expect(kept).toHaveLength(3)
+        expect(kept.find(one => one.note === 'mine note')?.alt).toEqual([reroll('a', base), reroll('b', base)])
+        expect(kept.map(one => one.alt)).toContainEqual([reroll('a', base), reroll('b', base), reroll('c', peer)])
     })
 })

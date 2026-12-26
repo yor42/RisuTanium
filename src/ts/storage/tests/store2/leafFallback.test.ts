@@ -11,7 +11,8 @@ import { createLeafFallback } from 'src/ts/storage/store2/leafFallback'
 import { readTreeBytes, type FlaggedLeaf, type TreeBytesRead } from 'src/ts/storage/store2/treeBytes'
 import { createClock, seedTree, testEnv } from '../store2SaveKit'
 import { chat, dbWithCharacters, fakeLists, loreEntry, message, mulberry32, prosePool, sparseCharacter, type Obj } from './codecFixtures'
-import { chunkItem, installAlt, memoryRecords, sharedUnits, summary, type BuiltUnit } from './sharedAltFixture'
+import { oracleFrame } from './goldenVectors'
+import { chunkItem, installAlt, memoryRecords, sharedUnits, sortedJson, summary, type BuiltUnit } from './sharedAltFixture'
 
 /**
  * The leaf fallback (`store2/leafFallback.ts`): the assembly of an entity whose tree has damaged or missing leaves is the
@@ -569,5 +570,41 @@ describe('new behaviour: the memory the alternatives share', () => {
         const opened = await openShared(world, ['altMemory'])
         expect(opened.chat.alt).toEqual([{ ...hypaV2()[0], mem: { hypaV3Data: { summaries: [summary('a')] } } }])
         expect((opened.chat.alt as Obj[])[0].mem).not.toHaveProperty('hypaV2Data')
+    })
+})
+
+describe('new behaviour: one unit named as a pool unit and as a record unit', () => {
+    test('its records are left out and the profile opens', async () => {
+        const world = await sharedWorld(sharedUnits(memoryRecords()))
+        const store = world.memory.snapshot()
+        const payloadOf = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes.subarray(16, bytes.length - 4))) as Obj
+        const crcOf = (frame: Uint8Array) => new DataView(frame.buffer, frame.byteOffset + frame.length - 4, 4).getUint32(0, true)
+        const manifest = payloadOf(store.get(world.manifestKey)!)
+        const shards = manifest.shards as [string, number, number][]
+        for (const [index, ref] of shards.entries()) {
+            const shardKey = `store2/${ref[0]}`
+            const shard = payloadOf(store.get(shardKey)!)
+            const chats = (shard.entries as { chats: { cid: string, alt?: [string, number, number, number][] }[] }[]).flatMap(entry => entry.chats)
+            const shared = chats.find(chat => chat.cid === SHARED_CHAT)
+            if (shared?.alt === undefined) {
+                continue
+            }
+            const record = shared.alt[0]
+            shared.alt = [...shared.alt, [record[0], record[1], record[2], 0]]
+            const framed = oracleFrame(3, sortedJson(shard))
+            world.memory.poke(shardKey, framed)
+            shards[index] = [ref[0], framed.length, crcOf(framed)]
+        }
+        world.memory.poke(world.manifestKey, oracleFrame(2, sortedJson(manifest)))
+
+        const read = await readTreeBytes(world.memory, world.manifestKey)
+        if (read.status !== 'ok') {
+            throw new Error(`The tree read ${read.status}.`)
+        }
+        expect(read.flagged.map(leaf => leaf.kind === 'chat' && leaf.part)).toContain('altMemory')
+        const result = await assembled(read.flagged, read)
+        const opened = (result.characters[0].chats as Obj[])[0]
+        expect(opened.alt).toBeUndefined()
+        expect(opened.message as Obj[]).toHaveLength(3)
     })
 })

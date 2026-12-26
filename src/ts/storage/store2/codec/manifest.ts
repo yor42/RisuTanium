@@ -1,4 +1,4 @@
-import { carryUnknownFields, KNOWN_FIELDS, REQ_CHAT_ALT, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_MCP_SERVERS, REQ_MODULE_BUCKETS, REQ_SKILL_LIBRARY, REQ_TASK_PRESETS, REQ_WORKSPACES, unionReq, type ListRef, type Manifest, type Ref } from '../format'
+import { carryUnknownFields, KNOWN_FIELDS, REQ_CHAT_ALT, REQ_CHAT_ALT_SHARED, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_MCP_SERVERS, REQ_MODULE_BUCKETS, REQ_SKILL_LIBRARY, REQ_TASK_PRESETS, REQ_WORKSPACES, unionReq, type ListRef, type Manifest, type Ref } from '../format'
 import { sameJsonValue } from './normalize'
 import { PLUGIN_STORAGE_BUCKETS } from './pluginStorage'
 
@@ -15,6 +15,8 @@ export const MANIFEST_REQ: readonly string[] = []
 export interface ManifestParts {
     /** Whether any chat of this encode has alternatives; it adds the `chat-alt` token, which a later write never lowers. */
     chatAlt: boolean
+    /** Whether any chat of this encode is named with a pool unit; it adds the `chat-alt-shared` token, which a later write never lowers. */
+    chatAltShared: boolean
     seq: number
     createdAt: number
     shardCount: number
@@ -94,7 +96,7 @@ export function buildManifest(parts: ManifestParts): Manifest {
     const manifest: Manifest = {
         fmt: 1,
         req: unionReq(
-            MANIFEST_REQ, parts.chatAlt ? [REQ_CHAT_ALT] : [], hasTaskPresets ? [REQ_TASK_PRESETS] : [],
+            MANIFEST_REQ, parts.chatAlt ? [REQ_CHAT_ALT] : [], parts.chatAltShared ? [REQ_CHAT_ALT_SHARED] : [], hasTaskPresets ? [REQ_TASK_PRESETS] : [],
             parts.moduleBuckets?.length ? [REQ_MODULE_BUCKETS] : [], hasWorkspaces ? [REQ_WORKSPACES] : [],
             parts.chatDrafts !== undefined ? [REQ_CHAT_DRAFTS] : [], hasConversations ? [REQ_CONVERSATIONS] : [],
             parts.skillLibrary === true ? [REQ_SKILL_LIBRARY] : [], parts.mcpServers === true ? [REQ_MCP_SERVERS] : [],

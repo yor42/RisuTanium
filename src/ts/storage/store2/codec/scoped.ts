@@ -1164,6 +1164,10 @@ class ReuseOnlyEncoder extends Encoder {
     override putReusing(identity: string, type: UnitType, body: object, _family: string): EncodedUnit {
         return this.checking.put(identity, type, body)
     }
+
+    override reuseAll(family: string, type: UnitType, units: Iterable<{ text: string }>): EncodedUnit[] | null {
+        return this.checking.reuseAll(family, type, units)
+    }
 }
 
 /**
@@ -1198,6 +1202,10 @@ class CollectingEncoder extends Encoder {
 
     override putReusing(identity: string, type: UnitType, body: object, family: string, prewritten?: ReadonlyMap<object, string>): EncodedUnit {
         return this.collecting.putReusing(identity, type, body, family, prewritten)
+    }
+
+    override reuseAll(family: string, type: UnitType, units: Iterable<{ text: string }>): EncodedUnit[] | null {
+        return this.collecting.reuseAll(family, type, units)
     }
 }
 
