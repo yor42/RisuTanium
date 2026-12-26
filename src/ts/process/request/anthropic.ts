@@ -1223,7 +1223,7 @@ async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]
     let kept = ''
     let toolRan = false
     let retries = 0
-    // A spent budget keeps the text of the rounds that ran; a Stop keeps none.
+    // A spent budget keeps the text of the rounds that ran. A Stop's text is noted in `keptRounds` as it grows.
     const ended = (gate: 'aborted' | 'cap'):requestDataResponse => {
         const result = gateResult(gate)
         return gate === 'cap' && toolRan && result.type === 'fail' ? { ...result, keptText: kept } : result
@@ -1293,6 +1293,10 @@ async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]
 
             // Joined as the streamed loop joins its rounds: the round's text, a blank line, then its marks.
             const roundText = claudeContentText(contents)
+            // A Stop during the round's first tool keeps the bare text, without the blank line that joins what follows.
+            if(arg.keptRounds){
+                arg.keptRounds.text = kept + roundText
+            }
             kept += roundText
             if(roundText !== '' && !roundText.endsWith('\n\n')){
                 kept += '\n\n'
@@ -1300,8 +1304,12 @@ async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]
 
             const messages = body.messages as Claude3ExtendedChat[]
             const answered = await answerToolTurn(arg, messages, contents as ClaudeContentBlock[], {
+                stopped: () => runAborted(arg),
                 remember: (mark) => {
                     kept += mark
+                    if(arg.keptRounds){
+                        arg.keptRounds.text = kept
+                    }
                     arg.additionalOutput = (arg.additionalOutput ?? '') + mark
                 },
             })

@@ -67,6 +67,7 @@ import { callTool, encodeToolCall } from '../mcp/mcp'
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer } from '../../model/types'
 import type { TokenUsage, UsageMeterState } from '../../usage/usageTypes'
 import { requestClaude } from './anthropic'
+import { TOOL_ROUND_KEY } from './finishReason'
 
 /**
  * Claude's tool loop for a batched reply: each round is its own batch. The batch answers are JSONL lines with `custom_id`
@@ -317,6 +318,29 @@ describe('each tool round of a batched reply is its own batch', () => {
         expect(outcome.texts).toEqual(texts)
         expect(world.creations).toHaveLength(1)
         expect(callToolMock).not.toHaveBeenCalled()
+    })
+
+    test('A-T10 (RR) a reply shown while it streams gets a marked chunk while the tool runs', async () => {
+        let release: (value: { type: 'text', text: string }[]) => void = () => {}
+        callToolMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+        serve({ results: { b1: toolTurn('A', 'toolu_1'), b2: textTurn('done') } })
+        const reader = (await streamOf({ liveRunStream: true })).getReader()
+        const chunks: Record<string, string>[] = []
+        const done = (async () => {
+            for (;;) {
+                const next = await reader.read()
+                if (next.done) { return }
+                chunks.push(next.value)
+            }
+        })()
+
+        await vi.waitFor(() => expect(callToolMock).toHaveBeenCalledTimes(1))
+        await vi.waitFor(() => expect(chunks.at(-1)).toEqual({ '0': 'A', [TOOL_ROUND_KEY]: '1' }))
+
+        release([{ type: 'text', text: 'tool-out' }])
+        await done
+        expect(chunks.at(-1)).toMatchObject({ '0': 'A\n\ndone' })
+        expect(chunks.at(-1)).not.toHaveProperty(TOOL_ROUND_KEY)
     })
 
     test('T49: the first round is reported before its tool runs', async () => {

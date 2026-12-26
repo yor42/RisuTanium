@@ -715,6 +715,10 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
         turn.state = signal.aborted ? 'stopped' : 'done'
         return
     }
+    // A failed or stopped reply keeps the text it had written when a tool round was charged.
+    if (result.type === 'fail' && result.keptText) {
+        turn.content = result.keptText
+    }
     if (signal.aborted) {
         turn.state = 'stopped'
         return
@@ -724,11 +728,7 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
         turn.state = 'done'
         return
     }
-    // A failure, or a multi-line result that a Utility request cannot produce. A failure after a tool ran keeps the
-    // text of the finished rounds.
-    if (result.type === 'fail' && result.keptText) {
-        turn.content = result.keptText
-    }
+    // A failure, or a multi-line result that a Utility request cannot produce.
     failedTurn(turn, result.type === 'fail' ? result.result : language.utility.failureUnsupportedReply)
 }
 

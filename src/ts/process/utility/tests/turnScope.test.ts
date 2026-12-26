@@ -158,7 +158,9 @@ describe('T2: which routes stream a reply that offers tools', () => {
     const values = <T extends Record<string, string | number>>(all: T): T[keyof T][] => Object.values(all).filter((value) => typeof value === typeof Object.values(all).at(-1)) as T[keyof T][]
     const openAI: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.OpenAI, format: LLMFormat.OpenAICompatible } }
 
-    test('exactly one provider and format pair is allowed', () => {
+    const anthropic: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic } }
+
+    test('A-T1 (RR) exactly two provider and format pairs are allowed: OpenAI\'s and Anthropic\'s own', () => {
         const allowed: string[] = []
         for (const provider of values(LLMProvider)) {
             for (const format of values(LLMFormat)) {
@@ -167,7 +169,16 @@ describe('T2: which routes stream a reply that offers tools', () => {
                 }
             }
         }
-        expect(allowed).toEqual([`${LLMProvider.OpenAI}:${LLMFormat.OpenAICompatible}`])
+        expect(allowed.sort()).toEqual([`${LLMProvider.OpenAI}:${LLMFormat.OpenAICompatible}`, `${LLMProvider.Anthropic}:${LLMFormat.Anthropic}`].sort())
+    })
+
+    test.each<[string, Partial<ToolStreamRoute>]>([
+        ['a pin', { pin: {} }],
+        ['an own endpoint', { model: { ...anthropic.model, endpoint: 'https://other.test/v1' } }],
+        ['Simplified tool usage', { simplifiedToolUse: true }],
+    ])('A-T1 (RR) refused on Anthropic too: %s', (_name, change) => {
+        expect(streamsWithTools(anthropic)).toBe(true)
+        expect(streamsWithTools({ ...anthropic, ...change })).toBe(false)
     })
 
     test.each<[string, ToolStreamRoute]>([
