@@ -285,6 +285,7 @@ describe('P1 the Android app never posts', () => {
         expect(await scanReminders({
             now: () => Date.now(), zone: () => 'UTC', canNotify: () => ({ ok: true }), toast, isVisible: () => true,
             permission: () => 'granted', post: made, labels: { title: 't', late: (text) => text, missedToast: () => 'm' },
+            hostNotices: async () => null,
         })).toBeNull()
         expect(made).not.toHaveBeenCalled()
         expect(ledger()).toEqual({})

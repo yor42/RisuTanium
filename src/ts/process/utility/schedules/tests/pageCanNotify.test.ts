@@ -2,7 +2,7 @@
 /**
  * R-T11c: `canNotify()` per page kind. `canNotifyFrom` takes the platform facts, so each row names them; the wiring rows then
  * read them from the real notification status, the real baseline accessor and a stubbed platform. The mutants "any Tauri kind
- * can notify", "desktop `denied` makes it false", "the Node answer ignores `tree-replaced`" and "Windows ignores the gate" turn
+ * can notify", "desktop `denied` makes it false", "the Node answer ignores `tree-replaced`" and "the Windows constant is off" turn
  * these red.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -60,10 +60,14 @@ describe('canNotifyFrom', () => {
         expect(canNotifyFrom(facts({ kind: 'tauri', threw: true }))).toEqual({ ok: false, reason: 'app' })
     })
 
-    test('Windows desktop stays false while the desktop toast check has not passed; other desktops follow the status', () => {
-        expect(WINDOWS_PC4_PASSED).toBe(false)
-        expect(canNotifyFrom(facts({ kind: 'tauri', windows: true, status: 'granted' }))).toEqual({ ok: false, reason: 'app' })
-        expect(canNotifyFrom(facts({ kind: 'tauri', windows: false, status: 'granted' }))).toEqual({ ok: true })
+    test('Windows desktop follows the permission status like the other desktops', () => {
+        expect(WINDOWS_PC4_PASSED).toBe(true)
+        const windows = (change: Partial<CanNotifyFacts>) => canNotifyFrom(facts({ kind: 'tauri', windows: true, ...change }))
+        expect(windows({ status: 'granted' })).toEqual({ ok: true })
+        expect(windows({ status: 'default' })).toEqual({ ok: true })
+        expect(windows({ status: 'denied' })).toEqual({ ok: true, denied: true })
+        expect(windows({ status: 'unsupported' })).toEqual({ ok: false, reason: 'app' })
+        expect(windows({ threw: true })).toEqual({ ok: false, reason: 'app' })
     })
 
     test.each([
@@ -166,11 +170,14 @@ describe('canNotify on the real wiring', () => {
         expect(canNotify()).toEqual({ ok: false, reason: 'app' })
     })
 
-    test('a Windows desktop page answers false until the toast check passes', () => {
+    test('a Windows desktop page follows the status, denied included', () => {
         rig.transport = 'desktop'
         rig.os = 'windows'
         setStatus('granted')
-
+        expect(canNotify()).toEqual({ ok: true })
+        setStatus('denied')
+        expect(canNotify()).toEqual({ ok: true, denied: true })
+        setStatus(undefined)
         expect(canNotify()).toEqual({ ok: false, reason: 'app' })
     })
 

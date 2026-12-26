@@ -1228,10 +1228,10 @@ pub fn run() {
             sync_folder::pull::sync_folder_pull_free,
             sync_folder::pull::sync_folder_pull_probe_keys,
             sync_folder::pull::sync_folder_pull_flush,
-            // Commands under a `cfg` come last: the handler-list source scans read up to the first `]`.
+            // Stands this late because its `cfg` attribute closes a bracket, where the handler-list source scans stop.
             #[cfg(windows)]
             win_notice::win_notice_state,
-            // Measurement builds only.
+            // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,
             #[cfg(feature = "measure")]
