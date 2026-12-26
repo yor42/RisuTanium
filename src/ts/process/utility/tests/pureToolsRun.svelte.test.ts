@@ -667,6 +667,23 @@ describe('a reply with a tool round keeps the text written before the tool', () 
         expect(lastTurn().error).toContain('boom')
     })
 
+    test('B-T14: a Stop during the follow-up leaves a stopped turn with that text and the step', async () => {
+        install([], [])
+        utility.utilityConversation.mode = 'hybrid'
+        h.script.push(before(), (call) => {
+            const pending = held(call)
+            utility.stopUtility()
+            return pending
+        })
+
+        await sendUtility()
+
+        expect(h.fetches).toHaveLength(2)
+        expect(lastTurn().state).toBe('stopped')
+        expect(lastTurn().content).toBe('Let me count.')
+        expect(utility.utilityConversation.steps).toMatchObject([{ name: 'calculate', outcome: 'ran' }])
+    })
+
     test('guard: T3: with Claude Batching on, each round of a Hybrid turn is a batch of its own', async () => {
         install([], [])
         utility.utilityConversation.mode = 'hybrid'
