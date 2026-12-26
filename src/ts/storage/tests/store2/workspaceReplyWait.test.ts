@@ -101,6 +101,8 @@ const file = (id: string, path: string, text: string): WsFile => ({ id, path, te
 /** The workspace's files; empty while the store holds no workspace list. */
 const files = (db: Database): WsFile[] => (db as unknown as { utilityWorkspaces?: Array<{ files: WsFile[] }> }).utilityWorkspaces?.[0]?.files ?? []
 const textAt = (db: Database, path: string): string | undefined => files(db).find(item => item.path === path)?.text
+/** The workspace itself, whose name belongs to its settings row. */
+const settings = (db: Database): { name: string } => (db as unknown as { utilityWorkspaces: Array<{ name: string }> }).utilityWorkspaces[0]
 const card = (db: Database): { personality: string } => (db.characters as unknown as Array<{ personality: string }>)[3]
 
 type World = Awaited<ReturnType<typeof mergeWorld>>
@@ -337,6 +339,24 @@ describe('a workspace question while a reply runs', () => {
         held.release()
         await until(() => textAt(w.b.db, 'log.md') === 'peer log', 'the answer applied', 8000)
         expect(held.calls).toHaveLength(1)
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test('RW10 a settings row waits as a file row does', async () => {
+        const w = await world()
+        const held = resolver(w, () => 'theirs', { held: true })
+        const run = startUtilityRun('elsewhere')
+        settings(w.b.db).name = 'Mine'
+
+        const outcome = await peerCommits(w, (db) => { settings(db).name = 'Theirs' })
+        await acted(outcome)
+        expect({ kind: outcome.kind, dialogs: held.calls.length, parked: isSaveLoopParked() }).toEqual({ kind: 'deferred', dialogs: 0, parked: false })
+
+        run?.end()
+        await until(() => held.calls.length === 1, 'the dialog after the run', 8000)
+        expect(held.calls[0].map(record => record.id)).toEqual(['workspace:w1:settings'])
+        held.release()
+        await until(() => settings(w.b.db).name === 'Theirs', 'the answer applied', 8000)
         expect(w.world.crashed).toEqual([])
     })
 
