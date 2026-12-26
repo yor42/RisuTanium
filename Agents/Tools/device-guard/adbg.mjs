@@ -36,8 +36,12 @@
 //   gated on the system file picker, see the r19 paragraph below). Everything else (tap, pick,
 //   proc-tasks, input, am, pm clear/install, svc, settings, logcat, push, pull, rm, install ...) exits 95 naming the
 //   serial. The only way to widen is `--scope-file <json>` = {"serial","approvedBy":"maintainer","date","allow":[...]}
-//   with allow from tap|input-text|keyevent|am-start|install, honoured only for that exact serial; every call that
+//   with allow from tap|input-text|keyevent|am-start|install|own-app, honoured only for that exact serial; every call that
 //   reads it logs the file path and its sha256. The widened classes still pass the normal allowlist and typing chain.
+//   On every --serial that can select the tablet (#2928: it contains R54WA00L3WH in any letter case, or begins with `model:`, `product:`,
+//   `device:` or `usb:`), a `forward` to a page socket, `exec-out screencap`, `apk-readback`, and `pidof`, `pm path`, `sha256sum` and
+//   `am start` that name io.github.yor42.risutanium also need `own-app`, else 95 with no adb call. `own-app` alone opens no other class,
+//   and `forward --remove` needs none. The tablet under an address or host name is not covered.
 //
 //   r19 Stage B (2026-11-18; maintainer 2026-11-18 direct: OQ-2, OQ-8, OQ-10, OQ-11; MC IDs pending): picker-visible gates on EVERY
 //     restricted serial (the maintainer's Tab and every alias of it, wireless-debugging and qualifier serials included). The guard sends
@@ -1278,7 +1282,7 @@ function wwStatus() {
   console.log(w === null ? `wifi-window none serial=${serial}` : `wifi-window open serial=${serial} prior=${w.record.prior} endsAt=${new Date(w.record.endsAt).toISOString()}`)
   process.exit(0)
 }
-// ---- tabfolder measure (#2928) ----
+// ---- tabfolder (#2928) ----
 // It runs here, before scope files and the restricted-serial rules, because it holds its own serial table. Order: serial, then the Wi-Fi window
 // record on the two Note 9s (as every other call there, MC-14176), then its grammar, its hold and the device.
 if (sub === 'tabfolder') {
@@ -1287,10 +1291,10 @@ if (sub === 'tabfolder') {
   tabfolder.checkSerial(serial, die)
   const controller = await wwSetup()
   if (playground) { ww = controller; await wwPreflight() }
-  await tabfolder.run({ opts, sep, serial, log, logLine, die, spawnAdb, controller })
+  await tabfolder.run({ opts, sep, serial, log, logLine, die, spawnAdb, controller, dumpWrap, probeStatement, parseProbe, saf })
 }
 
-const SCOPE_CLASSES = ['tap', 'input-text', 'keyevent', 'am-start', 'install']
+const SCOPE_CLASSES = ['tap', 'input-text', 'keyevent', 'am-start', 'install', 'own-app']
 // Only a maintainer-approved scope file naming exactly this serial opens extra classes; each call that reads
 // it logs its path and sha256 so the independent check can compare it with what the maintainer approved.
 function loadScope() {
@@ -1330,8 +1334,26 @@ function restrictedShell(cmd) {
     default: return false
   }
 }
+// The tablet holds the maintainer's own app (#2928). On every serial string that can select it over USB or wireless debugging, every plain
+// route that reaches that app or any app page needs the `own-app` class on top of whatever else it needs: a page-socket forward, a
+// screencap, and `pidof`, `pm path`, `sha256sum` and `am start` that name the app. `forward --remove` stays free, and `own-app` alone opens
+// no install, am-start or tap. The serial string decides: an address or host name does not say which device it reaches, so the tablet under
+// one is not covered. The rule only adds refusals.
+const OWN_APP_SERIAL = 'r54wa00l3wh'
+const DEVICE_QUALIFIERS = ['model:', 'product:', 'device:', 'usb:']
+const selectsOwnAppDevice = (s) => { const t = s.toLowerCase(); return t.includes(OWN_APP_SERIAL) || DEVICE_QUALIFIERS.some((p) => t.startsWith(p)) }
+const namesOwnApp = (token) => token === PG_PACKAGE || token.startsWith(`${PG_PACKAGE}/`) || token.includes(`/${PG_PACKAGE}-`)
+const ownAppClosed = () => serial !== null && selectsOwnAppDevice(serial) && !scopeAllows('own-app')
+function needsOwnApp(a) {
+  if (a[0] === 'forward') return a[1] !== '--remove'
+  if (a[0] === 'exec-out') return true
+  if (a[0] !== 'shell' || typeof a[1] !== 'string') return false
+  const t = a[1].trim().split(/ +/)
+  return ['pidof', 'pm', 'sha256sum', 'am'].includes(t[0]) && t.slice(1).some(namesOwnApp)
+}
 function restrictedAllows(a) {
   const [v] = a
+  if (ownAppClosed() && needsOwnApp(a)) return false
   // Both ends must be own ports: the host end decides which PC service the personal device can reach.
   if (v === 'reverse') return a[1] === '--remove' || (a.length === 3 && /^tcp:\d+$/.test(a[1]) && /^tcp:\d+$/.test(a[2]) && ownPort(a[1].slice(4)) && ownPort(a[2].slice(4)))
   if (v === 'forward') return a[1] === '--remove' || (a.length === 3 && /^localabstract:webview_devtools_remote_[A-Za-z0-9_.-]+$/.test(a[2]))
@@ -1895,8 +1917,10 @@ if (sub === 'apk-readback') {
   // Read-only read-back of the installed base.apk of the one pinned package (#668): `pm path` then `sha256sum` of the base.apk it names, the
   // same two reads the plain allowlist accepts for the own package. No signer is read: the guard cannot pull from /data/app, and the signer
   // of the pinned APK comes from `apksigner verify --print-certs` on the host. Same bytes give the same signer; a different hash is the
-  // cue to look at the install failure text. Allowed on every serial class because both reads are.
+  // cue to look at the install failure text. Allowed on every serial class because both reads are; the tablet also needs `own-app`, as for
+  // the two reads made by hand.
   needSerial()
+  if (ownAppClosed()) refuseRestricted('apk-readback')
   if (sep >= 0) die(2, 'apk-readback takes no adb arguments after --')
   if (ownPackage !== null && ownPackage !== PG_PACKAGE) die(2, `apk-readback is pinned to ${PG_PACKAGE}; --own-package must be that id or absent`)
   const expectIdx = opts.indexOf('--expect-sha256')

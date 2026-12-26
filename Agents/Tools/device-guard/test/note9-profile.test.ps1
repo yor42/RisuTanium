@@ -230,7 +230,12 @@ Test-NoteProfileRefused 'NP-C1' $tab @('shell', 'input keyevent KEYCODE_A') '97'
 $rc = Invoke-NoteProfileGuard $tab @('install', (Join-Path $src 'a.apk')) @('--own-ports', '9465,9466', '--scope-file', $scopeFile)
 Test-NoteResult 'NP-C2 Tab scope install sent once' (($rc -eq '0') -and ((Get-NoteCalls).Count -eq 1)) ('-> ' + $rc)
 $rc = Invoke-NoteProfileGuard $tab @('shell', ('am start -n ' + $app + '/.MainActivity')) @('--own-package', $app, '--scope-file', $scopeFile)
-Test-NoteResult 'NP-C2 Tab scope am start own package sent once' (($rc -eq '0') -and ((Get-NoteCalls).Count -eq 1)) ('-> ' + $rc)
+Test-NoteResult 'NP-C2 Tab scope am start own package without own-app: 95, no call' (($rc -eq '95') -and ((Get-NoteCalls).Count -eq 0)) ('-> ' + $rc)
+# The own app on this serial also needs the own-app class (#2928).
+$scopeOwnApp = Join-Path $testDir 'scope-own-app.json'
+Set-Content $scopeOwnApp '{"serial":"R54WA00L3WH","approvedBy":"maintainer","date":"2026-11-18","allow":["am-start","own-app"]}'
+$rc = Invoke-NoteProfileGuard $tab @('shell', ('am start -n ' + $app + '/.MainActivity')) @('--own-package', $app, '--scope-file', $scopeOwnApp)
+Test-NoteResult 'NP-C2 Tab scope am start own package with own-app sent once' (($rc -eq '0') -and ((Get-NoteCalls).Count -eq 1)) ('-> ' + $rc)
 # NP-C3: subcommands on the Tab.
 foreach ($sub in @(@('net-status'), @('pick', '--state', (Join-Path $testDir 'st.json'), '--id', 'com.android.documentsui:id/x'), @('swipe', '--own-package', $app, '--state', (Join-Path $testDir 'st.json'), '--duration-ms', '100', '--dx', '1', '--dy', '1'), @('hold', '--own-package', $app, '--state', (Join-Path $testDir 'st.json'), '--duration-ms', '100'), @('tap-home', '--state', (Join-Path $testDir 'st.json'), '--delay-ms', '10'), @('proc-tasks', '--own-package', $app, '--pid', '1'))) {
     $rest = if ($sub.Count -gt 1) { $sub[1..($sub.Count - 1)] } else { @() }

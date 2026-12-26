@@ -184,16 +184,50 @@ $code = Invoke-Screencap $restrictedSerial
 Assert-PickerRow 'PG-7 probe unknown at the post-check: 90, no PNG, lastShot null, the capture ran' ($code -eq 90 -and -not (Test-Path $out) -and (Test-LastShotNull) -and (Get-CallCount 'screencap') -eq 1) "-> $code"
 
 # ---- every restricted serial, aliases included ----
-foreach ($ser in (@($tabSerial) + $aliasSerials)) {
+# A string that can select the tablet (#2928) also needs the own-app class of a scope file for that exact string; an address does not.
+foreach ($ser in $aliasSerials) {
+    $needsOwnApp = $ser -ne '192.168.0.5:37011'
+    $scopeArgs = @()
+    if ($needsOwnApp) {
+        foreach ($adjText in @('100', '900')) {
+            Reset-GuardRun
+            Set-FakeDevice -adj @{ '2001' = $adjText; '3001' = '0' }
+            $code = Invoke-Screencap $ser
+            Assert-PickerRow "PG-8 $ser screencap without own-app, picker adj ${adjText}: 95, no adb call, no PNG" ($code -eq 95 -and (Get-CallLines).Count -eq 0 -and -not (Test-Path $out)) "-> $code"
+        }
+        $scopeArgs = @('--scope-file', (New-ScopeFile $ser @('own-app')))
+    }
     Reset-GuardRun
     Set-FakeDevice -adj @{ '2001' = '100'; '3001' = '0' }
-    $code = Invoke-Screencap $ser
+    $env:FAKE_OUT = $out
+    $code = Invoke-GuardRun ((Get-CommonArgs $ser) + $scopeArgs + @('--state', $st, '--out', $out, '--', 'exec-out', 'screencap', '-p'))
     Assert-PickerRow "PG-8 $ser screencap, picker adj 100: 93, no PNG" ($code -eq 93 -and -not (Test-Path $out)) "-> $code"
     Reset-GuardRun
     Set-FakeDevice -adj @{ '2001' = '900'; '3001' = '0' }
-    $code = Invoke-Screencap $ser
+    $env:FAKE_OUT = $out
+    $code = Invoke-GuardRun ((Get-CommonArgs $ser) + $scopeArgs + @('--state', $st, '--out', $out, '--', 'exec-out', 'screencap', '-p'))
     Assert-PickerRow "PG-8 $ser screencap, no picker, own front: 0, PNG, two probes" ($code -eq 0 -and (Test-Path $out) -and (Get-CallCount 'ADBG-PROBE-END') -eq 2) "-> $code"
 }
+# The exact tablet serial also needs the own-app class for a capture (#2928); the picker gate stays in front of it once that is given.
+foreach ($adjText in @('100', '900')) {
+    Reset-GuardRun
+    Set-FakeDevice -adj @{ '2001' = $adjText; '3001' = '0' }
+    $code = Invoke-Screencap $tabSerial
+    Assert-PickerRow "PG-8 $tabSerial screencap without own-app, picker adj ${adjText}: 95, no adb call, no PNG" ($code -eq 95 -and (Get-CallLines).Count -eq 0 -and -not (Test-Path $out)) "-> $code"
+}
+$scopeOwnApp = New-ScopeFile $tabSerial @('own-app')
+function Invoke-TabScreencap {
+    $env:FAKE_OUT = $out
+    Invoke-GuardRun ((Get-CommonArgs $tabSerial) + @('--scope-file', $scopeOwnApp, '--state', $st, '--out', $out, '--', 'exec-out', 'screencap', '-p'))
+}
+Reset-GuardRun
+Set-FakeDevice -adj @{ '2001' = '100'; '3001' = '0' }
+$code = Invoke-TabScreencap
+Assert-PickerRow "PG-8 $tabSerial screencap with own-app, picker adj 100: 93, no PNG" ($code -eq 93 -and -not (Test-Path $out)) "-> $code"
+Reset-GuardRun
+Set-FakeDevice -adj @{ '2001' = '900'; '3001' = '0' }
+$code = Invoke-TabScreencap
+Assert-PickerRow "PG-8 $tabSerial screencap with own-app, no picker, own front: 0, PNG, two probes" ($code -eq 0 -and (Test-Path $out) -and (Get-CallCount 'ADBG-PROBE-END') -eq 2) "-> $code"
 
 # ---- own app in front, own-package pin ----
 Reset-GuardRun
@@ -255,6 +289,11 @@ Assert-PickerRow 'PG-11 Tab keyevent BACK with a picker in front: 93, no input c
 Reset-GuardRun
 Set-FakeDevice -adj @{ '2001' = '0'; '3001' = '100' }
 $code = Invoke-GuardRun ((Get-CommonArgs $tabSerial) + @('--scope-file', $scopeTab, '--', 'shell', ('am start -n ' + $ownPkg + '/.MainActivity')))
+Assert-PickerRow 'PG-11 Tab am start of the own component without own-app: 95, no adb call' ($code -eq 95 -and (Get-CallLines).Count -eq 0) "-> $code"
+Reset-GuardRun
+Set-FakeDevice -adj @{ '2001' = '0'; '3001' = '100' }
+$scopeTabOwn = New-ScopeFile $tabSerial @('am-start', 'own-app')
+$code = Invoke-GuardRun ((Get-CommonArgs $tabSerial) + @('--scope-file', $scopeTabOwn, '--', 'shell', ('am start -n ' + $ownPkg + '/.MainActivity')))
 Assert-PickerRow 'PG-11 Tab am start of the own component with a picker in front: 0, not gated, no probe call' ($code -eq 0 -and (Get-CallCount 'am start') -eq 1 -and (Get-CallCount 'ADBG-PROBE-END') -eq 0) "-> $code"
 Reset-GuardRun
 Set-FakeDevice -adj @{ '2001' = '900'; '3001' = '0' }

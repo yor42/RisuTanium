@@ -120,6 +120,18 @@ const node = (attrs, tail = ' />') => `<node ${attrs}${tail}`
 const wrap = (body) => `${DECL}<hierarchy rotation="0">${body}</hierarchy>`
 const PLAIN_DUMP = wrap(node(`index="0" text="Holiday-photos" resource-id="com.google.android.documentsui:id/title" class="android.widget.TextView" package="com.google.android.documentsui" content-desc="" clickable="true" bounds="[0,0][100,40]"`))
 
+// The repository's policy with the tablet pool set as the case asks, so no case depends on what the file holds today.
+function policyText({ tabs9 = false } = {}) {
+  const policy = JSON.parse(readFileSync(POLICY, 'utf8'))
+  delete policy.devicePool.pools.tabs9
+  policy.devicePool.lockOrder = policy.devicePool.lockOrder.filter((p) => p !== 'tabs9')
+  if (tabs9) {
+    policy.devicePool.pools.tabs9 = { members: [{ resource: `device:${TABLET}`, ports: [6400, 6409] }] }
+    policy.devicePool.lockOrder.push('tabs9')
+  }
+  return JSON.stringify(policy)
+}
+
 function newCase({ serial = TABLET, focus = PICKER } = {}) {
   const dir = mkdtempSync(join(root, 'c'))
   const dev = join(dir, 'dev')
@@ -127,7 +139,7 @@ function newCase({ serial = TABLET, focus = PICKER } = {}) {
   const tmp = join(dir, 'tmp')
   const wf = join(dir, 'wf')
   for (const d of [dev, run, tmp, join(wf, '.claude'), join(dev, 'sdcard', 'RisuSafSelftest'), join(dev, 'priv-root'), join(dev, 'proc', '4242'), join(dev, 'proc', 'net'), join(dev, 'data', 'app')]) mkdirSync(d, { recursive: true })
-  writeFileSync(join(wf, '.claude', 'workflow-policy.json'), readFileSync(POLICY))
+  writeFileSync(join(wf, '.claude', 'workflow-policy.json'), policyText())
   const real = spawnSync(SH, ['-c', `cd '${fwd(join(dev, 'sdcard', 'RisuSafSelftest'))}' && pwd -P`], { encoding: 'utf8', env: shEnv(dev) }).stdout.trim()
   const paths = { dir: fwd(join(dev, 'sdcard', 'RisuSafSelftest')), real, priv: fwd(join(dev, 'priv-root', 'adbg-tf')), m0: fwd(join(dev, 'priv-root', 'adbg-tf-m0')), proc: fwd(join(dev, 'proc')) }
   const c = { dir, dev, run, tmp, wf, paths, serial, row: tf.ROWS[serial], log: join(run, 'adb-commands.log'), calls: join(dir, 'calls.jsonl'), lock: join(tmp, 'risu-b715', 'device-tabs9.lock') }
@@ -267,13 +279,8 @@ const pcText = (c, ...results) => results.map((r) => r.out + r.err).join('') + l
 
 // ---- a lease root built by the real controller ----
 function leaseRoot(c, { tabs9 = false } = {}) {
-  const policy = JSON.parse(readFileSync(POLICY, 'utf8'))
-  if (tabs9) {
-    policy.devicePool.pools.tabs9 = { members: [{ resource: `device:${TABLET}`, ports: [6400, 6409] }] }
-    policy.devicePool.lockOrder.push('tabs9')
-  }
   const file = join(c.dir, 'policy.json')
-  writeFileSync(file, JSON.stringify(policy))
+  writeFileSync(file, policyText({ tabs9 }))
   rmSync(c.wf, { recursive: true, force: true })
   const r = spawnSync(process.execPath, [STATE_TOOL, CONTROLLER, 'init', c.wf, REPO, file], { encoding: 'utf8', env: { ...process.env, TEMP: tmpdir() } })
   expect(r.status, r.stderr).toBe(0)
@@ -468,6 +475,20 @@ describe.concurrent('the hold', () => {
     expect(adbCalls(c)).toEqual([])
   }, SLOW)
 
+  // The repository holds pool tabs9, so each tablet verb also runs once under it with a live lease.
+  test('A-L3 with the pool and a live lease, begin, prepare, read, stop-app and finish run on the tablet', async () => {
+    const c = newCase({ focus: OWN })
+    leaseRoot(c, { tabs9: true })
+    expect((await step(c, 'begin')).code).toBe(87)
+    expect(existsSync(c.lock)).toBe(false)
+    acquire(c, 'tabs9')
+    for (const [name, run] of [['begin', () => step(c, 'begin')], ['prepare', () => prepare(c)], ['read', () => read(c, 'app')], ['stop-app', () => step(c, 'stop-app')], ['finish', () => step(c, 'finish')]]) {
+      const r = await run()
+      expect(r.code, `${name}: ${r.out}${r.err}`).toBe(0)
+    }
+    expect(existsSync(c.lock)).toBe(false)
+  }, SLOW)
+
   test('A-W1 the Wi-Fi window record is judged before the first tabfolder call on a Note 9', async () => {
     const broken = newCase({ serial: NOTE9 })
     leaseRoot(broken)
@@ -488,7 +509,7 @@ describe.concurrent('the hold', () => {
     const firstTf = sent.findIndex((s) => s.includes('adbg-tf'))
     expect(sent.slice(0, firstTf)).toContain('svc wifi disable')
     const tablet = newCase()
-    writeFileSync(join(tablet.wf, '.claude', 'workflow-policy.json'), readFileSync(POLICY))
+    writeFileSync(join(tablet.wf, '.claude', 'workflow-policy.json'), policyText())
     mkdirSync(join(tablet.wf, 'Agents'))
     writeFileSync(join(tablet.wf, 'Agents', 'Workflow-State.json'), '{')
     expect((await step(tablet, 'begin')).code).toBe(0)
