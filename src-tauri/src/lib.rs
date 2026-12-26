@@ -1020,6 +1020,13 @@ pub fn run() {
         builder = builder.plugin(folder_fs::grants_file::store_plugin());
     }
 
+    // The context is built here so that a login start can create the main window hidden. The shell shows it again
+    // at the end of its setup unless the tray is the way back.
+    #[cfg_attr(mobile, allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(desktop)]
+    login_launch::create_hidden(context.config_mut(), login_start, login_launch::HIDDEN_START_ENABLED);
+
     app_plugins(builder, std::env::consts::OS)
         .setup(|app| {
             quick_chat_shortcut::install(app.handle());
@@ -1259,7 +1266,7 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             saf_tree::measure_hold::saf_measure_hold_write
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             // Every Tauri restart passes this event before its child is spawned; the next start takes the marker.
