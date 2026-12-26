@@ -64,6 +64,13 @@ Kind: product ruling
 - Ruling: "Go on, but tell me": "The answer window says "This schedule has run again since", so you can choose Deny. If you allow it, the old run goes on and its reply comes after the newer one."
 - Rejected: making only the change; no hint.
 
+### MC-16918 — #2602: a run that goes on can be stopped with the Stop button, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "In this ticket": "You can stop such a run like any other. It adds a small change to how the server stores a stop request, with its own tests."
+- Rejected: building it later; not wanted.
+
 ### Derived by the session, no ruling
 
 - MC-16910 starts only once a run has gone on after an answer. A run that never asked behaves as before under "Always".
