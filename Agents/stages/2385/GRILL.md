@@ -50,7 +50,7 @@ PLAN stage 3 keeps one record `{ conversationId, turnId, assistantId, name }`. A
 - Per assistant, under Status images: MC-16741.
 - "Done", then the emotion, until the next message: MC-16742.
 - Adding names, limit of 16: MC-16743.
-- No tag route here: MC-16744 (scope cut).
+- No tag route here: MC-16744 (product ruling).
 - Opt-in built in #2385: MC-15486 (scope cut).
 - Only the visible tail is sent, never thoughts or tool results: MC-16740.
 

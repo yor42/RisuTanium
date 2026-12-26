@@ -2,7 +2,7 @@ STATUS: PLAN READY
 
 # #2385 plan r3: emotion images in the side chat's novel view
 
-Base 835ab064c, Tier 2, one PR. Spec: MC-16740 to MC-16743, MC-16745, MC-14716, MC-350. MC-16744 is a scope cut (no tag route here; follow-up named in the PR).
+Base 835ab064c, Tier 2, one PR. Spec: MC-16740 to MC-16743, MC-16745, MC-14716, MC-350. MC-16744 is a product ruling: no tag route, no follow-up issue.
 
 ## Summary
 - `emotionMethod` is one optional key on the assistant record: `'device' | 'model' | 'decision'`. Absent or unknown reads as off.
@@ -446,7 +446,7 @@ No open product question. Gate 1 round 2 should check:
 2. The silent failure while no novel view is mounted.
 3. The late device failure: three gates (`device` only, signal not aborted, `isCurrent()`).
 
-For the Orchestrator: the PR must name the follow-up issue for the tag route (MC-16744). `transformers.ts` is not in the sizing, so tell lane A if another running ticket edits it.
+For the Orchestrator: the tag route is not wanted (MC-16744, product ruling), so there is no follow-up issue. `transformers.ts` is not in the sizing, so tell lane A if another running ticket edits it.
 
 ## Gate 1 dispositions (binding for the implementation)
 Round 1 [REJECT] (F1, F2), round 2 [EDITORIAL]; reports in `gate/`.

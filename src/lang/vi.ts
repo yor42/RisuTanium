@@ -7032,7 +7032,7 @@ export const languageVietnamese = {
                 emotionDevice: "Trên thiết bị này",
                 emotionModel: "Mô hình cảm xúc",
                 emotionDeviceHelp: "Tải một lần mô hình khoảng 135 MB, bắt đầu từ phản hồi đầu tiên. Hình ảnh sẽ đổi sau khi tải xong. Phản hồi không rời khỏi thiết bị này.",
-                emotionModelHelp: "Gửi phần cuối của mỗi phản hồi tới mô hình cảm xúc đã chọn cho nhập vai, hoặc tới mô hình phụ nếu chưa chọn. Thêm một yêu cầu cho mỗi phản hồi.",
+                emotionModelHelp: "Gửi phần cuối của mỗi phản hồi tới mô hình cảm xúc đã chọn cho nhập vai, hoặc tới mô hình phụ trợ nếu chưa chọn. Thêm một yêu cầu cho mỗi phản hồi.",
                 emotionDecisionHelp: "Gửi phần cuối của mỗi phản hồi tới OpenRouter bằng khóa của bạn, dưới dạng một yêu cầu trả phí nhỏ. Yêu cầu này không xuất hiện trong thống kê sử dụng.",
                 emotionNeedsImage: "Thêm hình ảnh cảm xúc để dùng tính năng này.",
                 emotionName: "Tên cảm xúc",
