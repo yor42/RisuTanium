@@ -41,6 +41,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/settingsReport\.ts$/,
     // Hybrid reads streamGeminiThoughts while a reply is sent, to judge whether it may be read aloud early; neither file runs in row creation (the render-path import check still guards them).
     /^ts\/process\/utility\/(typedThoughts|utilityConversation\.svelte)\.ts$/,
+    // The streaming rule for replies with tools takes simplifiedToolUse as an argument when a Hybrid or Utility request is built; it never runs in row creation (the render-path import check still guards it).
+    /^ts\/process\/utility\/turnScope\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]
