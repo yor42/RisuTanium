@@ -15,10 +15,10 @@ import { openAIPromptCacheKey } from '../providerOptions'
 import { FINISH_REASON_KEY, finishReasonOf } from '../finishReason'
 
 import type { OpenAIChatExtra, ResponseFunctionCallItem, ResponseInputItem, ResponseItem, ResponseOutputItem } from './types'
-import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
+import { awaitSourceEnd, getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
 import { addPromptCacheBreakpoint, isGPT56Model, responsesCacheableContentTypes } from './promptCache'
 import { limitedField, sendArgKey, sendKeyLine } from '../secretKey'
-import { beginToolRound, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
+import { beginToolRound, capError, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
 import { parseResponsesUsage } from '../../../usage/usageParse'
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 import { extractResponsesFunctionCalls, extractResponsesTextWith, responsesReadRuleOf, responsesStreamTransform, sanitizeResponsesContinuationItem } from './responsesStreamTransform'
@@ -357,7 +357,7 @@ function extractResponsesText(data:any, arg:RequestDataArgumentExtended):string{
     return extractResponsesTextWith(data, responsesReadRuleOf(arg, getDatabase()), arg.subject)
 }
 
-async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallItem[], arg:RequestDataArgumentExtended, assistantText:string):Promise<string>{
+async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallItem[], arg:RequestDataArgumentExtended, assistantText:string, cancelled?:() => boolean):Promise<string>{
     const db = getDatabase()
     const input = body.input as ResponseItem[]
     for(const item of body.__lastOutput ?? []){
@@ -376,7 +376,7 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
     const callCodes:string[] = []
     for(const toolCall of calls){
         // The caller sees the same gate before it sends the follow-up, so it ends the turn; nothing more is dispatched.
-        if(toolBlockGate(arg) !== 'go'){
+        if(cancelled?.() || toolBlockGate(arg) !== 'go'){
             break
         }
         let output = 'Tool call failed with no text response'
@@ -510,11 +510,19 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
     return { type: 'success', result, finishReason: finishReasonOf(data?.status) }
 }
 
-function getResponsesTranStream(arg:RequestDataArgumentExtended):TransformStream<Uint8Array, StreamResponseChunk>{
-    return responsesStreamTransform(responsesReadRuleOf(arg, getDatabase()), {
+// The read of one round: the transform and the server error it met, if any.
+function readResponsesRound(rule:Parameters<typeof responsesStreamTransform>[0], arg:RequestDataArgumentExtended){
+    let serverError:string|null = null
+    const transtream = responsesStreamTransform(rule, {
         subject: arg.subject,
-        onUsage: (usage) => arg.usageMeter?.report(usage)
+        onUsage: (usage) => arg.usageMeter?.report(usage),
+        onServerError: (message) => { serverError = message },
     })
+    return { transtream, serverError: () => serverError }
+}
+
+function getResponsesTranStream(arg:RequestDataArgumentExtended):TransformStream<Uint8Array, StreamResponseChunk>{
+    return readResponsesRound(responsesReadRuleOf(arg, getDatabase()), arg).transtream
 }
 
 export const __testResponsesAPI = {
@@ -528,107 +536,184 @@ export const __testResponsesAPI = {
     toExternalResponsesBody
 }
 
-function wrapResponsesToolStream(stream:ReadableStream<StreamResponseChunk>, body:any, headers:Record<string,string>, requestURL:string, arg:RequestDataArgumentExtended, networkOptions:LocalNetworkRequestOptions, ownedKey?:string):ReadableStream<StreamResponseChunk>{
-    return new ReadableStream<StreamResponseChunk>({
-        async start(controller) {
-            const db = getDatabase()
-            let reader = stream.getReader()
-            let prefix = ''
-            let lastValue:StreamResponseChunk = { "0": '' }
+/**
+ * The reply of a streamed Responses request, with the tool rounds it asks for. The loop runs without waiting for a reader.
+ * `cancel()` ends it: nothing more is emitted, no further tool or request starts, and the returned promise settles after
+ * the running call has ended, without rejecting. An owned stream only stops emitting; its source is left to the owned read.
+ * A failure is raised only once the queued text has been taken, so the text is never lost. After a server error of the
+ * first round, `endFirstSource` ends an owned source before the failure is raised.
+ */
+function wrapResponsesToolStream(
+    first:ReturnType<typeof readResponsesRound>,
+    body:any,
+    headers:Record<string,string>,
+    requestURL:string,
+    arg:RequestDataArgumentExtended,
+    networkOptions:LocalNetworkRequestOptions,
+    ownedKey?:string,
+    endFirstSource?:(cancelled:AbortSignal) => Promise<void>
+):ReadableStream<StreamResponseChunk>{
+    let cancelled = false
+    const cancelling = new AbortController()
+    let reader = first.transtream.readable.getReader()
+    let wake = () => {}
+    let running:Promise<void> = Promise.resolve()
 
-            while(true){
-                const { done, value } = await reader.read()
-                if(!done){
-                    lastValue = value
-                    const display: StreamResponseChunk = { "0": (prefix ? prefix + '\n\n' : '') + (value?.["0"] ?? '') }
-                    const finishReason = finishReasonOf(value?.[FINISH_REASON_KEY])
-                    if(finishReason !== undefined){
-                        display[FINISH_REASON_KEY] = finishReason
-                    }
-                    controller.enqueue(display)
-                    continue
-                }
+    const fail = async (controller:ReadableStreamDefaultController<StreamResponseChunk>, error:unknown) => {
+        // An error drops every queued chunk, so it waits until the reader has taken them all.
+        while(!cancelled && (controller.desiredSize ?? 1) <= 0){
+            await new Promise<void>((resolve) => { wake = resolve })
+        }
+        if(!cancelled){
+            controller.error(error)
+        }
+    }
 
-                const calls = Object.values(JSON.parse(lastValue?.["__tool_calls"] || '{}') || {}) as ResponseFunctionCallItem[]
-                if(calls.length === 0){
-                    controller.close()
-                    return
-                }
+    const run = async (controller:ReadableStreamDefaultController<StreamResponseChunk>) => {
+        const db = getDatabase()
+        let serverError = first.serverError
+        // Only the first round's request is owned.
+        let endSource = endFirstSource
+        let prefix = ''
+        let lastValue:StreamResponseChunk = { "0": '' }
 
-                if(ownedKey !== undefined){
-                    // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
-                    await retireOwnedStream(ownedKey)
-                }
-                const round = beginToolRound(arg)
-                if(round !== 'go'){
-                    return endStreamForGate(controller, round)
-                }
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
 
-                body.__lastOutput = calls.map((call) => ({
-                    type: 'function_call',
-                    call_id: call.call_id,
-                    name: call.name,
-                    arguments: call.arguments,
-                    status: 'completed'
-                }))
-                const callPrefix = await appendResponsesToolOutputs(body, calls, arg, lastValue?.["0"] ?? '')
-                delete body.__lastOutput
-                const blocksGate = toolBlockGate(arg)
-                if(blocksGate !== 'go'){
-                    return endStreamForGate(controller, blocksGate)
-                }
-                prefix += (prefix && callPrefix ? '\n\n' : '') + callPrefix
-                if(prefix){
-                    controller.enqueue({ "0": prefix })
-                }
-
-                let resRec:Response
-                let attempt = 0
-                let ok = false
-                do{
-                    // The first attempt is also the gate before the follow-up request itself.
-                    if(toolBlockGate(arg) !== 'go'){
-                        break
-                    }
-                    attempt++
-                    resRec = await fetchNative(requestURL, {
-                        body: JSON.stringify(toExternalResponsesBody(body)),
-                        method: "POST",
-                        headers: headers,
-                        signal: arg.abortSignal,
-                        chatId: arg.chatId,
-                        interceptor: 'openai_response_api_tool',
-                        networkRoute: networkOptions.networkRoute,
-                        requestTimeoutMs: networkOptions.requestTimeoutMs
-                    })
-                    ok = resRec.status === 200 && resRec.headers.get('Content-Type')?.includes('text/event-stream')
-                } while(!ok && attempt <= db.requestRetrys)
-
-                // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
-                const afterRetries = toolBlockGate(arg)
-                if(afterRetries !== 'go'){
-                    return endStreamForGate(controller, afterRetries)
-                }
-
-                if(!ok){
-                    alertError(`Failed to fetch model response after tool execution`)
-                    controller.close()
-                    return
-                }
-
-                addFetchLog({
-                    body: toExternalResponsesBody(body),
-                    response: "Streaming",
-                    success: true,
-                    url: requestURL,
-                    status: resRec.status,
-                })
-
-                const transtream = getResponsesTranStream(arg)
-                resRec.body.pipeTo(transtream.writable).catch(() => {})
-                reader = transtream.readable.getReader()
-                lastValue = { "0": '' }
+        while(true){
+            const { done, value } = await reader.read()
+            if(cancelled){
+                return
             }
+            if(!done){
+                lastValue = value
+                const display: StreamResponseChunk = { "0": (prefix ? prefix + '\n\n' : '') + (value?.["0"] ?? '') }
+                const finishReason = finishReasonOf(value?.[FINISH_REASON_KEY])
+                if(finishReason !== undefined){
+                    display[FINISH_REASON_KEY] = finishReason
+                }
+                controller.enqueue(display)
+                continue
+            }
+
+            // Checked before the calls: a call of a failed reply is not run, and its record is not retired.
+            const failure = serverError()
+            if(failure !== null){
+                await endSource?.(cancelling.signal)
+                return fail(controller, new Error(language.errors.httpError + failure))
+            }
+
+            const calls = Object.values(JSON.parse(lastValue?.["__tool_calls"] || '{}') || {}) as ResponseFunctionCallItem[]
+            if(calls.length === 0){
+                return controller.close()
+            }
+
+            if(ownedKey !== undefined){
+                // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
+                await retireOwnedStream(ownedKey)
+                if(cancelled){
+                    return
+                }
+            }
+            const round = beginToolRound(arg)
+            if(round !== 'go'){
+                return endForGate(round)
+            }
+
+            body.__lastOutput = calls.map((call) => ({
+                type: 'function_call',
+                call_id: call.call_id,
+                name: call.name,
+                arguments: call.arguments,
+                status: 'completed'
+            }))
+            const callPrefix = await appendResponsesToolOutputs(body, calls, arg, lastValue?.["0"] ?? '', () => cancelled)
+            delete body.__lastOutput
+            if(cancelled){
+                return
+            }
+            const blocksGate = toolBlockGate(arg)
+            if(blocksGate !== 'go'){
+                return endForGate(blocksGate)
+            }
+            prefix += (prefix && callPrefix ? '\n\n' : '') + callPrefix
+            if(prefix){
+                controller.enqueue({ "0": prefix })
+            }
+
+            let resRec:Response
+            let attempt = 0
+            let ok = false
+            do{
+                // The first attempt is also the gate before the follow-up request itself.
+                if(cancelled){
+                    return
+                }
+                if(toolBlockGate(arg) !== 'go'){
+                    break
+                }
+                attempt++
+                resRec = await fetchNative(requestURL, {
+                    body: JSON.stringify(toExternalResponsesBody(body)),
+                    method: "POST",
+                    headers: headers,
+                    signal: arg.abortSignal,
+                    chatId: arg.chatId,
+                    interceptor: 'openai_response_api_tool',
+                    networkRoute: networkOptions.networkRoute,
+                    requestTimeoutMs: networkOptions.requestTimeoutMs
+                })
+                if(cancelled){
+                    resRec.body?.cancel().catch(() => {})
+                    return
+                }
+                ok = resRec.status === 200 && resRec.headers.get('Content-Type')?.includes('text/event-stream')
+            } while(!ok && attempt <= db.requestRetrys)
+
+            // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
+            const afterRetries = toolBlockGate(arg)
+            if(afterRetries !== 'go'){
+                return endForGate(afterRetries)
+            }
+
+            if(!ok){
+                alertError(`Failed to fetch model response after tool execution`)
+                return controller.close()
+            }
+
+            addFetchLog({
+                body: toExternalResponsesBody(body),
+                response: "Streaming",
+                success: true,
+                url: requestURL,
+                status: resRec.status,
+            })
+
+            const next = readResponsesRound(responsesReadRuleOf(arg, getDatabase()), arg)
+            resRec.body.pipeTo(next.transtream.writable).catch(() => {})
+            reader = next.transtream.readable.getReader()
+            serverError = next.serverError
+            endSource = undefined
+            lastValue = { "0": '' }
+        }
+    }
+
+    return new ReadableStream<StreamResponseChunk>({
+        start(controller) {
+            // Not returned: the stream must be able to call `pull` while the loop runs.
+            running = run(controller).catch((error) => fail(controller, error))
+        },
+        pull() {
+            wake()
+        },
+        cancel() {
+            cancelled = true
+            cancelling.abort()
+            wake()
+            if(ownedKey !== undefined){
+                return
+            }
+            reader.cancel().catch(() => {})
+            return running
         }
     })
 }
@@ -712,14 +797,15 @@ export async function requestOpenAIResponseAPI(arg:RequestDataArgumentExtended):
                 status: response.status,
             })
 
-            const transtream = responsesStreamTransform(rule, {
-                subject: arg.subject,
-                onUsage: (usage) => arg.usageMeter?.report(usage),
-            })
-            response.body.pipeTo(transtream.writable).catch(() => {})
+            const first = readResponsesRound(rule, arg)
+            // An owned source is left open by a server error, so that the reply waits for its record to close.
+            const piped = response.body.pipeTo(first.transtream.writable, { preventCancel: Boolean(owned) }).catch(() => {})
+            const endSource = owned
+                ? (cancelled:AbortSignal) => piped.then(() => awaitSourceEnd(response.body, [cancelled, arg.abortSignal]))
+                : undefined
             return {
                 type: 'streaming',
-                result: wrapResponsesToolStream(transtream.readable, body, headers, requestURL, arg, streamingLocalNetworkOptions, owned?.owner.key)
+                result: wrapResponsesToolStream(first, body, headers, requestURL, arg, streamingLocalNetworkOptions, owned?.owner.key, endSource)
             }
         } catch (error) {
             if(owned){

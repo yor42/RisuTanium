@@ -26,7 +26,7 @@ import { bindGrant, bindStreamGrant } from 'src/ts/nativeReply/grant'
 import { isAnnouncedFailure, knowledgeOfStamp } from 'src/ts/nativeReply/ownedBody'
 import { createStreamProbe, endOwnedRead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 
-import { getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
+import { awaitSourceEnd, getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
 import { leaseRequestKey, limitedField, sendArgKey, sendKeyLine, sendPinnedOr } from '../secretKey'
 import { inPageKey } from 'src/ts/secretRef'
 import { parseOpenAIChatUsage } from '../../../usage/usageParse'
@@ -728,11 +728,15 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
             const first = readRound(rule, arg)
 
-            da.body.pipeTo(first.transtream.writable).catch(() => {})
+            // An owned source is left open by a server error, so that the reply waits for its record to close.
+            const piped = da.body.pipeTo(first.transtream.writable, { preventCancel: Boolean(owner) }).catch(() => {})
+            const endSource = owner
+                ? (cancelled:AbortSignal) => piped.then(() => awaitSourceEnd(da.body, [cancelled, arg.abortSignal]))
+                : undefined
 
             return {
                 type: 'streaming',
-                result: wrapToolStream(first.transtream.readable, body, headers, replacerURL, arg, first.serverError, streamingLocalNetworkOptions, owner?.key)
+                result: wrapToolStream(first.transtream.readable, body, headers, replacerURL, arg, first.serverError, streamingLocalNetworkOptions, owner?.key, endSource)
             }
         } catch (error) {
             if(owner){
@@ -1052,13 +1056,13 @@ function serverAnswerText(body:string, status:number):string {
     return language.errors.httpError + (message ?? (body || `HTTP ${status}`))
 }
 
-// The read of one round: the transform and the server error it met, if any. Only a live run is told of server errors.
+// The read of one round: the transform and the server error it met, if any.
 function readRound(rule:Parameters<typeof openAIChatStreamTransform>[0], arg:RequestDataArgumentExtended){
     let serverError:string|null = null
     const transtream = openAIChatStreamTransform(rule, {
         subject: arg.subject,
         onUsage: (usage) => arg.usageMeter?.report(usage),
-        onServerError: arg.liveRunStream ? (message) => { serverError = message } : undefined,
+        onServerError: (message) => { serverError = message },
     })
     return { transtream, serverError: () => serverError }
 }
@@ -1075,7 +1079,8 @@ export const __testOpenAIChatStream = { getTranStream }
  * The reply of a streamed request, with the tool rounds it asks for. The loop runs without waiting for a reader.
  * `cancel()` ends it: nothing more is emitted, no further tool or request starts, and the returned promise settles
  * after the running call has ended, without rejecting. An owned stream only stops emitting; its source is left to the
- * owned read. A failure is raised only once the queued text has been taken, so the text is never lost.
+ * owned read. A failure is raised only once the queued text has been taken, so the text is never lost. After a server
+ * error of the first round, `endFirstSource` ends an owned source before the failure is raised.
  */
 function wrapToolStream(
     stream: ReadableStream<StreamResponseChunk>,
@@ -1085,9 +1090,11 @@ function wrapToolStream(
     arg:RequestDataArgumentExtended,
     firstServerError:() => string|null,
     networkOptions: LocalNetworkRequestOptions = {},
-    ownedKey?: string
+    ownedKey?: string,
+    endFirstSource?: (cancelled:AbortSignal) => Promise<void>
 ):ReadableStream<StreamResponseChunk> {
     let cancelled = false
+    const cancelling = new AbortController()
     let reader = stream.getReader()
     // What a cancel ends: the stream being read, or a refused follow-up's body.
     let source:{ cancel():Promise<void> } = reader
@@ -1107,6 +1114,8 @@ function wrapToolStream(
     const run = async (controller:ReadableStreamDefaultController<StreamResponseChunk>) => {
         const db = getDatabase()
         let serverError = firstServerError
+        // Only the first round's request is owned.
+        let endSource = endFirstSource
         let prefix = ''
         let lastValue:StreamResponseChunk|undefined
         // A tool round is running or its next text has not come: chunks carry the round mark. Only a live run sets it.
@@ -1157,6 +1166,7 @@ function wrapToolStream(
             if(done){
                 const failure = serverError()
                 if(failure !== null){
+                    await endSource?.(cancelling.signal)
                     return fail(controller, new Error(language.errors.httpError + failure))
                 }
                 value = lastValue ?? {'0': ''}
@@ -1355,6 +1365,7 @@ function wrapToolStream(
                     reader = next.transtream.readable.getReader()
                     source = reader
                     serverError = next.serverError
+                    endSource = undefined
                     // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
                     lastValue = undefined
 
@@ -1413,6 +1424,7 @@ function wrapToolStream(
         },
         cancel() {
             cancelled = true
+            cancelling.abort()
             wake()
             if(ownedKey !== undefined){
                 return

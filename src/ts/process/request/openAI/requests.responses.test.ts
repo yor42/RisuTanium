@@ -849,17 +849,142 @@ describe('OpenAI Responses API helpers', () => {
         expect(chunks.at(-1)).toEqual({ '0': 'Hel', __finish_reason: 'max_output_tokens' })
     })
 
-    it('emits useful text for streaming error events', async () => {
-        const stream = __testResponsesAPI.getResponsesTranStream(baseArg())
-        const chunksPromise = collectStream(stream.readable)
-        const writer = stream.writable.getWriter()
-        const encoder = new TextEncoder()
+})
 
-        await writer.write(encoder.encode('data: {"type":"response.failed","error":{"message":"stream failed"}}\n\n'))
-        await writer.close()
+describe('a Responses stream that carries a server error', () => {
+    const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
+    const textDelta = (delta: string) => event({ type: 'response.output_text.delta', delta })
+    const callItem = (callId: string) => event({ type: 'response.output_item.done', item: { type: 'function_call', call_id: callId, name: 'lookup', arguments: '{}', status: 'completed' } })
+    const failed = event({ type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'boom' } } })
+    const errorEvent = event({ type: 'error', code: 'server_error', message: 'boom', param: null })
+    const completedWithCalls = (ids: string[]) => event({ type: 'response.completed', response: { status: 'completed', output: ids.map((id) => ({ type: 'function_call', call_id: id, name: 'lookup', arguments: '{}' })) } })
+    const sse = (body: string[]) => ({ status: 200, headers: { get: () => 'text/event-stream' }, body: sseStream(body) }) as unknown as Response
+    const tools = [{ name: 'lookup', description: '', inputSchema: { type: 'object', properties: {} } }]
 
-        const chunks = await chunksPromise
-        expect(chunks.at(-1)?.['0']).toContain('stream failed')
+    beforeEach(() => {
+        mocks.fetchNative.mockReset()
+        mocks.db.jsonSchemaEnabled = false
+        mocks.db.modelTools = []
+        mocks.db.additionalParams = []
+        mocks.db.customModels = []
+        mocks.db.simplifiedToolUse = false
+        mocks.db.autofillRequestUrl = false
+        vi.mocked(callTool).mockReset()
+        vi.mocked(callTool).mockResolvedValue([{ type: 'text', text: 'tool-out' }])
+    })
+
+    async function live(overrides: Record<string, unknown> = {}) {
+        const result = await requestOpenAIResponseAPI(baseArg({ useStreaming: true, ...overrides }))
+        expect(result.type).toBe('streaming')
+        return (result.result as ReadableStream<Record<string, string>>).getReader()
+    }
+
+    async function drainLive(reader: ReadableStreamDefaultReader<Record<string, string>>) {
+        let last = ''
+        let error: string | null = null
+        try {
+            for (;;) {
+                const { done, value } = await reader.read()
+                if (done) break
+                last = value['0']
+            }
+        } catch (e) {
+            error = (e as Error).message
+        }
+        return { last, error }
+    }
+
+    it('keeps the received text and fails with the message of the server', async () => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), failed]))
+        expect(await drainLive(await live())).toEqual({ last: 'Hel', error: 'HTTP boom' })
+    })
+
+    it('keeps the reasoning received with the text', async () => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([event({ type: 'response.reasoning_summary_text.delta', delta: 'think' }), textDelta('Hel'), errorEvent]))
+        expect(await drainLive(await live())).toEqual({ last: '<Thoughts>\n\nthink\n\n</Thoughts>\nHel', error: 'HTTP boom' })
+    })
+
+    it('reports the usage of a failed response', async () => {
+        const reported: unknown[] = []
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), event({ type: 'response.failed', response: { status: 'failed', error: { message: 'boom' }, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 } } })]))
+        await drainLive(await live({ usageMeter: { report: (usage: unknown) => reported.push(usage), markFailed: () => {}, reported: () => null, failed: () => false } }))
+        expect(reported).toHaveLength(1)
+    })
+
+    it('does not run a pending tool call or send a follow-up', async () => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([callItem('c1'), errorEvent])).mockResolvedValue(sse([textDelta('after')]))
+        expect((await drainLive(await live({ tools }))).error).toBe('HTTP boom')
+        expect(callTool).not.toHaveBeenCalled()
+        expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
+    })
+
+    it('fails after a tool round with the text of the follow-up kept', async () => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([callItem('c1'), completedWithCalls(['c1'])])).mockResolvedValueOnce(sse([textDelta('Next'), failed]))
+        expect(await drainLive(await live({ tools }))).toEqual({ last: 'Next', error: 'HTTP boom' })
+        expect(callTool).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+        ['a top-level error event', { type: 'error', code: 'server_error', message: 'from event' }, 'from event'],
+        ['response.error with an error object', { type: 'response.error', error: { message: 'from error' } }, 'from error'],
+        ['an error as a string', { type: 'error', error: 'as text' }, 'as text'],
+        ['response.failed with response.error', { type: 'response.failed', response: { error: { code: 'x', message: 'from response' } } }, 'from response'],
+        ['an error event without any message', { type: 'error', code: 'server_error' }, JSON.stringify({ type: 'error', code: 'server_error' })],
+        ['an error object without a message', { type: 'response.failed', response: { error: { code: 'x' } } }, JSON.stringify({ code: 'x' })],
+        ['a payload without a type', { error: { message: 'untyped' } }, 'untyped'],
+    ])('fails for %s', async (_name, payload, message) => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), event(payload)]))
+        expect(await drainLive(await live())).toEqual({ last: 'Hel', error: 'HTTP ' + message })
+    })
+
+    it.each([
+        ['response.completed with a null error', { type: 'response.completed', response: { status: 'completed', error: null }, error: null }],
+        ['response.incomplete', { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } }],
+        ['an unknown typed event with an error member', { type: 'response.something', error: { message: 'not one' } }],
+        ['a payload without a type and without an error', { choices: [] }],
+    ])('guard: %s is not an error', async (_name, payload) => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), event(payload)]))
+        expect(await drainLive(await live())).toEqual({ last: 'Hel', error: null })
+    })
+
+    it('raises the failure only after the queued text was taken', async () => {
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), textDelta('lo'), failed]))
+        const reader = await live()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(await drainLive(reader)).toEqual({ last: 'Hello', error: 'HTTP boom' })
+    })
+
+    it('a cancel during the first of two calls starts neither the second call nor the follow-up', async () => {
+        let release = () => {}
+        vi.mocked(callTool).mockImplementation(async () => {
+            await new Promise<void>((resolve) => { release = resolve })
+            return [{ type: 'text', text: 'tool-out' }]
+        })
+        mocks.fetchNative.mockResolvedValueOnce(sse([callItem('c1'), callItem('c2'), completedWithCalls(['c1', 'c2'])])).mockResolvedValue(sse([textDelta('after')]))
+        const reader = await live({ tools })
+        await vi.waitFor(() => expect(callTool).toHaveBeenCalledTimes(1))
+        const cancelled = reader.cancel()
+        release()
+        await cancelled
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(callTool).toHaveBeenCalledTimes(1)
+        expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
+    })
+
+    it('a cancel during the only call sends no follow-up', async () => {
+        let release = () => {}
+        vi.mocked(callTool).mockImplementation(async () => {
+            await new Promise<void>((resolve) => { release = resolve })
+            return [{ type: 'text', text: 'tool-out' }]
+        })
+        mocks.fetchNative.mockResolvedValueOnce(sse([callItem('c1'), completedWithCalls(['c1'])])).mockResolvedValue(sse([textDelta('after')]))
+        const reader = await live({ tools })
+        await vi.waitFor(() => expect(callTool).toHaveBeenCalledTimes(1))
+        const cancelled = reader.cancel()
+        release()
+        await cancelled
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
     })
 })
 

@@ -368,6 +368,105 @@ describe('read and replay errors', () => {
     })
 })
 
+describe('a stream record that broke off with a server error', () => {
+    function broken(listings: ReplyListing[], options: { text?: string, apply?: ApplyOutcome } = {}): Rig {
+        const r = rig(listings, options)
+        const meter = createUsageMeter()
+        r.replayStream.mockResolvedValue({ modelText: options.text ?? 'Half', meter, signatures: [], failed: true })
+        return r
+    }
+
+    test('a finished one is applied as incomplete and failed, with one failed note', async () => {
+        const r = broken([done()])
+        await pass(r, 2)
+        expect(r.applyStream.mock.calls[0][0]).toMatchObject({ complete: false, how: 'failed', modelText: 'Half' })
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(r.consume).not.toHaveBeenCalled()
+    })
+
+    test('guard: a message the live page already settled gets no note and no consume', async () => {
+        setChat([{ data: 'hi' }, { chatId: K1, data: 'Half' }])
+        const r = broken([done()], { apply: 'present' })
+        await pass(r, 2)
+        expect(r.notices).toEqual([])
+        expect(r.consume).not.toHaveBeenCalled()
+    })
+
+    test('a chat that is gone parks it, offers the text, posts one note and settles usage as failed', async () => {
+        setNoCharacters()
+        const r = broken([done()])
+        await pass(r, 2)
+        expect(r.park).toHaveBeenCalledTimes(1)
+        expect(r.consume).not.toHaveBeenCalled()
+        expect(r.showParked.mock.calls[0][0]).toEqual([expect.objectContaining({ key: K1, text: 'Half' })])
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(r.settleUsage.mock.calls[0][2]).toBe('failed')
+    })
+
+    test('a character in Trash parks it the same way', async () => {
+        setChat([{ data: 'hi' }], { trashTime: 1 })
+        const r = broken([done()])
+        await pass(r, 2)
+        expect(r.park).toHaveBeenCalledTimes(1)
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(r.settleUsage.mock.calls[0][2]).toBe('failed')
+    })
+
+    test('a parked one with text shows its dialog and settles no usage again', async () => {
+        setNoCharacters()
+        const r = broken([done({ parked: true })])
+        await pass(r)
+        expect(r.showParked).toHaveBeenCalledTimes(1)
+        expect(r.settleUsage).not.toHaveBeenCalled()
+        expect(r.notices).toEqual([])
+    })
+
+    test('a parked one without text posts the failed note once and discards the record', async () => {
+        setNoCharacters()
+        const r = broken([done({ parked: true })], { text: '' })
+        const discard = vi.fn(async () => ({ result: 'removed' as const, flushed: true }))
+        r.deps.store.discard = discard
+        await pass(r, 2)
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(discard).toHaveBeenCalledWith(K1)
+        expect(r.consume).not.toHaveBeenCalled()
+    })
+
+    test('one without text that is not parked posts the failed note once and is consumed', async () => {
+        const r = broken([done()], { text: '' })
+        await pass(r, 2)
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(r.consume).toHaveBeenCalledWith(K1)
+        expect(r.applyStream).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['stopped', listing({ outcome: 'stopped', bodyBytes: undefined, partialBytes: 30 })],
+        ['failed', listing({ outcome: 'failed', bodyBytes: undefined, partialBytes: 30 })],
+        ['dead', dead()],
+    ])('a %s partial that carries the error posts the failed note, not the note of its state', async (_name, item) => {
+        const r = broken([item])
+        await pass(r, 2)
+        expect(r.applyStream.mock.calls[0][0]).toMatchObject({ complete: false, how: 'failed' })
+        expect(r.notices).toEqual(['failed:Alice'])
+    })
+
+    test('a partial that carries the error posts no note when the message is already settled', async () => {
+        setChat([{ data: 'hi' }, { chatId: K1, data: 'Half' }])
+        const r = broken([listing({ outcome: 'stopped', bodyBytes: undefined, partialBytes: 30 })], { apply: 'present' })
+        await pass(r, 2)
+        expect(r.notices).toEqual([])
+    })
+
+    test('a partial that carries the error for a gone chat posts the failed note and is consumed', async () => {
+        setNoCharacters()
+        const r = broken([listing({ outcome: 'stopped', bodyBytes: undefined, partialBytes: 30 })])
+        await pass(r)
+        expect(r.notices).toEqual(['failed:Alice'])
+        expect(r.consume).toHaveBeenCalledWith(K1)
+    })
+})
+
 describe('the kind decides the path', () => {
     test('an openai-chat record whose body is SSE stays on the non-stream path: failed note, consume, no stream read', async () => {
         const r = rig([listing({ blob: chatBlobText })])
