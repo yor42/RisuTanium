@@ -33,6 +33,8 @@ import {
     dispatchBack,
     ensureBackHook,
     installBackGuard,
+    dispatchLayers,
+    openLayerCount,
     registerBackHandler,
     resetBackHandlersForTests,
 } from './backHandlers'
@@ -686,5 +688,57 @@ describe('hideToast follows the arm', () => {
         dispatchBack()
         expect(dispatchBack()).toBe(false)
         expect(recordedSites()).toContain('back.hideWarning')
+    })
+})
+
+describe('dispatchLayers and openLayerCount', () => {
+    test('(F) a press that no layer takes is not turned into the quit guard', () => {
+        installBackGuard({ showToast })
+        expect(dispatchLayers()).toBe(false)
+        expect(showToast).not.toHaveBeenCalled()
+        registerBackHandler(() => true)
+        expect(dispatchLayers()).toBe(true)
+        expect(showToast).not.toHaveBeenCalled()
+    })
+
+    test('(G) the Android press still warns on an unhandled press and quits on the next', () => {
+        installBackGuard({ showToast })
+        expect(dispatchBack()).toBe(true)
+        expect(showToast).toHaveBeenCalledTimes(1)
+        expect(dispatchBack()).toBe(false)
+    })
+
+    test('(F) a layer press drops the arm', () => {
+        installBackGuard({ showToast })
+        dispatchBack()
+        const unregister = registerBackHandler(() => true)
+        dispatchLayers()
+        unregister()
+        expect(dispatchBack()).toBe(true)
+        expect(showToast).toHaveBeenCalledTimes(2)
+    })
+
+    test('(F) the count is every open registration, plus one for a covering dialog', () => {
+        expect(openLayerCount()).toBe(0)
+        let surfaceOpen = false
+        let probed = false
+        registerBackHandler(() => true)
+        registerBackHandler(backCloseHandler({ isOpen: () => surfaceOpen, snapshot: () => surfaceOpen, close: () => {} }))
+        registerBackHandler(() => false, () => probed)
+        expect(openLayerCount()).toBe(1)
+        surfaceOpen = true
+        expect(openLayerCount()).toBe(2)
+        probed = true
+        expect(openLayerCount()).toBe(3)
+        covered.mockReturnValue(true)
+        expect(openLayerCount()).toBe(4)
+    })
+
+    test('(F) a probe that throws counts as closed and is recorded', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        registerBackHandler(() => true, () => { throw new Error('probe') })
+        registerBackHandler(() => true)
+        expect(openLayerCount()).toBe(1)
+        expect((window.__risuTaniumErrors ?? []).map((record) => record.site)).toContain('back.openCheck')
     })
 })

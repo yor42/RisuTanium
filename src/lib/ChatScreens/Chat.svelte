@@ -58,6 +58,8 @@
     import { getLLMCache } from "../../ts/translator/translator"
     import { chatSurface, isChatSurfaceInstalled } from "./chatSurface.svelte"
     import { createMessageEditorController } from "src/ts/process/messageEditorController.svelte"
+    import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers"
+    import { sidebarCoversChat } from "src/ts/sidebarCover"
 
     let translating = $state(false)
     let statusMessage:string = $state('')
@@ -191,6 +193,18 @@
         translationOpenCurrent,
         isDestroyed: () => destroyed,
         onTranslationCacheWritten: () => { chatBodyRevision += 1 },
+    })
+    // Back does what the editor's own close does: an unchanged message closes, a changed one asks first.
+    const editorOpen = $derived(editor.editMode || editor.editTranslationMode)
+    $effect(() => {
+        if(!editorOpen){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => editorOpen && !sidebarCoversChat(),
+            snapshot: () => `${editor.editMode}:${editor.editTranslationMode}:${editor.discardConfirmOpen}`,
+            close: () => { if (editor.editTranslationMode) editor.closeTranslationKeep(); else void editor.requestDiscardOriginalEdit() },
+        }))
     })
     // The restore marker's fade-in (MC-068: "about 150ms", none under
     // prefers-reduced-motion). Copied from `SourceDisclosure.svelte`'s guard:

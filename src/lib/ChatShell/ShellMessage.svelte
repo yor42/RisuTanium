@@ -86,6 +86,7 @@
     import type { StepRowRunner } from '../../ts/chatShell/stepHold'
     import { ACTION_IDS, type ActionId } from '../../ts/chatShell/actionSlots'
     import { backCloseHandler, registerBackHandler } from '../../ts/backHandlers'
+    import { sidebarCoversChat } from '../../ts/sidebarCover'
     import { gestureInsetLeft } from '../../ts/android/hostBridge'
     import { hasModuleStubs } from '../../ts/process/moduleRefList'
     import { ensureCurrentModulesOrAlert } from '../../ts/process/moduleEnsure'
@@ -525,7 +526,7 @@
         }
     }
     const unregisterEditorBack = registerBackHandler(backCloseHandler({
-        isOpen: () => editor.editMode || editor.editTranslationMode,
+        isOpen: () => (editor.editMode || editor.editTranslationMode) && !sidebarCoversChat(),
         snapshot: () => `${editor.editMode}:${editor.editTranslationMode}:${editor.discardConfirmOpen}`,
         close: () => { if (editor.editTranslationMode) editor.closeTranslationKeep(); else void editor.requestDiscardOriginalEdit() },
     }))
