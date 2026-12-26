@@ -419,6 +419,10 @@ async function finishFromStage(input: RecoverInput, pending: PullPending, useNam
 
     const lens = await lengthsOf(session, pending.snapId as string, [...toWrite.map(item => item.targetOid), ...(pending.omittedList === null ? [] : [pending.omittedList])])
     const units = await omittedUnitsOf(session, pending, lens)
+    // Sent before the first write, so it can also come when that write then fails.
+    if (toWrite.length > 0) {
+        await deps.watch?.phase('replace')
+    }
     const finished = await landedPhase<PullDone | PullDoneUnlisted>({
         session, deps, snapId: pending.snapId as string, hold: null, items: toWrite,
         plainLenOf: oid => lens.get(oid) ?? null,

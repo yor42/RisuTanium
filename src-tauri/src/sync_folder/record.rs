@@ -1,6 +1,8 @@
 //! The sync-folder record, `<app_local_data>/.sync-folder.json`:
 //! `{"v":1,"root":{"kind":"path","canon":...,"label":...,"at":...}|null,
 //! "deviceTag":"<8 base32hex>","folders":{<id26>:{...}}}`.
+//! A folder entry is any object, so a member a build does not know leaves the record
+//! valid and is kept. `name` in it is this PC's name in that folder (the `pick` module).
 //!
 //! Decode order: missing, read failure, unparsable (over the cap, invalid JSON, a
 //! `v` that is not a positive integer), a newer `v`, an unknown root `kind`, then the
@@ -339,7 +341,6 @@ impl SyncState {
     /// Edits `folders` of an Ok record. A record that is not honoured answers
     /// `not-honoured` and is not touched; a read failure answers `io`. A result the
     /// reader would not accept, by shape or by size, is `io` and writes nothing.
-    #[cfg_attr(not(test), allow(dead_code))] // the first caller is a later stage
     pub(crate) fn update<O: FileOps>(
         &self,
         ops: &O,

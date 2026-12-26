@@ -17,8 +17,8 @@ import type { NotOpened, SlotOptions } from './syncKeys'
 import { SyncNativeError, type HeldSides, type PullItem, type SweepReply, type SyncNative, type SyncSessionNative } from './syncNative'
 import { pullPrepare, PullAbort, stopFromError, type PullDeps, type PullPrepareOptions, type PullStop, type PullStopCode } from './syncPull'
 import {
-    buildLocal, finishPush, publishAs, recoverPending, repairOwnTip, runOf, stopOf, storeMarkOf, type PublishPlan, type PushBuild,
-    type PushCommon, type PushStopCode, type RepairReport,
+    buildLocal, finishPush, publishAs, PushError, recoverPending, repairOwnTip, runOf, stopOf, storeMarkOf, type PublishPlan,
+    type PushBuild, type PushCommon, type PushResult, type PushStopCode, type RepairReport,
 } from './syncPush'
 import { withSyncSession, type SyncSession } from './syncSession'
 import { pullWriteSet } from './pullWriteSet'
@@ -97,6 +97,11 @@ export interface SyncDid {
     readonly repair: RepairReport | null
     /** What the cleaning of the folder did; null when the run pulled, which cleans nothing. */
     readonly sweep: SweepReply | SweepFailed | null
+    /**
+     * The cleaning kept old files because this PC's own sync names something that is not in the folder, while this run found
+     * nothing of it gone: the sync is complete, and only the reference is wrong.
+     */
+    readonly ownGap: boolean
 }
 
 export type SyncResult =
@@ -134,7 +139,7 @@ const PUSH_STOPS: Readonly<Record<PushStopCode, 'newer' | 'internal' | 'unchange
     'not-bound': 'unchanged', 'marker-not-ok': 'unchanged',
     busy: 'unchanged', 'session-gone': 'unchanged', order: 'unchanged', 'store-damaged': 'unchanged', unstable: 'unchanged',
     moved: 'unchanged', 'base-damaged': 'unchanged', 'verify-failed': 'unchanged', io: 'unchanged', internal: 'unchanged',
-    restart: 'unchanged',
+    restart: 'unchanged', canceled: 'unchanged',
 }
 
 function stopped(code: SyncStopCode, extra: Partial<SyncStop> = {}): SyncResult {
@@ -170,6 +175,7 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
         await input.deps.flush()
         try {
             const outcome = await withSyncSession(input.slots, input.session, input.password, async (session): Promise<SyncResult> => {
+                await input.deps.watch?.phase('check')
                 let result: SyncResult
                 try {
                     result = await new Run(session, input, busy).rows()
@@ -218,7 +224,24 @@ async function withSweep(session: SyncSession, result: SyncResult): Promise<Sync
         }
         sweep = { stop: 'io' }
     }
-    return { kind: 'done', did: { ...result.did, sweep } }
+    return { kind: 'done', did: { ...result.did, sweep, ownGap: await ownGapOf(session, sweep, result.did.repair) } }
+}
+
+/** A read that fails answers false: the sweep never changes what the Sync ended in. */
+async function ownGapOf(session: SyncSession, sweep: SweepReply | SweepFailed, repair: RepairReport | null): Promise<boolean> {
+    if (!('gaps' in sweep) || sweep.gaps.length === 0 || (repair?.gone ?? 0) > 0) {
+        return false
+    }
+    try {
+        const read = await readBase(session.native, session.token)
+        const base = read.kind === 'ok' ? read.record.base : null
+        return base !== null && sweep.gaps.some(gap => gap.snapId === base.snapId)
+    } catch (error) {
+        if (error instanceof Error && !(error instanceof SyncNativeError)) {
+            throw error
+        }
+        return false
+    }
 }
 
 /**
@@ -409,6 +432,7 @@ class Run {
         if (snapId === null) {
             return stopped('base-damaged')
         }
+        await this.deps.watch?.phase('pull')
         return await this.recovered(seen, snapId, await pullRecover(this.recoverInput(seen.view)))
     }
 
@@ -497,6 +521,7 @@ class Run {
             return stopped('unconfirmed', { message: 'The commit is not known to be on disk.' })
         }
         if (answer.act === 'use' && kind === 'mixed') {
+            await this.deps.watch?.phase('pull')
             return await this.recovered(seen, snapId, await pullUseNamed(this.recoverInput(view)))
         }
         const decided = choiceFor(facts, answer)
@@ -816,7 +841,16 @@ class Run {
     }
 
     private async publish(standing: Standing, plan: PublishPlan, resumed: boolean): Promise<SyncResult> {
-        const outcome = await publishAs(runOf(this.session, this.deps), this.commonOf(standing), plan, standing.table)
+        let outcome: PushResult
+        try {
+            outcome = await publishAs(runOf(this.session, this.deps), this.commonOf(standing), plan, standing.table)
+        } catch (error) {
+            // A canceled upload takes its choice back, so the next Sync asks again. The push and its packs stay.
+            if (plan.kind === 'choice' && error instanceof PushError && error.code === 'canceled') {
+                await this.session.native.choiceDrop(this.session.token)
+            }
+            throw error
+        }
         switch (outcome.kind) {
             case 'declined':
                 return { kind: 'declined' }
@@ -843,6 +877,7 @@ class Run {
         snapId: string, options: PullPrepareOptions, notice: 'superseded' | 'unlinked' | null, repair: RepairReport | null,
         recovering: Recovering | null = null,
     ): Promise<SyncResult> {
+        await this.deps.watch?.phase('pull')
         // Read again just before the begin: it decides what the begin may replace.
         const over = overOf(await this.readRecord(), 'pull')
         if (over === null) {
@@ -923,7 +958,7 @@ class Run {
                 action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed,
                 notice: did.notice ?? (this.interrupted ? { kind: 'interrupted', device: null } : null),
                 omitted: did.omitted, omittedUnits: did.omittedUnits, superseding: this.superseding, held: [], repair: did.repair ?? null,
-                sweep: null,
+                sweep: null, ownGap: false,
             },
         }
     }

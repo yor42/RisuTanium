@@ -2537,6 +2537,8 @@ export interface PullWorldSpec {
     readonly targetSides?: (sides: SideFakes) => void
     /** The search vectors this PC holds, as keys under the vector prefix; they live in the file model, so their folders can be created and removed. */
     readonly localVectors?: readonly (readonly [string, Uint8Array])[]
+    /** The device labels B and this PC (`a`) push under; without it both push as `Test PC`. */
+    readonly labels?: { readonly a: string, readonly b: string }
 }
 
 export const PULL_INLAY_ID = 'inlay-one.png'
@@ -2577,7 +2579,10 @@ export interface PullWorld {
 export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
     const target = spec.target ?? [[NAMED_KEY, NAMED_BYTES], [LITERAL_KEY, LITERAL_BYTES]]
     const profileB = await profileWith(target.map(([key]) => key))
-    const b = await pushWorld(await profileB.open(spec.targetReplace?.(profileB)))
+    const labelled = (label: string | undefined): Partial<PushDeps> => (
+        label === undefined ? {} : { device: { label, platform: 'test', tag: 'abcdefgh' } }
+    )
+    const b = await pushWorld(await profileB.open(spec.targetReplace?.(profileB)), labelled(spec.labels?.b))
     const native = b.native
     for (const [key, bytes] of target) {
         native.assets.set(key, bytes)
@@ -2601,7 +2606,7 @@ export async function pullWorld(spec: PullWorldSpec = {}): Promise<PullWorld> {
     native.assetRead = null
     const root = rootOf(b, pushed.snapId)
     const profile = await profileWith(['assets/local-only.png'], 11)
-    const a = await pushWorld(await profile.open(), {}, native)
+    const a = await pushWorld(await profile.open(), labelled(spec.labels?.a), native)
     // What a device keeps outside the folder (record, tables, pull stages) is one device's: B's is put aside, and A has none.
     const bRecord = { held: structuredClone(native.record), tables: new Map(native.tables), stages: new Map(native.stageDirs) }
     native.record = null

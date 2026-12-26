@@ -117,7 +117,8 @@ export function pageHoldsLandedPull(): boolean {
     return landedPage
 }
 
-function markLandedPage(): void {
+/** For a page that writes pulled data outside a commit: it must reload before another pull or push. */
+export function markLandedPage(): void {
     landedPage = true
 }
 

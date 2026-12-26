@@ -1,0 +1,540 @@
+// @vitest-environment node
+/**
+ * What a run tells its page: the phases, the upload progress and Cancel, and the fact that the cleaning named this PC's own
+ * sync. The real modules run over the recording fake with real store2 profiles, real commits and real roots. Synthetic data
+ * only. Every case is a guard: none of it exists without the `watch` member.
+ */
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { IRIS_STORE } from '../../rtb/sideStoreConfig'
+import { id32ToText } from '../objectIds'
+import { clearLandedPageForTests } from '../pullCommit'
+import type { SyncWatch, SyncPhase, UploadProgress } from '../syncPush'
+import type { SweepReply, SyncGap } from '../syncNative'
+import type { SyncAnswer } from '../syncAsk'
+import {
+    askOfResult, bytesOfText, CrashError, CUT_AT, cutPull, cutSync, didOf, editPreset, forgeRoot, LITERAL_BYTES, LITERAL_KEY, mineAnswer,
+    rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, useAnswer,
+    type PullWorldSpec, type RunWorld,
+} from './syncNativeFake'
+
+const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
+vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => { throw new Error('no page store in this test') } }))
+vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: async () => null, keys: async () => [] }) } }))
+
+afterEach(() => {
+    clearLandedPageForTests()
+    vi.restoreAllMocks()
+})
+
+const forged = (letter: string): string => letter.repeat(25) + 's'
+/** The id of the `n`th root this PC publishes. */
+const mineId = (n: number): string => snapIdOf(100 + n)
+const OTHER_LITERAL = Uint8Array.from(LITERAL_BYTES, byte => byte ^ 1)
+const THIRD_LITERAL = bytesOfText('a third value of the literal asset')
+/** B's literal asset differs from this PC's, so a landed pull has an item to replace. */
+const REPLACING: PullWorldSpec = { local: [[LITERAL_KEY, OTHER_LITERAL]], targetInlay: null }
+
+const edit = (world: RunWorld, note = 'edited'): Promise<void> => editPreset(world.a.backend, note)
+const restore = (world: RunWorld, note = 'restored'): Promise<void> => editPreset(world.a.backend, note, 'restore')
+const pendingOf = (world: RunWorld) => world.native.record?.pending ?? null
+const logged = (world: RunWorld, command: string): number => world.native.log.filter(name => name === command).length
+const puts = (world: RunWorld): number => logged(world, 'putObjects') + logged(world, 'putAssets')
+const putOids = (world: RunWorld): string[] => world.native.putLog.map(entry => entry.oid)
+
+interface Watched {
+    readonly watch: SyncWatch
+    readonly phases: SyncPhase[]
+    readonly progress: UploadProgress[]
+    /** Phases during which the run made a call or a store write before the page answered. */
+    readonly ranAhead: SyncPhase[]
+    /** Resolves once every answer of the page was given; `ranAhead` is complete then. */
+    answered(): Promise<void>
+}
+
+interface Watching {
+    cancel?(progress: UploadProgress, watched: Watched): boolean
+    on?(phase: SyncPhase): void
+}
+
+/** Records what a run tells its page. Each `phase` takes a while to answer, so a run that does not wait is seen. */
+function watched(world: RunWorld, how: Watching = {}): Watched {
+    // The setup's own calls are not part of the run.
+    world.ops.length = 0
+    const waits: Promise<void>[] = []
+    const answer = async (phase: SyncPhase): Promise<void> => {
+        out.phases.push(phase)
+        world.ops.push(`phase:${phase}`)
+        how.on?.(phase)
+        const before = world.ops.length
+        await new Promise(resolve => setTimeout(resolve, 20))
+        if (world.ops.length !== before) {
+            out.ranAhead.push(phase)
+        }
+    }
+    const out: Watched = {
+        phases: [], progress: [], ranAhead: [],
+        answered: async () => { await Promise.all(waits) },
+        watch: {
+            phase: phase => {
+                const wait = answer(phase)
+                waits.push(wait)
+                return wait
+            },
+            upload: progress => {
+                out.progress.push({ ...progress })
+                return how.cancel?.(progress, out) === true ? 'cancel' : undefined
+            },
+        },
+    }
+    return out
+}
+
+/** One Sync with a watch of its own. */
+async function run(world: RunWorld, how: Watching = {}, answer?: SyncAnswer): Promise<Watched & { result: Awaited<ReturnType<RunWorld['sync']>> }> {
+    const seen = watched(world, how)
+    const result = await world.sync(answer, { watch: seen.watch })
+    await seen.answered()
+    clearLandedPageForTests()
+    return { ...seen, result }
+}
+
+/** The index of the first op that is `name`; it must be there. */
+function at(world: RunWorld, name: string): number {
+    const index = world.ops.indexOf(name)
+    expect(index, `${name} did not happen`).toBeGreaterThanOrEqual(0)
+    return index
+}
+
+/** A sync beside whatever this PC has as its base, as another PC publishes it on top of B's first root. */
+function competitor(world: RunWorld, letter = 'v'): void {
+    forgeRoot(world, rootOf(world.b, world.snapId), forged(letter), { lineage: [world.snapId] })
+}
+
+/** This PC has a base and an edit, and another sync is on top of that base. */
+async function diverged(): Promise<RunWorld> {
+    const world = await syncedWorld()
+    await edit(world)
+    competitor(world)
+    return world
+}
+
+/** The first leaf a `putObjects` call carries fails its seal once, so the build starts over. */
+function mismatchFirstLeaf(world: RunWorld): void {
+    const real = world.native.putObjects.bind(world.native)
+    let armed = true
+    vi.spyOn(world.native, 'putObjects').mockImplementation(async (token, frames) => {
+        const leaf = frames.find(frame => frame.kind === 1)
+        if (!armed || leaf === undefined) {
+            return await real(token, frames)
+        }
+        armed = false
+        world.native.mismatch.add(id32ToText(leaf.oid))
+        try {
+            return await real(token, frames)
+        } finally {
+            world.native.mismatch.clear()
+        }
+    })
+}
+
+/** Cancels at the report that follows no new put: the last look before the prepare. */
+function atLastLook(world: RunWorld): Watching {
+    let before = -1
+    return {
+        cancel: () => {
+            const now = puts(world)
+            const last = now === before
+            before = now
+            return last
+        },
+    }
+}
+
+describe('T1-WATCH: the phases of each run, in order, and each one awaited (guard; mutants M5, M6, M54)', () => {
+    test('a first push: check, upload, publish', async () => {
+        const world = await runWorld()
+        world.native.roots.clear()
+        const seen = await run(world)
+        expect(didOf(seen.result).action).toBe('pushed')
+        expect(seen.phases).toEqual(['check', 'upload', 'publish'])
+        expect(seen.ranAhead).toEqual([])
+        expect(at(world, 'phase:upload')).toBeLessThan(at(world, 'native:pushBegin'))
+        expect(at(world, 'phase:publish')).toBeLessThan(at(world, 'native:pushPrepare'))
+    })
+
+    test('nothing changed: check alone', async () => {
+        const world = await syncedWorld()
+        const seen = await run(world)
+        expect(didOf(seen.result).action).toBe('unchanged')
+        expect(seen.phases).toEqual(['check'])
+        expect(seen.ranAhead).toEqual([])
+    })
+
+    test('a fast-forward pull: pull before its begin, and no replace', async () => {
+        const { world } = await targetWorld()
+        const seen = await run(world)
+        expect(didOf(seen.result).action).toBe('pulled')
+        expect(seen.phases).toEqual(['check', 'pull'])
+        expect(seen.ranAhead).toEqual([])
+        expect(at(world, 'phase:pull')).toBeLessThan(at(world, 'native:pullBegin'))
+        expect(at(world, 'phase:pull')).toBeLessThan(world.ops.indexOf('native:stageObjects', at(world, 'phase:check')))
+    })
+
+    test('a question sends check alone, and Keep mine uploads and publishes', async () => {
+        const world = await diverged()
+        const asked = await run(world)
+        expect(askOfResult(asked.result).case).toBe('diverged')
+        expect(asked.phases).toEqual(['check'])
+        const answered = await run(world, {}, mineAnswer(askOfResult(asked.result)))
+        expect(didOf(answered.result).action).toBe('pushed')
+        expect(answered.phases).toEqual(['check', 'upload', 'publish'])
+        expect(answered.ranAhead).toEqual([])
+    })
+
+    test('a pull that is dropped is followed by an upload', async () => {
+        const { world, target } = await targetWorld()
+        await cutSync(world, CUT_AT.pending)
+        world.native.roots.delete(target)
+        await edit(world)
+        const seen = await run(world)
+        expect(didOf(seen.result).action).toBe('pushed')
+        expect(seen.phases).toEqual(['check', 'pull', 'upload', 'publish'])
+        expect(seen.ranAhead).toEqual([])
+    })
+
+    test('a finished old pull: pull before the items are read, replace before the first write', async () => {
+        const world = await runWorld(REPLACING)
+        await cutPull(world, 'after:pullLanded')
+        const atReplace: (Uint8Array | undefined)[] = []
+        const seen = watched(world, { on: phase => { if (phase === 'replace') { atReplace.push(world.native.assets.get(LITERAL_KEY)) } } })
+        const assets = world.deps.assets
+        const result = await world.sync(undefined, {
+            watch: seen.watch,
+            assets: { listSized: async () => { world.ops.push('read:items'); return await assets.listSized() } },
+        })
+        await seen.answered()
+        expect(didOf(result).action).toBe('pulled')
+        expect(seen.phases).toEqual(['check', 'pull', 'replace'])
+        expect(seen.ranAhead).toEqual([])
+        expect(at(world, 'phase:pull')).toBeLessThan(at(world, 'read:items'))
+        expect(atReplace).toEqual([OTHER_LITERAL])
+        expect(world.native.assets.get(LITERAL_KEY)).toEqual(LITERAL_BYTES)
+    })
+
+    test('a finished old pull with nothing to write sends no replace', async () => {
+        const world = await runWorld({ targetInlay: null })
+        await cutPull(world, 'after:pullLanded')
+        expect(pendingOf(world)?.replacing).toEqual([])
+        const seen = await run(world)
+        expect(didOf(seen.result).action).toBe('pulled')
+        expect(seen.phases).toEqual(['check', 'pull'])
+    })
+
+    test('"Use the synced versions": asked first without replace, then pull again before the named items', async () => {
+        const world = await runWorld(REPLACING)
+        await cutPull(world, 'after:pullLanded')
+        world.native.assets.set(LITERAL_KEY, THIRD_LITERAL)
+        const asked = await run(world)
+        const ask = askOfResult(asked.result)
+        expect(ask.case).toBe('mixed')
+        expect(asked.phases).toEqual(['check', 'pull'])
+        const answered = await run(world, {}, useAnswer(ask, world.snapId))
+        expect(didOf(answered.result).action).toBe('pulled')
+        expect(answered.phases).toEqual(['check', 'pull', 'pull', 'replace'])
+        expect(answered.ranAhead).toEqual([])
+        expect(world.native.assets.get(LITERAL_KEY)).toEqual(LITERAL_BYTES)
+    })
+
+    test('a store written back: store after publish, and before the store is written', async () => {
+        const world = await syncedWorld({ targetInlay: null })
+        await world.pushOnB(async b => {
+            const iris = b.sides.forage(IRIS_STORE).data
+            iris.set('a', { v: 'first' })
+            iris.set('b', { v: 'second' })
+            await editPreset(b.backend, 'one')
+        })
+        const store = world.a.sides.forage(IRIS_STORE)
+        const write = store.setItem.bind(store)
+        let failing = true
+        store.setItem = async (key: string, value: unknown) => {
+            if (failing && key === 'b') {
+                throw new Error('the store cannot write')
+            }
+            await write(key, value)
+        }
+        for (let n = 0; n < 2; n++) {
+            expect(stopOfResult((await run(world)).result).code).toBe('replace-failed')
+        }
+        const ask = askOfResult((await run(world)).result)
+        expect(ask.case).toBe('worn')
+        const answered = await run(world, {}, mineAnswer(ask))
+        expect(didOf(answered.result).held).toEqual([{ id: 'side.iris', state: 'broken' }])
+        // The recovery tries the failed store once more before it asks, so it sends `replace`; the upload follows.
+        expect(answered.phases).toEqual(['check', 'pull', 'replace', 'upload', 'publish', 'store'])
+        expect(answered.ranAhead).toEqual([])
+        failing = false
+        const atStore: number[] = []
+        const back = await run(world, { on: phase => { if (phase === 'store') { atStore.push(store.data.size) } } })
+        expect(didOf(back.result).held).toEqual([{ id: 'side.iris', state: 'restored' }])
+        expect(back.phases).toEqual(['check', 'store'])
+        expect(back.ranAhead).toEqual([])
+        expect(atStore).toEqual([1])
+        expect(store.data.size).toBe(2)
+        // Nothing is left to write, so nothing is sent.
+        expect((await run(world)).phases).toEqual(['check'])
+    })
+
+    test('a repair sends no upload and no progress', async () => {
+        const world = await syncedWorld()
+        const leaf = [...world.native.objects].find(([, held]) => held.kind === 1)
+        world.native.objects.delete((leaf as [string, unknown])[0])
+        const seen = await run(world)
+        expect(didOf(seen.result).repair?.repaired).toBeGreaterThan(0)
+        expect(seen.phases).toEqual(['check'])
+        expect(seen.progress).toEqual([])
+    })
+
+    test('the labels of a world name the PC that published each root', async () => {
+        const world = await runWorld({ labels: { a: 'Desktop', b: 'Laptop' } })
+        expect(rootOf(world.b, world.snapId).device.label).toBe('Laptop')
+        world.native.roots.clear()
+        didOf(await world.sync())
+        expect(rootOf(world.b, mineId(1)).device.label).toBe('Desktop')
+    })
+})
+
+describe('T1-PROGRESS: the bytes grow, never pass the total and end at it (guard)', () => {
+    /** A first push of a profile with a literal asset of its own, so that several puts report. */
+    async function uploading(): Promise<RunWorld> {
+        const world = await runWorld({ local: [['assets/local-only.png', bytesOfText('an asset of this PC alone')]] })
+        world.native.roots.clear()
+        return world
+    }
+
+    const expectGrowing = (progress: readonly UploadProgress[]): void => {
+        expect(progress.length).toBeGreaterThan(1)
+        const total = progress[0].totalBytes
+        expect(total).toBeGreaterThan(0)
+        progress.forEach((step, index) => {
+            expect(step.totalBytes).toBe(total)
+            expect(step.bytes).toBeLessThanOrEqual(total)
+            expect(step.bytes).toBeGreaterThanOrEqual(index === 0 ? 0 : progress[index - 1].bytes)
+        })
+        expect(progress[progress.length - 1].bytes).toBe(total)
+    }
+
+    test('an ordinary upload', async () => {
+        const world = await uploading()
+        const seen = await run(world)
+        didOf(seen.result)
+        expectGrowing(seen.progress)
+        expect(seen.progress[0].bytes).toBeLessThan(seen.progress[0].totalBytes)
+    })
+
+    test('a pack that hands its objects back does not move the bar back or count them twice', async () => {
+        const world = await uploading()
+        const real = world.native.putObjects.bind(world.native)
+        let call = 0
+        vi.spyOn(world.native, 'putObjects').mockImplementation(async (token, frames) => {
+            const results = await real(token, frames)
+            return ++call === 1 ? [...results, ...world.native.abandon()] : results
+        })
+        const seen = await run(world)
+        didOf(seen.result)
+        expectGrowing(seen.progress)
+        // 64 leaves to a put: the first put is handed back and sent again by the third, which adds nothing.
+        expect(seen.progress[2].bytes).toBe(seen.progress[1].bytes)
+    })
+})
+
+describe('T1-CANCEL: what a canceled upload leaves, and what the next Sync does (guard; mutants M7 to M10)', () => {
+    test('(a) after the first batch: no root and no prepare, the push and its packs stay, and finished objects are not sent again', async () => {
+        const world = await syncedWorld()
+        await edit(world)
+        world.native.packObjects = 1
+        world.native.putLog.length = 0
+        world.native.log.length = 0
+        const roots = [...world.native.roots.keys()]
+        const base = structuredClone(world.native.record?.base)
+        const seen = await run(world, { cancel: () => true })
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        expect(seen.phases).toEqual(['check', 'upload'])
+        expect([logged(world, 'pushPrepare'), logged(world, 'pushPublishRoot'), logged(world, 'sweep')]).toEqual([0, 0, 0])
+        expect([...world.native.roots.keys()]).toEqual(roots)
+        expect(world.native.record?.base).toEqual(base)
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+        expect(pendingOf(world)?.packs.length).toBeGreaterThan(0)
+        const sent = putOids(world)
+        expect(sent.length).toBeGreaterThan(0)
+        world.native.putLog.length = 0
+        const next = await run(world)
+        expect(didOf(next.result).action).toBe('pushed')
+        expect(putOids(world).length).toBeGreaterThan(0)
+        expect(putOids(world).filter(oid => sent.includes(oid))).toEqual([])
+    })
+
+    test('(b) at the last look: every object is put, and there is still no prepare and no root', async () => {
+        const world = await syncedWorld()
+        await edit(world)
+        world.native.log.length = 0
+        const roots = world.native.roots.size
+        const seen = await run(world, atLastLook(world))
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        expect(seen.phases).toEqual(['check', 'upload'])
+        expect([logged(world, 'pushPrepare'), logged(world, 'pushPublishRoot')]).toEqual([0, 0])
+        expect(world.native.roots.size).toBe(roots)
+        expect(pendingOf(world)).toMatchObject({ kind: 'push' })
+    })
+
+    test('(c) after a question, diverged: the choice goes, the packs stay, and the next Sync asks again', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        world.native.packObjects = 1
+        const seen = await run(world, { cancel: () => true }, mineAnswer(ask))
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+        expect(pendingOf(world)?.packs.length).toBeGreaterThan(0)
+        world.native.log.length = 0
+        const next = await run(world)
+        expect(askOfResult(next.result).case).toBe('diverged')
+        expect(logged(world, 'pushBegin')).toBe(0)
+    })
+
+    test.each([
+        ['neutral', async (): Promise<RunWorld> => {
+            const { world } = await targetWorld()
+            await cutSync(world, CUT_AT.committing)
+            await edit(world)
+            return world
+        }],
+        ['mixed', async (): Promise<RunWorld> => {
+            const world = await runWorld(REPLACING)
+            await cutPull(world, 'after:pullLanded')
+            world.native.assets.set(LITERAL_KEY, THIRD_LITERAL)
+            return world
+        }],
+    ] as const)('(c) Keep mine over a pending pull, from %s: the pull is gone and the next Sync asks, never uploads', async (kind, make) => {
+        const world = await make()
+        const ask = askOfResult(await world.sync())
+        expect(ask.case).toBe(kind)
+        const seen = await run(world, { cancel: () => true }, mineAnswer(ask))
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+        world.native.log.length = 0
+        const next = askOfResult((await run(world)).result)
+        expect(['restored-pull', 'neutral', 'mixed', 'worn']).not.toContain(next.case)
+        expect(logged(world, 'pushBegin')).toBe(0)
+    })
+
+    test('(c) publish after a restore: publish is asked again, with the restore named', async () => {
+        const world = await syncedWorld()
+        await restore(world)
+        const ask = askOfResult(await world.sync())
+        expect([ask.case, ask.warnings.restored]).toEqual(['publish', 'yes'])
+        const seen = await run(world, { cancel: () => true }, mineAnswer(ask))
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        const next = askOfResult((await run(world)).result)
+        expect([next.case, next.warnings.restored]).toEqual(['publish', 'yes'])
+    })
+
+    test('(c) a crash at the same point keeps the choice: the next Sync goes on without a question', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        world.native.crashAt('before:pushPrepare')
+        await expect(world.sync(mineAnswer(ask))).rejects.toBeInstanceOf(CrashError)
+        world.native.restart()
+        expect(pendingOf(world)?.choice).not.toBeNull()
+        didOf(await world.sync())
+        expect(pendingOf(world)).toBeNull()
+    })
+
+    test('(c) a stop that is no cancel keeps the choice', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        world.native.failAt('pushPrepare', 'busy')
+        expect(stopOfResult((await run(world, {}, mineAnswer(ask))).result).code).toBe('busy')
+        expect(pendingOf(world)?.choice).not.toBeNull()
+        world.native.healAt('pushPrepare')
+        didOf((await run(world)).result)
+    })
+
+    test('(d) the second build after a rotten leaf can be canceled, and its choice goes too', async () => {
+        const world = await diverged()
+        const ask = askOfResult(await world.sync())
+        mismatchFirstLeaf(world)
+        world.native.log.length = 0
+        const seen = await run(world, { cancel: (_progress, now) => now.phases.filter(phase => phase === 'upload').length === 2 }, mineAnswer(ask))
+        expect(stopOfResult(seen.result).code).toBe('canceled')
+        expect([logged(world, 'pushBegin'), logged(world, 'pushPrepare')]).toEqual([2, 0])
+        expect(pendingOf(world)).toMatchObject({ kind: 'push', choice: null })
+    })
+})
+
+describe('T1-EDIT: an edit between two batches is not in this sync and goes with the next (guard)', () => {
+    test('the push completes, and the next Sync sends the edit', async () => {
+        const world = await syncedWorld()
+        await edit(world)
+        const real = world.native.putObjects.bind(world.native)
+        let edited = false
+        vi.spyOn(world.native, 'putObjects').mockImplementation(async (token, frames) => {
+            const results = await real(token, frames)
+            if (!edited) {
+                edited = true
+                await edit(world, 'meanwhile')
+            }
+            return results
+        })
+        expect(didOf(await world.sync()).action).toBe('pushed')
+        expect(edited).toBe(true)
+        expect(didOf(await world.sync()).action).toBe('pushed')
+        expect(didOf(await world.sync()).action).toBe('unchanged')
+    })
+})
+
+describe('T1-OWNGAP: the cleaning names this PC\'s own sync while nothing of it is gone (guard)', () => {
+    const gap = (snapId: string): SyncGap => ({ snapId, device: 'Desktop', createdAt: 0, count: 1 })
+
+    function sweepNames(world: RunWorld, ...snapIds: string[]): void {
+        const reply: SweepReply = { ...world.native.sweepReply, gaps: snapIds.map(gap) }
+        world.native.sweepReply = reply
+    }
+
+    test('after a verified push', async () => {
+        const world = await syncedWorld()
+        await edit(world)
+        sweepNames(world, mineId(1))
+        const did = didOf(await world.sync())
+        expect([did.action, did.repair, did.ownGap]).toEqual(['pushed', null, true])
+    })
+
+    test('another PC\'s sync, or no gap at all, is not this PC\'s own', async () => {
+        const world = await syncedWorld()
+        const theirs = world.snapId
+        await edit(world)
+        sweepNames(world, theirs)
+        expect(didOf(await world.sync()).ownGap).toBe(false)
+        sweepNames(world)
+        expect(didOf(await world.sync()).ownGap).toBe(false)
+    })
+
+    test('after a repair that found nothing gone', async () => {
+        const world = await syncedWorld()
+        const leaf = [...world.native.objects].find(([, held]) => held.kind === 1) as [string, unknown]
+        world.native.objects.delete(leaf[0])
+        sweepNames(world, world.snapId)
+        const did = didOf(await world.sync())
+        expect([did.repair?.gone, did.ownGap]).toEqual([0, true])
+    })
+
+    test('something of the sync is gone: the gap is real', async () => {
+        const world = await syncedWorld()
+        const leaf = [...world.native.objects].find(([, held]) => held.kind === 1) as [string, unknown]
+        world.native.objects.delete(leaf[0])
+        world.native.mismatch.add(leaf[0])
+        sweepNames(world, world.snapId)
+        const did = didOf(await world.sync())
+        expect(did.repair?.gone).toBeGreaterThan(0)
+        expect(did.ownGap).toBe(false)
+    })
+})
