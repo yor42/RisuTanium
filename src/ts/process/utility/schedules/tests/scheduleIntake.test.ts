@@ -7,7 +7,7 @@
  * re-check in the stretch, held row acked, no-success ack removed, record-less ack removed, unknown stamp read as null, stale
  * source ignored, unreadable occurrence acked, usage on `exists`.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('src/ts/process/utility/utilityConversation.svelte', () => ({
@@ -29,6 +29,8 @@ import type { UsageSinkEntry } from 'src/ts/usage/usageCapture'
 import {
     createScheduleIntake, deliverForIntake, onIntakeSettled, onStaleScheduleIds, resetScheduleIntakeForTests, type IntakeBlob, type IntakeSeams, type ScheduleIntake,
 } from '../scheduleIntake'
+import type { HostFailedRun, HostFailureResult } from '../scheduleClaimPort'
+import { setReportDrain } from '../scheduleRunEvents'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import { schedRecordKey } from '../scheduleRecordKey'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
@@ -83,6 +85,11 @@ interface Env {
     /** What the onRecordReport seam does: report, throw, or (undefined) be absent. */
     report: 'ok' | 'throws' | 'absent'
     reported: Array<{ key: string, blob: IntakeBlob }>
+    /** Whether the replayed body says the reply broke off with a server error. */
+    replayFailed: boolean
+    ledgerAnswer: HostFailureResult
+    ledgerRuns: HostFailedRun[]
+    drains: Array<readonly string[] | null>
 }
 
 let env: Env
@@ -112,6 +119,7 @@ function freshEnv(): Env {
         root: {}, stamp: { known: true, stamp: 's1' }, runIds: new Set(['r1']), conversations: new Set(['c1']), readOnly: new Set(), busy: new Set(),
         marks: 0, committed: 0, commit: true, loop: true, ackAnswer: ok(true), consumeAnswer: ok({ result: 'removed', flushed: true }),
         replayUsage: null, pageLimit: 64, onReplay: () => { }, listAnswer: 'ok', report: 'ok', reported: [],
+        replayFailed: false, ledgerAnswer: { ok: true, wrote: true, reports: [] }, ledgerRuns: [], drains: [],
     }
 }
 
@@ -210,7 +218,12 @@ function seams(): IntakeSeams {
             if (text === 'BROKEN') {
                 throw new Error('unreadable stream')
             }
-            return { modelText: text, usage: env.replayUsage }
+            return { modelText: text, usage: env.replayUsage, ...(env.replayFailed ? { failed: true } : {}) }
+        },
+        recordFailedRun: async (run) => {
+            env.log.push('ledger')
+            env.ledgerRuns.push(run)
+            return env.ledgerAnswer
         },
         deliver: (report) => {
             if (env.taken) {
@@ -906,5 +919,91 @@ describe('T3b-35 the exception-report occurrence (the report branch of the intak
         env.records = [record(attemptKey(1), { blob: blobText({ tools: { opaque: [1, 2] } }) })]
         await runPass()
         expect(seen[1].tools).toEqual({ opaque: [1, 2] })
+    })
+})
+
+describe('a scheduled reply that broke off with a server error', () => {
+    beforeEach(() => {
+        resetScheduleRunEventsForTests()
+        setReportDrain(async (ids) => { env.drains.push(ids) })
+    })
+    afterEach(() => {
+        setReportDrain(null)
+        resetScheduleRunEventsForTests()
+    })
+    const displaced: ScheduleOutcomeReport = { id: 'r1', slot: 'older', slotAt: 1, state: 'failed', reason: 'late', at: 2 }
+
+    test('T18: nothing is imported; the failure is written, then every record is consumed, then the row is acknowledged', async () => {
+        env.replayFailed = true
+        env.replayUsage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }
+        env.rows = [row('ck1')]
+        env.records = [record('k1', { blob: blobText({ attempt: 1 }), status: 503 }), record('k2', { blob: blobText({ attempt: 2 }) })]
+        await runPass()
+        expect(env.turns).toEqual([])
+        expect(env.usage).toEqual([])
+        expect(env.ledgerRuns).toEqual([{ id: 'r1', slot: SLOT, slotAt: SLOT_AT, at: SLOT_AT + 5 }])
+        expect(env.log.filter((entry) => /^(import|ledger|consume|ack)/.test(entry))).toEqual(['ledger', 'consume:k1', 'consume:k2', 'ack:ck1'])
+        expect(env.drains).toEqual([['r1']])
+    })
+
+    test('a failure that was already written asks for no drain and is still consumed and acknowledged', async () => {
+        env.replayFailed = true
+        env.ledgerAnswer = { ok: true, wrote: false, reports: [] }
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        await runPass()
+        expect(env.drains).toEqual([])
+        expect(consumed()).toEqual(['consume:k1'])
+        expect(acked()).toEqual(['ack:ck1'])
+    })
+
+    test('a report the ledger could not keep is offered to the listeners', async () => {
+        env.replayFailed = true
+        env.ledgerAnswer = { ok: true, wrote: false, reports: [displaced] }
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        await runPass()
+        expect(env.reports).toEqual([displaced])
+        expect(acked()).toEqual(['ack:ck1'])
+    })
+
+    test('a row that is not done is not written; its own report is offered as before', async () => {
+        env.replayFailed = true
+        env.rows = [row('ck1', { state: 'failed', reason: 'http 500' })]
+        env.records = [record('k1')]
+        await runPass()
+        expect(env.ledgerRuns).toEqual([])
+        expect(env.turns).toEqual([])
+        expect(env.reports).toMatchObject([{ state: 'failed', reason: 'http 500' }])
+        expect(acked()).toEqual(['ack:ck1'])
+    })
+
+    test('T20: a refused write holds the occurrence; the pass after a write consumes it and drains once', async () => {
+        env.replayFailed = true
+        env.ledgerAnswer = { ok: false, reason: 'sealed' }
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        await runPass()
+        expect(env.turns).toEqual([])
+        expect(consumed()).toEqual([])
+        expect(acked()).toEqual([])
+        expect(env.drains).toEqual([])
+        expect(intake.held()).toBe(1)
+        env.ledgerAnswer = { ok: true, wrote: true, reports: [] }
+        await runPass()
+        expect(env.drains).toEqual([['r1']])
+        expect(consumed()).toEqual(['consume:k1'])
+        expect(acked()).toEqual(['ack:ck1'])
+    })
+
+    test('a host with no ledger seam holds the occurrence', async () => {
+        env.replayFailed = true
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        intake = createScheduleIntake({ ...seams(), recordFailedRun: undefined })
+        await runPass()
+        expect(env.turns).toEqual([])
+        expect(consumed()).toEqual([])
+        expect(acked()).toEqual([])
     })
 })

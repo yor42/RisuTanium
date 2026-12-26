@@ -15,7 +15,6 @@ import type { OpenAIChat } from '../index.svelte'
 export interface MidSystemSettings {
     systemContentReplacement?: string
     systemRoleReplacement?: string
-    claudeBatching?: boolean
 }
 
 const DEFAULT_CONTENT_REPLACEMENT = 'system: {{slot}}'
@@ -24,9 +23,9 @@ const TOOL_CALL = /<tool_call>(.*?)<\/tool_call>/g
 /**
  * Whether this request sends placed system messages: the model carries the flag, its format is one of the Anthropic
  * shapes, the replacement settings are the defaults (custom ones must keep rewriting every system message), and
- * batching is off (a batch is not known to accept a system message). Computed once per attempt.
+ * the attempt is not sent as a batch (a batch is not known to accept a system message). Computed once per attempt.
  */
-export function claudeMidSystemOn(modelInfo: LLMModel, db: MidSystemSettings): boolean {
+export function claudeMidSystemOn(modelInfo: LLMModel, db: MidSystemSettings, batched: boolean): boolean {
     if(!modelInfo.flags.includes(LLMFlags.claudeMidSystem)){
         return false
     }
@@ -43,7 +42,7 @@ export function claudeMidSystemOn(modelInfo: LLMModel, db: MidSystemSettings): b
     if(role !== undefined && role !== '' && role !== 'user'){
         return false
     }
-    return !db.claudeBatching
+    return !batched
 }
 
 function withoutToolCalls(text: string): string {

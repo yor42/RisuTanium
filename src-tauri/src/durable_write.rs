@@ -131,6 +131,11 @@ pub trait FileOps {
     fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()>;
     /// Flushes the data of the file at `path` to the file system.
     fn sync_file(&self, path: &Path) -> io::Result<()>;
+    /// Flushes every file of `paths` and returns one result per path, in input order. `Ok` means the file's data was
+    /// flushed. The default flushes one file at a time with `sync_file`.
+    fn sync_files(&self, paths: &[PathBuf]) -> Vec<io::Result<()>> {
+        paths.iter().map(|path| self.sync_file(path)).collect()
+    }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
     fn remove(&self, path: &Path) -> io::Result<()>;
@@ -262,6 +267,12 @@ impl FileOps for RealOps {
 
     fn sync_file(&self, path: &Path) -> io::Result<()> {
         OpenOptions::new().write(true).open(path)?.sync_all()
+    }
+
+    /// One drive flush per folder where the volume allows it, a full flush of the file everywhere else.
+    #[cfg(windows)]
+    fn sync_files(&self, paths: &[PathBuf]) -> Vec<io::Result<()>> {
+        crate::writeback::sync_batch(paths, crate::writeback::commit_unsynced, |path| self.sync_file(path))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -987,6 +998,7 @@ mod tests {
     /// Only the required steps; every defaulted method stays at its default.
     struct Minimal {
         synced: Cell<u32>,
+        flushed: RefCell<Vec<PathBuf>>,
     }
 
     impl FileOps for Minimal {
@@ -1000,7 +1012,8 @@ mod tests {
         fn append(&self, _temp: &Path, _offset: u64, _bytes: &[u8]) -> io::Result<()> {
             Ok(())
         }
-        fn sync_file(&self, _path: &Path) -> io::Result<()> {
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
+            self.flushed.borrow_mut().push(path.to_path_buf());
             Ok(())
         }
         fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
@@ -1019,8 +1032,25 @@ mod tests {
     }
 
     #[test]
+    fn the_real_sync_files_answers_each_path_and_a_missing_one_fails_alone() {
+        let base = scratch("syncfiles");
+        let paths = [base.join("a"), base.join("missing"), base.join("b")];
+        fs::write(&paths[0], b"x").unwrap();
+        fs::write(&paths[2], b"x").unwrap();
+        let results = RealOps.sync_files(&paths);
+        assert_eq!(results.len(), 3);
+        assert!(results[0].is_ok(), "{:?}", results[0]);
+        assert_eq!(results[1].as_ref().unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(results[2].is_ok(), "{:?}", results[2]);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
     fn the_batch_defaults_keep_the_per_file_flush() {
-        let ops = Minimal { synced: Cell::new(0) };
+        let ops = Minimal { synced: Cell::new(0), flushed: RefCell::new(Vec::new()) };
+        let paths = [PathBuf::from("one"), PathBuf::from("two")];
+        assert!(ops.sync_files(&paths).iter().all(|result| result.is_ok()));
+        assert_eq!(*ops.flushed.borrow(), paths, "the default sync_files flushes each path once, in order");
         ops.create_unflushed(Path::new("temp"), b"x").unwrap();
         assert_eq!(ops.synced.get(), 1, "the default create_unflushed flushes through create_synced");
         assert!(ops.open_fs_commit(Path::new("dir")).is_none(), "no batched commit by default");

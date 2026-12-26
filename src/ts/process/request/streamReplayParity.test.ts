@@ -197,6 +197,22 @@ async function lastEmission(stream: ReadableStream<unknown>): Promise<string> {
     }
 }
 
+async function emissionAndError(stream: ReadableStream<unknown>): Promise<{ last: string, error: string | null }> {
+    const reader = stream.getReader()
+    let last = ''
+    try {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) {
+                return { last, error: null }
+            }
+            last = (value as Record<string, string>)['0']
+        }
+    } catch (error) {
+        return { last, error: (error as Error).message }
+    }
+}
+
 // ---- Responses ----
 
 const rev = (type: string, extra: Record<string, unknown> = {}) => `event: ${type}\ndata: ${JSON.stringify({ type, ...extra })}\n\n`
@@ -210,6 +226,8 @@ interface ResponsesRow {
     text: string
     extractJson?: string
     jsonSchema?: boolean
+    /** The server error the live read fails with and the replay reports. */
+    error?: string
 }
 
 const RESPONSES_ROWS: ResponsesRow[] = [
@@ -222,7 +240,7 @@ const RESPONSES_ROWS: ResponsesRow[] = [
     { name: 'extractJson with the schema on', body: textDelta('{"a":1}') + DONE, text: 'X[$.a]{"a":1}', extractJson: '$.a', jsonSchema: true },
     { name: 'extractJson with the schema off', body: textDelta('{"a":1}') + DONE, text: '{"a":1}', extractJson: '$.a', jsonSchema: false },
     { name: 'usage in completed', body: textDelta('Hi') + completedWith({ output_text: 'Hi', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Hi' }] }], usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 } }) + DONE, text: 'Hi' },
-    { name: 'response.failed after text', body: textDelta('part') + rev('response.failed', { error: { code: 'server_error', message: 'boom' } }), text: JSON.stringify({ code: 'server_error', message: 'boom' }) },
+    { name: 'response.failed after text', body: textDelta('part') + rev('response.failed', { response: { status: 'failed', error: { code: 'server_error', message: 'boom' } } }), text: 'part', error: 'boom' },
     { name: 'a body ending mid-event', body: textDelta('kept') + 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"lo', text: 'kept' },
     { name: 'CRLF, Korean and emoji', body: (textDelta('가') + textDelta('😀 end') + DONE).replace(/\n/g, '\r\n'), text: '가😀 end' },
     { name: 'bare CR line ends', body: (textDelta('A') + textDelta('B') + DONE).replace(/\n/g, '\r'), text: 'AB' },
@@ -260,14 +278,16 @@ describe('Responses: the live last emission equals the replay for every partitio
                 fetchNativeMock.mockImplementation(async () => chunkedResponse(chunks))
                 const response = await requestOpenAIResponseAPI(responsesArg(row))
                 expect(response.type).toBe('streaming')
-                const live = await lastEmission(response.result as ReadableStream<unknown>)
-                expect(live, `live, ${partition}`).toBe(row.text)
+                const live = await emissionAndError(response.result as ReadableStream<unknown>)
+                expect(live.last, `live, ${partition}`).toBe(row.text)
+                expect(live.error?.endsWith(row.error ?? '') ?? false, `live error, ${partition}: ${live.error}`).toBe(row.error !== undefined)
                 const replayed = await replayResponsesStream({
                     bytes: encoder.encode(row.body),
                     complete: true,
                     rule: { extractJson: row.extractJson ?? null, jsonSchema: row.jsonSchema === true },
                 }, createUsageMeter())
                 expect(replayed.modelText, `replay, ${partition}`).toBe(row.text)
+                expect(replayed.failed, `replay, ${partition}`).toBe(row.error !== undefined)
             }
         })
     }
@@ -339,7 +359,7 @@ describe('Anthropic: the live last emission equals the replay for every partitio
         })
     }
 
-    test('T22: an error event fails the live read after the text; the replay still gives the text and the error', async () => {
+    test('T22: an error event fails the live read after the text; the replay gives the text and answers failed', async () => {
         const body = messageStart() + aText('abc') + aError('api_error', 'Bad thing') + aEnd()
         for (const [partition, chunks] of partitionsOf(body)) {
             fetchNativeMock.mockReset()
@@ -360,7 +380,8 @@ describe('Anthropic: the live last emission equals the replay for every partitio
             expect(last, `live, ${partition}`).toBe('abc')
             expect(message, `live, ${partition}`).toBe('api_error: Bad thing')
             const replayed = await replayAnthropicStream({ bytes: encoder.encode(body), complete: true }, createUsageMeter())
-            expect(replayed.modelText, `replay, ${partition}`).toBe('abcError:Bad thing')
+            expect(replayed.modelText, `replay, ${partition}`).toBe('abc')
+            expect(replayed.failed, `replay, ${partition}`).toBe(true)
         }
     })
 })

@@ -638,3 +638,62 @@ describe('T17 MC-14714: no run shape is offered an internal:risuai tool (guard: 
         expect((DBState.db.characters[0] as unknown as { desc?: string }).desc).toBeUndefined()
     })
 })
+
+describe('a reply with a tool round keeps the text written before the tool', () => {
+    const before = () => reply(text('Let me count.'), toolUseWith('toolu_1', 'calculate', { expression: '2+2' }))
+
+    test('T23: a finished Hybrid turn holds that text and the answer', async () => {
+        install([], [])
+        utility.utilityConversation.mode = 'hybrid'
+        h.script.push(before(), reply(text('It is 4.')))
+
+        await sendUtility()
+
+        expect(lastTurn().state).toBe('done')
+        expect(lastTurn().content).toBe('Let me count.\n\nIt is 4.')
+    })
+
+    test('T20: a follow-up that stays refused leaves a failed turn with that text and the server message', async () => {
+        install([], [])
+        utility.utilityConversation.mode = 'hybrid'
+        const refused = () => ({ ok: false, status: 500, data: { type: 'error', error: { type: 'api_error', message: 'boom' } } })
+        h.script.push(before(), refused)
+
+        await sendUtility()
+
+        expect(h.fetches).toHaveLength(2)
+        expect(lastTurn().state).toBe('failed')
+        expect(lastTurn().content).toBe('Let me count.\n\n')
+        expect(lastTurn().error).toContain('boom')
+    })
+
+    test('guard: T3: with Claude Batching on, each round of a Hybrid turn is a batch of its own', async () => {
+        install([], [])
+        utility.utilityConversation.mode = 'hybrid'
+        DBState.db.claudeBatching = true
+        const { fetchNative } = await import('../../../globalApi.svelte')
+        const rounds = [
+            { content: [toolUseWith('toolu_1', 'calculate', { expression: '2+2' })], stop_reason: 'tool_use' },
+            { content: [text('It is 4.')], stop_reason: 'end_turn' },
+        ]
+        let created = 0
+        vi.mocked(fetchNative).mockImplementation(async (url: string) => {
+            if (url.endsWith('/batches')) {
+                created += 1
+                return new Response(JSON.stringify({ id: `b${created}` }), { status: 200 })
+            }
+            if (url.endsWith('/results')) {
+                const round = rounds[Number(url.split('/').at(-2)!.slice(1)) - 1]
+                return new Response(JSON.stringify({ custom_id: 'x', result: { type: 'succeeded', message: round } }) + '\n', { status: 200 })
+            }
+            return new Response(JSON.stringify({ processing_status: 'ended' }), { status: 200 })
+        })
+
+        await sendUtility()
+
+        expect(created).toBe(2)
+        expect(h.fetches).toEqual([])
+        expect(lastTurn().state).toBe('done')
+        expect(lastTurn().content).toBe('It is 4.')
+    })
+})

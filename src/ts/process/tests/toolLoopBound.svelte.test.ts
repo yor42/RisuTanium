@@ -361,7 +361,7 @@ describe('a turn is bounded to 25 tool rounds in every loop', () => {
         expect(String(result.result)).toContain('25')
     })
 
-    test('S2-R10 a wrapper retry of a failed follow-up continues the same budget', async () => {
+    test('S2-R10 a retry of a failed follow-up continues the same budget', async () => {
         const loop = loopOf('A1')
         installDb(loop)
         let toolReplies = 0

@@ -1252,3 +1252,32 @@ describe('a panel whose changes another page removes (#2951)', () => {
         expect(answer).toEqual({ refused: 'changes-gone' })
     }, LONG)
 })
+
+describe('an Undo takes no room in a full shared workspace', () => {
+    test('(RR) an Undo from one page removes nothing, and the next change from another removes only the oldest', async () => {
+        await withServerLimits({ RISU_WORKSPACE_UNDO_MAX_CHANGES: '20' }, async () => {
+            const pageA = await newPage()
+            const pageB = await newPage()
+            expect((await pageA.run(() => pageA.consent.bindFolder('ws1', CANON))).ok).toBe(true)
+            const now = await serverNow()
+            const others = Array.from({ length: 15 }, (_, n) => planted('ws1', `seed${n}.md`, now + n))
+            const second = series('wsY', 'y', 20, now)
+            await pageA.store.write(INDEX, encodeIndex([...others, ...second]), 'unconditional')
+            for (let n = 0; n < 5; n++) {
+                fake.file(`r${n}.md`, 'old')
+                expect(await pageA.run(() => pageA.undo.journaledWrite(replaceInput(`r${n}.md`, 'old', 'new', 'rA')))).toMatchObject({ ok: true })
+            }
+            expect(await pageA.run(() => pageA.undo.precheckFolderUndo('ws1', CANON, { kind: 'reply', run: 'rA' }))).toMatchObject({ kind: 'done', result: { restored: 5 } })
+            const of = async (ws: string) => idsOfWorkspace(await indexOf(pageA.store), ws)
+            expect(await of('ws1')).toHaveLength(25)
+            expect((await of('ws1')).slice(0, 15)).toEqual(idsOf(others))
+            await pageB.run(() => pageB.undo.folderJournalAtBoot())
+            expect(await of('ws1')).toHaveLength(25)
+            fake.file('b.md', 'old')
+            expect(await pageB.run(() => pageB.undo.journaledWrite(replaceInput('b.md', 'old', 'new', 'rB')))).toMatchObject({ ok: true })
+            expect((await of('ws1')).slice(0, 14)).toEqual(idsOf(others.slice(1)))
+            expect(await of('ws1')).toHaveLength(25)
+            expect(await of('wsY')).toEqual(idsOf(second))
+        })
+    }, LONG)
+})

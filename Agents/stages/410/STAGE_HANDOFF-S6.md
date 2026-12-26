@@ -37,7 +37,7 @@ All three stop with `restart` in a page that holds a landed pull. `deps.onLowSpa
 3. Wording (no decision open): the confirm of the clean-up ("This PC cannot read these files. Another PC might. Let your sync app finish first. This changes the folder for every PC. You can undo a move for 7 days."); for `why: 'body'` "written by another version of the app; update this PC first"; "nothing to free yet" from `waiting`; for `absence`, sync first and come back a day later, without a promise that something is free then; for `clock`, the device and time from `by`; one quiet line with the number of old syncs deleted; the full folder with a gap; for `elsewhere`, the way out when that PC is gone (DESIGN 5.2 item 18); `unrepaired` is not "belongs to another PC"; never promise that a losing side can be got back.
 4. Decide how a report reaches the user from the local list of deletes.
 5. Save first, then Check: a message that is not saved yet is no source for a repair.
-6. Measure DIAG-4 before `syncRun` is connected to the app: the time of the walk in `recover` for 450,000 asset entries and 3 roots. It was not measured in S6 (`S6-pc-rows.md`).
+6. DIAG-4 is measured (#2884, 2026-12-26, release build, synthetic folder on an NVMe SSD, warm file cache): with 450,000 asset entries and 3 roots, `recover` with its walk takes 2.9 to 3.2 s when the roots share their buckets and 4.6 to 4.9 s when every bucket differs; the first view of the folder before it takes about 2 s. Usable, no change proposed. S7 shows a busy state for it. Not measured: the unit bodies of a library with many chats, a cold cache, a real sync client's folder. Table: `Agents/stages/2884/SIZING.md`.
 
 ## Binding for later builds
 
@@ -50,7 +50,7 @@ A new caller of a walk goes through `look_and_take`. A new begin clears `publish
 - Gate 1 r1 to r4: REJECT three times (advisor: patch, no rewrite), then EDITORIAL. Gate 2 of PR 1: `S6-gate2-1-r1.md`, EDITORIAL. Gate 2 of PR 2: `S6-gate2-2-r1.md`, EDITORIAL on `146bd8643`; the corrections are in `512bb5bb0`. After it only one test literal (`2e2e0bde6`, a type error) and records changed.
 - Mutants: `S6-mutants-1.md`, `S6-mutants-2.md`. Dispositions: `S6-dispositions.md`.
 - Windows: the `sync_folder` tests on a Windows runner, 636 passed, 0 failed, 1 ignored, on `0db12cc52`, which contains the S5 test fix `8970f14aa`. On the final native code (`512bb5bb0`): 638 passed, 0 failed, 1 ignored.
-- PC rows: `S6-pc-rows.md`: D6, D14 and D15 passed with synthetic data. D13 and DIAG-4 are owed.
+- PC rows: `S6-pc-rows.md`: D6, D14 and D15 passed with synthetic data. D13 is owed; DIAG-4 was measured later (obligation 6).
 
 ## Commands
 

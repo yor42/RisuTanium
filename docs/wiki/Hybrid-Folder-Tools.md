@@ -123,7 +123,7 @@ A tool step for a write that has a saved copy shows an **Undo** button, and **Un
 
 Limits:
 
-- The app keeps at most 50 changes and 50 MiB of copies, for up to 30 days. These limits are shared by all workspaces together.
+- The app keeps 50 changes and 50 MiB of copies, for up to 30 days. A change you undo and its Undo count as one change, so the list can show more than 50 entries and the copies can take up to about 100 MiB in total. Undoing an Undo counts as a change of its own. These limits are shared by all workspaces together.
 - A file over 5 MiB cannot be restored ("{name} is over 5 MiB, so it can't be restored.").
 - Directories the assistant created stay.
 - If the app cannot save the copy, the change is not made: "The AI's change was not made: a copy of the file for Undo could not be saved."

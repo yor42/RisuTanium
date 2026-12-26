@@ -18,9 +18,10 @@ import { addUsageTo, reloadOpenConversation, utilityCannotSave, utilityConversat
 import { utilityRunLive } from '../utilityRuns.svelte'
 import type { PausedCallOutcome } from './pausedCall'
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
+import { recordHostFailureInStateFile, type HostFailedRun, type HostFailureResult } from './scheduleClaimPort'
 import { isReportable, type ScheduleOutcomeReport, type ScheduleRunState } from './scheduleLedger'
 import { runIdsOf } from './scheduleList'
-import { emitScheduleRunEvent, showReport, type ScheduleRunEvent } from './scheduleRunEvents'
+import { emitScheduleRunEvent, requestReportDrain, showReport, type ScheduleRunEvent } from './scheduleRunEvents'
 import { scheduleStateSealed } from './scheduleState'
 import { schedRecordKey } from './scheduleRecordKey'
 import { readExternalMember } from './schedExternal'
@@ -39,6 +40,9 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  *   call), or any record of the occurrence is unreadable (the host refuses to
  *   consume those, so the occurrence can never be fully consumed). Never consumed, never acknowledged; one `intake-held` event
  *   per page life.
+ * - failed reply: a success record whose replayed body says the reply broke off with a server error. Nothing is imported; each
+ *   `done` row is written to the state file as failed, then every record is consumed and the rows acknowledged. A write that
+ *   is refused holds the occurrence, so a record is never consumed before its failure is durable.
  * - success: a V1 record that imports. Order: import in one synchronous stretch, a commit that covers it, consume the other
  *   records and the V1 record last, then acknowledge. A crash anywhere leaves the occurrence importable again (`exists`) or
  *   record-less, so the next pass converges without a second import or a second usage count.
@@ -72,6 +76,9 @@ const REPORT_KIND = 'exception-report'
 const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
     listing.needs !== null && listing.needs.some((token) => typeof token !== 'string' || !KNOWN_NEEDS.includes(token))
 
+/** `failed`: the stored body says the reply broke off with a server error. */
+export type IntakeReplay = { modelText: string, usage: TokenUsage | null, failed?: boolean }
+
 export interface IntakeHost {
     listOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>>
     outboxList(cursor: string | null, limit: number | null): Promise<SchedAnswer<SchedOutboxPage>>
@@ -98,7 +105,9 @@ export interface IntakeSeams {
     importPair(conversationId: string, user: Turn, assistant: Turn, preset: RecordPreset | null): WriteResult
     reload(conversationId: string): void
     addUsage(conversationId: string, entry: UsageSinkEntry): void
-    replay(readRule: IntakeReadRule, bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }>
+    replay(readRule: IntakeReadRule, bytes: Uint8Array): Promise<IntakeReplay>
+    /** Writes that a run the host stored as done has failed. Absent: such an occurrence is held, never consumed. */
+    recordFailedRun?(run: HostFailedRun): Promise<HostFailureResult>
     /** Offers a report to the page's listeners; true when a listener has been told of it (now or earlier this page life). */
     deliver(report: ScheduleOutcomeReport): boolean
     emit(event: ScheduleRunEvent): void
@@ -536,6 +545,36 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         return await ack(occurrence)
     }
 
+    /** The reply broke off with a server error: its text is dropped, and the records go only once the failure is durable. */
+    async function failOccurrence(occurrence: Occurrence, keys: readonly string[]): Promise<Outcome> {
+        const record = seams.recordFailedRun
+        if (record === undefined) {
+            return hold(occurrence, 'parse')
+        }
+        let wrote = false
+        for (const row of occurrence.rows) {
+            if (row.state !== 'done') {
+                continue
+            }
+            const written = await record({ id: row.id, slot: row.slot, slotAt: row.slotAt, at: row.at })
+            if (written.ok === false) {
+                return hold(occurrence, written.reason === 'sealed' ? 'sealed' : 'not-saved', null)
+            }
+            wrote ||= written.wrote
+            for (const report of written.reports) {
+                seams.deliver(report)
+            }
+        }
+        if (wrote) {
+            void requestReportDrain([occurrence.id])
+        }
+        const settled = offerReports(occurrence)
+        if (!await consumeAll(keys)) {
+            return hold(occurrence, 'consume', null)
+        }
+        return await ackSettled(occurrence, settled)
+    }
+
     async function importOccurrence(occurrence: Occurrence, listing: Listing, blob: SchedBlob, others: readonly string[]): Promise<Outcome> {
         const successKey = listing.key
         const root = seams.root()
@@ -554,11 +593,15 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if (body === null) {
             return hold(occurrence, 'parse')
         }
-        let replayed: { modelText: string, usage: TokenUsage | null }
+        let replayed: IntakeReplay
         try {
             replayed = await seams.replay(readRule, body)
         } catch {
             return hold(occurrence, 'parse')
+        }
+        // Ahead of the text checks: an error with no text before it is a failed run too, not an unreadable body.
+        if (replayed.failed === true) {
+            return await failOccurrence(occurrence, [...others, successKey])
         }
         // Only the landing record of a waiting call has no text, and it must be read whole: its step is all it says.
         let step: Step | null = null
@@ -832,15 +875,15 @@ const INERT_SUBJECT: RunSubject = {
  * Reads a finished stream body the way the live request would have, under the rule the host recorded in the ticket. Gemini
  * signatures are dropped (the page runner saves none) and the usage the stream reported comes back for the conversation.
  */
-export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], bytes: Uint8Array): Promise<{ modelText: string, usage: TokenUsage | null }> {
+export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], bytes: Uint8Array): Promise<IntakeReplay> {
     const [{ replayStreamRecord }, { createUsageMeter }] = await Promise.all([
         import('src/ts/nativeReply/streamReplay'),
         import('src/ts/usage/usageMeter'),
     ])
     const meter = createUsageMeter()
     // The replay reads only the blob's parse rule; the rest of a chat reply's blob has no scheduled-run counterpart.
-    const { modelText } = await replayStreamRecord({ parse: readRule } as StreamReplyBlob, bytes, true, INERT_SUBJECT, meter)
-    return { modelText, usage: meter.reported() }
+    const { modelText, failed } = await replayStreamRecord({ parse: readRule } as StreamReplyBlob, bytes, true, INERT_SUBJECT, meter)
+    return { modelText, usage: meter.reported(), failed }
 }
 
 /**
@@ -886,6 +929,7 @@ export function productionIntakeSeams(): IntakeSeams {
         reload: reloadOpenConversation,
         addUsage: addUsageTo,
         replay: replayScheduledBody,
+        recordFailedRun: recordHostFailureInStateFile,
 
         deliver: deliverForIntake,
         emit: (event) => {

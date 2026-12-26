@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
     selId: (): number => 0,
     pick: null as null | ((index: number) => void),
     coldRead: 'error',
+    coldUnit: { status: 'missing' } as import('src/ts/process/coldstorage.svelte').ColdStorageReadResult,
     parserWork: 0,
     calls: [] as string[],
     throwOn: null as string | null,
@@ -185,6 +186,7 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), async () => {
     return {
         coldStorageHeader: cold.coldStorageHeader,
         getColdStorageItem: vi.fn(),
+        readColdStorageItem: vi.fn(async () => h.coldUnit),
         preLoadChat: vi.fn(async () => h.coldRead),
         retryLegacyColdChatLoad: vi.fn(async () => 'ok'),
     } as unknown as typeof import('src/ts/process/coldstorage.svelte')
@@ -261,6 +263,7 @@ vi.mock('src/lib/ChatShell/ChatShell.svelte', async () => {
 import * as parser from 'src/ts/parser/parser.svelte'
 import { DBState, DynamicGUI, PlaygroundStore, bookmarkListOpen, hypaV3ModalOpen, selIdState, selectedCharID, settingsOpen, sideBarClosing, sideBarStore } from 'src/ts/stores.svelte'
 import ChatScreen from 'src/lib/ChatScreens/ChatScreen.svelte'
+import PlainChatList from 'src/lib/ChatScreens/PlainChatList.svelte'
 import MemoryModalHost from 'src/lib/Others/MemoryModalHost.svelte'
 import { installChatSurface } from 'src/lib/ChatScreens/chatSurface.svelte'
 import { clearChatBodyRenderCache } from 'src/lib/ChatScreens/chatBodyRenderCache'
@@ -411,7 +414,7 @@ async function type(at: number, text: string): Promise<HTMLTextAreaElement> {
 
 const editor = (): HTMLTextAreaElement | null => view()?.querySelector('textarea') ?? null
 
-const list = (): HTMLElement | null => view()?.querySelector('[data-part="plain-chat-list"]') ?? null
+const list = (): HTMLElement | null => document.querySelector('[data-part="plain-chat-list"]')
 const listNames = (): string[] => Array.from(list()!.querySelectorAll('button')).map((el) => el.textContent?.trim() ?? '')
 
 async function openList(): Promise<void> {
@@ -420,7 +423,6 @@ async function openList(): Promise<void> {
 }
 
 async function choose(name: string): Promise<void> {
-    await openList()
     button(name, list()!).click()
     await settle()
 }
@@ -438,6 +440,33 @@ function reply(chaId: string, chatId: string) {
 const stopButton = (): HTMLButtonElement | undefined => buttonIfAny(language.chatShellStop, view()!)
 
 let screen: ReturnType<typeof mount> | undefined
+let stopPanel: (() => void) | undefined
+
+/** The sidebar's part of the page: the real list in a panel surface, present while the view has a target. */
+function mountPanel(): void {
+    stopPanel?.()
+    const host = document.createElement('div')
+    host.setAttribute('data-panel-surface', '')
+    document.body.appendChild(host)
+    const props = $state({ chaId: '', chatId: '' })
+    stopPanel = $effect.root(() => {
+        const open = $derived(plainChatTarget() !== null)
+        $effect(() => {
+            const target = plainChatTarget()
+            if (target) {
+                props.chaId = target.chaId
+                props.chatId = target.chatId
+            }
+        })
+        $effect(() => {
+            if (!open) {
+                return
+            }
+            const app = mount(PlainChatList, { target: host, props })
+            return () => { void unmount(app) }
+        })
+    })
+}
 
 async function home(kind: typeof SCREENS[number], characters: unknown[], extra: Record<string, unknown> = {}): Promise<void> {
     setShellEnabled(kind === 'shell')
@@ -446,6 +475,7 @@ async function home(kind: typeof SCREENS[number], characters: unknown[], extra: 
     const target = document.createElement('div')
     document.body.appendChild(target)
     screen = mount(ChatScreen, { target })
+    mountPanel()
     await settle()
 }
 
@@ -472,6 +502,7 @@ beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     localStorage.clear()
     h.coldRead = 'error'
+    h.coldUnit = { status: 'missing' }
     h.parserWork = 0
     h.calls.length = 0
     h.throwOn = null
@@ -496,6 +527,8 @@ afterEach(async () => {
         await unmount(screen).catch(() => {})
     }
     screen = undefined
+    stopPanel?.()
+    stopPanel = undefined
     document.body.replaceChildren()
     settingsOpen.set(false)
     PlaygroundStore.set(0)
@@ -687,7 +720,6 @@ describe('U T18: nothing of the card runs while the view is used', () => {
         await settle()
         await choose('name of A-2')
         await choose('name of A-1')
-        await openList()
         button(language.newChat, list()!).click()
         await settle()
         expect(texts()).toEqual(['BOOM greeting'])
@@ -1017,27 +1049,86 @@ describe('R: a fold in place when nothing or another character is selected', () 
     })
 })
 
-describe('U: the chat list of the view', () => {
+describe('U: the chat list beside the view', () => {
     const three = () => person('A', { chatPage: 1, chats: [chat('A-1'), chat('A-2'), chat('A-3')] })
 
     test.each(SCREENS)('New Chat first, then the chats in list order, the shown one current (%s)', async (kind) => {
         await show(kind, [three()], {}, 'A-2')
+
+        expect(listNames()).toEqual([language.newChat, 'name of A-1', 'name of A-2', 'name of A-3'])
+        expect(Array.from(list()!.querySelectorAll('[aria-current]')).map((el) => [el.textContent?.trim(), el.getAttribute('aria-current')])).toEqual([['name of A-2', 'true']])
+        expect(texts()).toContain('A-2 hi {{user}}')
+    })
+
+    test.each(SCREENS)('R: the Chat List button opens the sidebar and moves focus into the list (%s)', async (kind) => {
+        DynamicGUI.set(true)
+        await show(kind, [three()])
         const toggle = button(language.chatList)
         expect(toggle.getAttribute('aria-expanded')).toBe('false')
-        expect(list()).toBeNull()
 
+        sideBarClosing.set(true)
         toggle.focus()
         await openList()
 
+        expect(get(sideBarStore)).toBe(true)
+        expect(get(sideBarClosing)).toBe(false)
         expect(toggle.getAttribute('aria-expanded')).toBe('true')
-        expect(document.activeElement).toBe(toggle)
-        expect(listNames()).toEqual([language.newChat, 'name of A-1', 'name of A-2', 'name of A-3'])
-        expect(Array.from(list()!.querySelectorAll('[aria-current]')).map((el) => [el.textContent?.trim(), el.getAttribute('aria-current')])).toEqual([['name of A-2', 'true']])
-        expect(articles()).toHaveLength(0)
+        expect(document.activeElement).toBe(list()!.querySelector('h2'))
+        expect(texts()).toContain('A-1 hi {{user}}')
+    })
+
+    test('R: beside a docked sidebar the button is not there, and it is while the sidebar is closed', async () => {
+        DynamicGUI.set(false)
+        sideBarStore.set(false)
+        await show('classic', [three()])
+        expect(buttonIfAny(language.chatList, view()!)).toBeDefined()
 
         await openList()
-        expect(list()).toBeNull()
-        expect(texts()).toContain('A-2 hi {{user}}')
+
+        expect(get(sideBarStore)).toBe(true)
+        expect(buttonIfAny(language.chatList, view()!)).toBeUndefined()
+        expect(document.activeElement).toBe(list()!.querySelector('h2'))
+
+        sideBarStore.set(false)
+        await settle()
+        expect(buttonIfAny(language.chatList, view()!)).toBeDefined()
+    })
+
+    test.each([
+        ['in the sidebar', () => list()!.querySelector('h2')!, true],
+        ['on the body', () => document.body, true],
+        ['on a button of the view', () => button(language.plainChatOpenNormally), false],
+    ])('a sidebar that closes with focus %s', async (_name, where, toHeading) => {
+        DynamicGUI.set(true)
+        await show('classic', [three()])
+        sideBarStore.set(true)
+        await settle()
+        const held = where()
+        if (held === document.body) {
+            (document.activeElement as HTMLElement).blur()
+        } else {
+            held.focus()
+        }
+        expect(document.activeElement).toBe(held)
+
+        sideBarStore.set(false)
+        await settle()
+
+        expect(document.activeElement).toBe(toHeading ? view()!.querySelector('h1') : held)
+    })
+
+    test('a sidebar that closes leaves focus in an editor', async () => {
+        DynamicGUI.set(true)
+        await show('classic', [three()])
+        const area = await type(0, 'typing')
+        sideBarStore.set(true)
+        await settle()
+        area.focus()
+
+        sideBarStore.set(false)
+        await settle()
+
+        expect(document.activeElement).toBe(area)
     })
 
     test('choosing a chat shows it as plain text, writes nothing and selects nothing', async () => {
@@ -1047,7 +1138,6 @@ describe('U: the chat list of the view', () => {
         await choose('name of A-3')
 
         expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-3' })
-        expect(list()).toBeNull()
         expect(texts()).toContain('A-3 hi {{user}}')
         expect(get(selectedCharID)).toBe(-1)
         expect(JSON.stringify($state.snapshot(DBState.db))).toBe(before)
@@ -1055,37 +1145,216 @@ describe('U: the chat list of the view', () => {
         expect(alertSelect).not.toHaveBeenCalled()
     })
 
-    test('choosing the shown chat closes the list and gives the view the focus', async () => {
+    test('choosing the shown chat closes a covering sidebar and gives the view the focus', async () => {
+        DynamicGUI.set(true)
         await show('classic', [three()])
+        sideBarStore.set(true)
+        await settle()
 
         await choose('name of A-1')
 
-        expect(list()).toBeNull()
+        expect(get(sideBarStore)).toBe(false)
         expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-1' })
         expect(document.activeElement).toBe(view()!.querySelector('h1'))
     })
 
-    test.each(SCREENS)('R: Back closes the chat list, then the view (%s)', async (kind) => {
-        await show(kind, [three()])
-        await openList()
-
-        expect(dispatchBack()).toBe(true)
+    test('choosing the shown chat beside a docked sidebar gives the view the focus', async () => {
+        DynamicGUI.set(false)
+        await show('classic', [three()])
+        sideBarStore.set(true)
         await settle()
-        expect(list()).toBeNull()
-        expect(plainChatTarget()).toEqual({ chaId: 'A', chatId: 'A-1' })
+        button('name of A-1', list()!).focus()
+
+        await choose('name of A-1')
+
+        expect(get(sideBarStore)).toBe(true)
         expect(document.activeElement).toBe(view()!.querySelector('h1'))
-
-        expect(dispatchBack()).toBe(true)
-        await settle()
-        expect(plainChatTarget()).toBeNull()
     })
 })
 
-describe('U T31: New Chat in the view', () => {
+describe('R: Back and Close return to where the user came from', () => {
+    const origin = () => person('A', { chatPage: 1, lastInteraction: 5, chats: [chat('A-1'), chat('A-2'), chat('A-3')] })
+    const EXITS: Array<[string, () => void]> = [
+        ['Back', () => { expect(dispatchBack()).toBe(true) }],
+        ['Close', () => button(language.uiCommon.close).click()],
+    ]
+    const BOTH = SCREENS.flatMap((kind) => EXITS.map(([name, exit]) => [kind, name, exit] as const))
+
+    /** Character A open on its second chat, then the view on `chatId`. */
+    async function fromChat(kind: typeof SCREENS[number], characters: unknown[], chaId = 'A', chatId = 'A-1'): Promise<void> {
+        sideBarStore.set(false)
+        await home(kind, characters)
+        selectedCharID.set(0)
+        await settle()
+        openPlainChat(chaId, chatId)
+        await settle()
+        expect(view()).not.toBeNull()
+        vi.mocked(alertSelect).mockClear()
+        h.homeShown.mockClear()
+    }
+
+    function expectReturned(): void {
+        expect(plainChatTarget()).toBeNull()
+        expect(view()).toBeNull()
+        expect(get(selectedCharID)).toBe(0)
+        expect(live().chats[live().chatPage].id).toBe('A-2')
+        expect(alertSelect).not.toHaveBeenCalled()
+        expect((DBState.db.characters[0] as { lastInteraction?: number }).lastInteraction).toBe(5)
+    }
+
+    function expectHome(): void {
+        expect(plainChatTarget()).toBeNull()
+        expect(get(selectedCharID)).toBe(-1)
+        expect(h.homeShown).toHaveBeenCalled()
+        expect(alertSelect).not.toHaveBeenCalled()
+    }
+
+    test.each(BOTH)('%s screen, %s: the chat that was open', async (kind, _name, exit) => {
+        await fromChat(kind, [origin()])
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(BOTH)('%s screen, %s: after choosing another chat', async (kind, _name, exit) => {
+        await fromChat(kind, [origin()])
+        await choose('name of A-3')
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(BOTH)('%s screen, %s: after New Chat', async (kind, _name, exit) => {
+        await fromChat(kind, [origin()])
+        button(language.newChat, list()!).click()
+        await settle()
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(EXITS)('%s: the chat that was open, though the page now names another', async (_name, exit) => {
+        await fromChat('classic', [origin()])
+        live().chatPage = 2
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(EXITS)('%s: the chat of another character', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-2')
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(EXITS)('%s: a view entered from Home goes Home', async (_name, exit) => {
+        await show('classic', [origin()])
+        h.homeShown.mockClear()
+
+        exit()
+        await settle()
+
+        expectHome()
+    })
+
+    test.each(EXITS)('%s: an origin that did not finish opening goes Home without a question', async (_name, exit) => {
+        await fromChat('classic', [origin()])
+        localStorage.setItem(KEY, mark('A', 'A-2'))
+
+        exit()
+        await settle()
+
+        expectHome()
+    })
+
+    test.each(EXITS)('%s: an origin chat that is gone goes Home', async (_name, exit) => {
+        await fromChat('classic', [origin()])
+        live().chats.splice(1, 1)
+
+        exit()
+        await settle()
+
+        expectHome()
+    })
+
+    test.each(EXITS)('%s: an origin character that is gone goes Home', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-1')
+        DBState.db.characters.splice(0, 1)
+        await settle()
+
+        exit()
+        await settle()
+
+        expectHome()
+    })
+
+    /** Character A leaves memory: its slot holds a placeholder with one chat under an id of its own. */
+    async function archiveOrigin(): Promise<void> {
+        DBState.db.characters[0] = person('A', {
+            chats: [chat('A-placeholder', [])],
+            coldstorage: 'unit-A',
+            coldVersion: 3,
+            lastInteraction: 5,
+        }) as unknown as Database['characters'][number]
+        await settle()
+        expect(view()).not.toBeNull()
+    }
+
+    /** The unit holds A with its page on the first chat, so A-2 is opened only if it is named. */
+    const storedUnit = () => ({ status: 'ok' as const, value: { character: { ...origin(), chatPage: 0 } } })
+
+    test.each(BOTH)('%s screen, %s: an origin archived meanwhile is restored on the chat that was open', async (kind, _name, exit) => {
+        await fromChat(kind, [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+        h.coldUnit = storedUnit()
+
+        exit()
+        await settle()
+
+        expectReturned()
+    })
+
+    test.each(EXITS)('%s: an archived origin that did not finish opening goes Home without a question', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+        h.coldUnit = storedUnit()
+        localStorage.setItem(KEY, mark('A', 'A-2'))
+
+        exit()
+        await settle()
+
+        expectHome()
+        expect(live().chats.map((c) => c.id)).toEqual(['A-1', 'A-2', 'A-3'])
+    })
+
+    test.each(EXITS)('%s: an archived origin that cannot be restored goes Home', async (_name, exit) => {
+        await fromChat('classic', [origin(), person('B')], 'B', 'B-2')
+        await archiveOrigin()
+
+        exit()
+        await settle()
+
+        expectHome()
+        expect(alertError).toHaveBeenCalledTimes(1)
+        expect(live().chats.map((c) => c.id)).toEqual(['A-placeholder'])
+    })
+})
+
+describe('U T31: New Chat beside the view', () => {
     test.each(SCREENS)('the new chat is in the list, shown as plain text, and the page names the former chat (%s)', async (kind) => {
         await show(kind, [person('A', { chatPage: 1 })])
 
-        await openList()
         button(language.newChat, list()!).click()
         await settle()
 
@@ -1096,14 +1365,12 @@ describe('U T31: New Chat in the view', () => {
         expect(markCharacterForSave).toHaveBeenCalledWith('A', chats[0])
         expect(get(selectedCharID)).toBe(-1)
         expect(texts()).toEqual(['greeting of A {{user}}'])
-        await openList()
         expect(listNames()).toEqual([language.newChat, chats[0].name, 'name of A-1', 'name of A-2'])
     })
 
     test('a group\'s new chat carries its members\' greetings', async () => {
         await show('classic', [person('A', { type: 'group', characters: ['M'] }), person('M')])
 
-        await openList()
         button(language.newChat, list()!).click()
         await settle()
 

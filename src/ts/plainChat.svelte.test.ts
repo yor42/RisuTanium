@@ -20,8 +20,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
-import { bookmarkListOpen, hypaV3ModalOpen, OpenRealmStore, selectedCharID } from 'src/ts/stores.svelte'
-import { selectNothing, openPlainChat } from 'src/ts/plainChat'
+import { bookmarkListOpen, DBState, hypaV3ModalOpen, OpenRealmStore, selectedCharID } from 'src/ts/stores.svelte'
+import { closePlainChat, selectNothing, openPlainChat, plainChatOrigin } from 'src/ts/plainChat'
 import { pendingChatQuestion, plainChatTarget, setPendingChatQuestion } from 'src/ts/chatOpeningState.svelte'
 
 describe('U: selecting nothing', () => {
@@ -68,5 +68,54 @@ describe('U: selecting nothing', () => {
 
         expect(plainChatTarget()).toBeNull()
         OpenRealmStore.set(false)
+    })
+})
+
+describe('U: where the view was entered from', () => {
+    const owner = (chaId: string, chatPage = 0) => ({ chaId, chatPage, chats: [{ id: `${chaId}-1` }, { id: `${chaId}-2` }] })
+    const select = (characters: unknown[], index: number) => {
+        DBState.db = { characters } as unknown as typeof DBState.db
+        selectedCharID.set(index)
+    }
+
+    afterEach(() => {
+        closePlainChat()
+        selectedCharID.set(-1)
+    })
+
+    test('the chat that was open, and a move inside the view keeps it', () => {
+        select([owner('A', 1)], 0)
+
+        openPlainChat('A', 'A-1')
+        expect(plainChatOrigin()).toEqual({ chaId: 'A', chatId: 'A-2' })
+
+        openPlainChat('A', 'A-2')
+        openPlainChat('B', 'B-1')
+        expect(plainChatOrigin()).toEqual({ chaId: 'A', chatId: 'A-2' })
+    })
+
+    test.each([
+        ['nothing selected', [owner('A')], -1],
+        ['the Playground character', [owner('§playground')], 0],
+        ['a character with no chat on its page', [owner('A', 7)], 0],
+        ['a character with no id', [owner('')], 0],
+        ['a selection past the list', [], 3],
+    ])('none from %s', (_name, characters, index) => {
+        select(characters, index)
+
+        openPlainChat('A', 'A-1')
+
+        expect(plainChatOrigin()).toBeNull()
+    })
+
+    test('ending the view forgets it, and the next open starts over', () => {
+        select([owner('A')], 0)
+        openPlainChat('A', 'A-2')
+
+        closePlainChat()
+        expect(plainChatOrigin()).toBeNull()
+        openPlainChat('A', 'A-2')
+
+        expect(plainChatOrigin()).toBeNull()
     })
 })

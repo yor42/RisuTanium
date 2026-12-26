@@ -266,7 +266,7 @@ const ROWS: Row[] = [
     { kind: 'anthropic_streaming', name: 'Anthropic streamed', drive: { model: CLAUDE, streaming: true, replies: [stream(claudeText)] } },
     { kind: 'anthropic_streaming_retry', name: 'Anthropic streamed overload retry', drive: { model: CLAUDE, streaming: true, db: { antiServerOverloads: true, requestRetrys: 1 }, replies: [stream(claudeOverload), stream(claudeText)] } },
     { kind: 'anthropic_tool', name: 'Anthropic streamed tool follow-up', drive: { model: CLAUDE, streaming: true, tools: true, replies: [stream(claudeToolCall), stream(claudeText)] } },
-    { kind: 'anthropic_batching', name: 'Anthropic batching', drive: { model: CLAUDE, streaming: false, db: { claudeBatching: true }, replies: [json({ id: 'batch-1' })] } },
+    { kind: 'anthropic_batching', name: 'Anthropic batching', drive: { model: CLAUDE, streaming: true, db: { claudeBatching: true }, replies: [json({ id: 'batch-1' })] } },
     { kind: 'gemini_base', name: 'GoogleCloud', drive: { model: GEMINI, streaming: false, replies: [json({ candidates: [{ content: { parts: [{ text: 'done' }] } }] })] } },
     { kind: 'gemini_base_stream', name: 'GoogleCloud streamed', drive: { model: GEMINI, streaming: true, replies: [stream(geminiText('done'))] } },
     { kind: 'gemini_tool', name: 'GoogleCloud streamed tool follow-up', drive: { model: GEMINI, streaming: true, tools: true, replies: [stream(geminiToolCall), stream(geminiText('done'))] } },
@@ -277,7 +277,7 @@ const ROWS: Row[] = [
     // Exempt rows: a request that is never part of a run, or that no interceptor can see.
     { kind: 'ollama_models', name: 'Ollama model list', exempt: 'the settings model-list GET: it is never sent in a run and has no run signal' },
     // The cancel carries no signal so that it outlives the Stop: a registered run still sends it, without the kind.
-    { kind: 'anthropic_batching_cancel', name: 'Anthropic batching cancel after a Stop', drive: { model: CLAUDE, streaming: false, db: { claudeBatching: true }, stopAfterFirstReply: true, replies: [json({ id: 'batch-1' })] } },
+    { kind: 'anthropic_batching_cancel', name: 'Anthropic batching cancel after a Stop', drive: { model: CLAUDE, streaming: true, db: { claudeBatching: true }, stopAfterFirstReply: true, replies: [json({ id: 'batch-1' })] } },
 
     { kind: 'anthropic_batching_status', name: 'Anthropic batching status poll', exempt: 'a GET: fetchNative calls no interceptor for GET' },
     { kind: 'anthropic_batching_results', name: 'Anthropic batching results fetch', exempt: 'a GET: fetchNative calls no interceptor for GET' },

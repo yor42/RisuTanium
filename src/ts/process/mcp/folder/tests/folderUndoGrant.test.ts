@@ -422,6 +422,15 @@ describe('the read-only grant listing twins (G)', () => {
         expect(journalSnapshot(rig.store)).toEqual(before)
     })
 
+    test('(RR) the grant list shows every kept change, more than the entries limit', async () => {
+        await seed()
+        listGrants(liveGrants())
+        const one = index().entries[0]
+        putIndex(rig.store, Array.from({ length: 60 }, (_, n) => ({ ...one, id: `g-${n}`, op: 'create' as const, rel: `g${n}.md`, preKey: null })))
+
+        expect((await listGrantFolderUndo(SUB, rootKey)).items).toHaveLength(60)
+    })
+
     test('an unreadable index answers disabled', async () => {
         listGrants(liveGrants())
         rig.store.files.set(FOLDER_UNDO_INDEX_KEY, enc('not json'))
