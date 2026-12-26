@@ -1,7 +1,7 @@
 //! The first look and the sweep over a real folder: S6-AGE (one giving a session), S6-GC,
-//! S6-PINS, S6-GATE, S6-LOSS, S6-USED, S6-SKIP, S6-RULES-AGE, S6-WAIT, S6-PRESENT, S6-FLAG,
-//! S6-FRESH and the sweep half of S6-LATE-NEWER; the other rows are in `tests_sweep_age`, which
-//! shares this world. Packs and roots are written by the real writers
+//! S6-PINS, S6-GATE, S6-USED, S6-SKIP, S6-WAIT, S6-PRESENT, S6-FLAG, S6-FRESH and the
+//! sweep half of S6-LATE-NEWER; the other rows are in `tests_sweep_age`, which shares this
+//! world. Packs and roots are written by the real writers
 //! on the real desktop sink; the clock is an argument. Synthetic data only.
 //! `cargo test --lib sync_folder::gc::tests_sweep` selects them.
 //!

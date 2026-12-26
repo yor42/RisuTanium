@@ -172,8 +172,9 @@ pub(crate) struct Session {
     stopped: bool,
     run_view: RunView,
     push: PushMachine<DesktopSink<RealSinkOs>>,
-    /// The root this session's last push verified and advanced to, cleared by every begin (push,
-    /// pull and repair) and by a failed verify. Only a sweep over this root may delete.
+    /// The root this session's last push verified and advanced to, cleared by a failed verify and
+    /// by every begin (push, pull and repair) that its preconditions let through; a refused
+    /// one wrote nothing. Only a sweep over this root may delete.
     published: Option<Id26>,
     /// The age keys that were due at this Sync's first look. A sweep deletes nothing else.
     due: BTreeSet<String>,

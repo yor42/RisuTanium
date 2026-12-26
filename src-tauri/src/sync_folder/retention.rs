@@ -26,7 +26,7 @@ pub(super) struct Retention {
     pub(super) newer: bool,
     pub(super) set_up_twice: bool,
     pub(super) delete_rules: bool,
-    /// A read failed, or a record write of this session did.
+    /// A read of the walk failed. The caller judges a failed record write before it plans.
     pub(super) io: bool,
     pub(super) blocked: bool,
     pub(super) vanished: bool,

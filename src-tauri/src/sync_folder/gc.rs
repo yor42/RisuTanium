@@ -16,9 +16,10 @@
 //! The walk of the trees has one caller, `look_and_take`, so no view can walk the folder and keep
 //! an age the walk speaks against. `first_look` (in `recover`) is the one place that gives. The
 //! sweep lets go of roots first, then of the files that were due at the first look of this Sync
-//! and are still unused in a view taken after it. Every unlink goes through `unlink`. After a
-//! record write of the session failed, nothing is unlinked: the loss of an age may be missing on
-//! disk. The clean-up (`clean`) looks, gates and unlinks through the same functions.
+//! and are still unused in a view taken after it. Every unlink goes through `unlink`, that of
+//! a stray through `unlink_stray`. After a record write of the session failed, nothing is
+//! unlinked: the loss of an age may be missing on disk. The clean-up (`clean`) looks,
+//! gates and unlinks through the same functions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -611,7 +612,7 @@ thread_local! {
     pub(super) static VIEW_HOOK: std::cell::RefCell<Option<Box<dyn FnMut()>>> = std::cell::RefCell::new(None);
 }
 
-/// The one unlink of this module.
+/// The one unlink of a file with an object name; a stray goes through `unlink_stray`.
 fn unlink<S: SyncSink>(sink: &S, name: &ObjName, size: u64) -> Result<Deleted, SinkError> {
     #[cfg(test)]
     if UNLINK_HOOK.with(|hook| hook.borrow_mut().as_mut().is_some_and(|hook| !hook(name))) {
