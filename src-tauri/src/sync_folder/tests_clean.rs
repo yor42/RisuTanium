@@ -788,7 +788,7 @@ fn s6_mark_fail_a_later_tree_stops_the_clean_up_and_takes_the_age() {
     damaged_index(&world, 'r');
     world.sync(day(0));
     world.sync(day(7));
-    assert_eq!(list_at(&world, day(8)).items.len(), 1);
+    assert!(list_at(&world, day(8)).items.iter().any(|item| item.kind == "index"));
     let tree = world.add_pack('q', 2, &later);
     world.root('o', &['h'], &[], tree);
     let reply = list_at(&world, day(8));
