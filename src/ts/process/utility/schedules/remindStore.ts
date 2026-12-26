@@ -1,3 +1,4 @@
+import { subscribeRemindNative } from 'src/ts/android/remindHost'
 import {
     claimNodeDeliver, readNodeRemind, subscribeRemindStore, updateNodeRemind, writeNodeArm, type NodeDeliverDecision, type NodeDeliverView,
     type NodeRemindRefusal,
@@ -26,7 +27,11 @@ export type RemindDeliverDecision<T> = NodeDeliverDecision<T>
  * `notify` are `null` when that member alone is unreadable.
  */
 export type RemindSnapshot =
-    | { mode: 'none' | 'unreadable' | 'sealed' }
+    | {
+        mode: 'none' | 'unreadable' | 'sealed'
+        /** An `unreadable` answer of a read that failed this time: the file itself may be fine. */
+        passing?: true
+    }
     | {
         mode: 'ok'
         arms: ReadonlyMap<string, ScheduleArm>
@@ -110,6 +115,9 @@ export async function readRemindSnapshot(): Promise<RemindSnapshot> {
     if (answer.reason === 'sealed') {
         return { mode: 'sealed' }
     }
+    if (answer.reason === 'failed') {
+        return { mode: 'unreadable', passing: true }
+    }
     return { mode: answer.reason === 'unsupported' ? 'none' : 'unreadable' }
 }
 
@@ -181,7 +189,15 @@ export async function claimRemindDeliver<T>(
     return delivered.refused === true ? { ok: false, reason: 'unreadable' } : { ok: true, result: delivered.value }
 }
 
-/** Calls `onChange` when another tab changes the Node store; a Tauri page has no other writer and never calls it. */
+/**
+ * Calls `onChange` when another tab changes the Node store, or when a round with the Android host changes what the states rest
+ * on. A Tauri desktop page has no other writer and never calls it.
+ */
 export function subscribeRemindChanges(onChange: () => void): () => void {
-    return subscribeRemindStore(onChange)
+    const stopStore = subscribeRemindStore(onChange)
+    const stopNative = subscribeRemindNative(onChange)
+    return () => {
+        stopStore()
+        stopNative()
+    }
 }
