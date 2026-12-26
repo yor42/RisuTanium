@@ -911,6 +911,15 @@ describe('a Responses stream that carries a server error', () => {
         expect(reported).toHaveLength(1)
     })
 
+    it('reports the usage once when the failed event is the last one and has no line end', async () => {
+        const reported: unknown[] = []
+        const last = event({ type: 'response.failed', response: { status: 'failed', error: { message: 'boom' }, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 } } }).trimEnd()
+        mocks.fetchNative.mockResolvedValueOnce(sse([textDelta('Hel'), last]))
+        const reader = await live({ usageMeter: { report: (usage: unknown) => reported.push(usage), markFailed: () => {}, reported: () => null, failed: () => false } })
+        expect(await drainLive(reader)).toEqual({ last: 'Hel', error: 'HTTP boom' })
+        expect(reported).toHaveLength(1)
+    })
+
     it('does not run a pending tool call or send a follow-up', async () => {
         mocks.fetchNative.mockResolvedValueOnce(sse([callItem('c1'), errorEvent])).mockResolvedValue(sse([textDelta('after')]))
         expect((await drainLive(await live({ tools }))).error).toBe('HTTP boom')
@@ -969,6 +978,27 @@ describe('a Responses stream that carries a server error', () => {
         await new Promise((resolve) => setTimeout(resolve, 20))
         expect(callTool).toHaveBeenCalledTimes(1)
         expect(mocks.fetchNative).toHaveBeenCalledTimes(1)
+    })
+
+    it('a cancel while a follow-up is being received ends its request and settles', async () => {
+        let ended = 0
+        const open = new ReadableStream<Uint8Array>({
+            start(controller) { controller.enqueue(new TextEncoder().encode(textDelta('Next'))) },
+            cancel() { ended++ },
+        })
+        mocks.fetchNative
+            .mockResolvedValueOnce(sse([callItem('c1'), completedWithCalls(['c1'])]))
+            .mockResolvedValueOnce({ status: 200, headers: { get: () => 'text/event-stream' }, body: open } as unknown as Response)
+        const reader = await live({ tools })
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done || value['0'].includes('Next')) break
+        }
+        const settled = await Promise.race([
+            reader.cancel().then(() => 'settled'),
+            new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
+        ])
+        expect({ settled, ended }).toEqual({ settled: 'settled', ended: 1 })
     })
 
     it('a cancel during the only call sends no follow-up', async () => {

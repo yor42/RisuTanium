@@ -1080,7 +1080,8 @@ export const __testOpenAIChatStream = { getTranStream }
  * `cancel()` ends it: nothing more is emitted, no further tool or request starts, and the returned promise settles
  * after the running call has ended, without rejecting. An owned stream only stops emitting; its source is left to the
  * owned read. A failure is raised only once the queued text has been taken, so the text is never lost. After a server
- * error of the first round, `endFirstSource` ends an owned source before the failure is raised.
+ * error of the first round, `endFirstSource` ends an owned source before the failure is raised; a cancel during that
+ * wait ends the source too.
  */
 function wrapToolStream(
     stream: ReadableStream<StreamResponseChunk>,
