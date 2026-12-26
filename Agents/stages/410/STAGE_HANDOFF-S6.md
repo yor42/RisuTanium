@@ -1,14 +1,23 @@
 # #410 stage handoff: S6 (retention, clean-up, Check and repair)
 
-For the orchestrator of S6 PR 2 (#2586), and after it S7 (#2587) (MC-3621). Read this file, `PLAN-S6.md` (r4 with its corrections), `Agents/mc/sync6.md`, and `DESIGN.md` by section. Do not read earlier transcripts.
-
-**Until PR 2 puts the text into it, sections 0.2 and 6 of `DESIGN.md` are amended by `PLAN-S6.md` ("DESIGN amendments"). The plan wins where they differ.**
+For the orchestrator of S7 (#2587) (MC-3621). Read this file, `DESIGN.md` by section (its section 6 is the text of S6), `Agents/mc/sync6.md`, and `PLAN-S6.md` where a detail is missing. Do not read earlier transcripts.
 
 ## State
 
-- PR 1 (#2993, `Closes #2908`): the native half: root body check, the fix for a damaged unfinished push, ages, sweep, clean-up, local list, page wrappers, fake and vectors.
-- The app calls none of it, except that `sync_folder_recover` now takes and gives ages at the start of a Sync. Nothing is deleted or moved before PR 2 attaches the sweep.
+- PR 1 (#2993, merged as `d39100fed`, closed #2908): the native half of the deletes, and the fix for a damaged unfinished push.
+- PR 2 (#3023, closes #2586): the sweep after a Sync, the clean-up flow, low space, Check and repair, the design text.
+- Nothing in the app calls a Sync yet. The development sandbox does (`devSyncSandbox.ts`: `sync`, `cleanList`, `cleanApply`, `check`). A Sync started there now deletes unused files.
 - `.bin`, `.rtb` and store2 are unchanged. No release has the sync folder.
+
+## What S7 calls
+
+| Entry | Answers |
+|---|---|
+| `syncRun` (`syncRun.ts`) | as in S5; `did.sweep` is new: null after a pull, `{ stop: 'io' }` without `retention` when the command failed, else the full reply |
+| `syncCleanList`, `syncCleanApply` (`syncClean.ts`) | `unlock`, `stopped` or `done` with Rust's reply. Pass listed items back unchanged |
+| `syncCheck` (`syncCheck.ts`) | `unlock`, `stopped` or `done` with `{ checked, total, cancelled, repaired, elsewhere, unrepaired, unchecked, incomplete }`; `onProgress` gets bytes and may answer `cancel` |
+
+All three stop with `restart` in a page that holds a landed pull. `deps.onLowSpace` is asked by a push and by a repair.
 
 ## Where things are
 
@@ -17,32 +26,31 @@ For the orchestrator of S6 PR 2 (#2586), and after it S7 (#2587) (MC-3621). Read
 | `gc.rs` | `take`, `give`, `may_count`; `look_and_take`, the one caller of the walk; `first_look`; the sweep, its gate and every unlink |
 | `gc/mark.rs` | the walk of the trees, and what is live, unknown, newer or missing |
 | `retention.rs` | which roots a sweep lets go (pure) |
-| `clean.rs` | the list and the confirmed deletes and moves |
-| `removed.rs` | the local list `sync-base-<folderId>-removed.log` |
-| `sink_desktop.rs` | `set_aside`, the move that never replaces a file |
-| `session.rs`, `base.rs` | `published`, `due`, `gave`; the one writer of the record, which remembers a failed write |
+| `clean.rs`, `removed.rs` | the confirmed clean-up; the local list `sync-base-<folderId>-removed.log` |
+| `check.rs` | the list and the steps of a Check |
+| `view.rs` (`BadSet`) | places found failing, and the bound of 2,048 |
 
-On the page: `sweep`, `cleanList` and `cleanApply` in `syncNative.ts`, with closed unions of the stop codes. The fake answers all three from scripted replies; only Rust holds the rules.
+## Obligations on S7
+
+1. When a result says `incomplete` for this PC's own base root while the page's own walk of that root finds every object, S7 says that data in a workspace looks like a file reference, instead of calling that sync incomplete.
+2. **`syncRun` always sweeps and has no switch, so the change that connects it to the app also turns the automatic delete on.** The app wires the automatic delete of objects only after a real-client row has passed with MEGA and one other ruled tool (synthetic data, the maintainer's approval for the account). The row observes: is the set-aside folder sent; is a move sent as a move; in which order do a root and its packs arrive; what happens to a delete made while the client was paused. It also counts, per Sync, walks that ended with `io` or `vanished` and roots that arrived during a session: if both are rare, the two options in the plan's risks are switched on first.
+3. Wording (no decision open): the confirm of the clean-up ("This PC cannot read these files. Another PC might. Let your sync app finish first. This changes the folder for every PC. You can undo a move for 7 days."); for `why: 'body'` "written by another version of the app; update this PC first"; "nothing to free yet" from `waiting`; for `absence`, sync first and come back a day later, without a promise that something is free then; for `clock`, the device and time from `by`; one quiet line with the number of old syncs deleted; the full folder with a gap; for `elsewhere`, the way out when that PC is gone (DESIGN 5.2 item 18); `unrepaired` is not "belongs to another PC"; never promise that a losing side can be got back.
+4. Decide how a report reaches the user from the local list of deletes.
+5. Save first, then Check: a message that is not saved yet is no source for a repair.
+6. Measure DIAG-4 before `syncRun` is connected to the app: the time of the walk in `recover` for 450,000 asset entries and 3 roots. It was not measured in S6 (`S6-pc-rows.md`).
 
 ## Binding for later builds
 
 Invariants S6-I11 to S6-I16 of the plan. In short: every walk takes before anything is unlinked, moved or answered; only `recover` gives, once per session and only under COUNT; a loss is on disk first; after a failed record write nothing more goes in that session; a build raises `DELETE_RULES` when an older one could delete what it needs, and raises `rts` or `max` when an S6 build would refuse its root (I11 to I13 say when, and what it may delete then).
 
-A new caller of a walk goes through `look_and_take`. A new begin clears `published`.
-
-## For PR 2 (stages 2a to 2c of the plan)
-
-1. Check and repair (`check.rs`, `syncCheck.ts`), the bound of `bad`, `folder` free bytes.
-2. The attach point in `syncRun.ts`: one `sweep` call for a `done` result whose action is not `pulled`; any `SyncNativeError` becomes `did.sweep = { stop: 'io' }`.
-3. `syncClean.ts`, the sandbox entries, the DESIGN text, `S6-dispositions.md`, and the S7 obligations of the plan's "Open items".
-4. PC rows D6, D14, D15 (the retention half) and D13; DIAG-4 (the cost of the walk at each Sync).
+A new caller of a walk goes through `look_and_take`. A new begin clears `published` and drops the list of a Check.
 
 ## Evidence
 
-- Gate 1 r1 to r4: REJECT three times (advisor: patch, no rewrite), then EDITORIAL. Gate 2 r1: EDITORIAL on `0e0c155d7` (`S6-gate2-1-r1.md`); its four comment corrections are `9d4d9191b`.
-- CI on `0e0c155d7`: all green; Rust 2,261 passed on Linux.
-- Mutants: `S6-mutants-1.md`.
-- **Owed:** a run of the `sync_folder` tests on Windows. It also settles the S5 test fix `8970f14aa`. No build slot with 14 GB of free memory has come up yet.
+- Gate 1 r1 to r4: REJECT three times (advisor: patch, no rewrite), then EDITORIAL. Gate 2 of PR 1: `S6-gate2-1-r1.md`, EDITORIAL. Gate 2 of PR 2: `S6-gate2-2-r1.md`, EDITORIAL on `146bd8643`; the corrections are in `512bb5bb0`. After it only one test literal (`2e2e0bde6`, a type error) and records changed.
+- Mutants: `S6-mutants-1.md`, `S6-mutants-2.md`. Dispositions: `S6-dispositions.md`.
+- Windows: the `sync_folder` tests on a Windows runner, 636 passed, 0 failed, 1 ignored, on `0db12cc52`, which contains the S5 test fix `8970f14aa`. On the final native code (`512bb5bb0`): 638 passed, 0 failed, 1 ignored.
+- PC rows: `S6-pc-rows.md`: D6, D14 and D15 passed with synthetic data. D13 and DIAG-4 are owed.
 
 ## Commands
 
