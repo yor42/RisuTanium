@@ -336,6 +336,20 @@ async function sendWorld(options: Parameters<typeof mergeWorld>[0] = {}): Promis
     return w
 }
 
+/**
+ * Records, for each question in order, whether the send still ran when it was asked. The end of the reply and the
+ * question are unordered against the test's own poll, so this is read at the question itself.
+ */
+function recordSendingAtAsks(w: MergeWorld): boolean[] {
+    const seen: boolean[] = []
+    const answer = w.b.peer.resolve!
+    w.b.peer.resolve = async (request) => {
+        seen.push(sendingNow)
+        return answer(request)
+    }
+    return seen
+}
+
 /** Makes chat X of character `index` end on a user turn, so a send answers it, and returns its message list. */
 function endOnUser(db: Database, index: number, chatIndex = 0): () => Array<Record<string, unknown>> {
     const chat = chatsAt(db, index)[chatIndex]
@@ -356,7 +370,8 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         selectedCharID.set(3)
         const chaId = chaIdOf(b.db, 3)
         const cid = String(chatsAt(b.db, 3)[0].id)
-        const asked = resolver(w)
+        const asked = resolver(w, undefined, { held: true })
+        const sendingAtAsks = recordSendingAtAsks(w)
         const send = startSend(['Hello', 'Hello World!'], [chaId])
         await send.step(0, 'Hello', messages)
         expect(asked.calls).toEqual([])
@@ -370,11 +385,13 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         await until(() => w.world.peerWaitingLog.includes(true), 'the waiting line after 30 s', 8000)
         expect(asked.calls).toEqual([])
         await send.step(1, 'Hello World!', messages)
-        expect(asked.calls).toEqual([])
         expect(await send.done).toBe(true)
         await until(() => asked.calls.length === 1, 'the dialog after the reply', 8000)
+        expect(sendingAtAsks).toEqual([false])
         expect(asked.calls[0]).toHaveLength(1)
         expect(asked.calls[0][0]).toMatchObject({ id: `char:${chaId}:chat:${cid}`, preselect: 'both', keepBoth: 'copy' })
+        // Answered only now: keep both gives X the peer's version, so the reply is seen in X before this.
+        asked.release()
         await takenBy(b, w.memory)
         const chats = chatsAt(b.db, 3)
         expect(chats.find(chat => chat.id === cid)?.note).toBe('peer edit of x')
@@ -393,6 +410,7 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         const cid = String(x.id)
         const chatCount = chatsAt(b.db, 3).length
         const asked = resolver(w, () => 'mine')
+        const sendingAtAsks = recordSendingAtAsks(w)
         const send = startSend(['Hello', 'Hello World!'], [chaId])
         await send.step(0, 'Hello', messages)
         expect(asked.calls).toEqual([])
@@ -405,9 +423,9 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         await until(() => w.world.peerWaitingLog.includes(true), 'the waiting line after 30 s', 8000)
         expect(asked.calls).toEqual([])
         await send.step(1, 'Hello World!', messages)
-        expect(asked.calls).toEqual([])
         expect(await send.done).toBe(true)
         await until(() => asked.calls.length === 1, 'the dialog after the reply', 8000)
+        expect(sendingAtAsks).toEqual([false])
         expect(asked.calls[0]).toHaveLength(1)
         expect(asked.calls[0][0]).toMatchObject({ id: `char:${chaId}:chat:${cid}`, preselect: 'both', keepBoth: 'copy' })
         await takenBy(b, w.memory)
@@ -428,7 +446,8 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         const { b } = w
         const messages = endOnUser(b.db, 3)
         selectedCharID.set(3)
-        const asked = resolver(w)
+        const asked = resolver(w, undefined, { held: true })
+        const sendingAtAsks = recordSendingAtAsks(w)
         const send = startSend(['Hello', 'Hello World!'], [chaIdOf(b.db, 3)])
         await send.step(0, 'Hello', messages)
         // The dialog names the chat as it is before the answer; keep both then puts a copy at index 0.
@@ -447,7 +466,10 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         await send.step(1, 'Hello World!', messages)
         expect(await send.done).toBe(true)
         await until(() => asked.calls.length === 1, 'the dialog after the reply', 8000)
+        expect(sendingAtAsks).toEqual([false])
         expect(asked.calls[0].map(record => record.id).sort()).toEqual([`char:${chaIdOf(b.db, 0)}:core`, `char:${chaIdOf(b.db, 3)}:chat:${xid}`].sort())
+        // Answered only now: keep both gives X the peer's version, so the reply is seen in X before this.
+        asked.release()
     })
     test('P12 keep both is answered for X, a send starts into X before the pass: the pass waits, the reply lands in X\'s own object, and after the end X is asked again', async () => {
         const w = await sendWorld()
@@ -458,12 +480,18 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         const x = chatsAt(b.db, 3)[0]
         let send: Send | null = null
         const calls: string[][] = []
+        const sendingAtAsks: boolean[] = []
+        const replySeen = gate()
         b.peer.resolve = async ({ conflicts }) => {
             calls.push(conflicts.map(record => record.id))
+            sendingAtAsks.push(sendingNow)
             if (calls.length === 1) {
                 // The answer is given, and in the same step a send starts into X: the pass that applies it must wait.
                 send = startSend(['Hello', 'Hello World!'], [chaId])
                 await send.step(0, 'Hello', messages)
+            } else {
+                // Keep both replaces X with the peer's version, so this answer waits until the reply is seen in X.
+                await replySeen.promise
             }
             return Object.fromEntries(conflicts.map(record => [record.id, 'both' as const]))
         }
@@ -484,6 +512,8 @@ describe('the dialog and a running send (R-SEND2b, P12, P12b)', () => {
         expect((x.message as Array<Record<string, unknown>>).at(-1)?.data).toBe('Hello World!')
         await until(() => calls.length === 2, 'the second dialog', 8000)
         expect(calls[1]).toEqual([`char:${chaId}:chat:${String(x.id)}`])
+        expect(sendingAtAsks).toEqual([false, false])
+        replySeen.open()
     })
 
     test('P12b keep mine is answered for X, then a send starts into X: nothing is asked until the reply has ended', async () => {
