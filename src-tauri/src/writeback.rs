@@ -151,7 +151,7 @@ pub(crate) fn sync_concurrently_with<T: Sync>(
 /// No path is `Ok` before a successful drive flush that began after every file of the call was handed to the drive.
 /// Every `commit` has returned before the first `full`. A file whose `commit` did not succeed, for whatever reason, gets
 /// `full` on the calling thread. Then each folder with a file still `Ok` gets one `full` of the first of them. A drive
-/// flush that fails may have lost any write of the call, so it turns every `Ok` into `Err` and none is tried again. A
+/// flush that fails may have lost any write of the call, so it turns every `Ok` into `Err` and no folder flush follows it. A
 /// failed `full` of the fallback counts as a failed drive flush unless it says the file could not be opened (`NotFound`
 /// or `PermissionDenied`), which fails that file alone.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -414,6 +414,19 @@ mod tests {
         let (results, calls) = with_one_failed_commit(Some(io::ErrorKind::Other));
         assert_eq!(results, vec![false; 3], "a failed drive flush fails every file of the call");
         assert_eq!(calls, ["a/2"], "no drive flush follows a failed one");
+    }
+
+    #[test]
+    fn sync_batch_flushes_a_folder_whose_first_file_does_not_open_through_the_next_one() {
+        let items = paths(&["a/1", "a/2", "a/3"]);
+        let calls = std::cell::RefCell::new(Vec::new());
+        let missing = |path: &Path| if name_of(path) == "a/1" { Err(io::Error::from(io::ErrorKind::NotFound)) } else { Ok(()) };
+        let results = sync_batch(&items, missing, |path| {
+            calls.borrow_mut().push(name_of(path));
+            missing(path)
+        });
+        assert_eq!(oks(&results), vec![false, true, true]);
+        assert_eq!(calls.into_inner(), ["a/1", "a/2"], "the files left are not answered without a drive flush");
     }
 
     #[test]
