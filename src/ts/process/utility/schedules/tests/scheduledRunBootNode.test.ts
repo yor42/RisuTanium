@@ -44,7 +44,7 @@ import { resetScheduleStateForTests } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 
 type Doc = Record<string, unknown>
-const net = { server: null as unknown as StateRig, urls: [] as string[], scheduleState: 1 as number, outbox: false, gate: null as Promise<void> | null, capsCalls: 0, capsFail: false }
+const net = { server: null as unknown as StateRig, urls: [] as string[], scheduleState: 1 as number, outbox: false, gate: null as Promise<void> | null, capsCalls: 0, capsFail: false, pauses: false }
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 async function routeFetch(url: string, init: RequestInit): Promise<Response> {
@@ -57,7 +57,7 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
         if (net.outbox && net.capsCalls++ > 0) {
             await net.gate
         }
-        return json(200, { checkOnly: true, scheduleState: net.scheduleState, ...(net.outbox ? { scheduleOutbox: 1 } : {}) })
+        return json(200, { checkOnly: true, scheduleState: net.scheduleState, ...(net.outbox ? { scheduleOutbox: 1 } : {}), ...(net.pauses ? { schedulePause: 1 } : {}) })
     }
     if (target.pathname === '/api/schedule/runner') {
         return json(200, { paired: true, holder: true, isMe: false, outboxFull: false, zone: 'Asia/Seoul', heartbeatAgeMs: 100 })
@@ -65,6 +65,9 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
     if (target.pathname === '/api/schedule/outbox') {
         await net.gate
         return json(200, { restoreGen: 0, items: [], next: null })
+    }
+    if (target.pathname === '/api/schedule/pauses') {
+        return json(200, { restoreGen: 0, items: [] })
     }
     if (init.method === 'PUT') {
         const parsed = stateModule.parsePutBody(JSON.parse(String(init.body)))
@@ -92,6 +95,7 @@ beforeEach(() => {
     net.gate = null
     net.capsCalls = 0
     net.capsFail = false
+    net.pauses = false
     resetHostLifecycleForTests()
     resetOutboxDrainForTests()
     resetNodeIntakeForTests()
@@ -267,5 +271,35 @@ describe('S3a-2 stage 6 the viewer intake and dropped drain triggers', () => {
         answer = { kind: 'same' }
         stop()
         expect(seen).toEqual([1])
+    })
+})
+
+describe('T24 the viewer starts the watcher of waiting questions', () => {
+    const pauseReads = (): number => net.urls.filter((line) => line === 'GET /api/schedule/pauses').length
+
+    test('only with a server that holds waiting calls', async () => {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await flush(60)
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flush()
+        expect(pauseReads()).toBe(0)
+    })
+
+    test('with one it reads at boot and on a page shown again, and the teardown stops it', async () => {
+        net.pauses = true
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await scheduledRunsAtBoot()
+        await vi.waitFor(() => { expect(pauseReads()).toBeGreaterThan(0) })
+        await flush()
+        const before = pauseReads()
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.waitFor(() => { expect(pauseReads()).toBeGreaterThan(before) })
+        await flush()
+        resetScheduledRunBootForTests()
+        const stopped = pauseReads()
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flush()
+        expect(pauseReads()).toBe(stopped)
     })
 })

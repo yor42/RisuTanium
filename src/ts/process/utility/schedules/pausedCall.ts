@@ -309,7 +309,11 @@ export function readQuestion(answer: RunnerAnswer): Question | null {
     const { state, question, expired, expires, auth } = body
     if (body.class !== 'live' || (state !== 'waiting' && state !== 'answered' && state !== 'resuming')
         || typeof question !== 'number' || typeof expired !== 'boolean' || typeof expires !== 'number'
-        || !isObject(auth) || (auth.epoch !== null && typeof auth.epoch !== 'string') || typeof auth.grants !== 'number') {
+        || !isObject(auth) || typeof auth.grants !== 'number') {
+        return null
+    }
+    const epoch = auth.epoch === null ? null : typeof auth.epoch === 'string' ? auth.epoch : undefined
+    if (epoch === undefined) {
         return null
     }
     const pause = readStoredEntry(body.pause)
@@ -318,7 +322,7 @@ export function readQuestion(answer: RunnerAnswer): Question | null {
     }
     return {
         kind: 'entry', state, answer: readAnswer(body.answer), question, expired, expires,
-        auth: { epoch: auth.epoch, grants: auth.grants }, pause,
+        auth: { epoch, grants: auth.grants }, pause,
     }
 }
 
