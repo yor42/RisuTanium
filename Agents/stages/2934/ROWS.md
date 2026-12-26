@@ -45,9 +45,29 @@ The app wrote one entry, for the current user only: the path of the test build a
 | Tray off | Shown (MC-13305) |
 | Tray icon forced to fail (separate scratch build) | Shown |
 
-**Flash.** In each of the six hidden starts the main window was visible before it was hidden: 0.46 to 0.52 s in five of them, 1.57 s in one (debug build, 1 ms polling).
+**Flash.** In each of the six hidden starts the main window was visible before it was hidden: 0.46 to 0.52 s in five of them, 1.57 s in one (debug build, 1 ms polling). Fixed in stage 4b, see below.
 
 Switching the entry off removes it from the Run list, but Windows' `StartupApproved` list keeps a value named `RisuTanium`. The test removed that value. Afterwards all three startup lists were identical to before (checksums).
+
+## Repeat after stage 4b: a login start without a flash (MC-16828)
+
+Night of 2026-12-26 to 27. Commit f680c5c84 (final Rust code) plus the probe page, debug, sha256 `c99c091d...`; both switches come from the commit itself. The start is the command line the app had stored for the login, run by hand; no startup entry was written. Polled about every 2 ms; the longest gap between two looks was 135 ms.
+
+| Row | Result | Observed |
+|---|---|---|
+| D1 icon check | PASS | Changing an icon Windows does not know fails; before adding false, after adding true, after removing false |
+| P7 tray on, 3 starts | PASS | **The main window was never visible.** Tray icon present, `atBoot` true, no token, no flag |
+| P7 full screen saved | PASS | Never visible before the tray click; then in front, in full screen, painted |
+| P7 tray off | PASS | Shown 0.4 s after the first window of the process, and stays |
+| P7 broken preference file | PASS | Shown after 0.6 s |
+| P7 tray build returns an error (scratch build) | PASS | Shown after 1.5 s |
+| P7 icon removed from Windows after a good build (scratch build) | PASS | Shown after 0.4 s, although the tray object exists. The same build without the forced removal stays hidden |
+| H1 (i), (iii), click in the list | PASS | See `../2667/H1.md` |
+| Ordinary start, tray on | PASS | Visible 28 ms after the first window, maximized, in front, page ready |
+
+- The tray click was the library's own click message, sent to the tray window of the test process. The library drops it when Windows does not know the icon. A mouse click on the icon was not tried.
+- Two tries are not counted. The first forced icon failure only hid the icon, which Windows still knew, so the window rightly stayed hidden; the scratch build was corrected to delete the icon. The first long H1 run ended because of a wrong folder name in the test script.
+- The three startup lists were the same before and after.
 
 ## Observed, not part of this change
 

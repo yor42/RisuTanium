@@ -74,7 +74,7 @@ Kind: scope cut
 
 - Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Not here, build later", recommended). Date: 2026-12-26. Sweep ref: none.
 - Decided: on Windows and in Node pages a click on a "has replied" notice only brings the window forward, as today.
-- Deferred part: opening the chat that replied, as an Android tap does. Follow-up issue: to be filed with the PR.
+- Deferred part: opening the chat that replied, as an Android tap does. Follow-up issue: #3040.
 - Related: `MC-16671`, `MC-1374`, `MC-1385`.
 
 ### MC-16828 — A login start that stays in the tray shows no window first (#2667)
