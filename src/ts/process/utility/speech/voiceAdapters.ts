@@ -6,7 +6,10 @@
  */
 import { createNativeSpeechAdapter, type NativeSpeechSeams } from './adapters/nativeSpeech'
 import { createOpenAIClipAdapter, type ClipAdapterSeams, type ClipFormat } from './adapters/openaiClip'
+import { browserVoiceFor } from './browserVoice'
+import { classifyHost, speechEndpoint } from './clipPolicy'
 import type { AdapterChangePreview, AdapterSnapshot } from './capabilityPreview'
+import { entryOf, mapOf, readConnection, readProfile } from './voiceDoc'
 import { resolveProfile, type VoiceSnapshot } from './voiceResolve'
 import type { VoiceConnection, VoiceJson, VoiceProfile } from './voiceTypes'
 import type { SpeechAdapter, SpeechCapabilities, SpeechFailure, SpeechFeature, SpeechOptions } from './types'
@@ -55,6 +58,14 @@ export function readServerSettings(settings: VoiceJson | undefined): SpeechServe
 }
 
 /**
+ * Where a speech server connection sends from. Only the stored value `server` is the server route; an absent member,
+ * and any other value, is the browser.
+ */
+export function connectionRoute(settings: VoiceJson | undefined): 'server' | 'browser' {
+    return isJsonObject(settings) && ownMember(settings, 'route') === 'server' ? 'server' : 'browser'
+}
+
+/**
  * The settings after a patch. A null member is removed, any other value is set, and every member the patch does not name is kept
  * as stored: the writer replaces `settings` wholesale, so a caller that dropped an unknown member would erase it. An empty result is null.
  */
@@ -95,11 +106,18 @@ export type BuiltVoice =
 export interface BuildEnv {
     /** True in the app, where the private-network block is enforced natively; false in a browser page (literal addresses only). */
     inApp: boolean
+    /** True on a page served by the Node server, where a connection can send through that server. */
+    nodePage: boolean
 }
 
 export interface BuildSeams {
     native?: NativeSpeechSeams
     clip?: ClipAdapterSeams
+}
+
+/** Whether device speech on this page is limited to installed voices: only a Node page, never an app. */
+export function installedVoicesOnly(env: BuildEnv): boolean {
+    return env.nodePage && !env.inApp
 }
 
 /** The options a request may carry: the profile's rate and language, each only when the adapter supports it. */
@@ -131,7 +149,9 @@ export function buildVoiceAdapter(
 ): BuiltVoice {
     const voiceId = voiceIdOf(profile)
     if (connection.adapter === DEVICE_SPEECH_ADAPTER) {
-        const adapter = createNativeSpeechAdapter({ voiceId }, seams.native)
+        // Read here, not per sentence, so one reading keeps one voice. The apps and plain web pages never read the choice.
+        const substitute = env.nodePage && !env.inApp && voiceId !== null ? browserVoiceFor(voiceId) : undefined
+        const adapter = createNativeSpeechAdapter({ voiceId, substitute, installedOnly: installedVoicesOnly(env) }, seams.native)
         const caps = adapter.capabilities()
         return {
             ok: true,
@@ -150,7 +170,9 @@ export function buildVoiceAdapter(
     if (connection.credentialRef !== undefined) return { ok: false, reason: 'needs-key' }
     const settings = readServerSettings(connection.settings)
     if (settings === null || voiceId === null) return { ok: false, reason: 'settings' }
+    const viaServer = env.nodePage && !env.inApp && connectionRoute(connection.settings) === 'server'
     const built = createOpenAIClipAdapter({
+        viaServer,
         baseUrl: settings.baseUrl,
         model: settings.model,
         voice: voiceId,
@@ -178,6 +200,40 @@ export function buildVoiceAdapter(
             privateEnforcement: env.inApp ? 'native' : 'literal-only',
         },
     }
+}
+
+/** Who sends a speech server connection's text on a Node page, and to where. */
+export interface SpeechSender {
+    by: 'server' | 'browser'
+    origin: string
+    /** The address names the sending machine itself. */
+    loopback: boolean
+}
+
+/**
+ * The sender of one stored connection, or null off a Node page, for another kind or for settings or an address that do not
+ * read. It reads no voice name, model or credential: the answer does not depend on whether a voice can be built.
+ */
+export function connectionSender(snapshot: VoiceSnapshot, connectionId: string, env: BuildEnv): SpeechSender | null {
+    if (env.inApp || !env.nodePage) return null
+    const connection = readConnection(entryOf(mapOf(snapshot.raw, 'connections'), connectionId))
+    if (connection === null || connection.adapter !== SPEECH_SERVER_ADAPTER) return null
+    const settings = readServerSettings(connection.settings)
+    if (settings === null) return null
+    const endpoint = speechEndpoint(settings.baseUrl, { keyed: false })
+    if (!endpoint.ok) return null
+    return {
+        by: connectionRoute(connection.settings),
+        origin: new URL(endpoint.url).origin,
+        loopback: classifyHost(endpoint.hostname) === 'loopback',
+    }
+}
+
+/** The sender of the connection a profile uses, or null for no profile or no connection. */
+export function profileSender(snapshot: VoiceSnapshot, profileId: string | null, env: BuildEnv): SpeechSender | null {
+    if (profileId === null) return null
+    const profile = readProfile(entryOf(mapOf(snapshot.raw, 'profiles'), profileId))
+    return profile === null ? null : connectionSender(snapshot, profile.connectionId, env)
 }
 
 /** The "from" of every switch that starts with no working route; it has no destination and no features. */

@@ -55,6 +55,7 @@ function makeRig(host: NativeHost | null = null): Rig {
         context,
         env: {
             inApp: false,
+            nodePage: false,
             refresh: () => refreshVoiceSnapshot(),
             snapshot: getVoiceSnapshot,
             lookup,
