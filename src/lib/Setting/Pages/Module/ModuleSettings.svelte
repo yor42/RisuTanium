@@ -5,6 +5,8 @@
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModulePresetPanel from "src/lib/Setting/Pages/Module/ModulePresetPanel.svelte";
+    import ModuleIcon from "src/lib/Setting/Pages/Module/ModuleIcon.svelte";
+    import { shownModuleIcon } from "src/ts/process/moduleIcon";
     import ModuleImportOffer from "src/lib/Setting/Pages/Module/ModuleImportOffer.svelte";
     import { importModule, refreshModules, type RisuModule } from "src/ts/process/modules";
     import { convertModuleRow, exportModuleRow, moduleIntegrationState, removeModuleRow, setModuleGlobal } from "src/ts/process/moduleListOps";
@@ -93,6 +95,7 @@
             {#snippet item(key, i)}
             {@const rmodule = moduleByKey.get(key)}
             {#if rmodule}
+                {@const shownIcon = shownModuleIcon(rmodule)}
                 {#if i !== 0}
                     <div class="border-t-1 border-selected"></div>
                 {/if}
@@ -100,6 +103,9 @@
                 <div class="pl-3 pt-3 text-left flex items-center">
                     {#if rmodule.mcp}
                         <Waypoints size={18} class="mr-2" aria-hidden="true" />
+                    {/if}
+                    {#if shownIcon}
+                        <ModuleIcon icon={shownIcon} size={28} class="mr-2" />
                     {/if}
                     <span class="text-lg">{rmodule.name}</span>
                     <div class="grow flex justify-end">

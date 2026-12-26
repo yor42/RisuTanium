@@ -14,6 +14,9 @@ import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { RisuModule } from 'src/ts/process/modules'
 
+// No module here has an icon; the component's image lookups need more of the app than this rig mocks.
+vi.mock('src/lib/Setting/Pages/Module/ModuleIcon.svelte', () => ({ default: () => {} }))
+
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {

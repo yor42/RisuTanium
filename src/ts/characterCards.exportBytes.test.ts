@@ -407,7 +407,9 @@ describe('fixed environment', () => {
 // SHA-256 of the bytes written for card A, per format and compression setting, taken on the base before CHORE-375. The six
 // CharX pins (character, charxJpeg, module; plain and lossy) were retaken in stage C1 (MC-793) for the framing without data
 // descriptors, after `charxFraming.test.ts` showed the new archive equals the descriptor framing in every other field;
-// the descriptor-framing hashes stay as `STAGE_A_REFERENCE` in `zipFixtures.test.ts`. PNG, JSON and `.risum` are unchanged.
+// the descriptor-framing hashes stay as `STAGE_A_REFERENCE` in `zipFixtures.test.ts`. PNG and JSON are unchanged.
+// The two `.risum` pins were retaken when the file stopped naming the module's icon (MC-16661): they are the bytes the
+// writer before that change gives for the same module without an icon.
 const PINNED: Record<string, string> = {
     'charx v3 plain': '5a55d34fb999f9a1cdac02e2af66fada4c0e3799ee33fc30309ebfa879415c2a',
     'charx v3 lossy': 'db7227d7d2057985f975bf35f00a6cea65a31df32672d3aa4c2da728d12bf532',
@@ -421,8 +423,8 @@ const PINNED: Record<string, string> = {
     'json v2 lossy': 'caaa4ab732c903c5e1a72ff10fc835734e283ec641312206ceadc1a4b7d3dded',
     'json v3 plain': '5bc98a462d6658e0174602c57b8887b449107bf3ee86667924f3f211fd48e245',
     'json v3 lossy': 'be4f6af46cbb559ae3d4652ed697e5e8f5fa7df8143a749fdc5f79f68159d80d',
-    'risum plain': '6d4db874da25ca330bfc040b35ea4b218ac083f176f2a55b50035babc7449427',
-    'risum lossy': '6bbb60cace0a475761df14b2c1f4633d56b62dded2f6632187505d394f4784d8',
+    'risum plain': '298d75d2bcf6b04549cfff4e8c94a9cb90a77925725e23f72c19f3d8fd7dbda1',
+    'risum lossy': '8512e806830ef57daad97580d9e4a4f5d912c198cad4109ca9dab3d64d77869e',
     'module charx plain': '050b94a836c9d91b365d5afcca07cb182b6422ee844bf8cdbb3fccc383998e9a',
     'module charx lossy': 'b36ddc4d90850e216ee2c7a610cd496bdfea6a3df22cabebea35f2fa7f61ed99',
 }
