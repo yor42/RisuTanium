@@ -167,3 +167,4 @@ Round 1: EDITORIAL, no substantive finding (`Agents/stages/3012/STAGE_HANDOFF.md
 2. The limitation "A corrected address" also covers a named voice.
 3. The limitation "A false line" is removed: in the apps `confirmLines` leaves out `confirmOffDevice` for a loopback sender (test R5, mutant M8).
 4. G3 creates the device voice that it picks.
+5. A7 has one exception, found in Gate 2: because of item 3, a confirm for a named voice also leaves out "Speech will no longer stay on this device" when the new server is on this device under an unusual name (`0.0.0.0` or `*.localhost`). The line was false there.
