@@ -2523,7 +2523,7 @@ app.get('/api/caps', storageRouteLimiter, asyncRoute(async (req, res, next) => {
     if(!await checkAuth(req, res)){
         return;
     }
-    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, mcpTokens: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
+    res.send({ checkOnly: true, retire: true, pieces: true, listPrefix: true, privateProxy: PROXY_ALLOW_PRIVATE, libraryProxy: 1, mcpTokens: 1, scheduleState: 1, scheduleLock: 1, scheduleRunner: runnerBinding.scheduleRunnerPaired(), scheduleOutbox: 1, schedulePause: 1, scheduleContinue: 1, ...(workspaceEngine ? { workspace: 1, workspaceUndo: WORKSPACE_UNDO_LIMITS } : {}), ...exportJobs.caps(), now: Date.now() });
 }));
 
 // The server-owned schedule file. The module calls are synchronous and never
@@ -2754,7 +2754,14 @@ app.post('/api/schedule/pauses/:key/answer', scheduleRouteLimiter, noStore, auth
 app.post('/api/schedule/pauses/:key/claim', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: 4096 }), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, await schedulePauses.claim(req.params.key, req.body, runnerRecheck(req)));
 }));
-app.post('/api/schedule/pauses/:key/finish', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: 128 * 1024 }), asyncRoute(async (req, res) => {
+app.post('/api/schedule/pauses/:key/continue', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: 4096 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await schedulePauses.proceed(req.params.key, req.body, runnerRecheck(req)));
+}));
+app.post('/api/schedule/pauses/:key/again', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: PAUSE_REQUEST_LIMIT }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await schedulePauses.again(req.params.key, req.body, runnerRecheck(req)));
+}));
+// A finish may carry the reply, so it takes the outbox's limit.
+app.post('/api/schedule/pauses/:key/finish', scheduleRouteLimiter, noStore, authBeforeBody(checkRunnerKey), express.json({ limit: OUTBOX_REQUEST_LIMIT }), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, schedulePauses.finish(req.params.key, req.body, runnerRecheck(req)));
 }));
 app.delete('/api/schedule/pauses/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
@@ -3970,14 +3977,14 @@ app.use((error, req, res, next) => {
         });
         return;
     }
-    if (error?.type === 'entity.too.large' && req.path === '/api/schedule/outbox') {
+    if (error?.type === 'entity.too.large' && (req.path === '/api/schedule/outbox' || /^\/api\/schedule\/pauses\/[^/]+\/finish$/.test(req.path))) {
         res.status(413).send({
             error: 'The reply is too large for the outbox.',
             code: 'schedule-outbox-too-large',
         });
         return;
     }
-    if (error?.type === 'entity.too.large' && req.path === '/api/schedule/pauses') {
+    if (error?.type === 'entity.too.large' && (req.path === '/api/schedule/pauses' || /^\/api\/schedule\/pauses\/[^/]+\/again$/.test(req.path))) {
         res.status(413).send({
             error: 'The call is too large to wait.',
             code: 'schedule-pause-too-large',

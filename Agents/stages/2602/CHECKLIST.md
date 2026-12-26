@@ -11,5 +11,6 @@ The plan is `DESIGN.md` (r2). Where a line here differs from it, this line wins.
 7. **E7, stage 7.** `chargeScheduleDay` answers an unreadable day, a seal or a failed write as its own result: the part then ends as interrupted and sends no request. The call with `last` never holds back a complete reply, whatever it answers. T17a: one row each.
 8. **E8, stage 5.** The record builder sets `noReply: 'request-failed'` when it would write `paused-run` with `call: ran`, no body and no reason. Unit test at the builder.
 9. **Stage 4.** Calls to outside servers are grouped by tool and server when they are stored, so many calls do not fill `run`.
+10. **Follows from 9, server and stage 4.** A `called` row has an optional member `count`, a whole number of 1 or more; absent means 1. The window text "{server} ({count} calls)" needs it. The server checks and keeps it like the other members.
 
 Known limitations to add to the PR list: `run` over 16 KiB at question 1 (ends without a reply); a move may give an existing file a name of the model's own under "Always"; the row "Answered. The run is continuing." stays until the next pass after a page or server died; a second runner page can land a running continuation as cut off.

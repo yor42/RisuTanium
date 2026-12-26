@@ -73,7 +73,7 @@ function seedRecord(rig: OutboxRig, key: string, headerLine: string, body = ''):
 
 describe('T3b-34 the tool-outcomes token and the exception-report kind at append', () => {
     test('the token is known to this build', () => {
-        expect(outboxModule.KNOWN_NEEDS).toEqual(['tool-outcomes', 'external-transfer', 'paused-call'])
+        expect(outboxModule.KNOWN_NEEDS).toEqual(['tool-outcomes', 'external-transfer', 'paused-call', 'paused-run'])
     })
 
     test('a reply naming tool-outcomes is stored and delivered with its body', () => {
