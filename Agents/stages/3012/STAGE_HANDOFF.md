@@ -26,7 +26,7 @@ No text, no screen and no saved format changed.
 
 - Known limitation, rare: after an address that the app refuses is saved and later corrected without a change of server, no confirm names the server. It was so before, also on Node pages. No issue is filed.
 
-## For the next change here (#2924)
+## For a later change here (for example #2924)
 
 - A new way to set a voice, a connection or the default must go through `routeConfirm`, `profileEditConfirm`, `connectionEditConfirms` or `changeDefault`.
-- `confirmLines` has two ways to name a server: the built voice (`to.destination`) and, for a voice that cannot speak yet, the sender.
+- `confirmLines` names a server from the sender on Node pages; in the apps and on a plain web page from the built voice (`to.destination`), or from the sender for a voice that cannot speak yet.
