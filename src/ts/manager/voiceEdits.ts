@@ -23,7 +23,7 @@ export interface RouteEnv {
 export interface RouteConfirm {
     preview: AdapterChangePreview
     to: AdapterSnapshot
-    /** On a Node page, who sends the text after the switch when a speech server is the target. */
+    /** Who sends the text after the switch when a speech server is the target. */
     sender?: SpeechSender
 }
 
@@ -163,16 +163,21 @@ export function confirmLines(confirms: readonly RouteConfirm[], kind: 'route' | 
     }
     for (const { preview, to, sender } of confirms) {
         const { confirm } = preview
-        if (sender !== undefined) {
+        if (sender !== undefined && sender.by !== 'app') {
             add(sender.by === 'server' ? text.confirmViaServer(sender.origin) : text.confirmViaBrowser(sender.origin))
             if (sender.loopback) add(sender.by === 'server' ? text.loopbackServer : text.loopbackBrowser)
-        } else if (confirm.network === true && to.destination !== null) {
+        } else if (to.destination === null) {
+            // A target that cannot speak yet has no destination, so the sender names the server.
+            if (sender !== undefined) add(text.confirmNetwork(sender.origin))
+        } else if (confirm.network === true) {
             add(text.confirmNetwork(to.destination))
         }
         if (confirm.destination !== undefined && (kind === 'adapter' || confirm.destination.to !== null)) {
             add(text.confirmDestination(placeName(confirm.destination.from), placeName(confirm.destination.to)))
         }
-        if (confirm.locality !== undefined && confirm.locality.from === 'device' && confirm.locality.to !== 'device') add(text.confirmOffDevice)
+        // A loopback server that this app sends to stays on the device, whether or not its voice can speak yet.
+        const staysHere = sender?.by === 'app' && sender.loopback
+        if (!staysHere && confirm.locality !== undefined && confirm.locality.from === 'device' && confirm.locality.to !== 'device') add(text.confirmOffDevice)
         if (kind === 'adapter') {
             if (preview.dropped.length > 0) add(text.confirmDropped(preview.dropped.map((entry) => OPTION_NAME[entry.option]()).join(', ')))
             if (confirm.locale !== undefined) add(text.confirmLocale(confirm.locale.from ?? text.defaultNone, confirm.locale.to ?? text.defaultNone))
