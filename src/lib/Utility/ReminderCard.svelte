@@ -9,7 +9,7 @@
     } from 'src/ts/process/utility/schedules/remindCardCommands'
     import { cardFailureText, formatRemindDate, formatRemindTime } from 'src/ts/process/utility/schedules/remindCopy'
     import type { RemindDerived } from 'src/ts/process/utility/schedules/remindDue'
-    import { SettingsMenuIndex, settingsOpen } from 'src/ts/stores.svelte'
+    import { openRemindersSettings } from './remindersSettingsEntry'
     import ReminderEditor from './ReminderEditor.svelte'
 
     interface Props {
@@ -27,9 +27,6 @@
         standing: CardStanding
         derived: RemindDerived | null
     }
-
-    // The Settings page of reminders, by its menu index.
-    const REMINDERS_SETTINGS_INDEX = 21
 
     let read = $state<ReminderCardsRead>({ kind: 'none' })
     let rows = $state<Row[]>([])
@@ -107,11 +104,6 @@
             setFailure(card.n, language.reminders.failGeneric)
         }
         version++
-    }
-
-    function openRemindersSettings(): void {
-        SettingsMenuIndex.set(REMINDERS_SETTINGS_INDEX)
-        settingsOpen.set(true)
     }
 
     /** The state words of a card and whether it needs the Settings link. */

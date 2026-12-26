@@ -14,7 +14,9 @@ import type { ChangeCharOutcome } from 'src/ts/characters'
 
 //#region module mocks
 
-const world = vi.hoisted(() => ({ generation: 0, restoring: false, busy: [] as string[] }))
+const world = vi.hoisted(() => ({ generation: 0, restoring: false, busy: [] as string[], utility: true }))
+const entry = vi.hoisted(() => ({ open: vi.fn(), leave: vi.fn() }))
+const reminderWrites = vi.hoisted(() => ({ update: vi.fn(), arm: vi.fn(), claim: vi.fn(), put: vi.fn() }))
 const pickMock = vi.hoisted(() => vi.fn())
 const openChatMock = vi.hoisted(() => vi.fn())
 
@@ -57,6 +59,7 @@ vi.mock(import('src/ts/stores.svelte'), async () => {
         botMakerMode: makeStore(false),
         PlaygroundStore: makeStore(0),
         CustomGUISettingMenuStore: makeStore(false),
+        SettingsMenuIndex: makeStore(-1),
         alertStore: makeWritable({ type: 'none', msg: '' }),
         dropStoreSubscribersForTest: () => { for (const store of stores) { store.dropSubscribers() } },
     } as unknown as typeof import('src/ts/stores.svelte')
@@ -91,8 +94,24 @@ vi.mock(import('src/ts/studio/studioOpen'), async () => {
 
 vi.mock(import('src/lib/Utility/utilityGate'), async () => {
     const { writable: makeWritable } = await import('svelte/store')
-    return { utilityOpen: makeWritable(false) } as unknown as typeof import('src/lib/Utility/utilityGate')
+    return { utilityOpen: makeWritable(false), utilityVisible: () => world.utility } as unknown as typeof import('src/lib/Utility/utilityGate')
 })
+
+vi.mock(import('src/lib/Utility/hybridEntry'), () => ({
+    openHomeConversation: entry.open,
+    openWaitingQuestions: entry.leave,
+}) as unknown as typeof import('src/lib/Utility/hybridEntry'))
+
+vi.mock(import('src/ts/process/utility/schedules/remindStore'), () => ({
+    updateRemindState: reminderWrites.update,
+    writeRemindArm: reminderWrites.arm,
+    claimRemindDeliver: reminderWrites.claim,
+}) as unknown as typeof import('src/ts/process/utility/schedules/remindStore'))
+
+vi.mock(import('src/ts/storage/store/appStore'), () => ({
+    getAppStore: async () => ({ put: reminderWrites.put }),
+    getAppStoreKind: async () => 'tauri',
+}) as unknown as typeof import('src/ts/storage/store/appStore'))
 
 vi.mock(import('src/lib/UI/Home/homeView.svelte'), () => ({
     homeView: { libraryEngaged: false, libraryRequest: 0 },
@@ -119,13 +138,13 @@ vi.mock(import('src/ts/storage/tauriByteTransport'), () => ({
 //#endregion
 
 import * as appStores from 'src/ts/stores.svelte'
-import { DBState, selectedCharID, settingsOpen, OpenRealmStore } from 'src/ts/stores.svelte'
+import { DBState, selectedCharID, settingsOpen, OpenRealmStore, SettingsMenuIndex } from 'src/ts/stores.svelte'
 import { studioOpen } from 'src/ts/studio/studioOpen'
 import { utilityOpen } from 'src/lib/Utility/utilityGate'
 import { homeView } from 'src/lib/UI/Home/homeView.svelte'
 import { LAST_CHARACTER_KEY, writeLastChaId } from 'src/ts/lastCharacterMemory'
 import { startKeepAliveService } from './keepAliveService'
-import { installLaunchTarget, resetLaunchTargetForTests, startLaunchNavigation } from './launchTarget'
+import { installLaunchTarget, resetLaunchTargetForTests, startLaunchNavigation, whenLaunchSettled } from './launchTarget'
 
 //#region fixtures
 
@@ -219,6 +238,13 @@ beforeEach(() => {
     world.generation = 0
     world.restoring = false
     world.busy = []
+    world.utility = true
+    entry.open.mockReset().mockResolvedValue(true)
+    entry.leave.mockReset().mockResolvedValue(undefined)
+    for (const write of Object.values(reminderWrites)) {
+        write.mockReset()
+    }
+    SettingsMenuIndex.set(-1)
     pickMock.mockReset()
     pickMock.mockImplementation(fakePick)
     openChatMock.mockReset()
@@ -563,5 +589,217 @@ describe('the launch order', () => {
         press()
         expect(remembered()).toBe('{"chaId":"alpha"}')
         warn.mockRestore()
+    })
+})
+
+describe('when the launch has settled', () => {
+    let settled: boolean
+
+    const watch = (): void => {
+        settled = false
+        void whenLaunchSettled().then(() => { settled = true })
+    }
+    const pause = () => new Promise<void>((resolve) => { setTimeout(resolve, 10) })
+
+    test('not before the launch order ran; at once after it when no target was tapped', async () => {
+        installLaunchTarget(hostWith(vi.fn()))
+        answer(null)
+        watch()
+        await pause()
+        expect(settled).toBe(false)
+
+        await startLaunchNavigation()
+        await pause()
+
+        expect(settled).toBe(true)
+    })
+
+    test('after a refused target', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => { })
+        installLaunchTarget(hostWith(vi.fn()))
+        answer({ chaId: 'nobody', chatId: 'x' })
+        watch()
+
+        await startLaunchNavigation()
+        await pause()
+
+        expect(settled).toBe(true)
+    })
+
+    test('not until the tapped target has finished opening', async () => {
+        installLaunchTarget(hostWith(vi.fn()))
+        answer({ chaId: 'gamma', chatId: 'gamma-chat' })
+        watch()
+
+        await startLaunchNavigation()
+        await pause()
+        expect(settled).toBe(false)
+
+        pending[0].land()
+        await pause()
+        expect(settled).toBe(true)
+    })
+
+    test('after an open that failed', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        pickMock.mockImplementation(() => Promise.reject(new Error('cannot open')))
+        installLaunchTarget(hostWith(vi.fn()))
+        answer({ chaId: 'alpha', chatId: 'alpha-chat' })
+        watch()
+
+        await startLaunchNavigation()
+        await pause()
+
+        expect(settled).toBe(true)
+    })
+})
+
+describe('a tapped reminder conversation', () => {
+    const tap = { conversationId: 'conv-1' }
+    const pause = () => new Promise<void>((resolve) => { setTimeout(resolve, 20) })
+    const reminders = [{ id: 'r1', action: 'remind', conversationId: 'conv-1' }]
+
+    const coldTap = async (value: unknown = tap): Promise<void> => {
+        ;(DBState.db as unknown as { utilitySchedules: unknown }).utilitySchedules = structuredClone(reminders)
+        installLaunchTarget(hostWith(vi.fn()))
+        answer(value)
+        await startLaunchNavigation()
+        await whenLaunchSettled()
+    }
+
+    const expectNoReminderWrite = (): void => {
+        for (const write of Object.values(reminderWrites)) {
+            expect(write).not.toHaveBeenCalled()
+        }
+        expect((DBState.db as unknown as { utilitySchedules: unknown }).utilitySchedules).toEqual(reminders)
+    }
+
+    const expectReminders = (): void => {
+        expect(get(settingsOpen)).toBe(true)
+        expect(get(SettingsMenuIndex)).toBe(21)
+    }
+
+    test('a cold tap claims the launch: no character is picked and the conversation opens', async () => {
+        writeLastChaId('zero')
+
+        await coldTap()
+
+        expect(pickMock).not.toHaveBeenCalled()
+        expect(get(selectedCharID)).toBe(-1)
+        expect(entry.open).toHaveBeenCalledTimes(1)
+        expect(entry.open).toHaveBeenCalledWith('conv-1')
+    })
+
+    test('a restore in progress drops it', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => { })
+        world.restoring = true
+
+        await coldTap()
+
+        expect(entry.open).not.toHaveBeenCalled()
+        expect(get(settingsOpen)).toBe(false)
+    })
+
+    test.each(['import', 'backupLoad'])('a running %s drops it', async (kind) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => { })
+        world.busy = [kind]
+
+        await coldTap()
+
+        expect(entry.open).not.toHaveBeenCalled()
+        expect(get(settingsOpen)).toBe(false)
+    })
+
+    test('an opened conversation leaves what lies over it, and Settings is not opened', async () => {
+        await coldTap()
+
+        expect(entry.leave).toHaveBeenCalledTimes(1)
+        expect(get(settingsOpen)).toBe(false)
+        expect(get(SettingsMenuIndex)).toBe(-1)
+        expectNoReminderWrite()
+    })
+
+    test('a conversation that is not opened (gone or declined) leads to Settings > Reminders', async () => {
+        entry.open.mockResolvedValue(false)
+
+        await coldTap()
+
+        expectReminders()
+        expect(entry.leave).not.toHaveBeenCalled()
+        expectNoReminderWrite()
+    })
+
+    test('an open that throws leads to Settings > Reminders', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        entry.open.mockRejectedValue(new Error('engine'))
+
+        await coldTap()
+
+        expectReminders()
+        expectNoReminderWrite()
+    })
+
+    test('leaving what lies over it that throws leads to Settings > Reminders', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        entry.leave.mockRejectedValue(new Error('leave'))
+
+        await coldTap()
+
+        expectReminders()
+    })
+
+    test('a page without Utility goes to Settings > Reminders and asks for no conversation', async () => {
+        world.utility = false
+
+        await coldTap()
+
+        expectReminders()
+        expect(entry.open).not.toHaveBeenCalled()
+        expectNoReminderWrite()
+    })
+
+    test('the launch is not settled before the conversation has opened', async () => {
+        let finish: (opened: boolean) => void = () => {}
+        entry.open.mockReturnValue(new Promise<boolean>((resolve) => { finish = resolve }))
+        installLaunchTarget(hostWith(vi.fn()))
+        answer(tap)
+        let settled = false
+        void whenLaunchSettled().then(() => { settled = true })
+
+        await startLaunchNavigation()
+        await pause()
+        expect(settled).toBe(false)
+
+        finish(true)
+        await pause()
+        expect(settled).toBe(true)
+    })
+
+    test('a warm tap opens the conversation over what is on screen', async () => {
+        installLaunchTarget(hostWith(vi.fn()))
+        answer(null)
+        await startLaunchNavigation()
+
+        answer(tap)
+
+        await vi.waitFor(() => expect(entry.leave).toHaveBeenCalledTimes(1))
+        expect(entry.open).toHaveBeenCalledWith('conv-1')
+    })
+
+    test.each([
+        ['both shapes', { chaId: 'alpha', chatId: 'alpha-chat', conversationId: 'conv-1' }],
+        ['neither shape', {}],
+        ['an id that does not fit', { conversationId: 'a\u0000b' }],
+        ['an id that is too long', { conversationId: 'c'.repeat(201) }],
+        ['an id that is no string', { conversationId: 7 }],
+    ])('an answer with %s is no target', async (_name, value) => {
+        writeLastChaId('zero')
+
+        await coldTap(value)
+
+        expect(openPicks()).toEqual([])
+        expect(restorePicks()).toEqual([0])
+        expect(entry.open).not.toHaveBeenCalled()
+        expect(get(settingsOpen)).toBe(false)
     })
 })

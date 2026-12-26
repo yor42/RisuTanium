@@ -1147,7 +1147,8 @@ export type ObjFailure =
     | { kind: 'unreadable'; list: ObjListName; at: number }
 
 export type ObjPlan =
-    | { ok: true; writes: ObjWrite[]; executed: ObjFamilyOp[]; effect: ObjEffect }
+    // `propEnds` holds, per property the plan read, its first live reading and its final working value.
+    | { ok: true; writes: ObjWrite[]; executed: ObjFamilyOp[]; effect: ObjEffect; propEnds: Map<PropName, { before: PropValue; after: PropValue }> }
     | { ok: false; failure: ObjFailure }
 
 // The span the run starting at `ops[i]` carries, as the part of an item or draft it stamps.
@@ -1187,6 +1188,7 @@ function firstNonDescending(ops: readonly ObjFamilyOp[], i: number, end: number)
 export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, listed: ReadonlySet<string>, tags = true): ObjPlan {
     const lists = new Map<ObjListName, unknown[] | null>()
     const props = new Map<PropName, PropValue | null>()
+    const propStarts = new Map<PropName, PropValue>()
     const listing = new Set(listed)
     const runItems = new Map<string, ObjItemDraft>()
     const writes: ObjWrite[] = []
@@ -1203,7 +1205,11 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
     }
     const propOf = (name: PropName): PropValue | null => {
         if (!props.has(name)) {
-            props.set(name, live.prop?.(name) ?? null)
+            const read = live.prop?.(name) ?? null
+            props.set(name, read)
+            if (read !== null) {
+                propStarts.set(name, read)
+            }
         }
         return props.get(name) ?? null
     }
@@ -1424,8 +1430,16 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
         }
         i += 1
     }
+    const propEnds = new Map<PropName, { before: PropValue; after: PropValue }>()
+    for (const [name, before] of propStarts) {
+        const after = props.get(name) ?? null
+        if (after !== null) {
+            propEnds.set(name, { before, after })
+        }
+    }
     return {
         ok: true,
+        propEnds,
         writes,
         executed: [...ops],
         effect: {
@@ -1514,6 +1528,24 @@ export function mergePropFieldOps(a: PropFieldOp, b: PropFieldOp): PropFieldOp |
     return change === null ? null : { op: 'propField', prop: a.prop, key: a.key, change }
 }
 
+// The one op doing what two consecutive sets of one row field do, or null when the second does not start where the
+// first ended.
+export function mergeObjSetOps(a: ObjSetOp, b: ObjSetOp): ObjSetOp | null {
+    if (a.list !== b.list || a.index !== b.index || a.field !== b.field || a.anchorAfter !== b.anchorBefore || !objValueEquals(a.after, b.before)) {
+        return null
+    }
+    return {
+        op: 'objSet',
+        list: a.list,
+        index: a.index,
+        field: a.field,
+        before: a.before,
+        after: b.after,
+        anchorBefore: a.anchorBefore,
+        anchorAfter: b.anchorAfter,
+    }
+}
+
 // Appends one plan's ops of one list to the journal. Two consecutive single-op entries on one row field (or one
 // property, or one property key) merge into one entry with the first `before` and the last `after`, only where the
 // first one's result is the second one's start; a merge that nets out removes the entry. It changes the journal array
@@ -1528,17 +1560,8 @@ export function journalAppend(journal: ObjJournalEntry[], ops: readonly ObjFamil
         const a = last.ops[0]
         const b = ops[0]
         let merged: ObjFamilyOp | null = null
-        if (a.op === 'objSet' && b.op === 'objSet' && a.list === b.list && a.index === b.index && a.field === b.field && a.anchorAfter === b.anchorBefore && objValueEquals(a.after, b.before)) {
-            merged = {
-                op: 'objSet',
-                list: a.list,
-                index: a.index,
-                field: a.field,
-                before: a.before,
-                after: b.after,
-                anchorBefore: a.anchorBefore,
-                anchorAfter: b.anchorAfter,
-            }
+        if (a.op === 'objSet' && b.op === 'objSet') {
+            merged = mergeObjSetOps(a, b)
         } else if (a.op === 'propSet' && b.op === 'propSet' && a.prop === b.prop && propValueEquals(a.after, b.before)) {
             merged = { op: 'propSet', prop: a.prop, before: a.before, after: b.after }
         } else if (a.op === 'propField' && b.op === 'propField') {
