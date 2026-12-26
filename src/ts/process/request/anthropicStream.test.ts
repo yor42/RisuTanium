@@ -65,6 +65,7 @@ import { fetchNative, textifyReadableStream } from '../../globalApi.svelte'
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer } from '../../model/types'
 import { requestClaude } from './anthropic'
 import { createAnthropicStreamReader } from './anthropicStreamRead'
+import type { UsageMeterState } from '../../usage/usageTypes'
 import { frozenAnthropicStream } from './tests/frozenAnthropicStream'
 
 /**
@@ -125,7 +126,6 @@ const CORPUS: Record<string, string> = {
     'text only': messageStart() + blockStart(0, 'text') + textDelta('Hel') + ping() + textDelta('lo ') + textDelta('world') + blockStop() + messageEnd(),
     'thinking then text with signature': messageStart() + blockStart(0, 'thinking') + thinkingDelta('t1') + thinkingDelta('t2') + signatureDelta() + blockStop() + blockStart(1, 'text') + textDelta('x1', 1) + textDelta('x2', 1) + blockStop(1) + messageEnd(),
     'thinking open at the end of the body': messageStart() + blockStart(0, 'thinking') + thinkingDelta('t1') + thinkingDelta('t2'),
-    'non-overload error mid-stream': messageStart() + blockStart(0, 'text') + textDelta('a') + errorEvent('api_error', 'Bad thing') + textDelta('b') + messageEnd(),
     'malformed data line': messageStart() + blockStart(0, 'text') + textDelta('a') + 'data: {not json\n\n' + textDelta('b') + messageEnd(),
     'CRLF line ends': (messageStart() + blockStart(0, 'thinking') + thinkingDelta('t1') + blockStart(1, 'text') + textDelta('x1', 1) + messageEnd()).replace(/\n/g, '\r\n'),
     'Korean and emoji': messageStart() + blockStart(0, 'text') + textDelta('가') + textDelta('😀') + textDelta(' end') + messageEnd(),
@@ -244,7 +244,7 @@ async function collect(stream: ReadableStream<unknown>): Promise<string[]> {
     }
 }
 
-function claudeStreamOf(abortSignal?: AbortSignal): Promise<ReadableStream<unknown>> {
+function claudeStreamOf(abortSignal?: AbortSignal, usageMeter?: UsageMeterState): Promise<ReadableStream<unknown>> {
     return requestClaude({
         formated: [{ role: 'user', content: 'hello' }],
         aiModel: 'claude-3-5-sonnet-20241022',
@@ -253,6 +253,7 @@ function claudeStreamOf(abortSignal?: AbortSignal): Promise<ReadableStream<unkno
         useStreaming: true,
         bias: {},
         abortSignal,
+        usageMeter,
         modelInfo: {
             id: 'claude-3-5-sonnet-20241022', name: 'claude', internalID: 'claude-3-5-sonnet-20241022',
             provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic, flags: [LLMFlags.hasStreaming],
@@ -262,6 +263,26 @@ function claudeStreamOf(abortSignal?: AbortSignal): Promise<ReadableStream<unkno
         expect(response.type).toBe('streaming')
         return response.result as ReadableStream<unknown>
     })
+}
+
+/** Reads a stream that must fail: what it emitted, the error that ended it and how often the attempt was marked failed. */
+async function collectFailure(): Promise<{ emissions: string[], message: string | undefined, markedFailed: number }> {
+    const markFailed = vi.fn()
+    const meter: UsageMeterState = { report: () => {}, markFailed, reported: () => null, failed: () => false }
+    const reader = (await claudeStreamOf(undefined, meter)).getReader()
+    const emissions: string[] = []
+    let message: string | undefined
+    try {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) { break }
+            emissions.push((value as Record<string, string>)['0'])
+        }
+    }
+    catch (error) {
+        message = (error as Error).message
+    }
+    return { emissions, message, markedFailed: markFailed.mock.calls.length }
 }
 
 async function emissionsOf(chunks: Uint8Array[]): Promise<string[]> {
@@ -496,44 +517,52 @@ describe('Anthropic stream: overload events', () => {
         expect(emissions.filter((value) => value.includes('</Thoughts>'))).toEqual([])
     })
 
-    test('setting off: the error text is appended like any stream error', async () => {
+    test('setting off: the error fails the stream and keeps the text', async () => {
         Object.assign(h.db, { antiServerOverloads: false, requestRetrys: 3 })
         respondWith(() => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a') + OVERLOAD + messageEnd()))
-        const emissions = await collect(await claudeStreamOf())
+        const { emissions, message, markedFailed } = await collectFailure()
         expect(fetchNativeMock).toHaveBeenCalledTimes(1)
-        expect(emissions[emissions.length - 1]).toBe('aError:Overloaded')
+        expect(emissions).toEqual(['a'])
+        expect(message).toBe('overloaded_error: Overloaded')
+        expect(markedFailed).toBe(1)
         expect(h.sleepCalls).toEqual([])
     })
 
-    test('setting on with no retries allowed: no second fetch and the error is shown', async () => {
+    test('setting on with no retries allowed: no second fetch and the stream fails', async () => {
         Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 0 })
         respondWith(() => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a') + OVERLOAD + messageEnd()))
-        const emissions = await collect(await claudeStreamOf())
+        const { emissions, message, markedFailed } = await collectFailure()
         expect(fetchNativeMock).toHaveBeenCalledTimes(1)
-        expect(emissions[emissions.length - 1]).toBe('aError:Overloaded')
+        expect(emissions[emissions.length - 1]).toBe('a')
+        expect(message).toBe('overloaded_error: Overloaded')
+        expect(markedFailed).toBe(1)
         expect(emissions).not.toContain('Overload detected, retrying...')
     })
 
-    test('the retry cap: 1 + requestRetrys fetches, a 1 s wait before each retry, the error shown at the cap', async () => {
+    test('the retry cap: 1 + requestRetrys fetches, a 1 s wait before each retry, the stream fails at the cap', async () => {
         Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 2 })
         const overloaded = () => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a') + OVERLOAD + messageEnd())
         respondWith(overloaded, overloaded, overloaded)
-        const emissions = await collect(await claudeStreamOf())
+        const { emissions, message, markedFailed } = await collectFailure()
         expect(fetchNativeMock).toHaveBeenCalledTimes(3)
         expect(h.sleepCalls).toEqual([1000, 1000])
         expect(emissions.filter((value) => value === 'Overload detected, retrying...')).toHaveLength(2)
-        expect(emissions[emissions.length - 1]).toBe('aError:Overloaded')
+        expect(emissions[emissions.length - 1]).toBe('a')
+        expect(message).toBe('overloaded_error: Overloaded')
+        expect(markedFailed).toBe(1)
     })
 
-    test('a retry answered with a failure status ends the stream on the failure body', async () => {
+    test('a retry answered with a failure status fails the stream with that answer and clears the notice', async () => {
         Object.assign(h.db, { antiServerOverloads: true, requestRetrys: 1 })
         respondWith(
             () => oneRead(messageStart() + blockStart(0, 'text') + textDelta('a') + OVERLOAD + messageEnd()),
             () => oneRead('overloaded', 529),
         )
-        const emissions = await collect(await claudeStreamOf())
+        const { emissions, message, markedFailed } = await collectFailure()
         expect(fetchNativeMock).toHaveBeenCalledTimes(2)
-        expect(emissions[emissions.length - 1]).toBe('FAILBODY')
+        expect(emissions).toEqual(['Overload detected, retrying...', ''])
+        expect(message).toBe('FAILBODY')
+        expect(markedFailed).toBe(1)
     })
 
     test('an abort during the 1 s wait ends the stream without another fetch', async () => {
