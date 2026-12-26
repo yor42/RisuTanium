@@ -55,6 +55,9 @@ export type HostFailedRun = { id: string, slot: string, slotAt: number, at: numb
 /** `wrote` is true when the ledger changed; `reports` are the ones the ledger does not hold, to be told best effort. */
 export type HostFailureResult = { ok: true, wrote: boolean, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
+export type DayChargeResult =
+    | { ok: true, tokensLeft: number }
+    | { ok: false, reason: ScheduleStateRefusal | 'day-unreadable' | 'cap-tokens' }
 /** What one requested item looks like in the state file: its arm when it confirms the given hash, and its ledger entry (`'opaque'` when it is not a run entry). */
 export type ScheduleRunView = { arm: { at: number, auth?: ScheduleArmAuth } | null, entry: ScheduleRunEntry | 'opaque' | null }
 export type ScheduleSnapshotRead =
@@ -252,6 +255,39 @@ export async function resolveByYouInStateFile(args: ResolveByYouArgs, now: () =>
         withLedgerEntry(view, ledger, id, done)
         return { next: view, result: { ok: true, already: false } }
     }, stateRefusals((why) => ({ ok: false, reason: why })))
+}
+
+/**
+ * The day tokens of a run that goes on after an answer. Its ledger entry is already settled, and a later slot may own it, so
+ * only `day` is written: rolled to the day of the write, with `tokens` added. The run is not counted again. It answers the
+ * tokens left, or `cap-tokens` (kept written) when none are.
+ *
+ * With `last` the Stop mark of this slot is removed too, also when the run stopped to ask again. An earlier call leaves it, or
+ * a Stop pressed before the first request would be lost.
+ */
+export async function chargeScheduleDay(
+    ticket: { id: string, slot: string, slotAt: number }, tokens: number, last: boolean, now: () => number = () => Date.now(),
+): Promise<DayChargeResult> {
+    return await updateScheduleState<DayChargeResult>((view, sealedNow) => {
+        if (sealedNow) {
+            return { next: null, result: { ok: false, reason: 'sealed' } }
+        }
+        const marks = view.cancels
+        if (last) {
+            removeMatchingStopMark(view, ticket.id, ticket.slot, ticket.slotAt)
+        }
+        const dayRead = dayOf(view.day)
+        if (dayRead.kind === 'unreadable') {
+            return { next: view.cancels === marks ? null : view, result: { ok: false, reason: 'day-unreadable' } }
+        }
+        const rolled = rollDay(dayRead, localDayKey(now()))
+        rolled.tokens += usedOf(tokens)
+        setMember(view, 'day', dayRecord(view.day, rolled))
+        const tokensLeft = capsOf(view.caps).tokensPerDay - rolled.tokens
+        return { next: view, result: tokensLeft > 0 ? { ok: true, tokensLeft } : { ok: false, reason: 'cap-tokens' } }
+    }, stateRefusals((reason) => ({ ok: false, reason })), (result, sealedAfterWrite) => {
+        return result.ok && sealedAfterWrite ? { ok: false, reason: 'sealed' } : result
+    })
 }
 
 /**

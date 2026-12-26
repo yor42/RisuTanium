@@ -29,9 +29,9 @@
 </script>
 
 <script lang="ts">
-    import { pausedStepText } from 'src/ts/process/utility/schedules/runCopy'
+    import { pausedStepText, pausedThenText } from 'src/ts/process/utility/schedules/runCopy'
 
-    // What became of the file change a scheduled run stopped to ask about, on the reply it landed. The tool name and the file
+    // What became of the file changes a scheduled run stopped to ask about, on the reply it landed, and why no reply followed. The tool name and the file
     // path come from the model and are shown as text only.
     let { conversationId, turnId, refreshKey = '' }: { conversationId: string, turnId: string, refreshKey?: string } = $props()
 
@@ -47,6 +47,9 @@
             <li class="flex min-w-0 flex-col" data-testid="paused-call-step">
                 <span class="text-textcolor" data-testid="paused-call-file"><bdi>{step.summary || step.name}</bdi></span>
                 <span data-testid="paused-call-text">{pausedStepText(step.outcome, typeof step.reason === 'string' ? step.reason : undefined)}</span>
+                {#if typeof step.noReply === 'string'}
+                    <span data-testid="paused-call-then">{pausedThenText(step.noReply)}</span>
+                {/if}
             </li>
         {/each}
     </ul>

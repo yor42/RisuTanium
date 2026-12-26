@@ -124,7 +124,7 @@ export type ToolLoopState = {
      * a cover or an offer away: false, or a throw, is a no and true adds nothing. A run that must use no saved permission
      * sets it to answer no; unset, the run is judged as if it said yes.
      */
-    authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string }) => boolean
+    authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string, change?: UnattendedFolderChange }) => boolean
     /**
      * The unattended-run owner's authority and report seam. Set only on a root, by a run nobody watches; read only through
      * `unattendedOf`. Its presence means no call of the run opens the page dialog or auto-approves: every call is judged by the
@@ -133,6 +133,9 @@ export type ToolLoopState = {
      */
     unattended?: UnattendedRun
 }
+
+/** The folder change a call was previewed as: the operation and the normalized paths it touches (`from` then `to` for a move). */
+export type UnattendedFolderChange = { readonly op: 'create' | 'replace' | 'delete' | 'move', readonly rels: readonly string[] }
 
 /** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
 export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] } | { readonly ok: false }
@@ -175,6 +178,14 @@ export type UnattendedRun = {
     readonly services?: UnattendedServices
     /** Called exactly once per refused call in the domain; a throw never changes the call. */
     readonly onException: (row: UnattendedException) => void
+    /**
+     * Asked for a folder change right after its preview, before any cover, saved permission or question. An answer other than
+     * null refuses the call: `denied` for a change that touches a file the person did not allow, `done` for a change already
+     * made. It can only refuse, and a throw refuses.
+     */
+    readonly already?: (name: string, change: UnattendedFolderChange & { readonly args: unknown }) => 'denied' | 'done' | null
+    /** Told how a dispatched call ended, before the call returns; a throw never changes the call. */
+    readonly onDone?: (name: string, url: string | undefined, args: unknown, outcome: ToolStepOutcome) => void | Promise<void>
 }
 
 /**

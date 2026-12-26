@@ -91,6 +91,30 @@ export function toolsMember(report: ToolsReport, end?: 'day-tokens'): ToolsMembe
     return member
 }
 
+/**
+ * The report of two parts of one run: the calls added, equal exceptions in one row, the rows over the limit counted in `more`.
+ * The policy, the Undo scope and the end are the later part's, else the earlier's.
+ */
+export function mergeToolsMembers(earlier: ToolsMember, later: ToolsMember): ToolsMember {
+    const rows = new Map<string, ToolExceptionRow>()
+    for (const row of [...earlier.exceptions, ...later.exceptions]) {
+        const key = JSON.stringify([row.tool, row.cap, row.outcome, row.reason])
+        const have = rows.get(key)
+        if (have === undefined) {
+            rows.set(key, { ...row })
+        } else {
+            have.n += row.n
+        }
+    }
+    return toolsMember({
+        ran: earlier.ran + later.ran,
+        policy: later.policy,
+        rows: [...rows.values()],
+        overflow: (earlier.more ?? 0) + (later.more ?? 0),
+        undo: later.undo ?? earlier.undo ?? null,
+    }, later.end ?? earlier.end)
+}
+
 function byteLength(text: string): number {
     return new TextEncoder().encode(text).length
 }
@@ -122,16 +146,19 @@ export function fitHeader(build: (tools: ToolsMember | null) => string, tools: T
 
 /**
  * The tokens a record header names, undefined for none: `tool-outcomes` for a tool report, `external-transfer` for a record
- * that reports picked servers or holds a `services-off` exception, and `paused-call` for the landing record of a waiting call,
- * so a page without that reader keeps the record.
+ * that reports picked servers or holds a `services-off` exception, `paused-call` for the landing record of a waiting call, and
+ * `paused-run` for one of a run that went on, so a page without that reader keeps the record.
  */
-export function recordNeeds(tools: ToolsMember | null, external: boolean, pausedCall = false): string[] | undefined {
+export function recordNeeds(tools: ToolsMember | null, external: boolean, pausedCall = false, pausedRun = false): string[] | undefined {
     const needs = tools === null ? [] : ['tool-outcomes']
     if (external || tools?.exceptions.some((row) => row.reason === 'services-off') === true) {
         needs.push('external-transfer')
     }
     if (pausedCall) {
         needs.push('paused-call')
+    }
+    if (pausedRun) {
+        needs.push('paused-run')
     }
     return needs.length === 0 ? undefined : needs
 }

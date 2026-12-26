@@ -56,6 +56,9 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  *
  * The landing record of a waiting call (`paused-call`) is a success record with no text and a `call` member: it imports as a
  * reply with one step and no content. It names the tool and the file path only, never the arguments of the call.
+ * The record of a run that was asked and went on also needs `paused-run`: it may carry a reply, the calls asked before its own
+ * (`earlier`) and why there is no reply (`call.noReply`). Without a reply it is also offered to the listeners as a failed run,
+ * after the save and before the record is consumed.
  *
  * The intake is the only caller of `ack`.
  */
@@ -66,8 +69,12 @@ const RANGE_BYTES = 64 * 1024
 const LISTING_STATES: readonly string[] = ['live', 'unreadable', 'terminal', 'incomplete', 'dead']
 /** The token of the landing record of a waiting call. */
 const PAUSED_CALL_NEED = 'paused-call'
+/** The token of the landing record of a waiting call whose run went on. */
+const PAUSED_RUN_NEED = 'paused-run'
+/** The most calls asked before the last one a record names. */
+const EARLIER_CALLS_MAX = 2
 /** The `needs` tokens this build reads; a record that needs another is kept unread. */
-const KNOWN_NEEDS: readonly string[] = ['tool-outcomes', 'external-transfer', PAUSED_CALL_NEED]
+const KNOWN_NEEDS: readonly string[] = ['tool-outcomes', 'external-transfer', PAUSED_CALL_NEED, PAUSED_RUN_NEED]
 const CALL_OUTCOMES: readonly PausedCallOutcome[] = ['ran', 'denied', 'refused', 'stopped', 'error']
 /** A reason is a short token the reader words; free text is not one. */
 const CALL_REASON = /^[a-z][a-z0-9-]{0,63}$/
@@ -197,6 +204,9 @@ export interface IntakeBlob {
     external?: unknown
     /** The checked `call` of the landing record of a waiting call. Present only when the blob carries one that reads whole. */
     call?: PausedCallMember
+    /** The record's `earlier` member and `call.noReply`, unchecked; read only for a record that needs `paused-run`. */
+    earlier?: unknown
+    noReply?: unknown
 }
 
 /** What a landing record says of its waiting call. */
@@ -271,7 +281,51 @@ function readBlob(text: string | null): SchedBlob | null {
     if (call !== null) {
         blob.call = call
     }
+    if (Object.hasOwn(parsed, 'earlier')) {
+        blob.earlier = parsed.earlier
+    }
+    if (isRecord(parsed.call) && Object.hasOwn(parsed.call, 'noReply')) {
+        blob.noReply = parsed.call.noReply
+    }
     return blob
+}
+
+/**
+ * The steps of the record of a run that went on, the earlier calls first, or null when the record does not read whole: no
+ * readable call, `earlier` or `noReply` of another shape, or a change that ran with neither a reply nor a reason for none.
+ */
+function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
+    const { call, earlier, noReply } = blob
+    if (call === undefined || (noReply !== undefined && (typeof noReply !== 'string' || !CALL_REASON.test(noReply)))
+        || (text === '' && call.outcome === 'ran' && noReply === undefined)) {
+        return null
+    }
+    const steps: Step[] = []
+    if (earlier !== undefined) {
+        if (!Array.isArray(earlier) || earlier.length < 1 || earlier.length > EARLIER_CALLS_MAX) {
+            return null
+        }
+        for (const each of earlier as unknown[]) {
+            const read = readCall(each)
+            if (read === null) {
+                return null
+            }
+            steps.push({ ...read })
+        }
+    }
+    steps.push({ ...call, ...(noReply === undefined ? {} : { noReply }) })
+    return steps
+}
+
+/** The failure reasons a listener has own words for, or stays silent for; every other end of a run reads as a failure. */
+function failureReasonOf(noReply: unknown): string | undefined {
+    switch (noReply) {
+        case 'rounds': return 'rounds'
+        case 'cap-tokens': return 'cap-tokens'
+        case 'stopped': return 'stopped'
+        case 'tool-errors': return 'tool errors'
+        default: return undefined
+    }
 }
 
 const STREAM_KINDS: readonly string[] = ['openai-chat-stream', 'openai-responses-stream', 'anthropic-stream', 'gemini-stream']
@@ -603,14 +657,19 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
         if (replayed.failed === true) {
             return await failOccurrence(occurrence, [...others, successKey])
         }
-        // Only the landing record of a waiting call has no text, and it must be read whole: its step is all it says.
-        let step: Step | null = null
+        // Only the landing record of a waiting call has no text, and it must be read whole: its steps are all it says.
+        let steps: Step[] | null = null
+        const wentOn = listing.needs?.includes(PAUSED_RUN_NEED) === true
         if (listing.needs?.includes(PAUSED_CALL_NEED) === true) {
-            if (replayed.modelText !== '' || blob.call === undefined) {
+            if (wentOn) {
+                steps = runStepsOf(blob, replayed.modelText)
+            } else if (replayed.modelText === '' && blob.call !== undefined) {
+                steps = [{ ...blob.call }]
+            }
+            if (steps === null) {
                 return hold(occurrence, 'parse')
             }
-            step = { ...blob.call }
-        } else if (replayed.modelText === '') {
+        } else if (wentOn || replayed.modelText === '') {
             return hold(occurrence, 'parse')
         }
         const deps = seams.commitDeps()
@@ -627,7 +686,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             const assistant: Turn = {
                 id: `${successKey}/a`, role: 'assistant', content: replayed.modelText, at: seams.now(), state: 'done',
                 ...(summary === null ? {} : { external: summary }),
-                ...(step === null ? {} : { steps: [step] }),
+                ...(steps === null ? {} : { steps }),
             }
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset)
             if (written.ok === false && written.reason !== 'exists') {
@@ -658,6 +717,17 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             try {
                 await seams.afterImport(successKey, blob)
             } catch {
+                return hold(occurrence, 'after-import', null)
+            }
+        }
+        if (wentOn && replayed.modelText === '') {
+            const row = occurrence.rows.find((each) => each.claimKey === successKey) ?? occurrence.rows[0]
+            const reason = failureReasonOf(blob.noReply)
+            const told = seams.deliver({
+                id: occurrence.id, slot: occurrence.slot, slotAt: occurrence.slotAt, state: 'failed', at: row.at,
+                ...(reason === undefined ? {} : { reason }),
+            })
+            if (!told) {
                 return hold(occurrence, 'after-import', null)
             }
         }

@@ -1,7 +1,11 @@
 // The waiting calls of paused scheduled runs, `save/__schedule-pauses/<key>.json`,
 // one file per call: `{"v":1,"epoch","restoreGen","storedAt","expires",
-// "state","question","answer"?,"claim"?,"pause"}`. The key is the outbox key the
-// run's landing record will use. Every mutation is one synchronous JS turn,
+// "state","question","firstQuestion"?,"answer"?,"claim"?,"pause"}`. The key is
+// the outbox key the run's landing record will use. `state` is `waiting`,
+// `answered`, `resuming` (the approved change is being made) or `continuing`
+// (the run goes on after the answer). `pause.run`, what the run did so far, is
+// checked only when it is written: a reader that cannot use it treats it as
+// absent and the entry stays readable. Every mutation is one synchronous JS turn,
 // written temp, fsync, lease guard, rename, directory sync, and an answer of 200
 // means it is on disk (or the platform cannot sync a directory, reported as
 // `flushed:false`).
@@ -29,18 +33,22 @@ const ENTRY_NAME_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 const TEMP_NAME_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json\.tmp-[0-9a-f]{16}$/;
 const CLAIM_PATTERN = /^[0-9a-zA-Z-]{1,64}$/;
 const PRE_PATTERN = /^(?:absent|[0-9a-f]{64})$/;
-const STATES = ['waiting', 'answered', 'resuming'];
+const STATES = ['waiting', 'answered', 'resuming', 'continuing'];
+const HASH_PATTERN = /^[0-9a-f]{64}$/;
+// The number of questions one run may ask.
+const RUN_ASKED_MAX = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const PAUSE_LIMITS = Object.freeze({
     count: 8,
     argsBytes: 128 * 1024,
     viewBytes: 64 * 1024,
     groupBytes: 28 * 1024,
+    runBytes: 16 * 1024,
     fileBytes: 1024 * 1024,
     minMs: HOUR_MS,
     maxMs: 7 * 24 * HOUR_MS,
 });
-const REQUEST_LIMIT = 256 * 1024;
+const REQUEST_LIMIT = (256 + 16) * 1024;
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 
 class PauseIoError extends Error {
@@ -87,8 +95,53 @@ function jsonBytes(value) {
     return Buffer.byteLength(JSON.stringify(value), 'utf8');
 }
 
-// The `pause` member of a create request with exactly the listed members, or
-// null when a listed member is missing or of another shape.
+// One row of `run` with exactly the listed members, or null. A call to an
+// outside server has `server` and, for several calls, `count`; a file change
+// has `path`.
+function readRow(row) {
+    if (!isPlainObject(row) || typeof row.tool !== 'string' || row.tool === '') {
+        return null;
+    }
+    const { tool, outcome, server, count, path: from, to, args, made, byAnswer } = row;
+    if (outcome === 'called') {
+        if (typeof server !== 'string' || (count !== undefined && (!Number.isSafeInteger(count) || count < 1))) {
+            return null;
+        }
+        return { tool, server, outcome, ...(count === undefined ? {} : { count }) };
+    }
+    if ((outcome !== 'ran' && outcome !== 'denied') || typeof from !== 'string'
+        || (to !== undefined && typeof to !== 'string')
+        || (args !== undefined && (outcome !== 'ran' || typeof args !== 'string' || !HASH_PATTERN.test(args)))
+        || (made !== undefined && made !== true) || (byAnswer !== undefined && byAnswer !== true)) {
+        return null;
+    }
+    return {
+        tool,
+        path: from,
+        ...(to === undefined ? {} : { to }),
+        outcome,
+        ...(args === undefined ? {} : { args }),
+        ...(made === undefined ? {} : { made }),
+        ...(byAnswer === undefined ? {} : { byAnswer }),
+    };
+}
+
+// The `run` member with exactly the listed members, or null when it cannot be
+// used. A write limits `asked`; a read takes any question number.
+function readRun(value, askedMax = Number.MAX_SAFE_INTEGER) {
+    if (!isPlainObject(value)) {
+        return null;
+    }
+    const { asked, rounds, covers, rows } = value;
+    if (!Number.isSafeInteger(asked) || asked < 1 || asked > askedMax || !isCount(rounds) || !isCount(covers) || !Array.isArray(rows)) {
+        return null;
+    }
+    const read = rows.map(readRow);
+    return read.includes(null) ? null : { asked, rounds, covers, rows: read };
+}
+
+// The `pause` member of a create or again request with exactly the listed
+// members, or null when a listed member is missing or of another shape.
 function readPause(value) {
     if (!isPlainObject(value)) {
         return null;
@@ -112,6 +165,10 @@ function readPause(value) {
     } catch {
         return null;
     }
+    const run = value.run === undefined ? undefined : readRun(value.run, RUN_ASKED_MAX);
+    if (run === null) {
+        return null;
+    }
     return {
         blob,
         arm: { hash: arm.hash, at: arm.at },
@@ -120,6 +177,7 @@ function readPause(value) {
         ask: { tool, url, args, pre, summary, kind, view },
         tools,
         ...(external === undefined ? {} : { external }),
+        ...(run === undefined ? {} : { run }),
     };
 }
 
@@ -141,8 +199,8 @@ function validEntry(value) {
     if (answer.d === 'once' && (!isPlainObject(answer.auth) || typeof answer.auth.epoch !== 'string' || !isCount(answer.auth.grants))) {
         return false;
     }
-    if (value.state === 'resuming') {
-        return answer.d === 'once' && isPlainObject(value.claim) && typeof value.claim.id === 'string';
+    if (value.state === 'resuming' || value.state === 'continuing') {
+        return (value.state === 'continuing' || answer.d === 'once') && isPlainObject(value.claim) && typeof value.claim.id === 'string';
     }
     return value.claim === undefined;
 }
@@ -440,6 +498,17 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         return true;
     }
 
+    const tooLarge = (pause) => {
+        const group = jsonBytes(pause.blob) + jsonBytes(pause.tools) + (pause.external === undefined ? 0 : jsonBytes(pause.external));
+        return Buffer.byteLength(pause.ask.args, 'utf8') > limits.argsBytes || jsonBytes(pause.ask.view) > limits.viewBytes || group > limits.groupBytes
+            || (pause.run !== undefined && jsonBytes(pause.run) > limits.runBytes);
+    };
+
+    const sizeRefusal = () => failure(413, 'schedule-pause-too-large', 'The call is too large to wait.');
+
+    // The deadline of a question asked now, `hours` from here within the limits.
+    const deadline = (now, hours) => now + Math.min(limits.maxMs, Math.max(limits.minMs, Math.floor(hours * HOUR_MS)));
+
     function liveCount() {
         const view = state.outboxView();
         let count = 0;
@@ -472,9 +541,8 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             if (pause === null) {
                 return badRequest('pause is not a waiting call.');
             }
-            const group = jsonBytes(pause.blob) + jsonBytes(pause.tools) + (pause.external === undefined ? 0 : jsonBytes(pause.external));
-            if (Buffer.byteLength(pause.ask.args, 'utf8') > limits.argsBytes || jsonBytes(pause.ask.view) > limits.viewBytes || group > limits.groupBytes) {
-                return failure(413, 'schedule-pause-too-large', 'The call is too large to wait.');
+            if (tooLarge(pause)) {
+                return sizeRefusal();
             }
             const refusal = recheck() ?? writerReady();
             if (refusal !== null) {
@@ -508,13 +576,12 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
                 return failure(409, 'schedule-pause-full', 'Too many calls are waiting.');
             }
             const now = wallNow();
-            const wait = Math.min(limits.maxMs, Math.max(limits.minMs, Math.floor(hours * HOUR_MS)));
-            return stored(key, { v: 1, epoch: view.epoch, restoreGen: view.g, storedAt: now, expires: now + wait, state: 'waiting', question: 1, pause });
+            return stored(key, { v: 1, epoch: view.epoch, restoreGen: view.g, storedAt: now, expires: deadline(now, hours), state: 'waiting', question: 1, pause });
         });
     }
 
-    // Without the arguments and the card view; an unreadable entry gives its key
-    // and class only.
+    // Without the arguments, the card view and `run`; an unreadable entry gives
+    // its key and class only.
     function list() {
         return guarded(() => {
             const view = state.outboxView();
@@ -536,7 +603,7 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
                     items.push({ key, class: 'unreadable' });
                     continue;
                 }
-                const { pause } = read.entry;
+                const { run, ...pause } = read.entry.pause;
                 const { args, view: card, ...ask } = pause.ask;
                 items.push({ ...read.entry, pause: { ...pause, ask }, ...computed(key, read.entry, view) });
             }
@@ -647,10 +714,78 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             if (entry.state === 'resuming') {
                 return entry.claim.id === id && !expired(entry) ? existing() : stateRefusal();
             }
-            if (entry.state !== 'answered' || entry.answer.d !== 'once' || expired(entry)) {
+            // A Deny goes on without a resume, and only when `run` says what
+            // the run did.
+            const goesOn = entry.state === 'answered' && entry.answer.d === 'deny' && readRun(entry.pause.run) !== null;
+            if (entry.state !== 'answered' || (entry.answer.d !== 'once' && !goesOn) || expired(entry)) {
                 return stateRefusal();
             }
-            return stored(key, { ...entry, state: 'resuming', claim: { id, at: wallNow() } });
+            return stored(key, { ...entry, state: goesOn ? 'continuing' : 'resuming', claim: { id, at: wallNow() } });
+        }));
+    }
+
+    // The approved change is done and the run goes on. No deadline applies: the
+    // change has already been made.
+    function proceed(key, request, recheck = () => null) {
+        const id = isPlainObject(request) ? request.claim : undefined;
+        if (typeof key !== 'string' || !KEY_PATTERN.test(key) || typeof id !== 'string' || !CLAIM_PATTERN.test(id)) {
+            return Promise.resolve(badRequest('A continue names its key and claim id.'));
+        }
+        return transaction(() => guarded(() => {
+            const refusal = recheck() ?? writerReady();
+            if (refusal !== null) {
+                return refusal;
+            }
+            const found = liveEntry(key);
+            if (found.refusal !== undefined) {
+                return found.refusal;
+            }
+            const { entry } = found;
+            if ((entry.state !== 'resuming' && entry.state !== 'continuing') || entry.claim.id !== id) {
+                return stateRefusal();
+            }
+            return entry.state === 'continuing' ? existing() : stored(key, { ...entry, state: 'continuing' });
+        }));
+    }
+
+    // The next question of a run that went on, under the same key.
+    function again(key, request, recheck = () => null) {
+        const { claim: id, hours } = isPlainObject(request) ? request : {};
+        if (typeof key !== 'string' || !KEY_PATTERN.test(key) || typeof id !== 'string' || !CLAIM_PATTERN.test(id)
+            || typeof hours !== 'number' || !Number.isFinite(hours)) {
+            return Promise.resolve(badRequest('An again names its key, claim id and hours.'));
+        }
+        const pause = readPause(request.pause);
+        if (pause === null || pause.run === undefined) {
+            return Promise.resolve(badRequest('pause is not a further waiting call.'));
+        }
+        if (tooLarge(pause)) {
+            return Promise.resolve(sizeRefusal());
+        }
+        return transaction(() => guarded(() => {
+            const refusal = recheck() ?? writerReady();
+            if (refusal !== null) {
+                return refusal;
+            }
+            const found = liveEntry(key);
+            if (found.refusal !== undefined) {
+                return found.refusal;
+            }
+            const { entry } = found;
+            // A repeat of a stored question, whatever happened to it since.
+            if (JSON.stringify(entry.pause) === JSON.stringify(pause)) {
+                return existing();
+            }
+            if (entry.state !== 'continuing' || entry.claim.id !== id) {
+                return stateRefusal();
+            }
+            const before = readRun(entry.pause.run);
+            if (before === null || pause.run.asked !== before.asked + 1) {
+                return stateRefusal();
+            }
+            const { answer: spent, claim: used, ...rest } = entry;
+            const question = entry.question + 1;
+            return stored(key, { ...rest, state: 'waiting', question, firstQuestion: question, expires: deadline(wallNow(), hours), pause });
         }));
     }
 
@@ -666,9 +801,10 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         } catch {
             return { refusal: badRequest('header must be JSON.') };
         }
-        if (!isPlainObject(header) || header.key !== key || header.kind !== 'reply' || header.bodyBytes !== 0
-            || !Array.isArray(header.needs) || !header.needs.includes('paused-call')) {
-            return { refusal: badRequest('header must be an empty reply of this key that needs paused-call.') };
+        if (!isPlainObject(header) || header.key !== key || header.kind !== 'reply'
+            || !Array.isArray(header.needs) || !header.needs.includes('paused-call')
+            || (header.bodyBytes !== 0 && !header.needs.includes('paused-run'))) {
+            return { refusal: badRequest('header must be a reply of this key that needs paused-call, and paused-run for a body.') };
         }
         return { header };
     }
@@ -708,13 +844,14 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             if (isDropped(entry, view)) {
                 return staleRefusal();
             }
-            const held = entry.state === 'resuming' ? entry.claim.id : null;
+            const held = entry.state === 'resuming' || entry.state === 'continuing' ? entry.claim.id : null;
             const call = isPlainObject(landing.header.blob) ? landing.header.blob.call : undefined;
             const deniedByUser = isPlainObject(call) && call.outcome === 'denied' && call.reason === 'user';
-            if (request.claim !== held || (deniedByUser && entry.answer?.d !== 'deny')) {
+            const hasBody = landing.header.bodyBytes !== 0;
+            if (request.claim !== held || (deniedByUser && entry.answer?.d !== 'deny') || (hasBody && entry.state !== 'continuing')) {
                 return stateRefusal();
             }
-            const appended = outbox.append({ header: request.header, body64: '' });
+            const appended = outbox.append({ header: request.header, body64: hasBody ? request.body64 : '' });
             if (appended.status === 200) {
                 releaseLanded(key);
             }
@@ -761,7 +898,7 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         });
     }
 
-    return { create, list, readOne, answer, claim, finish, remove, releaseEntry };
+    return { create, list, readOne, answer, claim, proceed, again, finish, remove, releaseEntry };
 }
 
 module.exports = {
