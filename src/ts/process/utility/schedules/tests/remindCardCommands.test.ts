@@ -11,7 +11,7 @@ import { createMemoryByteStore, type MemoryByteStore } from '../../../files/test
 const rig = vi.hoisted(() => ({
     kind: 'tauri' as 'tauri' | 'node' | 'none',
     store: null as unknown,
-    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' | 'later-update' },
+    can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' },
     log: [] as string[],
 }))
 

@@ -49,6 +49,7 @@ function makeEnv(overrides: Partial<AutoReadEnv> = {}): { env: AutoReadEnv, spok
         spoken,
         env: {
             inApp: false,
+            nodePage: false,
             refresh: () => refreshVoiceSnapshot(),
             snapshot: getVoiceSnapshot,
             lookup,

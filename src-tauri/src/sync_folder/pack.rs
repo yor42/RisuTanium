@@ -212,8 +212,10 @@ pub(crate) fn read_object<S: SyncSink>(sink: &S, keys: &ObjKeys, pack_id: &Id26,
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Pair {
     Complete(PackIndex),
-    /// A lone `.rti`, a missing file mid-read, or a `.rtp` whose size is not `packLen`.
+    /// A lone `.rti`, or a `.rtp` whose size is not `packLen`.
     Absent,
+    /// An index that was listed and gone at the read.
+    Vanished,
     /// A lone `.rtp`: its objects are not offered.
     Invisible,
     /// An index shorter than its header says: the rest may still be arriving.
@@ -251,7 +253,7 @@ pub(crate) fn classify_pair<S: SyncSink>(
     let name = ObjName::PackIndex(pack_id.clone());
     let head = match read_span(sink, &name, 0, HEADER_LEN as u64) {
         Ok(head) => head,
-        Err(e) if e.code() == SinkCode::NotFound => return Ok(Pair::Absent),
+        Err(e) if e.code() == SinkCode::NotFound => return Ok(Pair::Vanished),
         Err(e) => return Err(e),
     };
     let header = match envelope::parse_header(&head, KIND_INDEX) {
@@ -267,7 +269,7 @@ pub(crate) fn classify_pair<S: SyncSink>(
     }
     let bytes = match read_span(sink, &name, 0, total) {
         Ok(bytes) => bytes,
-        Err(e) if e.code() == SinkCode::NotFound => return Ok(Pair::Absent),
+        Err(e) if e.code() == SinkCode::NotFound => return Ok(Pair::Vanished),
         Err(e) => return Err(e),
     };
     match open_index(keys, pack_id, &bytes) {

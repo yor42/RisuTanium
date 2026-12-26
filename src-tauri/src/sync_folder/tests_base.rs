@@ -1154,3 +1154,37 @@ fn s4bd_flushowed_round_trips_and_a_false_is_read_as_the_member_it_is() {
     value["flushOwed"] = json!("yes");
     assert!(matches!(decode_base(&serde_json::to_vec(&value).unwrap(), &folder()), BaseState::Damaged), "a member that is no boolean is damaged");
 }
+
+// ---------------------------------------------------------------- the record cap (S6-RECCAP)
+
+/// A record that is above the cap only because of its ages is written without them, and every
+/// later record step writes too.
+#[test]
+fn s6_reccap_a_record_over_the_cap_only_by_its_ages_is_written_without_them() {
+    let rig = Rig::new();
+    let mut file = pulling();
+    let omitted: Vec<OmittedRef> = (0..7_400)
+        .map(|n| OmittedRef { kind: RefKind::Asset, reference: format!("{n:0>1024}"), oid: None })
+        .collect();
+    file.pending.as_mut().unwrap().pre.as_mut().unwrap().omitted = omitted;
+    for n in 0..9_000 {
+        file.gc.insert(format!("pack:{n:0>26}"), json!({ "firstSeen": 1_700_000_000_000u64, "sizes": [100, 50] }));
+    }
+    file.gc.insert("lastCount".to_owned(), json!(1_700_000_000_000u64));
+    file.bad.insert("loc".to_owned(), json!(["x"]));
+    file.seen.insert("rts:a".to_owned(), json!({ "firstSeen": 1, "sightings": 2 }));
+    assert!(serde_json::to_vec(&file).unwrap().len() > BASE_READ_CAP);
+
+    rig.store.write(&RealOps, &file).unwrap();
+    let written = rig.read_file();
+    assert!(written.gc.is_empty());
+    assert_eq!(written.bad, file.bad);
+    assert_eq!(written.seen, file.seen);
+    assert_eq!(written.pending, file.pending);
+    assert!(!rig.store.write_failed());
+
+    file.add_replacing(entry("a", None, "t")).unwrap();
+    rig.store.write(&RealOps, &file).unwrap();
+    assert_eq!(rig.read_file().pending, file.pending);
+    assert!(!rig.store.write_failed());
+}

@@ -6,6 +6,7 @@
  */
 import { createNativeSpeechAdapter } from './adapters/nativeSpeech'
 import type { VoiceChoice } from './types'
+import { installedVoicesOnly, type BuildEnv } from './voiceAdapters'
 export {
     copyProfile, getVoiceSnapshot, refreshVoiceSnapshot, removeConnection, removeProfile, setBinding, setDefaultProfile,
     upsertConnection, upsertProfile,
@@ -19,6 +20,7 @@ export type { VoiceSnapshot } from './voiceResolve'
 export { previewAdapterChange } from './capabilityPreview'
 export * from './voiceAdapters'
 export * from './voiceView'
+export { browserVoiceFor, browserVoiceUnsaved, chooseBrowserVoice } from './browserVoice'
 export {
     previewVoice, readAloudTurn, readingShouldStop,
 } from './readAloud'
@@ -33,7 +35,10 @@ export { startEarlyReader } from './earlyRead'
 export type { EarlyReader, EarlyReaderInput } from './earlyRead'
 export { canOpenSpeechSettings, openSpeechSettings } from '../../../android/ttsBridge'
 
-/** The voices the device offers for the device-speech connection: installed, non-network, with their language. Empty when there is no engine. */
-export async function listDeviceVoices(signal: AbortSignal): Promise<VoiceChoice[]> {
-    return (await createNativeSpeechAdapter({ voiceId: null }).listVoices?.(signal)) ?? []
+/**
+ * The voices the device offers for the device-speech connection: installed, non-network, with their language; on a Node page
+ * without the browser's online voices. Empty when there is no engine.
+ */
+export async function listDeviceVoices(signal: AbortSignal, env: BuildEnv): Promise<VoiceChoice[]> {
+    return (await createNativeSpeechAdapter({ voiceId: null, installedOnly: installedVoicesOnly(env) }).listVoices?.(signal)) ?? []
 }

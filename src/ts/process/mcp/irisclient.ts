@@ -14,7 +14,7 @@ import { callIrisListTool, IRIS_LIST_PROPOSE_TOOLS, IRIS_READ_LORE_TOOL, irisLis
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
 import { interceptorsSuppressed } from '../request/interceptorSuppression'
-import { currentTargetOf, isAppDataRun, stillAllowed } from './appdata/appDataRun'
+import { currentTargetOf, isAppDataRun, refreshReadGrants, stillAllowed } from './appdata/appDataRun'
 
 export const IRIS_URL = 'internal:iris'
 
@@ -196,7 +196,7 @@ export class IrisClient extends MCPClientLike {
      */
     private async callOnAppData(loop: ToolLoopState, toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         const owners = await import('./appdata/appDataOwner')
-        if (!interceptorsSuppressed(loop.signal) || !stillAllowed(loop) || !HYBRID_TOOL_NAMES.includes(toolName)) {
+        if (!interceptorsSuppressed(loop.signal) || !stillAllowed(loop) || !HYBRID_TOOL_NAMES.includes(toolName) || !await refreshReadGrants(loop)) {
             return refusal(`Iris cannot use ${toolName}.`)
         }
         const target = currentTargetOf(loop)
@@ -210,7 +210,7 @@ export class IrisClient extends MCPClientLike {
         }
         if (isIrisLifecycleTool(toolName)) {
             // A delete may name a private character (the card says what it moves), so the private refusal of the reads does not apply.
-            const made = await callLifecycleTool(toolName, args, { loop, sink: irisProposalSinkOf(loop), runOwner: owner, deletable: owners.deletableLookup(loop) })
+            const made = await callLifecycleTool(toolName, args, { loop, sink: irisProposalSinkOf(loop), runOwner: owner, deletable: owners.deletableLookup(loop, toolName) })
             const hide = owners.appDataRedactorFor(owner)
             return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
         }

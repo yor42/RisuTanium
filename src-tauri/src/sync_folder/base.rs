@@ -55,6 +55,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
@@ -1080,6 +1081,9 @@ pub(crate) enum TableState {
 pub(crate) struct BaseStore {
     dir: PathBuf,
     folder: Id26,
+    /// Set by the first record write that failed and never cleared: from then on a loss of an age
+    /// may be missing on disk.
+    write_failed: AtomicBool,
 }
 
 fn read_capped<O: FileOps>(ops: &O, path: &Path, cap: usize) -> Result<Option<Vec<u8>>, ()> {
@@ -1106,7 +1110,7 @@ fn durable<O: FileOps>(ops: &O, path: &Path, bytes: &[u8]) -> Result<(), BaseErr
 
 impl BaseStore {
     pub(crate) fn new(dir: &Path, folder: &Id26) -> BaseStore {
-        BaseStore { dir: dir.to_path_buf(), folder: folder.clone() }
+        BaseStore { dir: dir.to_path_buf(), folder: folder.clone(), write_failed: AtomicBool::new(false) }
     }
 
     /// The directory the record, its tables and the stage root live in.
@@ -1130,10 +1134,30 @@ impl BaseStore {
         }
     }
 
-    /// The write: refused above the cap, otherwise a durable whole-file replace. An
-    /// error leaves the record as it was.
+    /// Whether any record write of this store failed. A later success does not clear it.
+    pub(crate) fn write_failed(&self) -> bool {
+        self.write_failed.load(Ordering::Relaxed)
+    }
+
+    /// The write: a durable whole-file replace, refused above the cap. An error leaves the
+    /// record as it was and is remembered.
     pub(crate) fn write<O: FileOps>(&self, ops: &O, file: &BaseFile) -> Result<(), BaseErr> {
-        let bytes = serde_json::to_vec(file).map_err(|_| BaseErr::Io)?;
+        let written = self.replace_record(ops, file);
+        if written.is_err() {
+            self.write_failed.store(true, Ordering::Relaxed);
+        }
+        written
+    }
+
+    /// A record above the cap is written with an empty `gc` instead: ages and `lastCount` go
+    /// together, so nothing is due and the wait starts again, and every other member stays.
+    fn replace_record<O: FileOps>(&self, ops: &O, file: &BaseFile) -> Result<(), BaseErr> {
+        let mut bytes = serde_json::to_vec(file).map_err(|_| BaseErr::Io)?;
+        if bytes.len() > BASE_READ_CAP && !file.gc.is_empty() {
+            let mut bare = file.clone();
+            bare.gc.clear();
+            bytes = serde_json::to_vec(&bare).map_err(|_| BaseErr::Io)?;
+        }
         if bytes.len() > BASE_READ_CAP {
             return Err(BaseErr::Io);
         }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * RR3 bin_import_clears_device_consent_before_commit: a page `.bin` import awaits the four device-consent clears, one after
+ * RR3 bin_import_clears_device_consent_before_commit: a page `.bin` import awaits the device-consent clears, one after
  * the other in the `.rtb` order, before its commit starts. The wrappers record `x:start` before and `x:end` after each real
  * clear (every argument forwarded), so a clear that runs after the commit, runs in parallel or is not awaited changes the
  * events. This file holds this row alone and never resets a consent module: its own module graph starts fresh.
@@ -118,7 +118,7 @@ const shell = vi.hoisted((): Store2ShellBox => ({ commits: [], events: [] }))
 
 vi.mock(import('src/ts/drive/storeImport'), (importOriginal) => store2ShellMock(shell)(importOriginal))
 
-// The five consent wrappers: every argument forwarded, `x:start` before and `x:end` after the awaited real result.
+// The six consent wrappers: every argument forwarded, `x:start` before and `x:end` after the awaited real result.
 vi.mock('src/ts/process/mcp/toolGrants', async (importOriginal) => {
     const real = await importOriginal<typeof import('src/ts/process/mcp/toolGrants')>()
     return { ...real, clearToolGrantsForRestore: async (...args: Parameters<typeof real.clearToolGrantsForRestore>) => {
@@ -149,6 +149,12 @@ vi.mock('src/ts/process/mcp/scriptApprovals', async (importOriginal) => {
         shell.events.push('scripts:start'); const r = await real.clearScriptApprovalsForRestore(...args); shell.events.push('scripts:end'); return r
     } }
 })
+vi.mock('src/ts/process/mcp/appdata/appDataReadGrants', async (importOriginal) => {
+    const real = await importOriginal<typeof import('src/ts/process/mcp/appdata/appDataReadGrants')>()
+    return { ...real, clearReadGrantsForRestore: async (...args: Parameters<typeof real.clearReadGrantsForRestore>) => {
+        shell.events.push('reads:start'); const r = await real.clearReadGrantsForRestore(...args); shell.events.push('reads:end'); return r
+    } }
+})
 
 import { resetStore2ShellBox, store2ShellMock, useStore2RestorePage, type Store2ShellBox } from './store2ShellStub'
 import { LoadPickedLocalBackup } from '../backuplocal'
@@ -175,6 +181,6 @@ test('RR3 bin_import_clears_device_consent_before_commit', async () => {
 
     expect(end.outcome).toBe('committed')
     expect(shell.events).toEqual([
-        'tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'history:start', 'history:end', 'scripts:start', 'scripts:end', 'commit',
+        'tool:start', 'tool:end', 'stdio:start', 'stdio:end', 'folder:start', 'folder:end', 'history:start', 'history:end', 'scripts:start', 'scripts:end', 'reads:start', 'reads:end', 'commit',
     ])
 })

@@ -57,7 +57,7 @@ vi.mock('src/ts/network/privateNetworkConsent', () => ({ getAllowPrivate: vi.fn(
 
 import { SecretRefError } from 'src/ts/secretRef'
 import {
-    libraryNativeFetch, NativeDestinationError, NODE_LIBRARY_GET_STREAMS, nodeLibraryAvailable, nodeLibraryFetch,
+    libraryNativeFetch, NativeDestinationError, NODE_LIBRARY_GET_STREAMS, nodeLibraryAvailable, nodeLibraryFetch, NodeProxyRefusal,
     setNodeLibrarySourceForTests,
 } from '../untrustedFetch'
 
@@ -217,6 +217,9 @@ describe('M2-T1 answers', () => {
         const error = await post('{}').catch((reason: unknown) => reason)
         expect(error).toBeInstanceOf(Error)
         expect(error).not.toBeInstanceOf(NativeDestinationError)
+        expect(error).toBeInstanceOf(NodeProxyRefusal)
+        expect((error as NodeProxyRefusal).mark).toBe(mark)
+        expect((error as Error).message).toBe(`MCP proxy refused the request: ${mark}`)
         expect((error as Error).message).toContain(mark)
         expect((error as Error).message).not.toContain('body')
     })

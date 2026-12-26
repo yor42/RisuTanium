@@ -5,6 +5,8 @@
  */
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
+const grantsFile = vi.hoisted(() => ({ store: null as import('src/ts/storage/store/contract').ByteStore | null }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => grantsFile.store }))
 vi.mock(import('katex'), () => ({}))
 vi.mock(import('src/ts/lite'), () => ({}))
 vi.mock(import('src/ts/alert'), () => ({
@@ -49,6 +51,8 @@ import { grantForConversation, registerAppDataRun, type AppDataRunInput } from '
 import { clearConversationGrants } from '../appdata/appDataSessionGrants'
 import { RisuAccessClient } from '../risuaccess'
 import { IrisClient } from '../irisclient'
+import { addReadGrant, APPDATA_READ_GRANTS_KEY } from '../appdata/appDataReadGrants'
+import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 
 type Message = { role: 'user' | 'char', data: string }
 
@@ -81,6 +85,7 @@ const textOf = (result: { type: string, text?: string }[]) => result.map((part) 
 let accessSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
+    grantsFile.store = createMemoryByteStore()
     install([character('cha-a', 'Alice'), character('cha-b', 'Bob')])
     selIdState.selId = 1
     accessSpy = vi.spyOn(RisuAccessClient.prototype, 'callTool')
@@ -356,6 +361,22 @@ describe('E5 the delete and create tools on an app-data run', () => {
             expect(await call(run.toolLoop, DELETE, {}), label).toMatch(/^Error: /)
             expect(run.held.items(), label).toEqual([])
         }
+    })
+
+    test('R6 a delete may name a remembered character, and is refused after another page removes the permission', async () => {
+        const grantKey = { conversationId: 'c-r6', assistantId: 'as-1', readsEpoch: 'e1' }
+        expect(await addReadGrant('as-1', 'cha-b', 'e1')).toBe(true)
+        const { toolLoop } = appDataLoop(irisTargetFromSubject(subjectOf(0)), { grantKey })
+        const sinkOf = () => createIrisCardSink({ limit: 3, storedPending: 0, toolLimits: { delete: 1, create: 1 }, turnBytesLimit: 262144, signal: toolLoop.signal, allowed: () => true })
+        const first = sinkOf()
+        registerIrisProposalSink(toolLoop, first.sink)
+        expect(await call(toolLoop, DELETE, { id: 'cha-b' })).toContain('Shown to the user')
+
+        await grantsFile.store!.write(APPDATA_READ_GRANTS_KEY, new TextEncoder().encode('{"v":1,"assistants":{}}'), 'unconditional')
+        const second = sinkOf()
+        registerIrisProposalSink(toolLoop, second.sink)
+        expect(await call(toolLoop, DELETE, { id: 'cha-b' })).toMatch(/^Error: /)
+        expect(second.items()).toEqual([])
     })
 
     test('T20 a private run owner and a private character named by id are accepted for a delete', async () => {

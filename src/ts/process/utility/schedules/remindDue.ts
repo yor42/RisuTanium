@@ -1,4 +1,4 @@
-import { settles, type RemindLedgerEntry } from './remindLedger'
+import { REMIND_MISSED_REASONS, settles, type RemindLedgerEntry } from './remindLedger'
 import { isCalendarDate, readRemindFields, type RemindFields } from './remindRule'
 import type { ScheduleView } from './scheduleList'
 
@@ -100,7 +100,7 @@ export function remindTag(fields: Pick<RemindFields, 'id' | 'slot' | 'updatedAt'
 }
 
 /** Why a host shows a reminder as Listed only. */
-export type RemindListedReason = 'host' | 'app' | 'later-update'
+export type RemindListedReason = 'host' | 'app'
 export type RemindCanNotify = { ok: true, denied?: boolean } | { ok: false, reason: RemindListedReason }
 /** What stands behind a Missed state: a ledger record, a reminder never turned on, an app that was closed, a host that cannot post. */
 export type RemindMissedCause = 'recorded' | 'not-armed' | 'not-open' | 'cannot-notify'
@@ -113,6 +113,23 @@ export type RemindDerived =
     | { kind: 'missed', instant: number, cause: RemindMissedCause, reason: string | null }
     | { kind: 'newer' }
     | { kind: 'unreadable' }
+
+/** The last finished sync round with the Android host: `none` without a message channel, `starting` before any round ended. */
+export type RemindPhase = 'none' | 'starting' | 'ok' | 'failed'
+export type RemindReplyOutcome = { state: 'notified' | 'missed', reason: string | null }
+/** The last good reply of the host, by delivery key. */
+export interface RemindReplyView {
+    /** The keys the round dealt with. */
+    covered: ReadonlySet<string>
+    /** The keys the host holds. */
+    pending: ReadonlySet<string>
+    outcomes: ReadonlyMap<string, RemindReplyOutcome>
+    allowed: boolean
+}
+export interface RemindNativeView {
+    phase: RemindPhase
+    reply: RemindReplyView | null
+}
 
 export interface RemindDeriveInput {
     view: ScheduleView
@@ -128,6 +145,51 @@ export interface RemindDeriveInput {
     matched: RemindLedgerEntry | null
     /** `remindTag` of every version this page life posted. */
     posted: ReadonlySet<string>
+    /** Present in the Android app only, where the host posts; the states then rest on its last finished round. */
+    native?: RemindNativeView
+}
+
+/**
+ * The states in the Android app, first match wins: the page's own record, an outcome the host reports, the arm, the channel,
+ * whether the host holds it, then whether the last finished round failed. A round that is running changes nothing.
+ */
+function deriveFromHost(input: RemindDeriveInput, native: RemindNativeView, tag: string, instant: number): RemindDerived {
+    const { now, canNotify, matched } = input
+    if ((matched !== null && matched.state === 'notified') || input.posted.has(tag)) {
+        return { kind: 'notified', instant }
+    }
+    if (matched !== null && settles(matched)) {
+        return { kind: 'missed', instant, cause: 'recorded', reason: matched.reason ?? null }
+    }
+    const reply = native.reply
+    const outcome = reply?.outcomes.get(tag)
+    if (outcome !== undefined) {
+        return outcome.state === 'notified'
+            ? { kind: 'notified', instant }
+            : { kind: 'missed', instant, cause: 'recorded', reason: outcome.reason }
+    }
+    const future = instant > now
+    const listed = (): RemindDerived => ({ kind: 'listed', instant, reason: canNotify.ok === false ? canNotify.reason : 'app' })
+    if (!input.armed) {
+        if (future) {
+            return canNotify.ok === false ? listed() : { kind: 'needs-confirmation', instant }
+        }
+        return { kind: 'missed', instant, cause: 'not-armed', reason: null }
+    }
+    if (native.phase === 'none') {
+        return future ? listed() : { kind: 'missed', instant, cause: 'cannot-notify', reason: null }
+    }
+    if (reply !== null && reply.covered.has(tag) && !reply.pending.has(tag)) {
+        return future ? listed() : { kind: 'missed', instant, cause: 'recorded', reason: REMIND_MISSED_REASONS.notDelivered }
+    }
+    if (native.phase === 'failed') {
+        return listed()
+    }
+    return {
+        kind: 'upcoming', instant,
+        remindersOff: future && !input.switchOn,
+        notificationsOff: future && canNotify.ok === true && canNotify.denied === true,
+    }
 }
 
 export function deriveRemindState(input: RemindDeriveInput): RemindDerived {
@@ -142,6 +204,9 @@ export function deriveRemindState(input: RemindDeriveInput): RemindDerived {
     const instant = remindInstant(fields, input.zone)
     if (instant === null) {
         return { kind: 'unreadable' }
+    }
+    if (input.native !== undefined) {
+        return deriveFromHost(input, input.native, remindTag(fields), instant)
     }
     if ((matched !== null && matched.state === 'notified') || input.posted.has(remindTag(fields))) {
         return { kind: 'notified', instant }

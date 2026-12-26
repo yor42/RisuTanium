@@ -161,6 +161,12 @@ Run a Node.js version that has the fix for CVE-2026-111497, a High-severity out-
 
 `/hub-proxy/*` forwards Realm requests to the hub. Only the `accept`, `accept-language`, `content-type`, `user-agent` and `x-risuai-info` request headers are sent on, so `risu-auth`, cookies, `authorization`, `x-forwarded-for` and `referer` never reach the hub. The request body is sent as the client wrote it. A hub `Set-Cookie` header is not passed back to the client.
 
+## Speech servers
+
+On a page served here, each speech server connection in Voices on this device has "Connect through". With "RisuTanium server", the reply text goes through `/proxy-library` and the server sends it to the speech server; with "This browser", the browser sends it itself and this server takes no part.
+
+Through the server, `127.0.0.1` and `localhost` mean the machine the server runs on, and a private address on your home or work network is refused unless the server has `RISU_PROXY_ALLOW_PRIVATE=1`. That setting is not limited to speech: it also lets cards, scripts and plugins reach the home network through the server. The connection's own "Allow this server on my local network" must be on too.
+
 ## MCP server route
 
 `/proxy-library` (GET and POST) carries the app's HTTP MCP requests. It applies the same destination rules and `${NAME}` substitution as `/proxy2`, but a redirect is followed only within the first URL's origin; one to another origin is refused with 502 `PROXY_REDIRECT_CROSS_ORIGIN` before anything is sent there. Its own refusals carry a `risu-proxy-error` header with the code (an authorization, rate-limit or body-size refusal comes before the route and is unmarked); an answer from the MCP server itself passes unmarked.

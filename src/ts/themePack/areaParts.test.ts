@@ -18,11 +18,12 @@ const REVIEWED_EXPRESSIONS: Readonly<Record<string, readonly string[]>> = {
     '/src/lib/SettingsShell/SettingsSearchResults.svelte': ['settings-search-result', 'settings-search-more'],
 }
 
-/** A component that renders `data-part={prop}` from a prop: its usages must pass a literal, and those literals belong to the caller's screen. Usages are found by the component's file name as the tag, so an aliased import or a dynamic component is not seen. */
-const FORWARDING_COMPONENTS: Readonly<Record<string, string>> = {
-    '/src/lib/Studio/LongTextField.svelte': 'part',
-    '/src/lib/Studio/StudioOnboardingText.svelte': 'part',
-    '/src/lib/Studio/StudioPresetOptionalField.svelte': 'part',
+/** A component that renders `data-part={prop}` from props: its usages must pass each as a literal, and those literals belong to the caller's screen. A usage in a `mayPassNone` file may leave all of them out. Usages are found by the component's file name as the tag, so an aliased import or a dynamic component is not seen. */
+const FORWARDING_COMPONENTS: Readonly<Record<string, { props: readonly string[], mayPassNone?: readonly string[] }>> = {
+    '/src/lib/Studio/LongTextField.svelte': { props: ['part'] },
+    '/src/lib/Studio/StudioOnboardingText.svelte': { props: ['part'] },
+    '/src/lib/Studio/StudioPresetOptionalField.svelte': { props: ['part'] },
+    '/src/lib/Utility/BrowserVoicePicker.svelte': { props: ['fieldPart', 'labelPart'], mayPassNone: ['/src/lib/Utility/UtilityReadAloud.svelte'] },
 }
 
 /** A Studio form whose part names come from the history field registry (`FIELD_PRESENTATION`) through one lookup: the expression is the only non-literal form it renders, and the names it yields are Studio parts, so they never reach a chat screen. */
@@ -47,24 +48,28 @@ function collectRendered(): Rendered {
             if (/[{}$]/.test(m[1])) unreviewed.push(`${file}: data-part="${m[1]}"`)
             else byScreen[screen].add(m[1])
         }
-        for (const [forwarder, prop] of Object.entries(FORWARDING_COMPONENTS)) {
+        for (const [forwarder, { props, mayPassNone }] of Object.entries(FORWARDING_COMPONENTS)) {
             if (file === forwarder) continue
             const tag = forwarder.slice(forwarder.lastIndexOf('/') + 1).replace(/\.svelte$/, '')
             for (const usage of markup.matchAll(new RegExp(`<${tag}\\b[\\s\\S]*?(?:/>|</${tag}>)`, 'g'))) {
-                let matched = 0
-                for (const a of usage[0].matchAll(new RegExp(`\\s${prop}=(?:"([^"]*)"|\\{([^}]*)\\})`, 'g'))) {
-                    matched++
-                    if (a[1] !== undefined && !/[{}$]/.test(a[1])) byScreen[screen].add(a[1])
-                    else if (a[2] !== undefined && a[2].trim() === REGISTRY_PART_FORMS[file]) continue
-                    else unreviewed.push(`${file}: ${tag} ${prop}=${a[1] !== undefined ? `"${a[1]}"` : `{${a[2]}}`}`)
+                // A prop named anywhere in the usage, also as a shorthand, counts as passed and needs its literal.
+                const passesNone = mayPassNone?.includes(file) === true && props.every((prop) => !new RegExp(`\\b${prop}\\b`).test(usage[0]))
+                for (const prop of props) {
+                    let matched = 0
+                    for (const a of usage[0].matchAll(new RegExp(`\\s${prop}=(?:"([^"]*)"|\\{([^}]*)\\})`, 'g'))) {
+                        matched++
+                        if (a[1] !== undefined && !/[{}$]/.test(a[1])) byScreen[screen].add(a[1])
+                        else if (a[2] !== undefined && a[2].trim() === REGISTRY_PART_FORMS[file]) continue
+                        else unreviewed.push(`${file}: ${tag} ${prop}=${a[1] !== undefined ? `"${a[1]}"` : `{${a[2]}}`}`)
+                    }
+                    if ((matched === 0 && !passesNone) || usage[0].includes('{...')) unreviewed.push(`${file}: ${tag} without a plain ${prop}="..." (shorthand, spread or absent)`)
                 }
-                if (matched === 0 || usage[0].includes('{...')) unreviewed.push(`${file}: ${tag} without a plain ${prop}="..." (shorthand, spread or absent)`)
             }
         }
         for (const m of markup.matchAll(/data-part=\{([^\n]*)/g)) {
             if (REGISTRY_PART_FORMS[file] !== undefined && m[1].trim().replace(/\}.*$/, '').trim() === REGISTRY_PART_FORMS[file]) continue
             const forwarded = FORWARDING_COMPONENTS[file]
-            if (forwarded !== undefined && m[1].trim().replace(/\}.*$/, '').trim() === forwarded) continue
+            if (forwarded !== undefined && forwarded.props.includes(m[1].trim().replace(/\}.*$/, '').trim())) continue
             const quoted = new Set([...m[1].matchAll(/'([a-z][a-z0-9-]*)'/g)].map((n) => n[1]))
             const reviewed = REVIEWED_EXPRESSIONS[file]
             if (!reviewed || reviewed.some((n) => !quoted.has(n))) unreviewed.push(`${file}: data-part={${m[1].trim()}`)
