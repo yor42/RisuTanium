@@ -581,7 +581,7 @@ describe('notifications turned off in the host', () => {
         expect(ledger().a).toMatchObject({ state: 'missed', reason: 'notifications off' })
     })
 
-    test('the host is asked once per scan with something due, and not at all otherwise', async () => {
+    test('the host is asked once per scan with something due, and not at all with nothing due and nothing untold', async () => {
         const asked = vi.fn(async () => ({ off: false, visible: true }))
         await seed('a', '2026-12-19', 9, 0)
         await seed('b', '2026-12-19', 9, 0)
