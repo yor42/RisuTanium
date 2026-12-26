@@ -179,7 +179,7 @@ describe('the run member', () => {
 
 describe('the tested request formats (T25)', () => {
     const TESTED: number[] = [LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.OpenAICompatible, LLMFormat.OpenAIResponseAPI]
-    const FORMATS = Object.values(LLMFormat).filter((value): value is number => typeof value === 'number')
+    const FORMATS = Object.values(LLMFormat).filter((value) => typeof value === 'number')
 
     function base(): Record<string, unknown> {
         return {

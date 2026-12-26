@@ -80,7 +80,7 @@ function readRow(value: unknown): RunRow | null {
         if (typeof server !== 'string' || (count !== undefined && (!isCount(count) || count < 1))) {
             return null
         }
-        return { tool, server, outcome, ...(count === undefined ? {} : { count }) }
+        return { tool, server, outcome, ...(typeof count === 'number' ? { count } : {}) }
     }
     if ((outcome !== 'ran' && outcome !== 'denied') || typeof path !== 'string'
         || (to !== undefined && typeof to !== 'string')
@@ -90,10 +90,10 @@ function readRow(value: unknown): RunRow | null {
     }
     return {
         tool, path, outcome,
-        ...(to === undefined ? {} : { to }),
-        ...(args === undefined ? {} : { args }),
-        ...(made === undefined ? {} : { made }),
-        ...(byAnswer === undefined ? {} : { byAnswer }),
+        ...(typeof to === 'string' ? { to } : {}),
+        ...(typeof args === 'string' ? { args } : {}),
+        ...(made === true ? { made } : {}),
+        ...(byAnswer === true ? { byAnswer } : {}),
     }
 }
 

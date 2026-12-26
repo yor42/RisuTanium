@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { Database } from 'src/ts/storage/database.svelte'
+import type { OpenAIChat } from '../../../index.svelte'
+import type { requestDataResponse } from '../../../request/request'
+import type { UsageSinkEntry } from '../../../../usage/usageCapture'
 import type { ToolLoopState, ToolStep } from '../../../request/toolLoop'
 import { DBState } from '../../../../stores.svelte'
 import { LLMFormat, LLMProvider, LLMTokenizer } from '../../../../model/modellist'
@@ -19,9 +22,11 @@ import { flushAudit, listAudit, resetToolAuditForTests } from '../../../mcp/tool
 import { settleFolderJournalForTests } from '../../../mcp/folder/folderUndo'
 import { createRig, type Rig as FolderRig } from '../../../mcp/folder/tests/folderUndoRig'
 import { abortAllUtilityRuns, onUtilityRunStarted } from '../../utilityRuns.svelte'
-import { createConversation, newConversationRecord } from '../../conversations/conversationStore'
+import { createConversation, getSavedConversation, newConversationRecord } from '../../conversations/conversationStore'
+import { createNodeIntakeHost, nodeIntakeSeams } from '../nodeIntakeHost'
+import { createScheduleIntake } from '../scheduleIntake'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunner, type ScheduledRunSeams } from '../scheduledRun'
-import { createNodePauseSeams } from '../nodePauses'
+import { createNodePauseSeams, type NodePauseSeams } from '../nodePauses'
 import { unattendedLoopFor } from '../unattendedRun'
 import { createSchedule } from '../scheduleStore'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
@@ -69,11 +74,23 @@ export type Round = (loop: ToolLoopState) => Promise<void>
 export const write = (loop: ToolLoopState, args: unknown = ARGS) => callMCPTool('folder_write', args, { mcpURL: FOLDER, toolLoop: loop })
 export const oneWrite: Round = async (loop) => { await write(loop) }
 
+/** The preset's model by default: a utility chat can use it, and its request format (Vertex) is not on the list a run goes on with. */
+export const UNTESTED_MODEL = 'gemini-3.5-flash-vertex'
+/** A model whose format a run goes on with; the fixtures of the earlier build were made with it. */
+export const TESTED_MODEL = 'gpt4o'
+
 export type StartOptions = {
     round?: Round
     itemExtra?: Record<string, unknown>
     caps?: Record<string, number>
+    /** Uses a model a run goes on with after an answer. */
+    goesOn?: boolean
 }
+
+/** What the request seam is given that a row may answer from. */
+export type ProviderRest = { previewBody?: boolean, toolLoop: ToolLoopState, formated: OpenAIChat[], usageSink?: (entry: UsageSinkEntry) => void }
+/** Answers request `request` (counted from 1) without playing the round; null leaves it to the round. */
+export type Respond = (request: number, rest: ProviderRest) => requestDataResponse | null
 
 /** A request held on its way to the server until `release`. Only the first one that matches is held. */
 export type Held = { reached: () => Promise<void>, release: (answer?: () => Promise<Response>) => void }
@@ -90,6 +107,10 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
     let providerRequests = 0
     let steps: ToolStep[] = []
     let round: Round = oneWrite
+    /** The prompt of each request the model was sent, previews not counted. */
+    let prompts: OpenAIChat[][] = []
+    let respond: Respond | null = null
+    let wrapPauses: (seams: NodePauseSeams) => NodePauseSeams = (seams) => seams
     const tickets = new Map<string, ScheduleClaimTicket>()
     /** The requests sent to the server since it last started: its schedule limiter counts them. */
     let load = 0
@@ -105,11 +126,16 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         return fetch(`${server.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
     }
 
-    const request = vi.fn(async (_copy: unknown, rest: { previewBody?: boolean, toolLoop: ToolLoopState }) => {
+    const request = vi.fn(async (_copy: unknown, rest: ProviderRest) => {
         if (rest.previewBody === true) {
             return { type: 'success', result: JSON.stringify({ url: 'https://api.example.test/v1/chat', headers: {}, body: {} }) }
         }
         providerRequests += 1
+        prompts.push(rest.formated.map((message) => ({ ...message })))
+        const scripted = respond?.(providerRequests, rest)
+        if (scripted !== undefined && scripted !== null) {
+            return scripted
+        }
         rest.toolLoop.onStep = (step) => { steps.push(step) }
         await round(rest.toolLoop)
         return rest.toolLoop.signal?.aborted === true ? { type: 'fail', result: 'stopped' } : { type: 'success', result: 'Good morning!' }
@@ -123,7 +149,10 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         outboxFull: async () => rig.outboxFull,
         restoreGen: async () => 0,
         baselineStamp: () => ({ known: true, stamp: rig.stamp }),
-        pauses: () => createNodePauseSeams(tickets),
+        pauses: async () => {
+            const made = await createNodePauseSeams(tickets)
+            return made === null ? null : wrapPauses(made)
+        },
     }
 
     let seams: ScheduledRunSeams
@@ -144,6 +173,11 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         get requests() { return requests },
         /** The requests the model was sent, previews not counted. */
         providerRequests: () => providerRequests,
+        /** The last user turn of request `n`, counted from 1. */
+        userTurn: (n: number): string | undefined => prompts[n - 1]?.filter((message) => message.role === 'user').at(-1)?.content,
+        setResponse(next: Respond) { respond = next },
+        /** Changes the server calls the runner gets. */
+        setPauses(next: (seams: NodePauseSeams) => NodePauseSeams) { wrapPauses = next },
         runSlots: () => started,
         setHook(next: Hook) { hook = next },
         setRound(next: Round) { round = next },
@@ -194,6 +228,9 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
             providerRequests = 0
             steps = []
             round = oneWrite
+            prompts = []
+            respond = null
+            wrapPauses = (seams) => seams
             rig.stamp = 'stamp-1'
             rig.outboxFull = false
             rig.loopFor = unattendedLoopFor
@@ -229,6 +266,7 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
                 itemExtra: { tools: true, onException: 'pause', pauseHours: 5, ...options.itemExtra },
                 auth: { tools: true, files: true },
                 conversationExtra: { assistantId: ASSISTANT },
+                presetExtra: { model: options.goesOn === true ? TESTED_MODEL : UNTESTED_MODEL },
             })
             folder = createRig(h)
             folders.canon = folder.canon
@@ -315,6 +353,28 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
             const listed = await (await viewer('GET', '/api/schedule/outbox?limit=20')).json() as { items: Array<{ header: string }> }
             return listed.items.map((item) => ({ header: typeof item.header === 'string' ? JSON.parse(item.header) : item.header }))
         },
+        /** Imports the landing records into the page's conversation with the real intake, as the attended page does. */
+        async importRecords(): Promise<void> {
+            setNodeRunnerTransportForTests({ fetch: (url, init) => fetch(`${server.baseUrl}${url}`, { ...init, signal: undefined }), authHeader: () => server.authHeader() })
+            let marks = 0
+            let committed = 0
+            const commit = {
+                getMarkCount: () => marks, getCommittedMarkCount: () => committed, afterNextCommit: () => { },
+                requestSaveNow: () => { marks += 1; committed = marks }, isStopped: () => false, onStopped: () => () => { },
+                setTimer: (callback: () => void) => setTimeout(callback, 0) as unknown as number, clearTimer: (handle: number) => clearTimeout(handle), now: () => Date.now(),
+            }
+            const intake = createScheduleIntake({
+                ...nodeIntakeSeams(), host: createNodeIntakeHost(),
+                commitDeps: () => commit,
+                stamp: () => ({ known: true, stamp: 'stamp-1' }),
+                proveDead: async (judge) => ({ current: true, value: judge() }),
+                emit: () => { },
+            })
+            await intake.start('visible')
+        },
+        turns: () => getSavedConversation(CONVERSATION_ID)!.turns,
+        /** How many requests to a route of a waiting call (`claim`, `continue`, `finish`) were sent. */
+        posts: (route: string) => requests.filter((sent) => sent.method === 'POST' && sent.url.endsWith(`/${route}`)).length,
         async decisions(): Promise<string[]> {
             await flushAudit()
             return (await listAudit()).map((entry) => entry.dec)
