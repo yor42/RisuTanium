@@ -780,6 +780,8 @@ describe('loadInternalBackup on a store2 page', () => {
         page.w.store.plant('database/dbbackup-1700000000.bin', new Uint8Array([1, 2, 3, 4]))
         page.w.store.ops.length = 0
         const reloadSpy = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+        // The mark that the page's Back keeps on the entry must survive the reload.
+        window.history.replaceState({ risuBack: 2 }, '')
         const replaceStateSpy = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
 
         await page.internal.loadInternalBackup()
@@ -791,6 +793,7 @@ describe('loadInternalBackup on a store2 page', () => {
         expect(page.shown[0][2]).toMatch(/^Old: /)
         expect(reloadSpy).toHaveBeenCalledTimes(1)
         expect(replaceStateSpy).toHaveBeenCalledTimes(1)
+        expect(replaceStateSpy.mock.calls[0][0]).toEqual({ risuBack: 2 })
         expect(await currentKey(page)).toBe(page.k.seeded.manifestKey)
         expect(alertErrorTexts(page)).not.toContain(language.internalBackupCopyFailed)
         // The shared tail keeps the write lock closed for the life of the page.

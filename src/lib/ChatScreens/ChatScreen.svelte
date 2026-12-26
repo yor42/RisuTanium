@@ -19,6 +19,7 @@
     import { useCharImageLookups } from '../../ts/media/charImageLookups';
     import { packBaseTone } from '../../ts/gui/surfaceTone';
     import { canvasYieldDeclaration, hasUserChatBackground } from '../../ts/gui/chatBackground';
+    import { backCloseHandler, registerBackHandler } from '../../ts/backHandlers';
     let openChatList = $state(false)
     let openModuleList = $state(false)
 
@@ -61,6 +62,29 @@
         seenCloseEpoch = epoch
         openChatList = false
         openModuleList = false
+    })
+
+    // Both windows lie above the sidebar, so their Back handlers never decline for it.
+    $effect(() => {
+        if(!openChatList){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => openChatList,
+            snapshot: () => openChatList,
+            close: () => { openChatList = false },
+        }))
+    })
+    // The chat list window hides the module window.
+    $effect(() => {
+        if(!openModuleList){
+            return
+        }
+        return registerBackHandler(backCloseHandler({
+            isOpen: () => openModuleList && !openChatList,
+            snapshot: () => openModuleList,
+            close: () => { openModuleList = false },
+        }))
     })
 
     // The chat list and module menus read the selected character, so none may stay open, or return, without one.
