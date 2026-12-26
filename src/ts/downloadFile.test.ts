@@ -127,13 +127,31 @@ describe('downloadFile on Android', () => {
         expect(box.writeFileCalls).toEqual([])
     })
 
-    test('(R) T6: the filter extension is whatever follows the last dot, and a name without one has no filter', async () => {
+    test('(R) T6: the filter comes from whatever follows the last dot, and a name without one has no filter', async () => {
         await downloadFile('my.preset_preset.risup', INPUT)
         await downloadFile('README', INPUT)
         expect(box.saveCalls).toEqual([
-            { defaultPath: 'my.preset_preset.risup', filters: [{ name: 'RISUP', extensions: ['risup'] }] },
+            { defaultPath: 'my.preset_preset.risup', filters: [{ name: 'RISUP', extensions: ['application/octet-stream'] }] },
             { defaultPath: 'README', filters: [] },
         ])
+    })
+
+    // The dialog plugin drops an extension Android has no type for, and a save screen with no type at all ignores the
+    // folder used last.
+    test.each([
+        ['model.risum', 'RISUM'],
+        ['RisuTanium_presets.risup', 'RISUP'],
+        ['character_export.charx', 'CHARX'],
+        ['backup.rtb', 'RTB'],
+    ])('(R) an own format Android does not know asks for a plain byte stream and keeps its name: %s', async (name, label) => {
+        await downloadFile(name, INPUT)
+        expect(box.saveCalls).toEqual([{ defaultPath: name, filters: [{ name: label, extensions: ['application/octet-stream'] }] }])
+    })
+
+    test.each(['report.json', 'card.png', 'chat.txt', 'characters.zip', 'local.bin'])('(G) a format Android knows is asked for by its extension: %s', async (name) => {
+        await downloadFile(name, INPUT)
+        const ext = name.slice(name.lastIndexOf('.') + 1)
+        expect(box.saveCalls).toEqual([{ defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] }])
     })
 
     test('(R) T16: empty data still asks for a location and leaves an empty document, resolving true', async () => {
@@ -207,7 +225,7 @@ describe('downloadFile off Android', () => {
     test('(G) T18: the Android picker and the web anchor are suggested the name unchanged', async () => {
         const name = 'My preset: x' + '_preset.risup'
         await downloadFile(name, INPUT)
-        expect(box.saveCalls).toEqual([{ defaultPath: name, filters: [{ name: 'RISUP', extensions: ['risup'] }] }])
+        expect(box.saveCalls).toEqual([{ defaultPath: name, filters: [{ name: 'RISUP', extensions: ['application/octet-stream'] }] }])
 
         box.isTauri = false
         Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:synthetic') })

@@ -13,7 +13,7 @@ import { getOpenAIJSONSchema } from "../../templates/jsonSchema"
 import { applyChatTemplate } from "../../templates/chatTemplate"
 import { supportsInlayImage } from "../../files/inlays"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
-import { beginToolRound, capError, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
+import { beginToolRound, capError, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from '../toolLoop'
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, requestAdditionalParameters } from '../shared'
 
@@ -830,6 +830,10 @@ export async function requestHTTPOpenAI(
 
                 messages.push(dat.choices[0].message)
 
+                // Read once, before the content below is emptied. A JSON extraction over a null content gives null.
+                const roundText = processTextResponse(dat) ?? ''
+                const keepMarks = keepRound(arg, roundText, !!db.simplifiedToolUse)
+
                 // Remove the last message content if simplifiedToolUse is enabled
                 if(db.simplifiedToolUse && messages[messages.length - 1].content) {
                     messages[messages.length - 1].content = ''
@@ -865,7 +869,8 @@ export async function requestHTTPOpenAI(
                                         content: x[0].text,
                                         tool_call_id: toolCall.id
                                     })
-                                    if(arg.rememberToolUsage){
+                                    // A call the Stop overtook is not remembered.
+                                    if(arg.rememberToolUsage && !runAborted(arg)){
                                         callCodes.push(await encodeToolCall({
                                             call: {
                                                 id: toolCall.id,
@@ -874,6 +879,7 @@ export async function requestHTTPOpenAI(
                                             },
                                             response: x
                                         }))
+                                        keepMarks(callCodes.join('\n\n'))
                                     }
                                 }
                                 else{
@@ -925,7 +931,7 @@ export async function requestHTTPOpenAI(
                 const callCode = callCodes.join('\n\n')
 
                 // Combine the tool call results with the main response (does not include text response if simplifiedToolUse is enabled)
-                const result = (db.simplifiedToolUse ? '' : (processTextResponse(dat) ?? '') + '\n\n') + callCode
+                const result = (db.simplifiedToolUse ? '' : roundText + '\n\n') + callCode
                         
                 if(resRec.type === 'fail') {
                     alertError(`Failed to fetch model response after tool execution`)
@@ -1284,6 +1290,12 @@ function wrapToolStream(
                                     },
                                     response: response
                                 }))
+                                if(!cancelled){
+                                    // Sent now, before the next call starts: a Stop drops whatever is sent later. It keeps
+                                    // the round's text, which is on screen, also with simplified tool usage.
+                                    const soFar = prefix + (content ? content + '\n\n' : '') + callCodes.join('\n\n')
+                                    controller.enqueue(marked ? {"0": soFar, [TOOL_ROUND_KEY]: '1'} : {"0": soFar})
+                                }
                             } catch (error) {
                                 // Only the remembered mark is lost: the call already has its answer.
                                 console.error(error)

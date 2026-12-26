@@ -16,7 +16,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 const platformBox = vi.hoisted(() => {
     // globalApi.svelte.ts reads navigator.locks once, at module evaluation.
     Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true })
-    return { isTauri: false }
+    return { isTauri: false, os: 'windows' }
 })
 
 const saveMock = vi.hoisted(() => vi.fn(async (_options?: unknown): Promise<string | null> => 'chosen.bin'))
@@ -60,7 +60,7 @@ vi.mock(import('src/ts/platform'), () => ({
     isIOS: () => false,
 }) as unknown as typeof import('src/ts/platform'))
 
-vi.mock('@tauri-apps/plugin-os', () => ({ type: () => 'windows' }))
+vi.mock('@tauri-apps/plugin-os', () => ({ type: () => platformBox.os }))
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
     writeFile: vi.fn(async () => { }),
@@ -238,6 +238,7 @@ beforeEach(() => {
     saveMock.mockClear()
     openWebExportWriterMock.mockClear()
     platformBox.isTauri = false
+    platformBox.os = 'windows'
     // Late evening on 10 Oct in the device's own time zone, whatever that is.
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 9, 10, 23, 30, 0))
@@ -283,6 +284,41 @@ describe('LocalWriter.init with a suggested name', () => {
         expect(saveMock.mock.calls[0][0]).toStrictEqual({
             defaultPath: 'local-20261010.bin',
             filters: [{ name: 'Binary', extensions: ['bin'] }],
+        })
+    })
+})
+
+describe('LocalWriter.init asks the save screen for a type the platform knows', () => {
+    async function asked(label: string, ext: string, fileName: string): Promise<unknown> {
+        platformBox.isTauri = true
+        await new LocalWriter().init(label, [ext], fileName)
+        return saveMock.mock.calls[0][0]
+    }
+
+    test.each([
+        ['RisuTanium backup', 'rtb'],
+        ['RisuM File', 'risum'],
+        ['CharX File', 'charx'],
+    ])('on Android %s (.%s) is asked for as a plain byte stream, under the same name', async (label, ext) => {
+        platformBox.os = 'android'
+        expect(await asked(label, ext, `synthetic.${ext}`)).toStrictEqual({
+            defaultPath: `synthetic.${ext}`,
+            filters: [{ name: label, extensions: ['application/octet-stream'] }],
+        })
+    })
+
+    test.each(['bin', 'zip', 'json', 'png'])('guard: on Android .%s is asked for by its extension', async (ext) => {
+        platformBox.os = 'android'
+        expect(await asked('Synthetic', ext, `synthetic.${ext}`)).toStrictEqual({
+            defaultPath: `synthetic.${ext}`,
+            filters: [{ name: 'Synthetic', extensions: [ext] }],
+        })
+    })
+
+    test.each(['rtb', 'risum', 'charx'])('guard: on desktop .%s is asked for by its extension', async (ext) => {
+        expect(await asked('Synthetic', ext, `synthetic.${ext}`)).toStrictEqual({
+            defaultPath: `synthetic.${ext}`,
+            filters: [{ name: 'Synthetic', extensions: [ext] }],
         })
     })
 })
