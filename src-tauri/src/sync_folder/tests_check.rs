@@ -433,12 +433,18 @@ fn s6_check_without_a_begin_is_out_of_order() {
 
 #[test]
 fn s6_check_stops_a_higher_max_and_a_marker_copy_stop_the_begin_and_nothing_more_is_written() {
-    for row in ["newer", "set-up-twice"] {
+    for (row, stop) in [("max", "newer"), ("index", "newer"), ("marker", "set-up-twice")] {
         let world = World::new();
-        if row == "newer" {
+        if row == "max" {
             let mut body = world.body('n', &['h'], &[], world.tree);
             body["max"]["frameFmt"] = json!(2);
             world.put_root('n', &body);
+        } else if row == "index" {
+            // An index of a later format, which the walk itself never meets.
+            let path = world.path(&ObjName::PackIndex(id('p')));
+            let mut bytes = fs::read(&path).unwrap();
+            bytes[4] = 2;
+            fs::write(&path, bytes).unwrap();
         } else {
             fs::write(world.rig.folder_dir.join("risutanium-sync (1).json"), b"{}").unwrap();
         }
@@ -447,7 +453,7 @@ fn s6_check_stops_a_higher_max_and_a_marker_copy_stop_the_begin_and_nothing_more
         // An edit that the close would write.
         assert!(lease.session_mut().edit_base(&RealOps, |file| file.run_seq += 1));
         let reply = check_begin(&mut lease, &RealOps, NOW).expect("a begin");
-        assert_eq!((reply.stop, reply.objects), (Some(row), 0));
+        assert_eq!((reply.stop, reply.objects), (Some(stop), 0), "{row}");
         assert_eq!(run_step(&mut lease, &RealOps).map(|_| ()), Err(SessionCode::Order), "{row}");
         world.close(lease);
         assert_eq!(fs::read(world.rig.base_path()).unwrap(), before, "{row}");
