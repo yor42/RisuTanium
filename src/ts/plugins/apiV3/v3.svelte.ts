@@ -20,6 +20,7 @@ import {
     chatSlotIdHolderElsewhere,
 } from "src/ts/process/chatIds";
 import { SafeLocalPluginStorage, tagWhitelist } from "../pluginSafeClass";
+import { writePluginStore } from "../pluginStoreGate";
 import { PLUGIN_PERMISSIONS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { noteIdlessCopyWrite } from "../idlessCopyNotice";
 import DOMPurify from 'dompurify';
@@ -2148,10 +2149,11 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             return Object.keys(db.pluginCustomStorage?._coldplugin ?? {}).length
         },
         _getSafeLocalStorage: oldApis.safeLocalStorage.getItem,
-        _setSafeLocalStorage: oldApis.safeLocalStorage.setItem,
-        _removeSafeLocalStorage: oldApis.safeLocalStorage.removeItem,
+        //the three writes pass the plugin store gate
+        _setSafeLocalStorage: (key: string, value: string) => writePluginStore(() => oldApis.safeLocalStorage.setItem(key, value)),
+        _removeSafeLocalStorage: (key: string) => writePluginStore(() => oldApis.safeLocalStorage.removeItem(key)),
         //bound calls: SafeLocalStorage.key/clear and the length getter use `this`
-        _clearSafeLocalStorage: () => oldApis.safeLocalStorage.clear(),
+        _clearSafeLocalStorage: () => writePluginStore(() => oldApis.safeLocalStorage.clear()),
         _keySafeLocalStorage: (index: number) => oldApis.safeLocalStorage.key(index),
         _keysSafeLocalStorage: oldApis.safeLocalStorage.keys,
         _lengthSafeLocalStorage: () => oldApis.safeLocalStorage.length,

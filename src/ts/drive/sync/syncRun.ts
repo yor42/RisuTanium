@@ -98,8 +98,8 @@ export interface SyncDid {
     /** What the cleaning of the folder did; null when the run pulled, which cleans nothing. */
     readonly sweep: SweepReply | SweepFailed | null
     /**
-     * The cleaning kept old files because this PC's own sync names something that is not in the folder, while this run found
-     * nothing of it gone: the sync is complete, and only the reference is wrong.
+     * The cleaning kept old files because the sync this PC is based on names something that is not in the folder, while this
+     * run found nothing of it gone: the sync is complete, and only the reference is wrong.
      */
     readonly ownGap: boolean
 }
