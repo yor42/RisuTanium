@@ -479,6 +479,23 @@ describe('the module’s own move', () => {
         expect(depth()).toBe(1 + SPARE_ENTRIES)
     })
 
+    test('a Back that lands above the first entry while the move is pending closes the topmost layer', () => {
+        install()
+        const first = tapOpen()
+        history.goDelay = 900
+        layers.remove(first)
+        wait(400)
+        expect(history.moving).toBe(true)
+        layers.add()
+        history.userBack()
+        expect(layers.open).toEqual([])
+        expect(history.left).toBe(false)
+        settle()
+        expect(depth()).toBe(0)
+        history.userBack()
+        expect(history.left).toBe(true)
+    })
+
     test('a move whose popstate never comes is tried again after a while', () => {
         install()
         const layer = tapOpen()
@@ -586,8 +603,8 @@ describe('seeded random order of events', () => {
                 case 3: { tap(); const top = layers.open[layers.open.length - 1]; if (top) layers.remove(top); break }
                 case 4: tap(); layers.closeTop(); break
                 case 5: layers.add({ stubborn: pick(4) === 0 }); break
-                // The user does not navigate inside the instant a move of the module's own is pending: the two cannot be
-                // told apart (the recorded residue of the plan).
+                // The user does not navigate inside the instant a move of the module's own is pending: a press that
+                // lands on mark 0 cannot be told apart from it (the recorded residue of the plan).
                 case 6: if (!history.moving) { touchedSince = false; history.userBack() } break
                 case 7: if (!history.moving) { touchedSince = false; history.userForward() } break
                 case 8: if (!history.moving) { history.hashLink(); links++ } break

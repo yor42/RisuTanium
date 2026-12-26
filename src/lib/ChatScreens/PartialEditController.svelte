@@ -436,8 +436,9 @@
         resetMatchingState();
     }
 
-    // Back does what each layer's own Cancel does. This component mounts once per message, so it registers only
-    // while one of its layers is open, and declines while the sidebar covers the chat.
+    // Back does what each layer's own Cancel does; registered only while a layer is open. The overlays lie above the
+    // sidebar and no swipe opens one under them. It declines for the layout whose chat surface has a
+    // backdrop-filter, which keeps the overlays under the sidebar.
     const layerOpen = $derived(isEditing || isConfirmingDelete || showMatchFailedModal || matchingState.mode !== null);
     $effect(() => {
         if (!layerOpen) return;

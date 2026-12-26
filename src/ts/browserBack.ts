@@ -163,7 +163,9 @@ export function installBrowserBack(overrides: Partial<BrowserBackDeps> = {}): ()
 
     function onPopState(event: Event): void {
         const seen = markOf('state' in event ? event.state : history.state)
-        if (moving) {
+        // The module's own move always lands on mark 0; another mark is the user's Back or Forward, and the move
+        // stays pending.
+        if (moving && (seen ?? 0) === 0) {
             stopMoving()
             depth = seen ?? 0
         } else if (seen === null) {
