@@ -520,6 +520,13 @@ fn s6_stray_copies_are_offered_and_the_only_copy_of_an_absent_root_is_held() {
     assert!(!gapped.gaps.is_empty());
     fs::remove_file(world.path(&ObjName::Root(id('o')))).unwrap();
 
+    // Nor while a root cannot be read: a copy may be all that is left of what it names.
+    put(world.path(&ObjName::Root(id('o'))), b"not a root");
+    let closed = list_at(&world, day(8));
+    assert_eq!(closed.stop, Some("damaged-root"));
+    assert!(closed.items.iter().all(|item| item.kind != "stray"));
+    fs::remove_file(world.path(&ObjName::Root(id('o')))).unwrap();
+
     let reply = apply_at(&world, &choose(&listed.items), day(8));
     assert_eq!(reply.failed, 0);
     assert!(offered.iter().all(|path| !path.exists()));
@@ -775,6 +782,17 @@ fn s6_mark_fail_a_later_tree_stops_the_clean_up_and_takes_the_age() {
     let reply = list_at(&world, NOW);
     assert_eq!((reply.stop, reply.items.len()), (Some("newer"), 0));
     assert!(!world.ages().contains_key(&key('p')));
+
+    // It stops the moves too: the file may be one that the later build reads.
+    let world = World::new();
+    damaged_index(&world, 'r');
+    world.sync(day(0));
+    world.sync(day(7));
+    assert_eq!(list_at(&world, day(8)).items.len(), 1);
+    let tree = world.add_pack('q', 2, &later);
+    world.root('o', &['h'], &[], tree);
+    let reply = list_at(&world, day(8));
+    assert_eq!((reply.stop, reply.items.len()), (Some("newer"), 0));
 }
 
 #[test]
@@ -863,11 +881,12 @@ fn s6_log_a_line_that_cannot_be_written_holds_nothing_back() {
     // A directory at the name of the list: no line can be written.
     let world = World::new();
     world.root('a', &[], &[], world.tree);
-    world.root('h', &[], &['a'], world.tree);
+    world.root('b', &[], &[], world.tree);
+    world.root('h', &[], &['a', 'b'], world.tree);
     world.ripen(NOW, &['p', 'e']);
     fs::create_dir_all(log_path(&world)).unwrap();
     let reply = world.sync(NOW);
-    assert_eq!((reply.stop, reply.retention.deleted, reply.packs.deleted, reply.logged), (None, 1, 2, false));
+    assert_eq!((reply.stop, reply.retention.deleted, reply.packs.deleted, reply.logged), (None, 2, 2, false));
     assert_eq!(world.pack_there('p'), (false, false));
     assert_eq!(world.pack_there('e'), (false, false));
 
