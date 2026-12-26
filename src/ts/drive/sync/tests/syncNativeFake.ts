@@ -521,6 +521,9 @@ const FAILABLE: Readonly<Record<string, readonly string[]>> = {
     pullItemFailed: ['io', 'internal'],
     pullAdvance: ['io', 'internal'],
     pullFree: ['io'],
+    sweep: ['io', 'newer'],
+    cleanList: ['io', 'newer'],
+    cleanApply: ['io', 'newer'],
     checkBegin: ['io', 'base-damaged'],
     checkStep: ['io', 'order'],
     pullProbeKeys: ['io', 'bad-request'],
@@ -565,8 +568,12 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     private packsPublished = 0
     /** `damagedIndexes` as the run's view read them. */
     private viewDamaged: readonly string[] = []
-    // ---- the sweep and the clean-up: scripted replies and their calls, no rule of their own
-    sweepReply: SweepReply | null = null
+    // ---- the sweep and the clean-up: scripted replies and their calls, no rule of their own; a sweep without one deletes nothing
+    sweepReply: SweepReply = {
+        stop: null, retention: { stop: null, deleted: 0, failed: 0 }, packs: { deleted: 0, failed: 0 },
+        halves: { deleted: 0, failed: 0 }, temps: { deleted: 0, failed: 0 }, freedBytes: 0, deadBytes: 0,
+        waiting: { count: 0, bytes: 0 }, by: null, gaps: [], logged: true,
+    }
     cleanListReply: CleanListReply | null = null
     cleanApplyReply: CleanApplyReply | null = null
     /** Every call of those three, in order. */
@@ -650,7 +657,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     /** The plaintext bytes of one stage chunk (Rust's chunk size is the envelope's; a row sets it small). */
     stageChunk = 65_536
     /** What `pullFree` answers; a value the host cannot read is null. */
-    freeBytes: PullFree = { appDir: null, stage: null }
+    freeBytes: PullFree = { appDir: null, stage: null, folder: null }
     /** This PC's app data folder, which `pullProbeKeys` answers from (N12). */
     readonly folders = new FolderModel()
     /** Every sync `pullFlush` made, in order (`f:<key>` / `d:<key>`): a folder once per call. */
@@ -1109,7 +1116,7 @@ export class FakeSyncNative implements SyncNative, SyncSessionNative {
     sweep(token: number): Promise<SweepReply> {
         return this.call('sweep', () => {
             this.cleanCalls.push({ command: 'sweep', token })
-            return scripted(this.sweepReply, 'sweep')
+            return structuredClone(this.sweepReply)
         }, token)
     }
 

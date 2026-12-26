@@ -101,9 +101,7 @@ export interface PushDeps {
     readonly writer: string
     now(): number
     newSnapId(): string
-    /** Free bytes where the folder lives, when known. */
-    freeSpace?(): Promise<number | null>
-    /** Asked when the planned upload would leave less than two pack caps free (G-p); Cancel writes nothing. */
+    /** Asked when the planned upload would leave less than two pack caps free where the folder lives (G-p); Cancel writes nothing. */
     onLowSpace?(plannedBytes: number, freeBytes: number): Promise<'continue' | 'cancel'>
 }
 
@@ -1183,7 +1181,8 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
     const distinct = unique(firstPhase)
     const needed = await neededOf(run, view, distinct)
     const plannedBytes = sizeOf(distinct.filter(object => needed.has(text(object.oid))))
-    const free = deps.freeSpace === undefined ? null : await deps.freeSpace()
+    // Of the sync folder's own file system; null when it cannot be read, which asks nothing.
+    const free = (await native.pullFree(token)).folder
     if (free !== null && free < plannedBytes + 2 * PACK_CAP_BYTES) {
         if (deps.onLowSpace !== undefined && await deps.onLowSpace(plannedBytes, free) === 'cancel') {
             return { kind: 'declined' }

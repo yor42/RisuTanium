@@ -445,8 +445,7 @@ export type FlushAnswer = 'flushed' | 'absent' | 'failed'
 export interface PullFree {
     readonly appDir: number | null
     readonly stage: number | null
-    /** Absent reads as `null`. */
-    readonly folder?: number | null
+    readonly folder: number | null
 }
 
 /** Oids per request of `locate`, `leaf_head` and `stage_objects` and of the pull's own `read_objects` calls; at most Rust's `MAX_REQUEST_OIDS` (N15). */
@@ -926,8 +925,7 @@ function freeOf(value: unknown): number | null {
 
 export function pullFreeOf(value: unknown): PullFree {
     const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
-    const free = { appDir: freeOf(record.appData), stage: freeOf(record.stage) }
-    return record.folder === undefined ? free : { ...free, folder: freeOf(record.folder) }
+    return { appDir: freeOf(record.appData), stage: freeOf(record.stage), folder: freeOf(record.folder) }
 }
 
 /**

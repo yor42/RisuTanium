@@ -185,7 +185,7 @@ describe('S5-CASES: Table T, every row (guard)', () => {
             expect(tableT(tableFacts(null, kept))).toEqual({ act: 'first-push' })
             expect(tableT(tableFacts(links, kept))).toEqual({ act: 'ask', case: 'own-unreadable' })
             expect(unreadableOf(kept.filter(held => held.status === 'damaged').map(held => ({
-                snapId: held.snapId, sightings: 1, firstSeen: 1,
+                snapId: held.snapId, state: 'damaged' as const, sightings: 1, firstSeen: 1,
             })), 10)).toEqual([])
         }
         const peer = on(null, 'peer')
@@ -397,11 +397,17 @@ describe('S5-DAMAGED: a damaged root (guard)', () => {
 
     test('(b) is arriving until it was first seen 7 days ago and in 2 runs', () => {
         const at = (sightings: number | null, firstSeen: number | null, now: number): boolean =>
-            unreadableOf([{ snapId: id('d'), sightings, firstSeen }], now)[0].arriving
+            unreadableOf([{ snapId: id('d'), state: 'damaged', sightings, firstSeen }], now)[0].arriving
         expect(at(2, 1_000, 1_000 + 7 * DAY)).toBe(false)
         expect(at(2, 1_000, 1_000 + 7 * DAY - 1)).toBe(true)
         expect(at(1, 1_000, 1_000 + 30 * DAY)).toBe(true)
         expect(at(null, null, 30 * DAY)).toBe(true)
+    })
+
+    test('(c) a root that opened and whose body this page refuses is listed and never arriving (mutant G-T3)', () => {
+        for (const seen of [{ sightings: 1, firstSeen: 1 }, { sightings: null, firstSeen: null }]) {
+            expect(unreadableOf([{ snapId: id('d'), state: 'ok', ...seen }], 2)).toEqual([{ snapId: id('d'), ...seen, arriving: false }])
+        }
     })
 })
 
@@ -540,7 +546,7 @@ describe('S5-STALE (pure half): what the fingerprint and an answer are bound to 
         expect(key({ dirty: false })).toBe(own)
         expect(key({ broken })).toBe(own)
         expect(key({ state: 'later' })).toBe(own)
-        expect(key({ unreadable: unreadableOf([{ snapId: id('d'), sightings: 1, firstSeen: 1 }], 2) })).toBe(own)
+        expect(key({ unreadable: unreadableOf([{ snapId: id('d'), state: 'damaged', sightings: 1, firstSeen: 1 }], 2) })).toBe(own)
         expect(key({ kept: [above, base] })).toBe(own)
         expect(key({ pull: { snapId: above.snapId, phase: 'landed', lineage: [], supersedes: [] } })).toBe(own)
     })
