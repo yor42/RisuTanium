@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
 /**
- * The desktop system notice of a parked Utility question (W-T10). REAL: the registry and the notice module.
+ * The system notice of a parked Utility question (W-T10), on the desktop app and on a secure Node page. REAL: the registry and
+ * the notice module.
  * STUBBED: the web Notification (a recording class), the transport kind and the open entry.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const h = vi.hoisted(() => ({ desktop: true, open: vi.fn(async () => {}) }))
 
@@ -138,13 +141,73 @@ describe('W-T10 the desktop notice of a parked question', () => {
         expect(parkedCount()).toBe(1)
     })
 
-    test('off the desktop app (Android, Node, web) nothing is requested or posted', async () => {
+    test('on Android and on a plain page nothing is requested or posted', async () => {
         h.desktop = false
+        vi.stubGlobal('isSecureContext', true)
         permission = 'granted'
         void park()
         await settle()
         expect(posted).toHaveLength(0)
         expect(requests).toBe(0)
+    })
+
+    test('the notices are tagged with the prefix that the Windows notice code groups them by', async () => {
+        permission = 'granted'
+        void park()
+        void park()
+        await settle()
+        expect(posted).toHaveLength(2)
+        for (const notice of posted) {
+            expect(notice.options.tag).toMatch(/^utility-waiting-\d+$/)
+        }
+        const native = readFileSync(resolve(process.cwd(), 'src-tauri', 'src', 'win_notice.rs'), 'utf8')
+        expect(native.split('mod tests')[0]).toContain('"utility-waiting-"')
+    })
+
+    const onNodePage = (secure: boolean) => {
+        h.desktop = false
+        vi.stubGlobal('__NODE__', true)
+        vi.stubGlobal('isSecureContext', secure)
+    }
+
+    test('a secure Node page with permission posts one silent notice per question, which closes with it and opens the questions', async () => {
+        onNodePage(true)
+        permission = 'granted'
+        const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+        focus.mockClear()
+        const controller = new AbortController()
+        void PARKING_PROMPTS.confirmCap({ phase: 'in-run', used: 1, limit: 1, signal: controller.signal })
+        void park()
+        await settle()
+        expect(posted).toHaveLength(2)
+        for (const notice of posted) {
+            expect(notice.options).toMatchObject({ silent: true })
+        }
+        posted[1].onclick?.()
+        await settle()
+        expect(focus).toHaveBeenCalledTimes(1)
+        expect(h.open).toHaveBeenCalledTimes(1)
+        controller.abort()
+        expect(posted.map((notice) => notice.closed)).toEqual([true, false])
+        expect(requests).toBe(0)
+    })
+
+    test.each([
+        ['an undecided permission', 'default', true],
+        ['a denied permission', 'denied', true],
+        ['an insecure page', 'granted', false],
+    ] as const)('a Node page with %s posts and requests nothing', async (_name, status, secure) => {
+        // A fresh module has not asked for the permission yet, so a request from this page would show.
+        vi.resetModules()
+        const fresh = await import('../utilityParkedQuestions.svelte')
+        onNodePage(secure)
+        permission = status
+        void fresh.PARKING_PROMPTS.confirmCap({ phase: 'pre-send', used: 1, limit: 1 })
+        await settle()
+        expect(posted).toHaveLength(0)
+        expect(requests).toBe(0)
+        expect(fresh.parkedCount()).toBe(1)
+        fresh.resetParkedQuestions()
     })
 
     test('a page without a Notification API posts nothing and keeps the question parked', async () => {

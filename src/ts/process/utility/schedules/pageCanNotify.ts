@@ -13,10 +13,10 @@ import type { RemindCanNotify, RemindListedReason, RemindPhase } from './remindD
  * posted. `denied` rides `ok:true`: the reminder is Upcoming with the notifications-off reason, and a page that is hidden at
  * the due time records a miss. In the Android app the host posts, and the answer rests on the last finished round with it.
  *
- * Windows desktop stays `app` until the desktop toast check passes on a Windows build: a notification the OS swallows must
- * never read as delivered. Flipping the one constant below is the whole change.
+ * Windows desktop follows the permission status like the other desktops. The constant below is the one gate on that: with it
+ * off a Windows desktop page answers `app`, so a notification the OS swallows never reads as delivered.
  */
-export const WINDOWS_PC4_PASSED = false
+export const WINDOWS_PC4_PASSED = true
 
 /** The English fallback of each listed-only reason (the settings page resolves its own localized copy). */
 export const LISTED_REASON_TEXT: Readonly<Record<RemindListedReason, string>> = {

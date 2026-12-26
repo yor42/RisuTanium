@@ -378,6 +378,8 @@ fn lock(state: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
 /// dispatches to the main thread cannot deadlock against the close handler.
 pub(crate) trait Effects {
     fn hide(&self);
+    /// Shows the main window as it is, without forcing it to the front.
+    fn show(&self);
     fn reveal(&self);
     fn emit_quit_requested(&self);
     fn emit_navigate(&self, target: &str);
@@ -463,16 +465,25 @@ pub(crate) fn handle_close<E: Effects>(state: &Mutex<Shell>, fx: &E) {
     }
 }
 
-/// The result of a tray build or removal: `tray_present` follows it, then a login start hides the main window when
-/// `hidden_start` allows it. A failed build, a tray-less preference or a clear gate leaves the window visible.
-pub(crate) fn tray_built<E: Effects>(state: &Mutex<Shell>, fx: &E, build: bool, ok: bool, login_start: bool, enabled: bool) {
-    let (pref_tray, present) = {
-        let mut shell = lock(state);
-        shell.tray_present = build && ok;
+/// The result of a tray build or removal: `tray_present` follows it.
+pub(crate) fn tray_built(state: &Mutex<Shell>, build: bool, ok: bool) {
+    lock(state).tray_present = build && ok;
+}
+
+/// Ends the start of a window that was created hidden: it stays hidden only when `hidden_start` holds, otherwise it
+/// is shown. Without a shell it is shown. A window created visible is left alone. `icon` is asked only when a tray
+/// exists.
+pub(crate) fn settle_start<E: Effects>(shell: Option<&Mutex<Shell>>, fx: &E, created_hidden: bool, icon: impl FnOnce() -> bool) {
+    if !created_hidden {
+        return;
+    }
+    let (pref_tray, present) = shell.map_or((false, false), |state| {
+        let shell = lock(state);
         (shell.pref == ClosePref::Tray, shell.tray_present)
-    };
-    if crate::login_launch::hidden_start(login_start, pref_tray, present, enabled) {
-        fx.hide();
+    });
+    let answers = present && icon();
+    if !crate::login_launch::hidden_start(created_hidden, pref_tray, present, answers) {
+        fx.show();
     }
 }
 
@@ -620,6 +631,14 @@ mod imp {
             }
         }
 
+        fn show(&self) {
+            if let Some(window) = self.0.get_webview_window("main") {
+                if let Err(error) = window.show() {
+                    eprintln!("the main window was not shown: {}", error);
+                }
+            }
+        }
+
         fn reveal(&self) {
             crate::quick_chat_shortcut::reveal_main_window(&self.0);
         }
@@ -692,15 +711,15 @@ mod imp {
     }
 
     /// Reads the preference, registers the one menu handler and builds the tray when the choice is Tray. The build
-    /// is not awaited: setup already runs on the thread the build needs.
+    /// is not awaited: setup already runs on the thread the build needs. It ends by settling a window that was
+    /// created hidden, so that such a window is shown, or its show requested, before setup returns unless the tray
+    /// is the way back. Nothing may return before that step.
     pub(crate) fn setup<R: Runtime>(app: &AppHandle<R>) {
         let pref = match prefs_path(app) {
             Ok(path) => read_prefs(&path),
             Err(_) => ClosePref::Exit,
         };
         with_shell(app, |shell| lock(&shell.state).pref = pref);
-        // Taken here, before the pref branch, so a boot that builds no tray still spends the login start.
-        let login_start = app.try_state::<crate::login_launch::LoginLaunch>().map_or(false, |state| state.take());
         // Once, here: a tray build's own `on_menu_event` is appended to the manager's list on every build and never
         // removed, so a toggled tray would run one click several times.
         app.on_menu_event(|app, event| match menu_action(event.id().as_ref()) {
@@ -717,10 +736,14 @@ mod imp {
             None => {}
         });
         if pref == ClosePref::Tray {
-            if let Err(error) = dispatch_tray(app, true, false, login_start) {
+            if let Err(error) = dispatch_tray(app, true, false) {
                 eprintln!("the tray icon was not built: {}", error);
             }
         }
+        // The last step: a tray build above ran at once on this thread, so its outcome is known here.
+        let state = app.try_state::<DesktopShell>();
+        let created_hidden = crate::login_launch::created_hidden(app.config());
+        settle_start(state.as_ref().map(|shell| &shell.state), &AppEffects(app.clone()), created_hidden, || tray_icon_answers(app));
     }
 
     /// The menu of the current state; the item handler is the app's one, registered in `setup`.
@@ -789,10 +812,17 @@ mod imp {
         builder.build(app).map(|_| ()).map_err(|e| e.to_string())
     }
 
+    /// True when the tray exists and Windows answers for its icon: the tray library reports a build as done even when
+    /// Windows refused the icon, and setting the tooltip of an icon that is not registered fails. On the other systems
+    /// only the tray's existence is proven.
+    fn tray_icon_answers<R: Runtime>(app: &AppHandle<R>) -> bool {
+        app.tray_by_id(TRAY_ID).map_or(false, |tray| tray.set_tooltip(Some(TRAY_TOOLTIP)).is_ok())
+    }
+
     /// Builds or removes the tray on the main thread inside `catch_unwind`: the Linux appindicator panics
     /// when no host exists, and a panic unwinding through the GTK loop aborts the process. `tray_present`
     /// follows the outcome. With `wait` the caller blocks for the result and must not be the main thread.
-    fn dispatch_tray<R: Runtime>(app: &AppHandle<R>, build: bool, wait: bool, login_start: bool) -> Result<(), String> {
+    fn dispatch_tray<R: Runtime>(app: &AppHandle<R>, build: bool, wait: bool) -> Result<(), String> {
         let (sender, receiver) = mpsc::channel();
         let handle = app.clone();
         app.run_on_main_thread(move || {
@@ -805,10 +835,7 @@ mod imp {
                 }
             }))
             .unwrap_or_else(|_| Err("the tray build panicked".to_string()));
-            with_shell(&handle, |shell| {
-                let fx = AppEffects(handle.clone());
-                tray_built(&shell.state, &fx, build, outcome.is_ok(), login_start, crate::login_launch::HIDDEN_START_ENABLED);
-            });
+            with_shell(&handle, |shell| tray_built(&shell.state, build, outcome.is_ok()));
             let _ = sender.send(outcome);
         })
         .map_err(|e| e.to_string())?;
@@ -829,7 +856,7 @@ mod imp {
         // The file first: a failed write leaves the choice and the tray as they were.
         write_prefs(&ShellOps, &prefs_path(app)?, pref)?;
         lock(&shell.state).pref = pref;
-        if let Err(error) = dispatch_tray(app, close_to_tray, true, false) {
+        if let Err(error) = dispatch_tray(app, close_to_tray, true) {
             eprintln!("the tray icon was not {}: {}", if close_to_tray { "built" } else { "removed" }, error);
             if close_to_tray {
                 lock(&shell.state).tray_present = false;
@@ -876,7 +903,7 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::*;
 
@@ -1044,6 +1071,9 @@ mod tests {
         fn hide(&self) {
             self.calls.borrow_mut().push("hide");
         }
+        fn show(&self) {
+            self.calls.borrow_mut().push("show");
+        }
         fn reveal(&self) {
             self.calls.borrow_mut().push("reveal");
         }
@@ -1071,24 +1101,54 @@ mod tests {
         Mutex::new(shell)
     }
 
-    // T-S1: the hide after a tray result. Rows: pref, build, ok, login start, gate, hides, tray present.
+    // T-S1: the tray result. Rows: build, ok, tray present.
     #[test]
-    fn tray_built_hides_only_a_login_start_with_a_present_tray_and_the_gate() {
-        let rows = [
-            (ClosePref::Tray, true, true, true, true, true, true),
-            (ClosePref::Tray, true, false, true, true, false, false),
-            (ClosePref::Tray, true, true, false, true, false, true),
-            (ClosePref::Tray, true, true, true, false, false, true),
-            (ClosePref::Exit, true, true, true, true, false, true),
-            (ClosePref::Tray, false, true, true, true, false, false),
-        ];
-        for (pref, build, ok, login, enabled, hides, present) in rows {
-            let shell = Mutex::new(Shell::new(pref));
-            let fx = Fake::default();
-            tray_built(&shell, &fx, build, ok, login, enabled);
-            assert_eq!(fx.calls(), if hides { vec!["hide"] } else { vec![] }, "{:?} build={} ok={} login={} gate={}", pref, build, ok, login, enabled);
-            assert_eq!(lock(&shell).tray_present, present);
+    fn tray_built_records_whether_the_tray_is_present() {
+        for (build, ok, present) in [(true, true, true), (true, false, false), (false, true, false)] {
+            let shell = Mutex::new(Shell::new(ClosePref::Tray));
+            lock(&shell).tray_present = !present;
+            tray_built(&shell, build, ok);
+            assert_eq!(lock(&shell).tray_present, present, "build={} ok={}", build, ok);
         }
+    }
+
+    // T-F2: a window created hidden is shown unless the tray is the way back.
+    #[test]
+    fn settle_start_shows_a_hidden_window_unless_the_tray_is_the_way_back() {
+        for bits in 0u8..16 {
+            let (created, pref, present, answers) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let shell = Mutex::new(Shell::new(if pref { ClosePref::Tray } else { ClosePref::Exit }));
+            lock(&shell).tray_present = present;
+            let fx = Fake::default();
+            let asked = Cell::new(0);
+            settle_start(Some(&shell), &fx, created, || {
+                asked.set(asked.get() + 1);
+                answers
+            });
+            let shows = created && !(pref && present && answers);
+            assert_eq!(fx.calls(), if shows { vec!["show"] } else { vec![] }, "row {:04b}", bits);
+            assert_eq!(asked.get(), usize::from(created && present), "row {:04b}: the icon is asked only for a tray", bits);
+        }
+        for created in [false, true] {
+            let fx = Fake::default();
+            settle_start(None, &fx, created, || panic!("there is no tray to ask"));
+            assert_eq!(fx.calls(), if created { vec!["show"] } else { vec![] }, "no shell, created hidden {}", created);
+        }
+    }
+
+    // T-F3: the settling step is the last statement of `setup`, outside the preference branch.
+    #[test]
+    fn setup_ends_by_settling_a_hidden_window() {
+        let text = include_str!("desktop_shell.rs").replace("\r\n", "\n");
+        let start = text.find("pub(crate) fn setup<").expect("setup");
+        let body = &text[start..];
+        let body = &body[..body.find("\n    }\n").expect("the end of setup")];
+        assert_eq!(body.matches("settle_start(").count(), 1, "one call");
+        let call = body.find("settle_start(").expect("the call");
+        assert!(body.find("dispatch_tray(").expect("the tray build") < call);
+        assert!(body.contains("\n        settle_start("), "the call is in the function body itself, outside every branch");
+        assert!(!body[..call].contains("return"), "no path leaves setup before the call");
+        assert!(body.ends_with("|| tray_icon_answers(app));"), "the call is the last statement and asks the icon");
     }
 
     #[test]
