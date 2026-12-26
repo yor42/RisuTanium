@@ -34,6 +34,7 @@ vi.mock('src/ts/stores.svelte', async () => {
         SettingsMenuIndex: writable(-1),
         MobileGUI: writable(false),
         clearCharEmotionCache: () => {},
+        peerWaitingStatus: writable<boolean | 'question'>(false),
     }
 })
 vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({
@@ -65,7 +66,7 @@ import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
 import { dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { CHAT_PARTS, SIDE_CHAT_PARTS } from 'src/ts/themePack/areaParts'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
-import { alertStore, DBState, selIdState } from 'src/ts/stores.svelte'
+import { alertStore, DBState, peerWaitingStatus, selIdState } from 'src/ts/stores.svelte'
 import { BUILTIN_IRIS_ID } from 'src/ts/process/utility/assistants/builtinIris'
 import type { Conversation, SideChatKey, Turn } from 'src/ts/process/utility/conversations/conversationModel'
 import { getSavedConversation, newConversationRecord, readableConversations, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
@@ -953,5 +954,30 @@ describe('the tool line scrolls into view', () => {
         endCall()
         reply.close()
         await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+    })
+})
+
+describe('the waiting line of the save loop in the layer (MC-16840)', () => {
+    test('SP2 it stands in the flow between the header and the text, in both views, and covers nothing', async () => {
+        await openSideChat(X, 'a1', async () => true)
+        const root = show()
+        expect(byTestId(root, 'peer-waiting-strip')).toBeNull()
+        for (const view of ['chat', 'novel'] as const) {
+            sideChatLayer.theme = view
+            peerWaitingStatus.set('question')
+            flushSync()
+            const strip = byTestId(root, 'peer-waiting-strip')!
+            expect(text(strip)).toBe(language.store2Boot.peerWaitingQuestion)
+            expect(strip.parentElement).toBe(byTestId(root, 'side-chat-layer'))
+            expect(strip.previousElementSibling).toBe(byTestId(root, 'side-chat-header'))
+            expect(strip.className).not.toMatch(/(^|\s)(fixed|absolute|sticky|z-\S+|-m\S+)(\s|$)/)
+            peerWaitingStatus.set(true)
+            flushSync()
+            expect(text(byTestId(root, 'peer-waiting-strip'))).toBe(language.store2Boot.peerWaitingSend)
+            peerWaitingStatus.set(false)
+            flushSync()
+            expect(byTestId(root, 'peer-waiting-strip')).toBeNull()
+        }
+        sideChatLayer.theme = 'chat'
     })
 })

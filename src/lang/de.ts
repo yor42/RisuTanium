@@ -8528,6 +8528,7 @@ export const languageGerman = {
         "peerNoSaveReplaced": "Nachdem Ihre gespeicherten Daten außerhalb dieses Tabs geändert wurden, kann die Version dieses Tabs nicht darüber gespeichert werden.",
         "peerNoSaveTreeReplaced": "Nachdem Ihre gespeicherten Daten in einem anderen Tab oder auf einem anderen Gerät aus einem Backup wiederhergestellt, importiert oder installiert wurden, kann die Version dieses Tabs nicht darüber gespeichert werden.",
         "peerWaitingSend": "Ein anderer Tab hat geändert, was dieser Tab anzeigt. Es erscheint, sobald die Antwort, die gerade gesendet wird, abgeschlossen ist.",
+        "peerWaitingQuestion": "Dieser Tab speichert nichts, bis die laufende Antwort abgeschlossen ist. Danach werden Sie gefragt, welche Version behalten werden soll, weil ein anderer Tab dieselben Daten geändert hat.",
         "peerFfRevert": "Dieser Tab ist dabei, eine Änderung rückgängig zu machen, die ein anderer Tab oder ein anderes Gerät gespeichert hat.",
         "peerNoSaveBlocked": "„Meine speichern“ ist nicht verfügbar: Diese Elemente sind in diesem Tab nicht geladen oder können darin nicht gespeichert werden: {names}",
         "peerNoSaveBlockedCount": "„Meine speichern“ ist nicht verfügbar: Elemente, die in diesem Tab nicht geladen sind oder nicht gespeichert werden können ({count}).",

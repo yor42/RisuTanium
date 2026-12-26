@@ -1023,8 +1023,8 @@ export function isSaveClean(): boolean {
  */
 let savingStoppedDetail = ''
 
-/** Whether the waiting line is on; the store is touched only when the value changes, so the loop's clearing on every pass costs nothing. */
-let peerWaitingShown = false
+/** What the waiting line shows; the store is touched only when the value changes, so the loop's clearing on every pass costs nothing. */
+let peerWaitingShown: boolean | 'question' = false
 
 export function getSavingStoppedDetail(): string {
     return savingStoppedDetail

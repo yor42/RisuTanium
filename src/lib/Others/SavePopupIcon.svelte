@@ -1,8 +1,9 @@
 <script lang="ts">
   import { OctagonAlert, SaveIcon } from "@lucide/svelte";
   import { alertNormal } from "src/ts/alert";
+  import { coversPage } from "src/ts/alertEscape";
   import { getSavingStoppedDetail, saving } from "src/ts/globalApi.svelte";
-  import { DBState, savingStoppedReason, peerWaitingStatus, frozenSaveKeysStore } from "src/ts/stores.svelte";
+  import { alertStore, DBState, savingStoppedReason, peerWaitingStatus, frozenSaveKeysStore } from "src/ts/stores.svelte";
   import { language } from "src/lang";
   import { NODE_BODY_LIMIT_BYTES } from "src/ts/storage/nodeBodyLimit";
   import { storeAssetLimitBytes } from "src/ts/storage/assetLimit";
@@ -76,12 +77,13 @@
       <OctagonAlert size={24} aria-hidden="true" />
   </button>
 {:else if $peerWaitingStatus}
+  <!-- Above the page's covers, below the side chat and the dialogs. While a dialog covers the page it takes the dialog's level, and wins by mounting later, so that the scrim does not dim it. -->
   <div
     role="status"
     data-part="save-status-note"
-    class="absolute top-3 right-3 z-10 max-w-xs text-xs text-textcolor bg-darkbg border border-darkborderc p-2 rounded-sm pointer-events-none"
+    class="absolute top-3 right-3 {coversPage($alertStore.type) ? 'z-[var(--pattern-z-layer)]' : 'z-[calc(var(--pattern-z-layer)-1)]'} max-w-xs text-xs text-textcolor bg-darkbg border border-darkborderc p-2 rounded-sm pointer-events-none"
   >
-    {language.store2Boot.peerWaitingSend}
+    {$peerWaitingStatus === 'question' ? language.store2Boot.peerWaitingQuestion : language.store2Boot.peerWaitingSend}
   </div>
 {:else if DBState?.db?.showSavingIcon && saving.state}
   <div

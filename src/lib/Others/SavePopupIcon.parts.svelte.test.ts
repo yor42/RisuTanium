@@ -24,6 +24,7 @@ vi.mock(import('../../ts/stores.svelte'), () => {
         DBState: state,
         savingStoppedReason: writable(''),
         peerWaitingStatus: writable(false),
+        alertStore: writable({ type: 'none', msg: '' }),
         frozenSaveKeysStore: writable<FrozenSaveKeyInfo[]>([]),
     } as unknown as typeof import('../../ts/stores.svelte')
 })

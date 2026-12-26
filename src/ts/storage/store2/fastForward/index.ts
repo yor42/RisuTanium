@@ -36,8 +36,11 @@ export type { FastForwardHost } from './prepare'
 export interface FastForwardPort {
     getDatabase(): Database
     replyOwners?(): ReadonlySet<string>
-    /** The informational waiting line of a send-class deferral; never a stop. A port without it shows no line. */
-    setPeerWaiting?(waiting: boolean): void
+    /**
+     * The informational waiting line of a send-class deferral, `'question'` while a question waits with it; never a stop. A
+     * port without it shows no line.
+     */
+    setPeerWaiting?(waiting: boolean | 'question'): void
     now(): number
 }
 
@@ -62,8 +65,11 @@ export type FastForwardOutcome =
     | { kind: 'applied', restorePoint?: true }
     /** Records both sides changed that no answer covers: nothing was written; `epoch` is the commit key's epoch the conflicts were found over. */
     | { kind: 'conflict', conflicts: ConflictRecord[], epoch: string }
-    /** The page commits nothing and keeps its marks until `settled` resolves, which never rejects. */
-    | { kind: 'deferred', settled: Promise<void> }
+    /**
+     * The page commits nothing and keeps its marks until `settled` resolves, which never rejects. `over` answers, at any
+     * moment, whether the condition the wait ends on holds.
+     */
+    | { kind: 'deferred', settled: Promise<void>, over: () => boolean }
     /** Nothing was written: the loop parks with today's prompt. */
     | { kind: 'park', reason: string }
     /** The peer's tree could not be read now: the pass tries again. */
@@ -217,8 +223,8 @@ function loadRealHost(): Promise<FastForwardHost> {
 
 /**
  * Whether a send still writes a record the peer changed: a character it writes into (or a reply owner) or a chat it
- * writes; or a reply is still running in a saved conversation the peer changed; or a workspace question waits and a reply
- * still runs here.
+ * writes; or a reply is still running in a saved conversation the peer changed; or a question waits and a reply still
+ * runs here.
  */
 function waitBlocked(waits: WaitOn, host: FastForwardHost, port: FastForwardPort): boolean {
     const writing = host.writingTargets()
@@ -233,17 +239,58 @@ function hostOf(): Promise<FastForwardHost> {
     return hostOverride !== null ? Promise.resolve(hostOverride) : loadRealHost()
 }
 
+/** The condition a wait ends on. One that throws counts as over: the next pass decides again, and neither the loop nor the timer stops on it. */
+function endedOf(condition: () => boolean): () => boolean {
+    return () => {
+        try {
+            return condition()
+        } catch (error) {
+            console.error(error)
+            return true
+        }
+    }
+}
+
 export function createFastForward(options: FastForwardOptions): FastForward {
     const guard = createGuardB(() => Date.now())
     let cached: { key: string, tree: StoredTree } | null = null
     /** When a deferral of each class began, so the status line and the stuck-busy cap count from the first one. */
     const deferredSince: { d1: number | null, d2: number | null } = { d1: null, d2: null }
-    let statusSet = false
+    /** What the waiting line shows now, as this instance set it. */
+    let line: boolean | 'question' = false
 
     function clearStatus(port: FastForwardPort): void {
-        if (statusSet) {
-            statusSet = false
+        if (line !== false) {
+            line = false
             port.setPeerWaiting?.(false)
+        }
+    }
+
+    /** The deferral of a pass that waits while `blocked` answers true. A waiting question says so at once; any other wait after a while. */
+    function deferred(port: FastForwardPort, now: number, question: boolean, blocked: () => boolean): FastForwardOutcome {
+        deferredSince.d1 ??= now
+        const since = deferredSince.d1
+        const epoch = deferralEpoch
+        if (question) {
+            line = 'question'
+            port.setPeerWaiting?.('question')
+        } else if (line === 'question') {
+            clearStatus(port)
+        }
+        const over = endedOf(() => !blocked())
+        return {
+            kind: 'deferred', over,
+            settled: settledWhen(over, {
+                now: () => port.now(),
+                slowAfterMs: Math.max(0, D1_STATUS_AFTER_MS - (now - since)),
+                onSlow: () => {
+                    if (epoch !== deferralEpoch || line === 'question') {
+                        return
+                    }
+                    line = true
+                    port.setPeerWaiting?.(true)
+                },
+            }),
         }
     }
 
@@ -259,7 +306,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         deferralEpoch += 1
         deferredSince.d1 = null
         deferredSince.d2 = null
-        statusSet = false
+        line = false
     }
 
     async function run(frame: FastForwardFrame): Promise<FastForwardOutcome> {
@@ -371,23 +418,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         const now = port.now()
         const waits = prepared.waits
         if (waits !== null) {
-            deferredSince.d1 ??= now
-            const since = deferredSince.d1
-            const epoch = deferralEpoch
-            return {
-                kind: 'deferred',
-                settled: settledWhen(() => !waitBlocked(waits, host, port), {
-                    now: () => port.now(),
-                    slowAfterMs: Math.max(0, D1_STATUS_AFTER_MS - (now - since)),
-                    onSlow: () => {
-                        if (epoch !== deferralEpoch) {
-                            return
-                        }
-                        statusSet = true
-                        port.setPeerWaiting?.(true)
-                    },
-                }),
-            }
+            return deferred(port, now, prepared.kind === 'conflict', () => waitBlocked(waits, host, port))
         }
         if (prepared.kind === 'conflict') {
             forget(port)
@@ -395,23 +426,7 @@ export function createFastForward(options: FastForwardOptions): FastForward {
         }
         const sending = (): boolean => host.sending() || replyOwners.size > 0
         if (prepared.defers.has('d1') && sending()) {
-            deferredSince.d1 ??= now
-            const since = deferredSince.d1
-            const epoch = deferralEpoch
-            return {
-                kind: 'deferred',
-                settled: settledWhen(() => !host.sending() && (port.replyOwners?.().size ?? 0) === 0, {
-                    now: () => port.now(),
-                    slowAfterMs: Math.max(0, D1_STATUS_AFTER_MS - (now - since)),
-                    onSlow: () => {
-                        if (epoch !== deferralEpoch) {
-                            return
-                        }
-                        statusSet = true
-                        port.setPeerWaiting?.(true)
-                    },
-                }),
-            }
+            return deferred(port, now, false, () => host.sending() || (port.replyOwners?.().size ?? 0) > 0)
         }
         if (prepared.defers.has('d2') && host.busy()) {
             deferredSince.d2 ??= now
@@ -424,7 +439,8 @@ export function createFastForward(options: FastForwardOptions): FastForward {
             // A busy entry that never ends would keep the wait open forever: the wait also ends at the cap, and the
             // attempt it wakes parks as busy-stuck.
             const since = deferredSince.d2
-            return { kind: 'deferred', settled: settledWhen(() => !host.busy() || port.now() - since > D2_BUSY_MAX_MS, { now: () => port.now() }) }
+            const over = endedOf(() => !host.busy() || port.now() - since > D2_BUSY_MAX_MS)
+            return { kind: 'deferred', over, settled: settledWhen(over, { now: () => port.now() }) }
         }
         const outcome = options.apply === undefined ? applyVerified(prepared.steps) : options.apply(prepared.steps)
         const result = typeof outcome === 'string' ? outcome : outcome.result

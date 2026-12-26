@@ -80,13 +80,13 @@ import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { setFastForwardHostForTest, type FastForwardOutcome } from 'src/ts/storage/store2/fastForward'
 import { isSaveLoopParked } from 'src/ts/storage/store2/saveLoop'
-import { ffSetup, ffTeardown, mergeWorld, peerCommits, resolver, signal, sleepMs } from './ffFixtures'
+import { chatsAt, conv, editTurn, listOf, ffSetup, ffTeardown, mergeWorld, peerCommits, resolver, signal, sleepMs } from './ffFixtures'
 import { until } from './lineFixtures'
 
 /**
- * A workspace question while a reply runs on the page: the real save loop, conversation engine, tool dispatch and page host.
- * Only the model request, the approval answer and the Utility availability are mocked. The page asks no workspace question,
- * and is not parked, until no reply runs or is being prepared; silent merges do not wait.
+ * A conflict question while a reply runs on the page: the real save loop, conversation engine, tool dispatch and page host.
+ * Only the model request, the approval answer and the Utility availability are mocked. The page asks no question of any
+ * kind, and is not parked, until no reply runs or is being prepared; silent merges do not wait.
  */
 
 interface WsFile {
@@ -239,10 +239,7 @@ describe('a workspace question while a reply runs', () => {
         await w.page.commitEdit((db) => { files(db).push(file('f9', 'peer.md', 'later peer')) })
         signal(w.world)
         expect({ kind: outcome.kind, dialogs: held.calls.length, parked: isSaveLoopParked() }).toEqual({ kind: 'deferred', dialogs: 0, parked: false })
-        expect(w.world.peerWaitingLog).not.toContain(true)
-        const real = Date.now.bind(Date)
-        vi.spyOn(Date, 'now').mockImplementation(() => real() + 31_000)
-        await until(() => w.world.peerWaiting, 'the waiting line', 8000)
+        expect(w.world.waitingLines.at(-1)).toBe('question')
         expect({ dialogs: held.calls.length, parked: isSaveLoopParked() }).toEqual({ dialogs: 0, parked: false })
 
         approval.open()
@@ -388,7 +385,7 @@ describe('a workspace question while a reply runs', () => {
         expect(w.world.crashed).toEqual([])
     })
 
-    test('RW7 a character row beside a silent workspace merge is asked at once during a run', async () => {
+    test('RW7 a character row beside a silent workspace merge waits for the run, and nothing applies until the answer', async () => {
         const w = await world()
         const held = resolver(w, () => 'mine', { held: true })
         const run = startUtilityRun('elsewhere')
@@ -399,12 +396,14 @@ describe('a workspace question while a reply runs', () => {
             files(db)[1].text = 'peer log'
         })
 
-        expect(outcome.kind).toBe('conflict')
+        await acted(outcome)
+        await sleepMs(300)
+        expect({ kind: outcome.kind, dialogs: held.calls.length, log: textAt(w.b.db, 'log.md') }).toEqual({ kind: 'deferred', dialogs: 0, log: 'log' })
+        run?.end()
         await until(() => held.calls.length === 1, 'the dialog', 8000)
         expect(held.calls[0]).toHaveLength(1)
         held.release()
         await until(() => textAt(w.b.db, 'log.md') === 'peer log', 'the answer applied', 8000)
-        run?.end()
     })
 
     test('RW8 a send right after Apply: the answer is applied during its reply, with one dialog', async () => {
@@ -444,5 +443,289 @@ describe('a workspace question while a reply runs', () => {
         expect(await sent).toMatchObject({ status: 'sent' })
         expect(held.calls).toHaveLength(1)
         expect(w.world.crashed).toEqual([])
+    })
+})
+
+interface Slot { chaId: string, personality: string, chats: Array<{ message: Array<{ data: string }> }> }
+const slots = (db: Database): Slot[] => db.characters as unknown as Slot[]
+const setField = (db: Database, name: string, value: unknown): void => { Reflect.set(db, name, value) }
+const metaOf = (db: Database, text: string): unknown => ({ v: 1, entries: [{ chaId: slots(db)[1].chaId, memo: text }] })
+const loadoutOf = (name: string): unknown => ({ id: 'lo1', name })
+
+interface Row { mine: (db: Database) => void, theirs: (db: Database) => void, before?: (db: Database) => void, ids: (w: World) => string[], landed: (db: Database) => boolean }
+
+const rows: Record<string, Row> = {
+    'a character': {
+        mine: (db) => { slots(db)[3].personality = 'mine' }, theirs: (db) => { slots(db)[3].personality = 'peer' },
+        ids: w => [`char:${slots(w.b.db)[3].chaId}:core`], landed: db => slots(db)[3].personality === 'peer',
+    },
+    'a chat': {
+        mine: (db) => { slots(db)[2].chats[0].message[0].data = 'mine' }, theirs: (db) => { slots(db)[2].chats[0].message[0].data = 'peer' },
+        ids: w => [`char:${slots(w.b.db)[2].chaId}:chat:${String(chatsAt(w.b.db, 2)[0].id)}`], landed: db => slots(db)[2].chats[0].message[0].data === 'peer',
+    },
+    'a settings field': {
+        mine: (db) => { setField(db, 'language', 'de') }, theirs: (db) => { setField(db, 'language', 'es') },
+        ids: () => ['config:language'], landed: db => Reflect.get(db, 'language') === 'es',
+    },
+    'the personas': {
+        mine: (db) => { setField(db, 'personas', [{ name: 'Mine', note: '' }]) }, theirs: (db) => { setField(db, 'personas', [{ name: 'Peer', note: '' }]) },
+        ids: () => ['personas'], landed: db => (Reflect.get(db, 'personas') as Array<{ name: string }>)[0].name === 'Peer',
+    },
+    'the bot presets': {
+        mine: (db) => { setField(db, 'temperature', 11) }, theirs: (db) => { setField(db, 'temperature', 22) },
+        ids: () => ['presets'], landed: db => Reflect.get(db, 'temperature') === 22,
+    },
+    'the loadouts': {
+        mine: (db) => { setField(db, 'loadouts', [loadoutOf('mine')]) }, theirs: (db) => { setField(db, 'loadouts', [loadoutOf('peer')]) },
+        ids: () => ['loadouts'], landed: db => JSON.stringify(Reflect.get(db, 'loadouts')).includes('peer'),
+    },
+    'a character entry of the meta field': {
+        before: (db) => { setField(db, 'risutaniumCharMeta', metaOf(db, 'base')) },
+        mine: (db) => { setField(db, 'risutaniumCharMeta', metaOf(db, 'mine')) },
+        theirs: (db) => { setField(db, 'risutaniumCharMeta', metaOf(db, 'peer')) },
+        ids: () => ['config:risutaniumCharMeta'], landed: db => JSON.stringify(Reflect.get(db, 'risutaniumCharMeta')).includes('peer'),
+    },
+    'another conversation': {
+        before: (db) => { listOf(db).push(conv('A')) },
+        mine: (db) => { editTurn(listOf(db), 'A', 'mine') }, theirs: (db) => { editTurn(listOf(db), 'A', 'peer') },
+        ids: () => ['conversation:A'], landed: db => JSON.stringify(listOf(db)).includes('"peer"'),
+    },
+    'a character deleted there': {
+        mine: (db) => { slots(db)[3].personality = 'mine' },
+        theirs: (db) => { dropCharacter(db, 3) },
+        ids: w => [`char:${slots(w.b.db)[3].chaId}:deletedThere`], landed: db => slots(db).length === 3,
+    },
+    'a character deleted here': {
+        mine: (db) => { dropCharacter(db, 3) },
+        theirs: (db) => { slots(db)[3].personality = 'peer' },
+        ids: () => [':deletedHere'], landed: db => slots(db).length === 4,
+    },
+}
+
+function dropCharacter(db: Database, index: number): void {
+    const gone = slots(db)[index].chaId
+    slots(db).splice(index, 1)
+    setField(db, 'characterOrder', (Reflect.get(db, 'characterOrder') as unknown[]).filter(id => id !== gone))
+}
+
+describe('CW every question waits for a running reply', () => {
+    test.each(Object.keys(rows))('CW1 %s', async (name) => {
+        const row = rows[name]
+        const w = await world()
+        if (row.before !== undefined) {
+            expect((await peerCommits(w, row.before)).kind).toBe('applied')
+        }
+        const held = resolver(w, () => 'theirs', { held: true })
+        const run = startUtilityRun('elsewhere')
+        const ids = row.ids(w)
+        row.mine(w.b.db)
+
+        const outcome = await peerCommits(w, row.theirs)
+        await acted(outcome)
+        await sleepMs(300)
+        const during = { kind: outcome.kind, dialogs: held.calls.length, parked: isSaveLoopParked() }
+        const lines = [...w.world.waitingLines]
+        run?.end()
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        const asked = held.calls[0].map(record => record.id)
+        expect(during).toEqual({ kind: 'deferred', dialogs: 0, parked: false })
+        expect(asked).toHaveLength(1)
+        expect(asked[0].endsWith(ids[0])).toBe(true)
+        expect(lines.at(-1)).toBe('question')
+        // The line goes with the question: nothing but the question's own value was shown, and it is off now.
+        expect(w.world.waitingLines.lastIndexOf('question')).toBeLessThan(w.world.waitingLines.lastIndexOf(false))
+        held.release()
+        await until(() => row.landed(w.b.db), 'the answer applied', 8000)
+        await until(() => !isSaveLoopParked(), 'unparked', 8000)
+        expect(held.calls).toHaveLength(1)
+        expect(w.world.crashed).toEqual([])
+    })
+
+    test.each(['hybrid', 'utility'] as const)('CW2 %s: the reply finishes through its tool steps beside a character row', async (mode) => {
+        const w = await replyWorld(mode)
+        const held = resolver(w, () => 'mine', { held: true })
+        const between = gate()
+        h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => {
+            await writeFile(arg.toolLoop, 'notes.md', 'reply note')
+            await between.wait
+            await writeFile(arg.toolLoop, 'log.md', 'reply log')
+            return { type: 'success', result: 'done' }
+        })
+        card(w.b.db).personality = 'mine card'
+        const sent = send()
+        await until(() => textAt(w.b.db, 'notes.md') === 'reply note', 'the first write', 8000)
+        const outcome = await peerCommits(w, (db) => { card(db).personality = 'peer card' })
+        await acted(outcome)
+        w.world.mark(slots(w.b.db)[3].chaId)
+        const during = { kind: outcome.kind, dialogs: held.calls.length, parked: isSaveLoopParked() }
+        between.open()
+        await sent
+        expect({ state: lastTurn()?.state, error: lastTurn()?.error }).toEqual({ state: 'done', error: undefined })
+        expect(during).toEqual({ kind: 'deferred', dialogs: 0, parked: false })
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        held.release()
+        await committed(w, db => textAt(db, 'log.md') === 'reply log' && card(db).personality === 'mine card')
+        expect(held.calls).toHaveLength(1)
+    })
+
+    test('CW3 a change of a character nobody asks about is taken during a reply, and no line shows', async () => {
+        const w = await world()
+        const run = startUtilityRun('elsewhere')
+        const outcome = await peerCommits(w, (db) => { slots(db)[1].personality = 'peer' })
+        expect(outcome.kind).toBe('applied')
+        expect(w.world.waitingLines).not.toContain('question')
+        run?.end()
+    })
+
+    test('CW4 one steady line: on with the wait, never off or replaced until the question, also past 30 s', async () => {
+        const w = await world()
+        const held = resolver(w, () => 'mine', { held: true })
+        const run = startUtilityRun('elsewhere')
+        w.world.hidden = true
+        slots(w.b.db)[3].personality = 'mine'
+        w.world.mark(slots(w.b.db)[3].chaId)
+        await acted(await peerCommits(w, (db) => { slots(db)[3].personality = 'peer' }))
+        const from = w.world.waitingLines.indexOf('question')
+        expect(from).toBeGreaterThanOrEqual(0)
+        const real = Date.now.bind(Date)
+        vi.spyOn(Date, 'now').mockImplementation(() => real() + 31_000)
+        await sleepMs(2500)
+        expect(new Set(w.world.waitingLines.slice(from))).toEqual(new Set(['question']))
+        run?.end()
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        expect(w.world.waitingLines.at(-1)).toBe(false)
+        held.release()
+    })
+
+    test('CW6 the answers of a character and a settings row outlive a later wait; only the row changed again is asked', async () => {
+        const w = await world()
+        const held = resolver(w, () => 'mine', { held: true })
+        slots(w.b.db)[3].personality = 'mine'
+        setField(w.b.db, 'language', 'de')
+        await peerCommits(w, (db) => {
+            slots(db)[3].personality = 'peer'
+            setField(db, 'language', 'es')
+        })
+        await until(() => held.calls.length === 1, 'the dialog', 8000)
+        expect(held.calls[0]).toHaveLength(2)
+        await w.page.commitEdit((db) => { slots(db)[3].personality = 'peer 2' })
+        const run = startUtilityRun('elsewhere')
+        const runs = w.run.mock.calls.length
+        held.release()
+        await until(() => w.run.mock.calls.length > runs, 'the run over the answers', 8000)
+        const next = await w.run.mock.results[runs].value
+        w.world.mark(slots(w.b.db)[3].chaId)
+        expect({ kind: next.kind, dialogs: held.calls.length }).toEqual({ kind: 'deferred', dialogs: 1 })
+        run?.end()
+        await until(() => held.calls.length === 2, 'the second dialog', 8000)
+        expect(held.calls[1].map(record => record.id)).toEqual([`char:${slots(w.b.db)[3].chaId}:core`])
+        await until(() => !isSaveLoopParked(), 'the answers applied', 8000)
+        await committed(w, db => slots(db)[3].personality === 'mine' && Reflect.get(db, 'language') === 'de')
+        expect(held.calls).toHaveLength(2)
+    })
+})
+
+describe('HT a hidden page over a wait', () => {
+    test('HT1 repeats no pass while the wait stands, and saves at its first request once the wait is over', async () => {
+        const w = await world()
+        expect(w.b.context.encoder.carriesModules()).toBe(true)
+        // A wait without a question, so its end saves: the peer changed the conversation a reply is running in.
+        await peerCommits(w, (db) => { listOf(db).push(conv('A')) })
+        const run = startUtilityRun('A')
+        w.world.hidden = true
+        slots(w.b.db)[0].personality = 'edit of the hidden page'
+        const outcome = await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer') })
+        expect(outcome.kind).toBe('deferred')
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await sleepMs(100)
+        const runs = w.run.mock.calls.length
+        // Shorter than the wait's own one-second re-check.
+        await sleepMs(600)
+        expect(w.run.mock.calls.length - runs).toBe(0)
+        run?.end()
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await committed(w, db => slots(db)[0].personality === 'edit of the hidden page')
+    })
+
+    test('HT2 a wait that is over never stands for the next reply', async () => {
+        const w = await world()
+        await peerCommits(w, (db) => { listOf(db).push(conv('A')) })
+        const run = startUtilityRun('A')
+        w.world.hidden = true
+        await acted(await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer') }))
+        const runs = w.run.mock.calls.length
+        run?.end()
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await until(() => w.run.mock.calls.length > runs, 'the pass after the wait', 8000)
+        const next = startUtilityRun('A')
+        w.world.hidden = false
+        slots(w.b.db)[0].personality = 'saved during the next reply'
+        const saved = w.world.state.saved
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await sleepMs(20)
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await until(() => w.world.state.saved > saved, 'the save during the next reply', 4000)
+        next?.end()
+    })
+})
+
+describe('HT3', () => {
+    test('HT3 a module question and a waiting merge together: nothing is lost, and the module question holds the visible page afterwards', async () => {
+        const w = await world()
+        await peerCommits(w, (db) => { listOf(db).push(conv('A')) })
+        const db = w.b.db as unknown as { modules: Array<Record<string, unknown>> }
+        const full = JSON.parse(JSON.stringify(db.modules[0])) as Record<string, unknown>
+        const entry = w.b.context.encoder.acknowledged().objects?.moduleIndex?.entries[0]
+        const { moduleStubOf } = await import('src/ts/storage/store2/moduleStubMatch')
+        db.modules.push({ ...full, name: 'second module of the same id' })
+        db.modules[0] = moduleStubOf(entry!) as unknown as Record<string, unknown>
+        const answered = gate()
+        w.b.context.loadModuleStub = async () => ({ kind: 'deferred', settled: answered.wait })
+        w.world.hidden = true
+        const edit = (text: string): void => {
+            slots(w.b.db)[0].personality = text
+            w.world.tracker.modules = true
+            w.world.mark(slots(w.b.db)[0].chaId)
+        }
+        edit('past the module question')
+        await committed(w, saved => slots(saved)[0].personality === 'past the module question')
+
+        const run = startUtilityRun('A')
+        expect((await peerCommits(w, (peer) => { editTurn(listOf(peer), 'A', 'peer') })).kind).toBe('deferred')
+        edit('during the reply')
+        await sleepMs(300)
+        const runs = w.run.mock.calls.length
+        await sleepMs(1500)
+        const more = w.run.mock.calls.length - runs
+        const early = slots((await w.page.freeze()).db)[0].personality
+        run?.end()
+        edit('after the reply')
+        await committed(w, saved => slots(saved)[0].personality === 'after the reply')
+        await sleepMs(1500)
+        w.world.hidden = false
+        const saved = w.world.state.saved
+        edit('visible under the module question')
+        await sleepMs(300)
+        expect({ early, more, savedVisible: w.world.state.saved - saved }).toEqual({ early: 'past the module question', more: 0, savedVisible: 0 })
+        db.modules[0] = full
+        answered.open()
+        await committed(w, last => slots(last)[0].personality === 'visible under the module question')
+        expect(w.world.crashed).toEqual([])
+    })
+})
+
+describe('HT1b', () => {
+    test('HT1b the first request after the wait saves on a hidden page whose re-check timer does not run', async () => {
+        const w = await world()
+        await peerCommits(w, (db) => { listOf(db).push(conv('A')) })
+        const run = startUtilityRun('A')
+        w.world.hidden = true
+        const real = globalThis.setTimeout
+        vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => ms === 1000 ? 0 : real(fn, ms, ...rest)) as unknown as typeof setTimeout)
+        await acted(await peerCommits(w, (db) => { editTurn(listOf(db), 'A', 'peer') }))
+        slots(w.b.db)[0].personality = 'the last edit'
+        run?.end()
+        w.world.mark(slots(w.b.db)[0].chaId)
+        await committed(w, db => slots(db)[0].personality === 'the last edit')
     })
 })

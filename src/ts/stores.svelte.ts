@@ -27,8 +27,11 @@ export const SizeStore = writable({
 
 export const loadedStore = writable(false)
 export const savingStoppedReason = writable('')
-/** True while a fast-forward waits for a running reply to finish: saving is not stopped, the indicator only says why this tab shows the old state. */
-export const peerWaitingStatus = writable(false)
+/**
+ * The line of a fast-forward that waits for a running reply, false for none; it is not the stopped state. True says why
+ * this tab shows the old state; `'question'` says that a question waits and this tab saves nothing meanwhile.
+ */
+export const peerWaitingStatus = writable<boolean | 'question'>(false)
 /** One entry per chaId currently held by two or more characters, whose block the save file is keeping unchanged rather than rewriting (MC-078, MC-079, MC-082). */
 export interface FrozenSaveKeyInfo {
     chaId: string

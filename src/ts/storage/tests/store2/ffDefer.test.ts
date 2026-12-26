@@ -43,7 +43,7 @@ import { createFastForward, type FastForwardFrame, type FastForwardPort } from '
 import { defaultKeyEnv } from 'src/ts/storage/store2/format'
 import { fakeLists } from './codecFixtures'
 import { chaIdOf, chars, parsedKey, until } from './lineFixtures'
-import { bootB, ffSetup, ffTeardown, ffWorld, personalityOf, runLoopWorld, signal, sleepMs, takenBy, type PageB } from './ffFixtures'
+import { conversationHostState, bootB, ffSetup, ffTeardown, ffWorld, personalityOf, runLoopWorld, signal, sleepMs, takenBy, type PageB } from './ffFixtures'
 
 /**
  * The fast-forward's two deferrals over the real save loop, with the loop's reports recorded: a record that changes a
@@ -141,6 +141,38 @@ describe('D1 a send that changes what the page shows', () => {
         owners.clear()
         await takenBy(b, memory, 4000)
         expect(Reflect.get(b.db, 'selectedPersona')).toBe(1)
+    })
+})
+
+describe('CW5 a question that goes away', () => {
+    test('CW5 the question line is off once only a wait without a question is left, whose own line comes after 30 s', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        const { memory, page } = await ffWorld()
+        const b = await bootB(memory)
+        b.peer.resolve = async () => ({})
+        const world = runLoopWorld(b.context, b.db)
+        const seam = conversationHostState()
+        seam.replying = true
+        hostHandle.host.state.conversations = seam
+        hostHandle.host.state.sending = true
+        const before = chars(b.db)[3].personality
+        chars(b.db)[3].personality = 'mine'
+        await page.commitEdit((db) => {
+            personaSwitch(db)
+            chars(db)[3].personality = 'peer'
+        })
+        signal(world)
+        await until(() => world.waitingLines.at(-1) === 'question', 'the question line', 5000)
+        chars(b.db)[3].personality = before
+        seam.replying = false
+        await until(() => world.waitingLines.at(-1) !== 'question', 'the question line off', 5000)
+        expect(world.waitingLines.at(-1)).toBe(false)
+        vi.setSystemTime(Date.now() + 31_000)
+        await until(() => world.waitingLines.at(-1) === true, 'the plain line', 5000)
+        hostHandle.host.state.sending = false
+        await takenBy(b, memory)
+        expect(world.waitingLines.at(-1)).toBe(false)
+        expect(b.peer.clean).toEqual([])
     })
 })
 
