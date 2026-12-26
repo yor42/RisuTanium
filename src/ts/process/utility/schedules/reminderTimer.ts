@@ -14,7 +14,8 @@ import {
 } from './remindLedger'
 import { readRemindFields, type RemindFields } from './remindRule'
 import {
-    cachedArmHash, localZone, markPosted, onRescanRequest, pageLifeStart, postedKeys, setPageLifeStart,
+    addUntoldMisses, cachedArmHash, clearUntoldMisses, localZone, markPosted, onRescanRequest, pageLifeStart, postedKeys,
+    setPageLifeStart, untoldMissCount,
 } from './remindRuntime'
 import { claimRemindDeliver, readRemindSnapshot, subscribeRemindChanges, updateRemindState } from './remindStore'
 import { readSchedules, type ScheduleView } from './scheduleList'
@@ -27,13 +28,14 @@ import { readSchedules, type ScheduleView } from './scheduleList'
  * One `setTimeout` waits for the next armed due instant and is capped at 60 seconds, so a zone change or a list another tab
  * changed is seen within a minute; the start, a visibility change, a list or switch change in this page and a `storage` event of
  * the Node store scan at once. A scan looks at every armed, readable reminder whose instant has passed:
- * - before this page life started and no ledger entry matches: recorded `missed` as "the app wasn't open", one toast for all,
- *   never a post;
+ * - before this page life started and no ledger entry matches: recorded `missed` as "the app wasn't open", never a post. One
+ *   toast counts all of them that are not told yet; it waits while the host says the window is not visible;
  * - at or after the start and not settled: delivered, with the due time in the body when it is more than 5 minutes late.
  *
  * The text of a delivery is cut at 500 code points before the due time is added. The Windows app asks its native side, once per
- * scan with something due, whether notifications are turned off in Windows and whether the window is visible: with them off
- * nothing is posted, and the window has to be visible to both the page and the native side for a toast to count.
+ * scan with something due or a miss not yet told, whether notifications are turned off in Windows and whether the window is
+ * visible: with them off nothing is posted, and the window has to be visible to both the page and the native side for a toast to
+ * count as a delivery. The toast for missed reminders needs only the native side's answer; a host with no answer shows it at once.
  *
  * A delivery is one step of the store (Tauri: a chain step of the state file; Node: one callback under the store lock) that
  * re-reads the arm, the item and the ledger, skips what is settled, edited or no longer armed, posts and returns the ledger
@@ -221,8 +223,9 @@ async function recordClosedMisses(records: { id: string, record: RemindRecord }[
 }
 
 /**
- * One scan: records the reminders missed while the app was closed (one toast), delivers the due ones and answers the wait to
- * the next check, or `null` where this page cannot notify and no timer may run.
+ * One scan: records the reminders missed while the app was closed, toasts the number of them not told yet unless the host says
+ * the window is not visible, delivers the due ones and answers the wait to the next check, or `null` where this page cannot
+ * notify and no timer may run.
  */
 export async function scanReminders(deps: ReminderTimerDeps): Promise<number | null> {
     if (isAndroidPage() || !deps.canNotify().ok) {
@@ -267,12 +270,14 @@ export async function scanReminders(deps: ReminderTimerDeps): Promise<number | n
         due.push({ view, fields, instant, hash })
     }
     if (closed.length > 0) {
-        const recorded = await recordClosedMisses(closed)
-        if (recorded > 0) {
-            deps.toast(deps.labels.missedToast(recorded))
-        }
+        addUntoldMisses(await recordClosedMisses(closed))
     }
-    const host = due.length > 0 ? await deps.hostNotices() : null
+    const host = due.length > 0 || untoldMissCount() > 0 ? await deps.hostNotices() : null
+    const untold = untoldMissCount()
+    if (untold > 0 && (host === null || host.visible)) {
+        deps.toast(deps.labels.missedToast(untold))
+        clearUntoldMisses()
+    }
     for (const item of due) {
         await deliver(item, deps, host)
     }

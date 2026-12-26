@@ -599,6 +599,98 @@ describe('notifications turned off in the host', () => {
     })
 })
 
+describe('the toast for reminders missed while the app was closed waits for a window that can be seen', () => {
+    const told = () => toast.mock.calls.map((call) => call[0] as string)
+    const windowState = (visible: boolean) => {
+        const answer = { off: false, visible }
+        return { answer, asked: vi.fn(async () => ({ ...answer })) }
+    }
+
+    test('a hidden window records the miss at once and toasts the full number once, at the first scan that finds it visible', async () => {
+        const { answer, asked } = windowState(false)
+        rig.visible = false
+        await seed('x1', '2026-12-19', 7, 0)
+
+        startReminderTimer(deps({ hostNotices: asked }))
+        await idle()
+        expect(ledger().x1).toMatchObject({ state: 'missed', reason: 'the app wasn\'t open' })
+        expect(toast).not.toHaveBeenCalled()
+
+        await vi.advanceTimersByTimeAsync(60_000)
+        await idle()
+        expect(asked).toHaveBeenCalledTimes(2)
+        expect(toast).not.toHaveBeenCalled()
+
+        answer.visible = true
+        await vi.advanceTimersByTimeAsync(60_000)
+        await idle()
+        expect(told()).toEqual(['1 reminder was missed while the app was closed'])
+        const askedUntilTold = asked.mock.calls.length
+
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        await idle()
+        expect(toast).toHaveBeenCalledTimes(1)
+        expect(asked).toHaveBeenCalledTimes(askedUntilTold)
+    })
+
+    test('two missed reminders make one toast that names 2', async () => {
+        const { answer, asked } = windowState(false)
+        await seed('x1', '2026-12-19', 7, 0)
+        await seed('x2', '2026-12-19', 7, 10)
+        startReminderTimer(deps({ hostNotices: asked }))
+        await idle()
+
+        answer.visible = true
+        await rescanReminders()
+        await rescanReminders()
+
+        expect(told()).toEqual(['2 reminders were missed while the app was closed'])
+    })
+
+    test('a miss found while the number waits adds to it: still one toast', async () => {
+        const { answer, asked } = windowState(false)
+        await seed('x1', '2026-12-19', 7, 0)
+        await seed('x2', '2026-12-19', 7, 10)
+        startReminderTimer(deps({ hostNotices: asked }))
+        await idle()
+        await seed('x3', '2026-12-19', 7, 20)
+        await rescanReminders()
+        expect(ledger().x3).toMatchObject({ state: 'missed' })
+        expect(toast).not.toHaveBeenCalled()
+
+        answer.visible = true
+        await rescanReminders()
+
+        expect(told()).toEqual(['3 reminders were missed while the app was closed'])
+    })
+
+    test('a host with no answer toasts in the first scan, also on a hidden page, once', async () => {
+        rig.visible = false
+        await seed('x1', '2026-12-19', 7, 0)
+
+        startReminderTimer(deps({ hostNotices: async () => null }))
+        await idle()
+        expect(told()).toEqual(['1 reminder was missed while the app was closed'])
+
+        await rescanReminders()
+        expect(toast).toHaveBeenCalledTimes(1)
+    })
+
+    test('one scan with both a miss to tell and a due reminder asks the host once', async () => {
+        const { asked } = windowState(true)
+        await seed('x1', '2026-12-19', 7, 0)
+        await seed('a', '2026-12-19', 9, 0)
+        at('2026-12-19T09:00:05Z')
+
+        startReminderTimer(deps({ hostNotices: asked }), utc('2026-12-19T08:00:00Z'))
+        await idle()
+
+        expect(posts()).toHaveLength(1)
+        expect(told()).toEqual(['1 reminder was missed while the app was closed'])
+        expect(asked).toHaveBeenCalledTimes(1)
+    })
+})
+
 describe('the question to the Windows app', () => {
     const ask = () => defaultReminderTimerDeps().hostNotices()
 
