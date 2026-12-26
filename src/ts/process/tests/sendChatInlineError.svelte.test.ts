@@ -268,6 +268,7 @@ vi.mock(import('../moduleEnsure'), async (importOriginal) => ({
 //#endregion
 
 import { sendChat } from '../index.svelte'
+import { STOPPED_PASS_GRACE_MS } from '../abortRace'
 import { DBState, selectedCharID } from '../../stores.svelte'
 import { hypaMemoryV2 } from '../memory/hypav2'
 import { openMemorySettings } from '../memory/memorySettingsLink'
@@ -823,5 +824,121 @@ describe('a reply that failed after a tool ran keeps its text', () => {
         expect(await settled(() => sendChat(-1, { continue: true }))).toBe(false)
 
         expect(datas(chat)).toEqual(['u0', `c0 Before the tool\n${errorBlock('Overloaded')}`])
+    })
+})
+
+describe('a stopped reply that wrote something before its Stop is stored', () => {
+    const KEPT = { type: 'fail', result: 'Aborted', endsTurn: true, keptText: 'Before the tool' }
+    const STOPPED = { type: 'fail', result: 'Aborted', endsTurn: true }
+    const modes = ['off', 'balanced', 'strong'] as const
+
+    /** The request answers `result` after the Stop reached it. */
+    function stoppedRequest(controller: AbortController, result: Record<string, unknown>): void {
+        requestChatDataMock.mockImplementationOnce(async () => {
+            controller.abort()
+            return result
+        })
+    }
+
+    const outputTriggers = () => runTriggerMock.mock.calls.filter((call) => call[1] === 'output')
+
+    function expectStopped(result: boolean | Error): void {
+        expect(result).toBe(false)
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expect(outputTriggers()).toEqual([])
+        expect(sayTTSMock).not.toHaveBeenCalled()
+    }
+
+    test.each(modes)('B-T12: display mode %s: the text is stored, without a mark, alert, output trigger or voice', async (mode) => {
+        const chat = installSingleChat([msg('user', 'u0')], {}, { ttsAutoSpeech: true, streamingDisplayOptimizationMode: mode })
+        const controller = new AbortController()
+        stoppedRequest(controller, KEPT)
+
+        expectStopped(await settled(() => sendChat(-1, { signal: controller.signal })))
+
+        expect(datas(chat)).toEqual(['u0', 'Before the tool'])
+        expect(chat.message[1].interrupted).toBeUndefined()
+    })
+
+    test('B-T12: a Continue puts the text after the continued reply', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0 ')], {}, { ttsAutoSpeech: true })
+        const controller = new AbortController()
+        stoppedRequest(controller, KEPT)
+
+        expectStopped(await settled(() => sendChat(-1, { continue: true, signal: controller.signal })))
+
+        expect(datas(chat)).toEqual(['u0', 'c0 Before the tool'])
+        expect(chat.message[1].interrupted).toBeUndefined()
+    })
+
+    test('guard: B-T13: a stopped request that wrote nothing adds no message', async () => {
+        const chat = installSingleChat([msg('user', 'u0')])
+        const controller = new AbortController()
+        stoppedRequest(controller, STOPPED)
+
+        expectStopped(await settled(() => sendChat(-1, { signal: controller.signal })))
+
+        expect(datas(chat)).toEqual(['u0'])
+    })
+
+    test('guard: B-T13: a stopped Continue that wrote nothing leaves the reply unchanged', async () => {
+        const chat = installSingleChat([msg('user', 'u0'), msg('char', 'c0 ')])
+        const controller = new AbortController()
+        stoppedRequest(controller, STOPPED)
+
+        expectStopped(await settled(() => sendChat(-1, { continue: true, signal: controller.signal })))
+
+        expect(datas(chat)).toEqual(['u0', 'c0 '])
+    })
+
+    test.each(modes)('guard: S-T6: display mode %s: a Stop on a stream that showed a mark stores it', async (mode) => {
+        const chat = installSingleChat([msg('user', 'u0')], {}, { streamingDisplayOptimizationMode: mode })
+        const controller = new AbortController()
+        const shown = 'A\n\n<tool_call>m1</tool_call>'
+        requestChatDataMock.mockResolvedValueOnce({
+            type: 'streaming',
+            result: new ReadableStream<{ data: string }>({ start(c) { c.enqueue({ data: 'A' }); c.enqueue({ data: shown }) } }),
+        })
+
+        const run = settled(() => sendChat(-1, { signal: controller.signal }))
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        controller.abort()
+
+        expect(await run).toBe(false)
+        expect(datas(chat)).toEqual(['u0', shown])
+        expect(chat.message[1].interrupted).toBeUndefined()
+    })
+
+    describe('when the output pass is abandoned at the stop deadline', () => {
+        beforeEach(() => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {})
+            vi.useFakeTimers()
+        })
+
+        afterEach(() => {
+            vi.useRealTimers()
+            vi.mocked(console.warn).mockRestore()
+        })
+
+        test.each(['off', 'balanced'] as const)('display mode %s: the raw text is written, so no empty message stays', async (mode) => {
+            const chat = installSingleChat([msg('user', 'u0')], {}, { streamingDisplayOptimizationMode: mode })
+            const controller = new AbortController()
+            stoppedRequest(controller, KEPT)
+            processScriptFullMock.mockImplementation(async (_char: unknown, text: string, pass: string) => {
+                if (pass === 'editoutput') {
+                    return new Promise(() => {})
+                }
+                return { data: text, emoChanged: false }
+            })
+
+            const run = settled(() => sendChat(-1, { signal: controller.signal }))
+            for (let i = 0; i < 20; i++) {
+                await vi.advanceTimersByTimeAsync(STOPPED_PASS_GRACE_MS / 10)
+            }
+
+            expect(await run).toBe(false)
+            expect(datas(chat)).toEqual(['u0', 'Before the tool'])
+            expect(chat.message[1].interrupted).toBeUndefined()
+        })
     })
 })

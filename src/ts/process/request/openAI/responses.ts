@@ -18,7 +18,7 @@ import type { OpenAIChatExtra, ResponseFunctionCallItem, ResponseInputItem, Resp
 import { awaitSourceEnd, getLocalNetworkRequestOptions, type LocalNetworkRequestOptions } from './shared'
 import { addPromptCacheBreakpoint, isGPT56Model, responsesCacheableContentTypes } from './promptCache'
 import { limitedField, sendArgKey, sendKeyLine } from '../secretKey'
-import { beginToolRound, capError, endStreamForGate, gateResult, toolBlockGate } from '../toolLoop'
+import { beginToolRound, capError, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from '../toolLoop'
 import { parseResponsesUsage } from '../../../usage/usageParse'
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from 'src/ts/nativeReply/ownedStream'
 import { extractResponsesFunctionCalls, extractResponsesTextWith, responsesReadRuleOf, responsesStreamTransform, sanitizeResponsesContinuationItem } from './responsesStreamTransform'
@@ -357,7 +357,8 @@ function extractResponsesText(data:any, arg:RequestDataArgumentExtended):string{
     return extractResponsesTextWith(data, responsesReadRuleOf(arg, getDatabase()), arg.subject)
 }
 
-async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallItem[], arg:RequestDataArgumentExtended, assistantText:string, cancelled?:() => boolean):Promise<string>{
+// `onMarks` gets the marks of the calls finished so far, after each remembered call and before the next one starts.
+async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallItem[], arg:RequestDataArgumentExtended, assistantText:string, cancelled?:() => boolean, onMarks?:(marks:string) => void):Promise<string>{
     const db = getDatabase()
     const input = body.input as ResponseItem[]
     for(const item of body.__lastOutput ?? []){
@@ -380,6 +381,7 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
             break
         }
         let output = 'Tool call failed with no text response'
+        let remembered = false
         try{
             const parsed = toolCall.arguments ? JSON.parse(toolCall.arguments) : {}
             const tool = arg.tools?.find((t) => t.name === toolCall.name)
@@ -390,7 +392,8 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
                 const used = (await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((m) => m.type === 'text')
                 if(used.length > 0){
                     output = used[0].text
-                    if(arg.rememberToolUsage){
+                    // A call the Stop overtook is not remembered.
+                    if(arg.rememberToolUsage && !cancelled?.() && !runAborted(arg)){
                         callCodes.push(await encodeToolCall({
                             call: {
                                 id: toolCall.call_id,
@@ -399,6 +402,7 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
                             },
                             response: used
                         }))
+                        remembered = true
                     }
                 }
             }
@@ -411,6 +415,10 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
             call_id: toolCall.call_id,
             output
         })
+        // Outside the try: a throw here is not a failed tool. A cancelled stream takes nothing more.
+        if(remembered && !cancelled?.()){
+            onMarks?.(callCodes.join('\n\n'))
+        }
     }
 
     return [assistantText && !db.simplifiedToolUse ? assistantText : '', callCodes.join('\n\n')].filter(Boolean).join('\n\n')
@@ -472,7 +480,8 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
         }
         body.__lastOutput = data.output ?? []
         const assistantText = extractResponsesText(data, arg)
-        const prefix = await appendResponsesToolOutputs(body, calls, arg, assistantText)
+        const keepMarks = keepRound(arg, assistantText, !!db.simplifiedToolUse)
+        const prefix = await appendResponsesToolOutputs(body, calls, arg, assistantText, undefined, keepMarks)
         delete body.__lastOutput
 
         let resRec:requestDataResponse
@@ -633,7 +642,10 @@ function wrapResponsesToolStream(
                 arguments: call.arguments,
                 status: 'completed'
             }))
-            const callPrefix = await appendResponsesToolOutputs(body, calls, arg, lastValue?.["0"] ?? '', () => cancelled)
+            // Sent before the next call starts: a Stop drops whatever is sent later. It keeps the round's text, which is on
+            // screen, also with simplified tool usage.
+            const showMarks = (marks:string) => controller.enqueue({ "0": [prefix, lastValue?.["0"] ?? '', marks].filter(Boolean).join('\n\n') })
+            const callPrefix = await appendResponsesToolOutputs(body, calls, arg, lastValue?.["0"] ?? '', () => cancelled, showMarks)
             delete body.__lastOutput
             if(cancelled){
                 return

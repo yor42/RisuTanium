@@ -29,6 +29,8 @@ export function streamingPolicy(tools: readonly AdvertisedTool[]): boolean {
 /** The routes whose streamed reply runs tools: the tool loop of each listed one is known to work while it streams. */
 const STREAMS_WITH_TOOLS: ReadonlyArray<{ provider: LLMProvider, format: LLMFormat }> = [
     { provider: LLMProvider.OpenAI, format: LLMFormat.OpenAICompatible },
+    // Anthropic's own service only: Bedrock and the legacy format differ in provider or format.
+    { provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic },
 ]
 
 export interface ToolStreamRoute {
