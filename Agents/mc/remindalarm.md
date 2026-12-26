@@ -58,3 +58,12 @@ Kind: product ruling
 - Clarifies MC-16470: "off or restarting" ends when the phone has started, not when it is first unlocked.
 - Rejected: Missed, which needs a saved restart counter.
 - Related: `MC-16470`, `MC-13293`.
+
+### MC-16476 — The measured lateness of the inexact reminder alarm is accepted (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Good enough", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: Android reminders keep the one inexact alarm. On an untouched Note 9 (Android 10, app closed, alarm set more than 2 hours ahead) reminders came 709 s, 133 s and 133 s late, each once.
+- Rejected: a second alarm with a delivery window before the merge; a separate issue for more punctual reminders.
+- Related: `MC-16470`.
