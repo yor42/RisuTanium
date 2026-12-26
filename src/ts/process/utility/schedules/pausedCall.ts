@@ -2,6 +2,7 @@ import { snapshotArgs } from '../../mcp/approvalSlot'
 import type { ToolApprovalRequest } from '../../mcp/toolApproval'
 import { redactedStepSummary, type LoopAnswer, type LoopAsk, type ToolLoopState, type ToolStepOutcome } from '../../request/toolLoop'
 import type { RunnerAnswer } from './nodeRunnerTransport'
+import type { FileRow, StoredRun } from './runContinuation'
 import { fitExternalHeader, type ExternalMember } from './schedExternal'
 import { clipToolName, fitHeader, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 
@@ -15,6 +16,12 @@ const PAUSE_ARGS_BYTES = 128 * 1024
 const PAUSE_VIEW_BYTES = 64 * 1024
 /** The bytes kept free for the landing record's `call` member, so that the landing header always fits its line. */
 const CALL_PLACEHOLDER_BYTES = 4096
+/** The same for an entry with `run`, whose record also names the calls asked before it. */
+const RUN_CALL_PLACEHOLDER_BYTES = 8192
+/** The most bytes the server stores in `run`. */
+const PAUSE_RUN_BYTES = 16 * 1024
+/** The most calls asked before the last one a record names. */
+const EARLIER_CALLS_MAX = 2
 
 export type PauseView = NonNullable<ToolApprovalRequest['view']>
 
@@ -41,6 +48,11 @@ export type PauseEntry = {
     ask: PauseAsk
     tools: ToolsMember
     external?: ExternalMember
+    /**
+     * What the run did before this question, as stored. Read it with `readStoredRun`: absent, or one a reader cannot use, and
+     * the run does not go on after the answer.
+     */
+    run?: unknown
 }
 
 export type PauseEntryInput = {
@@ -53,6 +65,8 @@ export type PauseEntryInput = {
     /** What the run reports so far; stored even when the run made no call. */
     report: ToolsReport
     external: ExternalMember | null
+    /** The calls to outside servers are already grouped (`groupRows`). */
+    run?: StoredRun
 }
 
 function byteLength(text: string): number {
@@ -61,7 +75,7 @@ function byteLength(text: string): number {
 
 /** The `tools` and `external` members of a landing header that fits the line, or null when the blob leaves no room for them. */
 function fitMembers(
-    blob: Record<string, unknown>, tools: ToolsMember, external: ExternalMember | null,
+    blob: Record<string, unknown>, tools: ToolsMember, external: ExternalMember | null, callBytes: number,
 ): { tools: ToolsMember, external?: ExternalMember } | null {
     let fitted: { tools: ToolsMember, external?: ExternalMember } | null = null
     const build = (member: ToolsMember | null, servers?: ExternalMember): string => {
@@ -71,7 +85,7 @@ function fitMembers(
         return JSON.stringify({
             v: 1, kind: 'reply', key: '00000000-0000-0000-0000-000000000000', restoreGen: Number.MAX_SAFE_INTEGER, at: Number.MAX_SAFE_INTEGER,
             needs: recordNeeds(member, servers !== undefined, true), bodyBytes: 0,
-            blob: { ...blob, tools: member, external: servers, call: 'x'.repeat(CALL_PLACEHOLDER_BYTES) },
+            blob: { ...blob, tools: member, external: servers, call: 'x'.repeat(callBytes) },
         })
     }
     const line = (external === null ? null : fitExternalHeader(build, tools, external))
@@ -79,7 +93,11 @@ function fitMembers(
     return line === null ? null : fitted
 }
 
-/** The entry of a paused call, or null when the call cannot wait: arguments that are not plain data, or a member over its limit. */
+/**
+ * The entry of a paused call, or null when the call cannot wait: arguments that are not plain data, or a member over its limit.
+ * A `run` that does not fit is left out of the first question, which then ends as one without it; at a later question the call
+ * cannot wait.
+ */
 export function buildPauseEntry(input: PauseEntryInput): PauseEntry | null {
     const { blob, arm, itemAt, assistant, call, request } = input
     const args = snapshotArgs(call.args)
@@ -87,18 +105,29 @@ export function buildPauseEntry(input: PauseEntryInput): PauseEntry | null {
         || byteLength(args) > PAUSE_ARGS_BYTES || byteLength(JSON.stringify(request.view)) > PAUSE_VIEW_BYTES) {
         return null
     }
-    const members = fitMembers(blob, toolsMember(input.report), input.external)
-    if (members === null) {
-        return null
-    }
-    return {
+    const view = request.view
+    const tools = toolsMember(input.report)
+    const entryOf = (members: { tools: ToolsMember, external?: ExternalMember }, run?: StoredRun): PauseEntry => ({
         blob,
         arm: { hash: arm.hash, at: arm.at },
         itemAt,
         assistant,
-        ask: { tool: call.name, url: 'internal:folder', args, pre: call.pre, summary: request.summary, kind: request.kind, view: request.view },
+        ask: { tool: call.name, url: 'internal:folder', args, pre: call.pre, summary: request.summary, kind: request.kind, view },
         ...members,
+        ...(run === undefined ? {} : { run }),
+    })
+    const { run } = input
+    if (run !== undefined) {
+        const fitted = byteLength(JSON.stringify(run)) <= PAUSE_RUN_BYTES ? fitMembers(blob, tools, input.external, RUN_CALL_PLACEHOLDER_BYTES) : null
+        if (fitted !== null) {
+            return entryOf(fitted, run)
+        }
+        if (run.asked > 1) {
+            return null
+        }
     }
+    const members = fitMembers(blob, tools, input.external, CALL_PLACEHOLDER_BYTES)
+    return members === null ? null : entryOf(members)
 }
 
 /** The body of a create request: the server's route takes exactly these members. */
@@ -106,6 +135,11 @@ export type PauseCreateBody = { key: string, restoreGen: number, hours: number, 
 
 /** How a waiting call ended, as the landing record says it. */
 export type PausedCallOutcome = 'ran' | 'denied' | 'refused' | 'stopped' | 'error'
+
+/** Why a run that was asked and went on gave no reply, as the record names it. */
+export type NoReply =
+    | 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | 'rounds' | 'tool-errors' | 'provider-error' | 'request-failed'
+    | 'empty-reply' | 'conversation-cap' | 'conversation-full' | 'not-delivered'
 
 export type LandingInput = {
     key: string
@@ -116,31 +150,68 @@ export type LandingInput = {
     entry: PauseEntry
     outcome: PausedCallOutcome
     reason?: string
+    noReply?: NoReply
+    /** The bytes of the reply that goes with the record; absent means none. */
+    bodyBytes?: number
+}
+
+type AskedRow = Pick<FileRow, 'tool' | 'path' | 'to' | 'outcome'>
+
+/** A row of a stored `run` about a change the person was asked about. */
+function isAskedRow(row: unknown): row is AskedRow {
+    return isObject(row) && row.byAnswer === true && typeof row.tool === 'string' && typeof row.path === 'string'
+        && (row.to === undefined || typeof row.to === 'string') && (row.outcome === 'ran' || row.outcome === 'denied')
+}
+
+/** The calls the person was asked about before the one the entry holds, oldest first, as the record names them. */
+function earlierCalls(run: unknown): Array<{ name: string, summary: string, outcome: 'ran' | 'denied', reason?: 'user' }> {
+    const rows: unknown[] = isObject(run) && Array.isArray(run.rows) ? run.rows : []
+    return rows.filter(isAskedRow).slice(-EARLIER_CALLS_MAX).map((row) => {
+        const args = row.to === undefined ? { path: row.path } : { from: row.path, to: row.to }
+        return {
+            name: clipToolName(row.tool), summary: redactedStepSummary('internal:folder', row.tool, args), outcome: row.outcome,
+            ...(row.outcome === 'denied' ? { reason: 'user' as const } : {}),
+        }
+    })
 }
 
 /**
- * The header line of the landing record of a waiting call: the record the entry ends with, with no body. Its `call` names the
- * tool and, for a folder call, the file path only; the arguments, the card summary and the card view never leave the entry.
+ * The header line of the landing record of a waiting call: the record the entry ends with. Its `call` names the tool and, for a
+ * folder call, the file path only; the arguments, the card summary and the card view never leave the entry. A record of a run
+ * that went on (earlier calls, a reason for no reply, or a reply) also needs `paused-run`.
  */
 export function landingHeader(input: LandingInput): string {
     const { key, restoreGen, at, stamp, entry, outcome, reason } = input
     const { ask, blob } = entry
     const args: unknown = JSON.parse(ask.args)
+    const earlier = earlierCalls(entry.run)
+    const bodyBytes = input.bodyBytes ?? 0
+    // A change that ran in a run that went on, with no reply, always says why.
+    const noReply = input.noReply ?? (bodyBytes === 0 && outcome === 'ran' && earlier.length > 0 ? 'request-failed' : undefined)
+    const wentOn = earlier.length > 0 || noReply !== undefined || bodyBytes > 0
     const call = {
         name: clipToolName(ask.tool), summary: redactedStepSummary(ask.url, ask.tool, args), outcome, ...(reason === undefined ? {} : { reason }),
+        ...(noReply === undefined ? {} : { noReply }),
     }
     const report = entry.tools.ran > 0 || entry.tools.exceptions.length > 0 || (entry.tools.more ?? 0) > 0 ? entry.tools : null
     const external = entry.external ?? null
     const line = (member: ToolsMember | null, servers?: ExternalMember): string => JSON.stringify({
-        v: 1, kind: 'reply', key, restoreGen, at, needs: recordNeeds(member, servers !== undefined, true), bodyBytes: 0,
-        blob: { ...blob, stamp, ...(member === null ? {} : { tools: member }), ...(servers === undefined ? {} : { external: servers }), call },
+        v: 1, kind: 'reply', key, restoreGen, at, needs: recordNeeds(member, servers !== undefined, true, wentOn), bodyBytes,
+        blob: {
+            ...blob, stamp, ...(member === null ? {} : { tools: member }), ...(servers === undefined ? {} : { external: servers }), call,
+            ...(earlier.length === 0 ? {} : { earlier }),
+        },
     })
     return (external === null ? null : fitExternalHeader(line, report, external)) ?? fitHeader((member) => line(member), report)
 }
 
 /** A live waiting call as the listing gives it, without its arguments and card view. */
 export type LivePause = {
-    state: 'waiting' | 'answered' | 'resuming'
+    state: 'waiting' | 'answered' | 'resuming' | 'continuing'
+    /** The number of the question; it grows on every re-ask. */
+    question: number
+    /** The number `question` had when the current question was first asked. */
+    firstQuestion: number
     answer: { d: 'once' | 'deny', at: number } | null
     /** By the server's clock. */
     expired: boolean
@@ -167,9 +238,17 @@ function claimOf(value: unknown): string | null {
     return isObject(value) && typeof value.id === 'string' ? value.id : null
 }
 
+function isLiveState(state: unknown): state is LivePause['state'] {
+    return state === 'waiting' || state === 'answered' || state === 'resuming' || state === 'continuing'
+}
+
+function questionOf(value: unknown): number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : 1
+}
+
 function readLivePause(item: Record<string, unknown>): LivePause | null {
     const { state, answer, expired, voided, pause } = item
-    if (item.class !== 'live' || (state !== 'waiting' && state !== 'answered' && state !== 'resuming')
+    if (item.class !== 'live' || !isLiveState(state)
         || typeof expired !== 'boolean' || !isObject(pause)) {
         return null
     }
@@ -180,7 +259,7 @@ function readLivePause(item: Record<string, unknown>): LivePause | null {
         return null
     }
     return {
-        state,
+        state, question: questionOf(item.question), firstQuestion: questionOf(item.firstQuestion),
         answer: isObject(answer) && (answer.d === 'once' || answer.d === 'deny') && typeof answer.at === 'number' ? { d: answer.d, at: answer.at } : null,
         expired, voided: voided === true,
         id: blob.id, slot: blob.slot, slotAt: blob.slotAt, conversationId: blob.conversationId, stamp: blob.stamp,
@@ -230,6 +309,7 @@ function readStoredEntry(value: unknown): PauseEntry | null {
         blob, arm: { hash: arm.hash, at: arm.at }, itemAt, assistant,
         ask: { tool, url: 'internal:folder', args, pre, summary, kind, view },
         tools, ...(isExternalMember(external) ? { external } : {}),
+        ...(value.run === undefined ? {} : { run: value.run }),
     }
 }
 
@@ -271,6 +351,7 @@ export type Question =
         state: LivePause['state']
         answer: LivePause['answer']
         question: number
+        firstQuestion: number
         expired: boolean
         expires: number
         auth: PauseAuth
@@ -307,7 +388,7 @@ export function readQuestion(answer: RunnerAnswer): Question | null {
         return { kind: 'gone' }
     }
     const { state, question, expired, expires, auth } = body
-    if (body.class !== 'live' || (state !== 'waiting' && state !== 'answered' && state !== 'resuming')
+    if (body.class !== 'live' || !isLiveState(state)
         || typeof question !== 'number' || typeof expired !== 'boolean' || typeof expires !== 'number'
         || !isObject(auth) || typeof auth.grants !== 'number') {
         return null
@@ -321,7 +402,7 @@ export function readQuestion(answer: RunnerAnswer): Question | null {
         return null
     }
     return {
-        kind: 'entry', state, answer: readAnswer(body.answer), question, expired, expires,
+        kind: 'entry', state, answer: readAnswer(body.answer), question, firstQuestion: questionOf(body.firstQuestion), expired, expires,
         auth: { epoch, grants: auth.grants }, pause,
     }
 }
