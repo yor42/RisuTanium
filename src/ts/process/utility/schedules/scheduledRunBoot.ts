@@ -330,6 +330,8 @@ async function stopNodeRunner(): Promise<void> {
  * pass, then starts the runner, unless the boot watchdog already blocked this page life. The runner registers no intake, drain or
  * poller: it never shows a reply.
  *
+ * Before a run it reads the replies of the conversation that wait on the server, against a tree proven current.
+ *
  * While running it keeps a heartbeat every 30 s (a 403 ``replaced`` stops the runner and leaves the page ``unpaired``), polls the
  * doc every 2 s while a ticket is held, and maps the page's save loop to the runner state.
  *
@@ -413,6 +415,8 @@ async function bootNodeRunner(): Promise<void> {
     const stamps = await import('src/ts/storage/store2/baselineStamp')
     const state = await import('./scheduleState')
     const { createNodePauseSeams } = await import('./nodePauses')
+    const { createWaitingReplies } = await import('./waitingReplies')
+    const { DBState } = await import('../../../stores.svelte')
     runnerSeams = {
         isVisible: () => true,
         notify: await state.createNodeNoticeNotifier(),
@@ -449,6 +453,15 @@ async function bootNodeRunner(): Promise<void> {
             baselineStamp: stamps.bootBaselineStamp,
             // Null on a server that holds no waiting calls, and such a run then behaves as `deny`.
             pauses: () => createNodePauseSeams(tickets),
+            waitingReplies: createWaitingReplies({
+                list: (cursor) => transport.outboxList({ ...(cursor === undefined ? {} : { cursor }), limit: 64, cls: 'deliver' }),
+                body: transport.outboxBody,
+                stamp: stamps.bootBaselineStamp,
+                runIds: () => runIdsOf(DBState.db),
+                currentTree: (judge) => loop.withCurrentTree(judge),
+                sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+                now: Date.now,
+            }),
         },
     }
     const zone = runnerZone()

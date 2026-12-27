@@ -24,7 +24,12 @@
         if (turnId !== `${schedRecordKey(sched.id, sched.slot, asked.at, PAUSE_ATTEMPT)}/a`) {
             return null
         }
-        return Array.isArray(turn.steps) && turn.steps.length > 0 ? turn.steps : null
+        if (!Array.isArray(turn.steps) || turn.steps.length === 0) {
+            return null
+        }
+        // A reply with other steps marks the asked calls; without a mark every step is an asked one.
+        const marked = turn.steps.filter((step) => step.asked === true)
+        return marked.length > 0 ? marked : turn.steps
     }
 </script>
 

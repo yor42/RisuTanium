@@ -5046,6 +5046,8 @@ export const languageGerman = {
         "outcomeSkippedPluginRunner": "Geplante Ausführung übersprungen: Plugin-Modelle können noch nicht auf dem Server-Runner ausgeführt werden",
         "outcomeSkippedOutboxFull": "Geplante Ausführung übersprungen: Zu viele Antworten warten",
         "outcomeSkippedTools": `Geplante Ausführung übersprungen: Dieses Gerät kann keine Tools ausführen. Deaktiviere „Tools verwenden“ für die Ausführung.`,
+        "outcomeSkippedCap": "Geplante Ausführung übersprungen: Die Unterhaltung hat ihr Token-Limit erreicht",
+        "outcomeSkippedTooLong": "Geplante Ausführung übersprungen: Die Unterhaltung ist zu lang",
         "outcomeFailedNotDelivered": "Geplante Antwort wurde nicht zugestellt",
         "replyDroppedRestore": "Eine geplante Antwort wurde möglicherweise nicht zugestellt, da eine Wiederherstellung gestartet wurde",
         "pauseDroppedRestore": "Eine Frage aus einer geplanten Ausführung wurde entfernt, da eine Wiederherstellung gestartet wurde",
@@ -5197,6 +5199,8 @@ export const languageGerman = {
         "lastFailed": (when: string) => `Letzte: fehlgeschlagen ${when}`,
         "lastPaused": (when: string) => `Letzte: für Rückfrage angehalten ${when}`,
         "lastSkipped": (when: string) => `Letzte: übersprungen ${when}`,
+        "lastReasonCap": "Die Unterhaltung hat ihr Token-Limit erreicht. Erhöhen Sie das Limit, um fortzufahren.",
+        "lastReasonTooLong": 'Die Unterhaltung ist für eine geplante Ausführung zu lang. Öffnen Sie sie und wählen Sie "Jetzt komprimieren".',
         "lastMissed": (when: string) => `Letzte: verpasst ${when}`,
         "lastRunning": (when: string) => `Letzte: gestartet ${when}`,
         "lastDoneByYou": (when: string) => `Letzte: von Ihnen erledigt ${when}`,
@@ -8627,6 +8631,9 @@ export const languageGerman = {
         },
         "steps": {
             "heading": "Werkzeugschritte dieses Laufs",
+            "savedHeading": (count: number) => `Werkzeugschritte (${count})`,
+            "savedOtherHeading": (count: number) => `Weitere Werkzeugschritte (${count})`,
+            "savedOmitted": (count: number) => `Nicht behaltene Schritte: ${count}`,
             "outcome": {
                 "ran": "ausgeführt",
                 "denied": "verweigert",

@@ -167,9 +167,23 @@ export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reaso
             case 'outbox-full': return language.scheduledRuns.outcomeSkippedOutboxFull
             case 'key-reference': return language.scheduledRuns.prepareRefusedKey
             case 'tools-marked': return language.scheduledRuns.outcomeSkippedTools
+            case 'conversation-cap': return language.scheduledRuns.outcomeSkippedCap
+            case 'prompt-too-long': return language.scheduledRuns.outcomeSkippedTooLong
         }
     }
     return outcomeHeadline(state)
+}
+
+/** The line under the last line of a row for a skip a person can act on: why, and what to do. Null for every other entry. */
+export function lastReasonText(entry: Pick<ScheduleRunEntry, 'state' | 'reason'>): string | null {
+    if (entry.state !== 'skipped') {
+        return null
+    }
+    switch (entry.reason) {
+        case 'conversation-cap': return language.scheduledRuns.lastReasonCap
+        case 'prompt-too-long': return language.scheduledRuns.lastReasonTooLong
+        default: return null
+    }
 }
 
 /** One toast for a burst of outcomes of the same state. */

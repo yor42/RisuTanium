@@ -2782,10 +2782,10 @@ app.post('/api/schedule/outbox', scheduleRouteLimiter, noStore, authBeforeBody(c
     }
     sendRunnerAnswer(res, scheduleOutbox.append(req.body));
 }));
-app.get('/api/schedule/outbox', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+app.get('/api/schedule/outbox', scheduleRouteLimiter, noStore, authBeforeBody(checkAuth), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, scheduleOutbox.list(req.query));
 }));
-app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
+app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBeforeBody(checkAuth), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, scheduleOutbox.readBody({ key: req.params.key, offset: req.query.offset, len: req.query.len }));
 }));
 app.delete('/api/schedule/outbox/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {

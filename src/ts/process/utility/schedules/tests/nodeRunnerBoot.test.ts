@@ -67,6 +67,10 @@ vi.mock('src/ts/storage/store2/saveLoop', () => ({
     isSaveLoopParked: () => loop.parked,
     isSaveLoopTreeReplaced: () => loop.replaced,
     isSaveLoopStopped: () => loop.stopped,
+    withCurrentTree: async (judge: () => unknown) => {
+        net.urls.push('PROOF')
+        return { current: true, value: judge() }
+    },
 }))
 vi.mock('../../../../stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -104,6 +108,7 @@ import { createScheduledRunner, type LoopRun, type ScheduledRunSeams } from '../
 import { newToolLoop } from '../../../request/toolLoop'
 import { DBState } from '../../../../stores.svelte'
 import { setup } from './scheduledRunHarness'
+import { recordBootBaseline, resetBootBaselineForTests } from '../../../../storage/store2/baselineStamp'
 import { nodeCaps, setNodeCapsLimit, setNodeCapsSourceForTests } from '../../../../storage/nodeStorage'
 import { createNodeFolderBackend, setNodeFolderRequestLimit, setNodeFolderSourceForTests } from '../../../mcp/folder/folderBackendNode'
 
@@ -119,6 +124,8 @@ const net = {
     heartbeatStatus: 204,
     outboxCaps: false,
     pauseCaps: false,
+    /** While set, the outbox list and body routes answer this. */
+    outbox: null as null | { status: number, list: unknown, body: unknown },
     /** While set, a state read waits for it (the boot's own start read is held this way). */
     hold: null as Promise<void> | null,
 }
@@ -130,6 +137,12 @@ async function routeFetch(url: string, init: RequestInit): Promise<Response> {
     const target = new URL(url, 'http://page.invalid')
     if (target.pathname === '/api/caps') {
         return json(200, { checkOnly: true, scheduleState: 1, ...(net.outboxCaps ? { scheduleOutbox: 1 } : {}), ...(net.pauseCaps ? { schedulePause: 1 } : {}) })
+    }
+    if (net.outbox !== null && (init.method ?? 'GET') === 'GET' && target.pathname.startsWith('/api/schedule/outbox')) {
+        return json(net.outbox.status, target.pathname.endsWith('/body') ? net.outbox.body : net.outbox.list)
+    }
+    if (target.pathname === '/api/schedule/outbox' && (init.method ?? 'GET') === 'GET') {
+        return json(200, { restoreGen: 0, items: [], next: null })
     }
     if (target.pathname === '/api/schedule/outbox' || target.pathname.startsWith('/api/schedule/pauses')) {
         return json(200, { stored: true })
@@ -173,6 +186,7 @@ beforeEach(() => {
     net.heartbeatStatus = 204
     net.outboxCaps = false
     net.pauseCaps = false
+    net.outbox = null
     net.hold = null
     for (const spy of Object.values(viewerSpies)) {
         spy.mockClear()
@@ -715,7 +729,28 @@ describe('the pauses seam of the booted runner', () => {
 
     test('the boot supplies the pauses member', async () => {
         const booted = await bootedSeams()
-        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'restoreGen'])
+        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'restoreGen', 'waitingReplies'])
+    })
+
+    test('the booted reader lists, reads the bodies and then proves the tree; a refusal gives none and a failure no answer', async () => {
+        const booted = await bootedSeams()
+        await setup()
+        recordBootBaseline({ stamp: 'stamp-1' })
+        const header = {
+            v: 1, kind: 'reply', key: 'k1', restoreGen: 0, at: 1, bodyBytes: 2,
+            blob: { kind: 'sched', v: 1, id: 'r1', slot: 's', slotAt: 7, conversationId: 'c1', stamp: 'stamp-1', text: 'message', readRule: { kind: 'node-text', v: 1, usage: null } },
+        }
+        net.outbox = { status: 200, list: { restoreGen: 0, next: null, items: [{ key: 'k1', class: 'deliver', header }] }, body: { b64: 'aGk=', total: 2 } }
+        net.urls.length = 0
+        const read = booted.nodeRunner!.waitingReplies!
+        expect((await read('c1'))?.map((reply) => [reply.key, reply.pair?.assistant.content])).toEqual([['k1', 'hi']])
+        expect(net.urls).toEqual(['GET /api/schedule/outbox?limit=64&class=deliver', 'GET /api/schedule/outbox/k1/body?offset=0&len=65536', 'PROOF'])
+
+        net.outbox = { status: 403, list: { code: 'schedule-runner-refused' }, body: null }
+        expect(await read('c1')).toEqual([])
+        net.outbox = { status: 500, list: {}, body: null }
+        expect(await read('c1')).toBeNull()
+        resetBootBaselineForTests()
     })
 
     // The probe holds back the page's reload, so a ticket it cannot see lets the reload cut an approved change or a continued run.

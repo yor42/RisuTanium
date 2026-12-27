@@ -106,6 +106,18 @@ describe('a visible page', () => {
         ])
     })
 
+    test('T30 (R) a skip for the cap or the length says which in its toast', () => {
+        const t = rig({ a: 'Alpha', b: 'Beta' })
+        installRunNotices(t.deps)
+        emitScheduleRunEvent(outcome('a', 'skipped', 'conversation-cap'))
+        emitScheduleRunEvent(outcome('b', 'skipped', 'prompt-too-long'))
+        t.fire(400)
+        expect(t.posts).toEqual([
+            { kind: 'info', text: expect.stringContaining('token cap'), sub: 'Alpha' },
+            { kind: 'info', text: expect.stringContaining('too long'), sub: 'Beta' },
+        ])
+    })
+
     test('T6 a run with no name posts the headline alone, and two runs with the same headline stay two toasts', () => {
         const t = rig()
         installRunNotices(t.deps)
