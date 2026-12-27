@@ -111,6 +111,10 @@ function rig(options: RigOptions = {}): Rig {
                 const next = script.shift()
                 return next === undefined ? await syncOnPage({ ...input, slotOptions: { kdf: cheapKdf } }) : await next(input)
             },
+            check: async () => { throw new Error('no Check here') },
+            cleanList: async () => { throw new Error('no clean-up here') },
+            cleanApply: async () => { throw new Error('no clean-up here') },
+            rewrap: async () => { throw new Error('no password change here') },
             landed: options.landed ?? (() => pageHoldsLandedPull()),
             flush: async () => { },
             finishLanded: async hold => {

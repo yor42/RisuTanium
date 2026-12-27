@@ -11,7 +11,7 @@
     import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
 
     /**
-     * The set-up form (a new folder, a join, or only this PC's name) and the warnings of a picked folder. The typed PC name
+     * The set-up form (a new folder, a join, only this PC's name, or a new name) and the warnings of a picked folder. The typed PC name
      * lives in `hostState`, so it survives the screen stepping aside; a typed password lives only in this component and is
      * cleared as soon as the form is answered or taken away.
      */
@@ -35,6 +35,7 @@
     const passwordProblemId = `${uid}-password-problem`
 
     const mode = held.kind === 'setup' ? held.mode : null
+    const nameOnly = mode === 'name' || mode === 'rename'
     let first = $state('')
     let second = $state('')
     let shown = $state(false)
@@ -47,8 +48,10 @@
 
     const title = mode === null
         ? texts.setup.warningTitle
-        : mode === 'new' ? texts.setup.titleNew : mode === 'join' ? texts.setup.titleJoin : texts.setup.titleName
-    const submitLabel = mode === 'new' ? texts.setup.createButton : mode === 'join' ? texts.setup.joinButton : texts.continueButton
+        : mode === 'new' ? texts.setup.titleNew : mode === 'join' ? texts.setup.titleJoin
+            : mode === 'rename' ? texts.tools.changeName : texts.setup.titleName
+    const submitLabel = mode === 'new' ? texts.setup.createButton : mode === 'join' ? texts.setup.joinButton
+        : mode === 'rename' ? texts.rename.saveButton : texts.continueButton
 
     function forget(): void {
         first = ''
@@ -86,7 +89,7 @@
         } else if (passwordProblem !== null) {
             (passwordProblem === 'mismatch' ? secondField : firstField)?.focus()
         } else {
-            const password = mode === 'name' ? '' : first
+            const password = nameOnly ? '' : first
             answer({ kind: 'setup', name: hostState.draft.name, password })
         }
     }
@@ -123,8 +126,11 @@
         {:else}
             <div id={descriptionId} data-part="sync-folder-secondary">
                 <p>{held.folderLabel}</p>
-                {#if mode !== 'name'}
+                {#if !nameOnly}
                     <p data-part="sync-folder-offline">{texts.setup.keepOffline}</p>
+                {/if}
+                {#if mode === 'rename'}
+                    <p>{texts.rename.hint}</p>
                 {/if}
                 {#if mode === 'join'}
                     <p>{texts.setup.joinHint}</p>
@@ -151,7 +157,7 @@
                 <p id={nameProblemId} data-part="sync-folder-problem">{texts.setup.nameRule}</p>
             {/if}
 
-            {#if mode !== 'name'}
+            {#if !nameOnly}
                 <label data-part="sync-folder-field">
                     <span id={passwordId}>{texts.setup.passwordLabel}</span>
                     <input

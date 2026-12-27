@@ -1182,9 +1182,16 @@ export const CLEAN_KIND_TEXTS: Readonly<Record<CleanKind, (why: CleanItem['why']
     stray: () => texts().clean.kinds.stray,
 }
 
+/** Where a moved file has to go back to: the set-aside folder is flat and does not say it. */
+function cleanItemPlace(item: CleanItem): string {
+    if (item.kind === 'root') return `snapshots/${item.name}`
+    if (item.kind === 'index') return `packs/${item.name.slice(0, 2)}/${item.name}`
+    return item.name
+}
+
 export function cleanItemLine(item: CleanItem, formats: Formats): string {
     const kind = Object.hasOwn(CLEAN_KIND_TEXTS, item.kind) ? CLEAN_KIND_TEXTS[item.kind](item.why) : texts().clean.kinds.stray
-    return texts().clean.item(kind, item.name, formats.size(item.bytes))
+    return texts().clean.item(kind, cleanItemPlace(item), formats.size(item.bytes))
 }
 
 export function cleanHeldLine(held: HeldFile, formats: Formats): string {

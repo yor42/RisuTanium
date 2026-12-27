@@ -30,3 +30,7 @@
 /* The pull screen is a task card that names no steps and whose one step label only feeds the progress bar. */
 [data-part="sync-folder-pull"] [data-part="pattern-task-steps"] { display: none; }
 [data-part="sync-folder-pull"] [data-part="pattern-task-status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The files of a clean-up: a name can be long, so the box stays at the first line. */
+[data-part="sync-folder-files"] { display: grid; gap: 0.25rem; min-width: 0; }
+[data-part="sync-folder-files"] label > span { min-width: 0; }

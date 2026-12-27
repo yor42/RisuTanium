@@ -1149,14 +1149,14 @@ describe('T1-COPY: the clean-up', () => {
             '2 unused files (15 B) will be deleted.',
             '1 file this PC can\'t read (3 B) will be moved to the folder "risutanium-set-aside". This PC cannot read this file. Another PC might. Let your sync app finish first.',
             '1 sync was written by another version of the app. Update this PC first.',
-            'This changes the folder for every PC. You can undo a move for 7 days. Deleted files can\'t be restored.',
+            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list. Deleted files can\'t be restored.',
         ])
         expect(cleanConfirm(items, [items[0]], FORMATS).lines.at(-1)).toBe('This changes the folder for every PC. Deleted files can\'t be restored.')
         expect(cleanConfirm(items, [items[0]], FORMATS).lines[0]).toBe('1 unused file (10 B) will be deleted.')
         expect(cleanConfirm(items, [items[2], items[3]], FORMATS).lines).toEqual([
             '2 files this PC can\'t read (7 B) will be moved to the folder "risutanium-set-aside". This PC cannot read these files. Another PC might. Let your sync app finish first.',
             '1 sync was written by another version of the app. Update this PC first.',
-            'This changes the folder for every PC. You can undo a move for 7 days.',
+            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list.',
         ])
         expect(cleanConfirm([item('root', 4, 'body'), item('root', 4, 'body')], [], FORMATS).lines)
             .toEqual(['2 syncs were written by another version of the app. Update this PC first.'])
@@ -1164,8 +1164,9 @@ describe('T1-COPY: the clean-up', () => {
 
     test('item and held lines', () => {
         expect(cleanItemLine(item('pack', 10), FORMATS)).toBe('Unused data: pack-file (10 B)')
-        expect(cleanItemLine(item('root', 2, 'body'), FORMATS)).toBe('Sync from another version of the app: root-file (2 B)')
-        expect(cleanItemLine(item('root', 2, 'bytes'), FORMATS)).toBe('Unreadable sync: root-file (2 B)')
+        expect(cleanItemLine(item('root', 2, 'body'), FORMATS)).toBe('Sync from another version of the app: snapshots/root-file (2 B)')
+        expect(cleanItemLine(item('root', 2, 'bytes'), FORMATS)).toBe('Unreadable sync: snapshots/root-file (2 B)')
+        expect(cleanItemLine(item('index', 2), FORMATS)).toContain(': packs/in/index-file (2 B)')
         expect(cleanHeldLine({ name: 'x', size: 4 }, FORMATS)).toBe('x (4 B). Kept, because it is the only copy known here.')
     })
 
@@ -1224,7 +1225,7 @@ describe('T1-COPY: Check and repair, the password, forget and the saved list', (
         const old = 'Password changed. The old password may still open the folder until the next change.'
         expect([ok('skipped').text, ok('failed').text]).toEqual([old, old])
         expect(rewrapText({ kind: 'newer' }))
-            .toEqual({ text: 'Another PC changed the password after this one. Type the newest password as the current one.', retry: true })
+            .toEqual({ text: 'A newer password exists for this folder. Type the newest password as the current one.', retry: true })
         const failed = (stage: 'created-overflow' | 'verify' | 'publish' | 'readback') => rewrapText({ kind: 'failed', stage }).text
         const current = 'Couldn\'t change the password. The current password still works.'
         const unsure = 'Couldn\'t confirm the new password. Try the new one first, then the old one.'

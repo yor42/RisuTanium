@@ -116,6 +116,10 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
                 },
             }
         },
+        check: async () => { throw new Error('no Check here') },
+        cleanList: async () => { throw new Error('no clean-up here') },
+        cleanApply: async () => { throw new Error('no clean-up here') },
+        rewrap: async () => { throw new Error('no password change here') },
         landed: () => false,
         flush: async () => { },
         finishLanded: async () => { },

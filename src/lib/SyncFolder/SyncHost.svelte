@@ -1,7 +1,10 @@
 <script lang="ts">
     import { answerScreen, hostState, type ScreenAnswer } from '../../ts/syncFolder/hostState.svelte'
     import PasswordPrompt from '../Others/PasswordPrompt.svelte'
+    import SyncCleanDialog from './SyncCleanDialog.svelte'
+    import SyncForgetDialog from './SyncForgetDialog.svelte'
     import SyncMessageDialog from './SyncMessageDialog.svelte'
+    import SyncPasswordDialog from './SyncPasswordDialog.svelte'
     import SyncPullScreen from './SyncPullScreen.svelte'
     import SyncQuestionDialog from './SyncQuestionDialog.svelte'
     import SyncRestartDialog from './SyncRestartDialog.svelte'
@@ -35,6 +38,12 @@
     {#key screen.id}
         {#if screen.kind === 'setup' || screen.kind === 'pick-warning'}
             <SyncSetupDialog {screen} onanswer={answer(screen.id)} />
+        {:else if screen.kind === 'clean'}
+            <SyncCleanDialog {screen} onanswer={answer(screen.id)} />
+        {:else if screen.kind === 'change-password'}
+            <SyncPasswordDialog {screen} onanswer={answer(screen.id)} />
+        {:else if screen.kind === 'forget'}
+            <SyncForgetDialog {screen} onanswer={answer(screen.id)} />
         {:else if screen.kind === 'password'}
             {@const id = screen.id}
             <PasswordPrompt

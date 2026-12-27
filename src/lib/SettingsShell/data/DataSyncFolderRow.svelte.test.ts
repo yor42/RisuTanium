@@ -35,6 +35,12 @@ function mockChunks(hostLoads: boolean): void {
             await page.during?.()
         },
         chooseAnotherFolder: async () => { page.order.push('choose') },
+        pressCheck: async () => { page.order.push('check'); await page.during?.() },
+        pressCleanUp: async () => { page.order.push('clean') },
+        pressChangePassword: async () => { page.order.push('password') },
+        pressRename: async () => { page.order.push('rename') },
+        pressSaveList: async () => { page.order.push('save-list') },
+        pressForget: async () => { page.order.push('forget'); await page.during?.() },
         loadSyncHost: () => import('../../SyncFolder/SyncHost.svelte'),
     }))
     vi.doMock('../../SyncFolder/SyncHost.svelte', () => {
@@ -66,13 +72,22 @@ async function settle(): Promise<void> {
     }
 }
 
+/** A loaded chunk takes as long as the runner needs, so a test waits for what the chunk did, never for a number of rounds. */
+const until = async (check: () => void): Promise<void> => {
+    await vi.waitFor(check, { timeout: 20_000, interval: 5 })
+    await settle()
+}
+
 async function show(): Promise<void> {
     mounted.push(mount(DataSyncFolderRow, { target: document.body, props: {} }))
-    await settle()
+    await (page.desktop ? until(() => expect(page.statusReads).toBeGreaterThan(0)) : settle())
 }
 
 const main = () => document.querySelector<HTMLButtonElement>('[data-sync-action="press"]')!
 const other = () => document.querySelector<HTMLButtonElement>('[data-sync-action="choose"]')
+const actionOf = (kind: string) => document.querySelector<HTMLButtonElement>(`[data-sync-action="${kind}"]`)
+const more = () => document.querySelector<HTMLButtonElement>('[data-sync-more]')
+const shownActions = () => [...document.querySelectorAll<HTMLButtonElement>('button')].map(button => button.textContent?.trim())
 
 beforeEach(() => {
     vi.resetModules()
@@ -112,8 +127,7 @@ describe('the states of the row', () => {
         expect(main()).toBeNull()
         expect(other()!.textContent?.trim()).toBe(texts.chooseAnotherFolder)
         other()!.click()
-        await settle()
-        expect(page.order).toEqual(['host', 'choose'])
+        await until(() => expect(page.order).toEqual(['host', 'choose']))
     })
 
     test('a newer state shows its text and no button', async () => {
@@ -134,8 +148,7 @@ describe('the states of the row', () => {
         await settle()
         expect(page.order).toEqual([])
         hostState.running = false
-        await settle()
-        expect(page.statusReads).toBe(2)
+        await until(() => expect(page.statusReads).toBe(2))
     })
 
     test('the last result is a polite live region that is there before it has lines', async () => {
@@ -169,7 +182,7 @@ describe('a press', () => {
         main().focus()
         page.during = async () => { (document.activeElement as HTMLElement).blur() }
         main().click()
-        await settle()
+        await until(() => expect(page.statusReads).toBe(2))
         expect(page.order).toEqual(['host', 'press'])
         expect(document.activeElement).toBe(main())
     })
@@ -180,7 +193,7 @@ describe('a press', () => {
         await show()
         page.during = async () => { elsewhere.focus() }
         main().click()
-        await settle()
+        await until(() => expect(page.statusReads).toBe(2))
         expect(document.activeElement).toBe(elsewhere)
     })
 
@@ -192,7 +205,7 @@ describe('a press', () => {
         }
         main().focus()
         main().click()
-        await settle()
+        await until(() => expect(page.statusReads).toBe(2))
         expect(document.activeElement).not.toBe(main())
     })
 
@@ -201,8 +214,93 @@ describe('a press', () => {
         mockChunks(false)
         await show()
         main().click()
-        await settle()
-        expect(page.errors).toHaveLength(1)
+        await until(() => expect(page.errors).toHaveLength(1))
         expect(page.order).toEqual([])
+    })
+})
+
+describe('the upkeep buttons', () => {
+    test('a folder that is set up offers Sync, Check and repair, Clean up and More', async () => {
+        await show()
+        await until(() => expect(more()).not.toBeNull())
+        expect(shownActions()).toEqual([texts.sync, texts.tools.checkRepair, texts.tools.cleanUp, texts.tools.more])
+        expect(more()!.getAttribute('aria-expanded')).toBe('false')
+        expect(more()!.getAttribute('aria-label')).toBe(texts.tools.moreLabel)
+        more()!.click()
+        await settle()
+        expect(more()!.getAttribute('aria-expanded')).toBe('true')
+        expect(shownActions().slice(4)).toEqual(
+            [texts.tools.changePassword, texts.tools.changeName, texts.tools.saveDeletes, texts.tools.forgetFolder])
+        expect(document.getElementById(more()!.getAttribute('aria-controls')!)!.querySelectorAll('button')).toHaveLength(4)
+    })
+
+    test.each(['check', 'clean', 'password', 'rename', 'save-list', 'forget'])('%s loads the host first and starts its own press', async kind => {
+        await show()
+        await until(() => expect(more()).not.toBeNull())
+        more()!.click()
+        await settle()
+        actionOf(kind)!.click()
+        await until(() => expect(page.order).toEqual(['host', kind]))
+    })
+
+    test('the focus returns to the pressed button', async () => {
+        await show()
+        await until(() => expect(more()).not.toBeNull())
+        page.during = async () => { (document.activeElement as HTMLElement).blur() }
+        actionOf('check')!.focus()
+        actionOf('check')!.click()
+        await until(() => expect(page.statusReads).toBe(2))
+        expect(document.activeElement).toBe(actionOf('check'))
+    })
+
+    test('after a press that removed its button the focus goes to the main button', async () => {
+        await show()
+        await until(() => expect(more()).not.toBeNull())
+        more()!.click()
+        await settle()
+        page.during = async () => {
+            page.status = status({ state: 'none', paired: false, name: null })
+            ;(document.activeElement as HTMLElement).blur()
+        }
+        actionOf('forget')!.focus()
+        actionOf('forget')!.click()
+        await until(() => expect(page.statusReads).toBe(2))
+        expect(actionOf('forget')).toBeNull()
+        expect(main().textContent?.trim()).toBe(texts.chooseFolder)
+        expect(document.activeElement).toBe(main())
+    })
+
+    test('while a press that is no Sync runs, everything is disabled and the main button keeps its name', async () => {
+        await show()
+        await until(() => expect(more()).not.toBeNull())
+        hostState.running = true
+        hostState.upkeep = true
+        await settle()
+        expect(main().textContent?.trim()).toBe(texts.sync)
+        const buttons = [...document.querySelectorAll('button')]
+        expect(buttons.map(button => button.getAttribute('aria-disabled'))).toEqual(buttons.map(() => 'true'))
+        more()!.click()
+        actionOf('check')!.click()
+        await settle()
+        expect(more()!.getAttribute('aria-expanded')).toBe('false')
+        expect(page.order).toEqual([])
+    })
+
+    test.each([
+        ['chosen, set-up not finished', status({ paired: false, name: null }), [texts.finishSetup, texts.chooseAnotherFolder, texts.tools.forgetFolder]],
+        ['unreadable', status({ state: 'unreadable' }), [texts.chooseAnotherFolder, texts.tools.forgetFolder]],
+        ['no folder', status({ state: 'none', paired: false, name: null }), [texts.chooseFolder]],
+    ] as const)('%s offers %#', async (_name, held, buttons) => {
+        page.status = held
+        await show()
+        await until(() => expect(shownActions()).toEqual(buttons))
+    })
+
+    test('forgetting is offered when the settings cannot be read', async () => {
+        page.status = status({ state: 'unreadable' })
+        await show()
+        await until(() => expect(actionOf('forget')).not.toBeNull())
+        actionOf('forget')!.click()
+        await until(() => expect(page.order).toEqual(['host', 'forget']))
     })
 })
