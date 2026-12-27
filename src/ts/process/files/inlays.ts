@@ -1,3 +1,4 @@
+import { pictureMaxPixels } from "../dynamicutils/pictureFile";
 import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 import { getDatabase } from "../../storage/database.svelte";
@@ -44,18 +45,9 @@ const inlayImageExts = [
     'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'
 ]
 
-/** The pixels one attached image may keep, by the stored choice; an unknown or missing choice counts as '1024'. */
-const attachedImagePixels: Readonly<Record<string, number>> = {
-    '1024': 1024 * 1024,
-    '1536': 1536 * 1536,
-    '2048': 2048 * 2048,
-    '4096': 4096 * 4096,
-    'original': Infinity,
-}
-
+/** The pixels one attached image may keep, by the stored choice. */
 function attachedImageMaxPixels(): number {
-    const choice = getDatabase()?.attachedImageSize ?? ''
-    return Object.hasOwn(attachedImagePixels, choice) ? attachedImagePixels[choice] : attachedImagePixels['1024']
+    return pictureMaxPixels(getDatabase()?.attachedImageSize)
 }
 
 const inlayAudioExts = [

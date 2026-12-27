@@ -1,0 +1,3789 @@
+{
+ "claude unstreamed roleplay round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude unstreamed utility round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude unstreamed simplified round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude unstreamed replay": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "stored_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "stored_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "stored-out"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "before\n\n\n\nafter"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "again"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude streamed roleplay round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude streamed utility round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude streamed simplified round": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Let me look."
+      },
+      {
+       "type": "tool_use",
+       "id": "call_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      },
+      {
+       "type": "tool_use",
+       "id": "call_2",
+       "name": "lookup",
+       "input": {
+        "q": 2
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+        }
+       ]
+      },
+      {
+       "type": "tool_result",
+       "tool_use_id": "call_2",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "claude streamed replay": [
+  {
+   "model": "claude-3-5-sonnet-20241022",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "stored_1",
+       "name": "lookup",
+       "input": {
+        "q": 1
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "stored_1",
+       "content": [
+        {
+         "type": "text",
+         "text": "stored-out"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "before\n\n\n\nafter"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "again"
+      }
+     ]
+    }
+   ],
+   "system": "SYS",
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "name": "lookup",
+     "description": "d",
+     "input_schema": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "openai unstreamed roleplay round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "Let me look.",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "openai unstreamed utility round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "Let me look.",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "openai unstreamed simplified round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "openai unstreamed replay": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "before\n\n",
+     "tool_calls": [
+      {
+       "id": "stored_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "stored-out",
+     "tool_call_id": "stored_1"
+    },
+    {
+     "role": "assistant",
+     "content": "\n\nafter"
+    },
+    {
+     "role": "user",
+     "content": "again"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": false,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "openai streamed roleplay round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "Let me look.",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ ],
+ "openai streamed utility round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "Let me look.",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ ],
+ "openai streamed simplified round": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      },
+      {
+       "id": "call_2",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":2}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}",
+     "tool_call_id": "call_1"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}",
+     "tool_call_id": "call_2"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ ],
+ "openai streamed replay": [
+  {
+   "model": "gpt-4o",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYS"
+    },
+    {
+     "role": "user",
+     "content": "hello"
+    },
+    {
+     "role": "assistant",
+     "content": "before\n\n",
+     "tool_calls": [
+      {
+       "id": "stored_1",
+       "type": "function",
+       "function": {
+        "name": "lookup",
+        "arguments": "{\"q\":1}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "stored-out",
+     "tool_call_id": "stored_1"
+    },
+    {
+     "role": "assistant",
+     "content": "\n\nafter"
+    },
+    {
+     "role": "user",
+     "content": "again"
+    }
+   ],
+   "max_tokens": 100,
+   "stream": true,
+   "temperature": 0.7,
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ ],
+ "responses unstreamed roleplay round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "Let me look.",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  }
+ ],
+ "responses unstreamed utility round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "Let me look.",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  }
+ ],
+ "responses unstreamed simplified round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": []
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  }
+ ],
+ "responses unstreamed replay": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "before\n\n",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "type": "function_call",
+     "call_id": "stored_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "stored_1",
+     "output": "stored-out"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "\n\nafter",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "again"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": false
+  }
+ ],
+ "responses streamed roleplay round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  }
+ ],
+ "responses streamed utility round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  }
+ ],
+ "responses streamed simplified round": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  },
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_2",
+     "name": "lookup",
+     "arguments": "{\"q\":2}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_1",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":1}}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_2",
+     "output": "{\"ran\":\"lookup\",\"args\":{\"q\":2}}"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  }
+ ],
+ "responses streamed replay": [
+  {
+   "model": "gpt4o-response-api",
+   "input": [
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "SYS"
+      }
+     ],
+     "role": "system"
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "hello"
+      }
+     ],
+     "role": "user"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "before\n\n",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "type": "function_call",
+     "call_id": "stored_1",
+     "name": "lookup",
+     "arguments": "{\"q\":1}",
+     "status": "completed"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "stored_1",
+     "output": "stored-out"
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "status": "completed",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "\n\nafter",
+       "annotations": []
+      }
+     ]
+    },
+    {
+     "content": [
+      {
+       "type": "input_text",
+       "text": "again"
+      }
+     ],
+     "role": "user"
+    }
+   ],
+   "max_output_tokens": 100,
+   "tools": [
+    {
+     "type": "function",
+     "name": "lookup",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "q": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   ],
+   "store": false,
+   "temperature": 0.7,
+   "stream": true
+  }
+ ],
+ "google unstreamed roleplay round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "Let me look."
+      },
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google unstreamed utility round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "Let me look."
+      },
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google unstreamed simplified round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google unstreamed replay": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "before"
+      },
+      {
+       "functionCall": {
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "response": {
+         "data": [
+          "stored-out"
+         ]
+        }
+       }
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "after"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "again"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google streamed roleplay round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "Let me look."
+      },
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google streamed utility round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "Let me look."
+      },
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google streamed simplified round": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "functionCall": {
+        "id": "call_1",
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      },
+      {
+       "functionCall": {
+        "id": "call_2",
+        "name": "lookup",
+        "args": {
+         "q": 2
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_1",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 1
+          }
+         }
+        }
+       }
+      },
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "id": "call_2",
+        "response": {
+         "data": {
+          "ran": "lookup",
+          "args": {
+           "q": 2
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "google streamed replay": [
+  {
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "hello"
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "before"
+      },
+      {
+       "functionCall": {
+        "name": "lookup",
+        "args": {
+         "q": 1
+        }
+       }
+      }
+     ]
+    },
+    {
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "lookup",
+        "response": {
+         "data": [
+          "stored-out"
+         ]
+        }
+       }
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "after"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "again"
+      }
+     ]
+    }
+   ],
+   "generation_config": {
+    "maxOutputTokens": 100,
+    "temperature": 0.7,
+    "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+   },
+   "safetySettings": [
+    {
+     "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HATE_SPEECH",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_HARASSMENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+     "threshold": "BLOCK_NONE"
+    },
+    {
+     "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+     "threshold": "BLOCK_NONE"
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "SYS"
+     }
+    ]
+   },
+   "tools": {
+    "functionDeclarations": [
+     {
+      "name": "lookup",
+      "description": "d",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "q": {
+         "type": "number"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

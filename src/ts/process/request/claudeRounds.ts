@@ -7,6 +7,7 @@ import type { Claude3Chat, Claude3ContentBlock, Claude3ExtendedChat, Claude3Tool
 import type { ClaudeContentBlock, ClaudeTurn, ClaudeTurnVerdict } from './anthropicStreamRead'
 import { FINISH_REASON_KEY, TOOL_ROUND_KEY } from './finishReason'
 import type { RequestDataArgumentExtended, StreamResponseChunk } from './request'
+import { imageCallContext, resultImagesOf } from './toolResultImages'
 import { beginToolRound, capError, refusedToolContent, runAborted, toolBlockGate, type ToolLoopGate } from './toolLoop'
 
 /**
@@ -204,12 +205,15 @@ export async function answerToolTurn(
             else{
                 // A name the request did not advertise is answered, not routed: routing could start a client for it.
                 used = listed
-                    ? await callTool(name, content.input, {subject: arg.subject, mcpURL: listed.mcpURL, toolLoop: arg.toolLoop})
+                    ? await callTool(name, content.input, {subject: arg.subject, mcpURL: listed.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
                     : refusedToolContent(name)
                 result = {
                     type: 'tool_result',
                     tool_use_id: id,
-                    content: toolResultContent(used)
+                    content: [...toolResultContent(used), ...resultImagesOf(used).map((image): Claude3ContentBlock => ({
+                        type: 'image',
+                        source: { type: 'base64', media_type: image.mimeType, data: image.data },
+                    }))]
                 }
             }
             if(options.stopped?.()){

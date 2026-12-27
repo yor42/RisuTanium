@@ -9,6 +9,7 @@ import { NANOGPT_RESPONSES_ENDPOINT, NANOGPT_SUBSCRIPTION_RESPONSES_ENDPOINT } f
 
 import { getOpenAIJSONSchema } from "../../templates/jsonSchema"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
+import { imageCallContext, imageDataUrl, imagesCaption, resultImagesOf, type ResultImage } from '../toolResultImages'
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, isReasoningCapabilityParameter } from '../shared'
 import { openAIPromptCacheKey } from '../providerOptions'
@@ -377,6 +378,7 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
     }
 
     const callCodes:string[] = []
+    const callImages:ResultImage[] = []
     for(const toolCall of calls){
         // The caller sees the same gate before it sends the follow-up, so it ends the turn; nothing more is dispatched.
         if(cancelled?.() || toolBlockGate(arg) !== 'go'){
@@ -391,9 +393,11 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
                 output = 'No tool found with name: ' + toolCall.name
             }
             else{
-                const used = (await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((m) => m.type === 'text')
+                const answer = await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
+                const used = answer.filter((m) => m.type === 'text')
                 if(used.length > 0){
                     output = used[0].text
+                    callImages.push(...resultImagesOf(answer))
                     // A call the Stop overtook is not remembered.
                     if(arg.rememberToolUsage && !cancelled?.() && !runAborted(arg)){
                         callCodes.push(await encodeToolCall({
@@ -421,6 +425,17 @@ async function appendResponsesToolOutputs(body:any, calls:ResponseFunctionCallIt
         if(remembered && !cancelled?.()){
             onMarks?.(callCodes.join('\n\n'))
         }
+    }
+
+    // An output holds text only, so the pictures of the round go in one user item after all of its outputs.
+    if(callImages.length > 0){
+        input.push({
+            role: 'user',
+            content: [
+                { type: 'input_text', text: imagesCaption(callImages) },
+                ...callImages.map((image) => ({ type: 'input_image' as const, detail: (db.gptVisionQuality ?? 'auto') as 'high' | 'low' | 'auto', image_url: imageDataUrl(image) })),
+            ],
+        })
     }
 
     return [assistantText && !db.simplifiedToolUse ? assistantText : '', callCodes.join('\n\n')].filter(Boolean).join('\n\n')

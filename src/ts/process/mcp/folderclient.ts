@@ -2,6 +2,9 @@ import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
+import { DBState } from "src/ts/stores.svelte";
+import { attachResultImages, type ResultImage } from "../request/toolResultImages";
+import { PICTURE_FAILURE_TEXT, pictureMaxPixels, readPicture, sniffPicture, type PictureType } from "../dynamicutils/pictureFile";
 import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopGrantEntry, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
@@ -29,6 +32,7 @@ const SEARCH_WALK = { maxFiles: 5000, maxBytes: 32 * 1024 * 1024, ms: 5000 };
 const SEARCH_BATCH = 256;
 
 const stringProp = (description: string) => ({ type: 'string', description });
+const pageProp = { type: 'integer', description: 'First PDF page to show as a picture, starting at 1; up to 3 pages are shown.' };
 
 /**
  * The read tools of the folder client. They are not advertised by this client or by any module: the client lists none, and a
@@ -43,13 +47,14 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_read',
-        description: 'Read a text file or a PDF of the real folder you work in, by line range. A PDF is read as its text, with a mark before each page. Names are exact: list first. At most 64 KiB of text come back per call.',
+        description: 'Read a text file or a PDF of the real folder you work in, by line range, or see a picture (PNG, JPEG, WebP or GIF). A PDF is read as its text, with a mark before each page; `page` shows its pages as pictures, as does a PDF without text. Names are exact: list first. At most 64 KiB of text come back per call.',
         inputSchema: {
             type: 'object',
             properties: {
                 path: stringProp('Path of the file, exactly as listed.'),
                 offset: { type: 'integer', description: 'First line to return, starting at 1.' },
                 limit: { type: 'integer', description: 'Number of lines to return.' },
+                page: pageProp,
             },
             required: ['path'],
         },
@@ -129,11 +134,12 @@ export const FOLDER_GRANT_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_read',
-        description: 'Read a text file or a PDF of a folder you were granted, by line range. A PDF is read as its text, with a mark before each page. Names are exact: list first. At most 64 KiB of text come back per call.',
+        description: 'Read a text file or a PDF of a folder you were granted, by line range, or see a picture (PNG, JPEG, WebP or GIF). A PDF is read as its text, with a mark before each page; `page` shows its pages as pictures, as does a PDF without text. Names are exact: list first. At most 64 KiB of text come back per call.',
         inputSchema: grantSchema({
             path: stringProp('Path of the file, exactly as listed.'),
             offset: { type: 'integer', description: 'First line to return, starting at 1.' },
             limit: { type: 'integer', description: 'Number of lines to return.' },
+            page: pageProp,
         }, ['path']),
     },
     {
@@ -321,7 +327,64 @@ async function listTool(target: FolderTarget, name: string, args: unknown): Prom
     return asContent({ dir, entries, truncated: result.truncated });
 }
 
-async function readTool(target: FolderTarget, name: string, args: unknown, signal?: AbortSignal): Promise<RPCToolCallContent[]> {
+/** Said with every picture: it is not part of what is remembered, so it is true in the reply and in every later one. */
+const PICTURE_ONCE_NOTE = 'Pictures are attached only in the reply that opened them; read the file again to see them.';
+const NO_SIGHT_TEXT = 'This model is not marked as able to see images (hasImageInput).';
+
+function stoppedRefusal(text: string, code: string): RPCToolCallContent[] {
+    return tagStepResult(asContent(fail(text, code)), { outcome: 'stopped' });
+}
+
+/** A picture file: what it is, and the picture itself when the request shows pictures. */
+async function pictureResult(path: string, size: number, bytes: Uint8Array, type: PictureType, showsImages: boolean, signal?: AbortSignal): Promise<RPCToolCallContent[]> {
+    if (!showsImages) {
+        return asContent({ path, type, size, note: `${NO_SIGHT_TEXT} The picture cannot be shown.` });
+    }
+    const { decodePicture } = await import('../dynamicutils/pictureCodec');
+    const read = await readPicture(bytes, type, { maxPixels: pictureMaxPixels(DBState.db?.attachedImageSize), decode: decodePicture, signal });
+    if (read.ok === false) {
+        return read.code === 'image-stopped' ? stoppedRefusal(PICTURE_FAILURE_TEXT[read.code], read.code) : asContent(fail(PICTURE_FAILURE_TEXT[read.code], read.code));
+    }
+    return attachResultImages(
+        asContent({ path, type, size, width: read.width, height: read.height, note: PICTURE_ONCE_NOTE }),
+        [{ label: path, mimeType: read.mimeType, data: read.data }],
+    );
+}
+
+type PdfPageAnswer =
+    | { ok: true, total: number, note: string, images: ResultImage[] }
+    /** `keepsText`: only the drawing failed, so a PDF that also has text still answers with it. */
+    | { ok: false, refusal: RPCToolCallContent[], keepsText: boolean }
+
+/** The pages of a PDF as pictures, from page `first`, with the sentence that says which they are. */
+async function pdfPagePictures(path: string, bytes: Uint8Array, first: number, signal?: AbortSignal): Promise<PdfPageAnswer> {
+    const [{ renderPdfPages }, { makePageSurface }, { PDF_FAILURE_TEXT }] = await Promise.all([
+        import('../dynamicutils/pdfPictures'),
+        import('../dynamicutils/pictureCodec'),
+        import('../dynamicutils/pdfText'),
+    ]);
+    const rendered = await renderPdfPages(bytes, first, { maxPixels: pictureMaxPixels(DBState.db?.attachedImageSize), surface: makePageSurface, signal });
+    if (rendered.ok === false) {
+        if (rendered.code === 'pdf-no-page') {
+            return { ok: false, keepsText: false, refusal: asContent(fail(`The PDF has ${rendered.total} pages; there is no page ${first}.`, rendered.code)) };
+        }
+        const text = PDF_FAILURE_TEXT[rendered.code];
+        return rendered.code === 'pdf-stopped'
+            ? { ok: false, keepsText: false, refusal: stoppedRefusal(text, rendered.code) }
+            : { ok: false, keepsText: true, refusal: asContent(fail(text, rendered.code)) };
+    }
+    const last = first + rendered.pages.length - 1;
+    const which = last === first ? `Page ${first} of ${rendered.total} is shown as a picture.` : `Pages ${first} to ${last} of ${rendered.total} are shown as pictures.`;
+    const next = last < rendered.total ? ` For the next pages, call folder_read with page ${last + 1}.` : '';
+    return {
+        ok: true,
+        total: rendered.total,
+        note: `${which}${next} ${PICTURE_ONCE_NOTE}`,
+        images: rendered.pages.map((page) => ({ label: `${path} page ${page.number}`, mimeType: page.mimeType, data: page.data })),
+    };
+}
+
+async function readTool(target: FolderTarget, name: string, args: unknown, signal?: AbortSignal, showsImages = false): Promise<RPCToolCallContent[]> {
     const rel = requiredPath(args, 'path');
     if (rel === null || floorRefuses('read', rel)) {
         return floorRefusal(name);
@@ -330,6 +393,10 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
     const limit = argInteger(args, 'limit');
     if ((offset !== undefined && offset < 1) || (limit !== undefined && limit < 1)) {
         return asContent(fail('"offset" and "limit" must be at least 1.'));
+    }
+    const page = argInteger(args, 'page');
+    if (page !== undefined && page < 1) {
+        return asContent(fail('"page" must be at least 1.'));
     }
     const result = await createFolderBackend().readMany(folderAddressOf(target), [rel], { perFile: READ_FILE_BYTES, total: READ_FILE_BYTES });
     if (result.ok === false) {
@@ -342,11 +409,16 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
     if (file.ok === false) {
         return codedReply(name, file.code);
     }
+    const pictureType = sniffPicture(file.bytes);
+    if (pictureType !== null) {
+        return await pictureResult(rel, file.size, file.bytes, pictureType, showsImages, signal);
+    }
     // A file that decodes as text reads as that text, except one that opens with the PDF header.
     const headerAt = pdfHeaderAt(file.bytes);
     const decoded = headerAt === 0 ? null : decodeWorkspaceBytes(file.bytes);
     let text: string;
     const pdf: ToolResult = {};
+    let pageImages: ResultImage[] = [];
     if (decoded?.ok === true) {
         text = decoded.text;
     } else if (headerAt < 0) {
@@ -355,6 +427,16 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
         const { PDF_FAILURE_TEXT, readPdfTextCached } = await import('../dynamicutils/pdfText');
         const read = await readPdfTextCached(file.bytes, file.sha256, { signal });
         if (read.ok === false) {
+            if (read.code === 'pdf-no-text') {
+                if (!showsImages) {
+                    return asContent(fail(`${PDF_FAILURE_TEXT[read.code]} ${NO_SIGHT_TEXT}`, read.code));
+                }
+                const shown = await pdfPagePictures(rel, file.bytes, page ?? 1, signal);
+                if (shown.ok === false) {
+                    return shown.refusal;
+                }
+                return attachResultImages(asContent({ path: rel, size: file.size, pdfPages: shown.total, note: shown.note }), shown.images);
+            }
             const refusal = asContent(fail(PDF_FAILURE_TEXT[read.code], read.code));
             return read.code === 'pdf-stopped' ? tagStepResult(refusal, { outcome: 'stopped' }) : refusal;
         }
@@ -362,6 +444,21 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
         pdf.pdfPages = read.pages;
         if (read.cut) {
             pdf.pdfCut = true;
+        }
+        if (page !== undefined) {
+            if (!showsImages) {
+                pdf.note = `${NO_SIGHT_TEXT} The pages cannot be shown as pictures.`;
+            } else {
+                const shown = await pdfPagePictures(rel, file.bytes, page, signal);
+                if (shown.ok === true) {
+                    pdf.note = shown.note;
+                    pageImages = shown.images;
+                } else if (shown.keepsText) {
+                    pdf.note = 'The pages could not be shown as pictures.';
+                } else {
+                    return shown.refusal;
+                }
+            }
         }
     }
     const lines = splitLines(text);
@@ -383,7 +480,7 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
         bytes += lineBytes;
     }
     const endLine = kept.length === 0 ? 0 : startIndex + kept.length;
-    return asContent({
+    return attachResultImages(asContent({
         path: rel,
         size: file.size,
         totalLines: lines.length,
@@ -392,7 +489,7 @@ async function readTool(target: FolderTarget, name: string, args: unknown, signa
         text: kept.join('\n'),
         truncated: cutLine || (kept.length > 0 && endLine < Math.min(lines.length, limit === undefined ? lines.length : startIndex + limit)),
         ...pdf,
-    });
+    }), pageImages);
 }
 
 async function searchTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {
@@ -462,7 +559,7 @@ async function searchTool(target: FolderTarget, name: string, args: unknown): Pr
     return asContent({ matches, truncated });
 }
 
-const HANDLERS: Readonly<Record<string, (target: FolderTarget, name: string, args: unknown, signal?: AbortSignal) => Promise<RPCToolCallContent[]>>> = {
+const HANDLERS: Readonly<Record<string, (target: FolderTarget, name: string, args: unknown, signal?: AbortSignal, showsImages?: boolean) => Promise<RPCToolCallContent[]>>> = {
     folder_list: listTool,
     folder_read: readTool,
     folder_search: searchTool,
@@ -624,7 +721,7 @@ export class FolderClient extends MCPClientLike {
         return [];
     }
 
-    async callTool(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
+    async callTool(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState, showsImages?: boolean }): Promise<RPCToolCallContent[]> {
         const target = folderTargetOf(ctx?.toolLoop, args);
         if (target === null) {
             return refusedToolContent(toolName);
@@ -647,7 +744,7 @@ export class FolderClient extends MCPClientLike {
             return refusedToolContent(toolName);
         }
         try {
-            return await handler(target, toolName, args, ctx?.toolLoop?.signal ?? undefined);
+            return await handler(target, toolName, args, ctx?.toolLoop?.signal ?? undefined, ctx?.showsImages === true);
         } catch {
             return asContent(fail('The folder could not be read.', 'io'));
         }
