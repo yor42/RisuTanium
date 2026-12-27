@@ -189,7 +189,6 @@ export async function setAutoApprove(scope: AutoApproveScope, mode: AutoApproveM
 /** From now on every call of this page asks, until `releaseAutoApprove`. Synchronous; a restore or import calls it first. */
 export function sealAutoApprove(): void {
     sealed = true
-    held.clear()
     changes++
 }
 
@@ -212,6 +211,8 @@ export function clearAutoApproveForRestore(store: ByteStore): Promise<boolean> {
             wasOn = true
         }
         await store.write(AUTO_APPROVE_KEY, encode(new Map()), 'unconditional')
+        // Only now: when the write fails and the restore stops, an unsaved Ask still holds over the old file.
+        held.clear()
         return wasOn
     })
     chain = step.then(() => undefined, () => undefined)

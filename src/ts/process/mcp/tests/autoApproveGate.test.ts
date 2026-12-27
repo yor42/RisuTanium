@@ -9,6 +9,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 import { newToolLoop, advertisedToolKey, type ToolLoopState, type ToolStepVia } from '../../request/toolLoop'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
+import type { RunSubject } from '../../chatOrigin'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -177,10 +178,17 @@ describe('whose choice counts', () => {
         expect(vias).toEqual(['auto'])
     })
 
-    test('an ordinary chat is found by its character and chat id', async () => {
+    test('an ordinary chat follows the choice of its own character and chat only', async () => {
         await setAutoApprove({ kind: 'chat', id: plainChatKey('A', 'c9') }, 'everything')
-        expect(await effectiveAutoApprove(plainChatKey('A', 'c9'), null)).toBe('everything')
-        expect(await effectiveAutoApprove(plainChatKey('B', 'c9'), null)).toBe('ask')
+        const plain = async (chaId: string) => {
+            const loop = loopFor()
+            loop.conversation = undefined
+            const subject = { origin: { chaId, chatId: 'c9' } } as unknown as RunSubject
+            await authorizeToolCall('remote_tool', {}, { mcpURL: THIRD, toolLoop: loop, subject, onVia: (via) => { vias.push(via) } })
+        }
+        await plain('A')
+        await plain('B')
+        expect(vias).toEqual(['auto', 'dialog'])
     })
 })
 
@@ -242,6 +250,14 @@ describe('the file', () => {
         expect(await setAutoApprove(CHAT, 'files')).toBe('held')
         expect(store.files.get(AUTO_APPROVE_KEY)).toEqual(before)
         expect(await effectiveAutoApprove(CHAT.id, null)).toBe('files')
+    })
+
+    test('an Ask that could not be saved still holds after a restore that stopped because nothing can be written', async () => {
+        await setAutoApprove(CHAT, 'everything')
+        vi.spyOn(store, 'write').mockImplementation(async (key) => { throw new Error(`disk full: ${key}`) })
+        expect(await setAutoApprove(CHAT, 'ask')).toBe('held')
+        expect((await clearToolGrantsForRestore()).ok).toBe(false)
+        expect(await effectiveAutoApprove(CHAT.id, null)).toBe('ask')
     })
 
     test('a restore or import empties it, and a choice made meanwhile is not taken', async () => {

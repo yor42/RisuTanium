@@ -61,7 +61,7 @@ export interface AppDataQuestion {
 /**
  * Answers whether the user lets this run do what the question names: `true` for this run only, `'conversation'` for the
  * whole conversation (offered on a `character` question only), `'always'` for every conversation (offered on a rememberable
- * `character` question only), `'auto'` for this tool call by the user's "auto-approve everything", anything else is a no.
+ * `character` question only), `'auto'` for as long as the user's "auto-approve everything" stays on in this run, anything else is a no.
  */
 export type AppDataAsker = (question: AppDataQuestion) => Promise<boolean | 'conversation' | 'always' | 'auto'>
 
@@ -75,6 +75,8 @@ export interface AppDataRunInput {
     /** The run's initial target, or null when it has none; no other source names one. */
     readonly target: IrisTarget | null
     readonly asker?: AppDataAsker
+    /** Whether the user's "auto-approve everything" is on now. An `'auto'` answer stands only while this says so; absent or a throw is no. */
+    readonly autoApproved?: () => Promise<boolean>
     /** Whether the run may still read app data; a false or a throw revokes the run for good. */
     readonly allowed?: () => boolean
     /**
@@ -100,7 +102,8 @@ interface RunRecord {
     /** How often a peer's change had ended this run's assistant and epoch when the run was registered. */
     readonly peerEnds: number
     readonly privateOnce: Set<string>
-    /** Takes back what the user's auto-approve choice allowed in the latest tool call, so the next call reads the choice again. */
+    readonly autoApproved: (() => Promise<boolean>) | undefined
+    /** Takes back what the user's auto-approve choice allowed; run at the next call that finds the choice off. */
     readonly auto: Array<() => void>
     readonly audited: Set<string>
     readonly asker: AppDataAsker | undefined
@@ -121,7 +124,7 @@ export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput):
     runs.set(loop, {
         initial: input.target, once: new Map(), remembered: new Set(), rememberable: false, reads: 0, applied: 0,
         peerEnds: input.grantKey === undefined ? 0 : readsEndCount(input.grantKey.assistantId, input.grantKey.readsEpoch),
-        privateOnce: new Set(), auto: [], audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
+        privateOnce: new Set(), autoApproved: input.autoApproved, auto: [], audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
     })
     registerIrisTarget(loop, input.target)
 }
@@ -274,7 +277,8 @@ export function scopeOf(loop: ToolLoopState): ReadonlySet<string> {
 /**
  * Reads the remembered permissions of the run's assistant afresh, so a removal here or on another page of the server counts
  * from this call. Resolves to whether the run may still read app data, asked after the read because the switch may have
- * moved during it. A run with no grant key has none to read.
+ * moved during it. A run with no grant key has none to read. What the auto-approve choice allowed ends here too, when the
+ * choice was switched off, so every tool that reads app data through this counts the switch from its next call.
  */
 export async function refreshReadGrants(loop: ToolLoopState): Promise<boolean> {
     const record = runs.get(loop)
@@ -286,6 +290,9 @@ export async function refreshReadGrants(loop: ToolLoopState): Promise<boolean> {
             record.remembered = new Set(view.entries.keys())
             record.rememberable = view.state === 'ok'
         }
+    }
+    if (record !== undefined) {
+        await settleAutoGrants(record)
     }
     return stillAllowed(loop)
 }
@@ -351,7 +358,7 @@ export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {
     return runs.get(loop)?.asker
 }
 
-/** Grants one more character for this run only, until its remembered permission is removed; with `auto`, for this tool call only. */
+/** Grants one more character for this run only, until its remembered permission is removed; with `auto`, only while the auto-approve choice stays on. */
 export function grantOnce(loop: ToolLoopState, chaId: string, auto = false): void {
     const record = runs.get(loop)
     if (record === undefined) {
@@ -363,10 +370,19 @@ export function grantOnce(loop: ToolLoopState, chaId: string, auto = false): voi
     }
 }
 
-/** Ends what the auto-approve choice allowed in an earlier tool call. Called at the start of each call. */
-export function endAutoGrants(loop: ToolLoopState): void {
-    for (const end of runs.get(loop)?.auto.splice(0) ?? []) {
-        end()
+/** Ends what the auto-approve choice allowed in earlier tool calls once the choice is no longer on. */
+async function settleAutoGrants(record: RunRecord): Promise<void> {
+    if (record.auto.length === 0) {
+        return
+    }
+    let on = false
+    try {
+        on = await record.autoApproved?.() === true
+    } catch { /* a choice that can't be read is off */ }
+    if (!on) {
+        for (const end of record.auto.splice(0)) {
+            end()
+        }
     }
 }
 
@@ -383,7 +399,7 @@ export function grantForConversation(loop: ToolLoopState, chaId: string): boolea
     return true
 }
 
-/** Confirms that this run may read the content of one private character, for this run only; with `auto`, for this tool call only. */
+/** Confirms that this run may read the content of one private character, for this run only; with `auto`, only while the auto-approve choice stays on. */
 export function grantPrivateOnce(loop: ToolLoopState, chaId: string, auto = false): void {
     const record = runs.get(loop)
     if (record === undefined) {

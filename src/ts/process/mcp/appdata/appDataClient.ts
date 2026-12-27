@@ -29,7 +29,7 @@ import {
 import { resolveCharacter, resolveModule, resolvePersona, resolvePreset } from './appDataResolve'
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
-    askerOf, auditAppData, auditRefusalOnce, canRemember, endAutoGrants, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
+    askerOf, auditAppData, auditRefusalOnce, canRemember, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
     refusal, rememberReadGrant, scopeOf, stillAllowed, targetChaIdOf, type AppDataQuestion,
 } from './appDataRun'
 
@@ -204,7 +204,6 @@ export class AppDataClient extends MCPClientLike {
         if (!stillAllowed(loop) || !await refreshReadGrants(loop)) {
             return refusal(UNAVAILABLE)
         }
-        endAutoGrants(loop)
         const given = isRecord(args) ? args : {}
         switch (toolName) {
             case APPDATA_LIST_TOOL: return this.list(given)

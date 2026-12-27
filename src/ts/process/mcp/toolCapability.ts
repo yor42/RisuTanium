@@ -47,7 +47,7 @@ export type CapabilityFlags = {
     elevate: boolean
     /** Whether the class only changes files: what "Auto-approve file changes" covers. "Everything" covers every class that prompts. */
     fileChange: boolean
-    /** Whether a call covered without a dialog must ask again when its audit record cannot be written. */
+    /** Whether a call covered without a dialog must ask again when its audit record cannot be written. A call the user's auto-approve choice let through does not. */
     auditRequired: boolean
 }
 

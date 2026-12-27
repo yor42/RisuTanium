@@ -15,7 +15,7 @@ vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.sto
 vi.mock('src/ts/alert', () => ({ alertToast: h.toast }))
 
 import { AppDataClient } from '../appDataClient'
-import { PRIVATE, SCOPE, UNAVAILABLE, type AppDataQuestion } from '../appDataRun'
+import { PRIVATE, REFUSAL, SCOPE, UNAVAILABLE, type AppDataQuestion } from '../appDataRun'
 import { clearConversationGrants, conversationGrantsOf, recordConversationGrant } from '../appDataSessionGrants'
 import { addReadGrant, APPDATA_READ_GRANTS_KEY, forgetAssistantReadGrants, readGrantsOf, removeReadGrant, resetReadGrantsForTests } from '../appDataReadGrants'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
@@ -487,18 +487,33 @@ describe('R11 (NR) a removal ends the permissions for this reply and for a conve
     })
 })
 
-describe('the auto-approve choice answers for one call', () => {
-    test('a private character outside the scope is read, logged as the setting, and asked about again on the next call', async () => {
+describe('the auto-approve choice answers while it is on', () => {
+    test('an opened private character stays readable, chat included, and is asked about again once the choice is off', async () => {
         const a = makeCharacter({ name: 'Alice' })
         const b = makeCharacter({ name: 'Bob', license: 'private', desc: 'BOB-PRIVATE' })
         install([a, b])
         let auto = true
         const kinds: string[] = []
-        const run = startRun(a, { asker: async (question) => { kinds.push(question.kind); return auto ? 'auto' : false } })
+        const run = startRun(a, { autoApproved: async () => auto, asker: async (question) => { kinds.push(question.kind); return auto ? 'auto' : false } })
+        expect(textOf(await client.callTool('app_open_character', { id: b.chaId }, run))).toContain('opened')
+        expect(resultOf(await client.callTool('app_read_chat', {}, run)).total).toBe(1)
+        expect(resultOf(await client.callTool('app_read_chat', {}, run)).total).toBe(1)
         expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-PRIVATE')
+        expect(kinds).toEqual(['character', 'private-character'])
         expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'auto', src: 'settings', target: { kind: 'character', id: b.chaId } }))
+
         auto = false
+        expect(textOf(await client.callTool('app_read_chat', {}, run))).toBe(REFUSAL)
         expect(textOf(await readInfo(run, b.chaId))).toBe(SCOPE)
         expect(kinds).toEqual(['character', 'private-character', 'character'])
+    })
+
+    test('a yes the user gave for this reply is not ended by the choice going off', async () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob', desc: 'BOB-DESC' })
+        install([a, b])
+        const run = startRun(a, { autoApproved: async () => false, asker: async () => true })
+        expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-DESC')
+        expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-DESC')
     })
 })

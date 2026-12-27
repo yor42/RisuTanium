@@ -2282,6 +2282,7 @@ async function runSendWith(
                 ? {
                     target: appDataTargetAtStart,
                     asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsEpochHeld(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true, autoApproved: () => approvesEverything(toolLoop) }),
+                    autoApproved: () => approvesEverything(toolLoop),
                     allowed: () => readsEpochHeld(assistantId),
                     grantKey: { conversationId, assistantId, readsEpoch: readsEpochAtStart },
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
