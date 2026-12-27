@@ -128,7 +128,7 @@ describe('the voice UI modules in a context without a window (T-N1)', () => {
         // the preview path of Test voice and the read-aloud path run end to end without those modules
         const env = { inApp: false, nodePage: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'unknown' as const }, currentContext: () => ({ conversationId: 'c', assistantId: 'a', mode: 'hybrid' as const }) }
         expect((await readAloud.previewVoice({ profileId: 'p', text: 'Hi.' }, env)).kind).toBe('missing')
-        expect((await readAloud.readAloudTurn({ assistantId: 'a', content: 'Hi.', context: env.currentContext() }, env)).kind).toBe('silent')
+        expect((await readAloud.readAloudTurn({ surface: 'hybrid', assistantId: 'a', content: 'Hi.', context: env.currentContext() }, env)).kind).toBe('silent')
         await vi.dynamicImportSettled()
         expect(loads.names).toEqual([])
     })
@@ -170,7 +170,7 @@ describe('the automatic reading module in a context without a window', () => {
         expect(entry.prepareAutoReading).toBe(autoRead.prepareAutoReading)
 
         const env = { inApp: false, nodePage: false, refresh: async () => {}, snapshot: () => ({ loaded: true, raw: {} }), lookup: { find: () => 'ok' as const } }
-        expect(await autoRead.prepareAutoReading({ assistantId: 'a', text: 'Hi.', isCurrent: () => true }, env)).toEqual({ kind: 'off' })
+        expect(await autoRead.prepareAutoReading({ surface: 'hybrid', assistantId: 'a', text: 'Hi.', isCurrent: () => true }, env)).toEqual({ kind: 'off' })
         await vi.dynamicImportSettled()
         expect(loads.names).toEqual([])
     })

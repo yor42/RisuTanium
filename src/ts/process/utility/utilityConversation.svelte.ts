@@ -37,6 +37,7 @@ import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, typ
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, utilityRunUnwinding, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
 import { noteUtilityReplyEnd } from './utilityReplyEnd'
+import { waitInTray } from './utilityWaitingNotice'
 import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
 import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
@@ -1662,9 +1663,12 @@ const NEEDS_YOU_KEY = 'utility:needs-you'
 
 const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
-/** A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications. */
+/**
+ * A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications.
+ * A wait also posts the desktop notice while the window is in the tray; the handle's other parts never see the tray.
+ */
 export function createPageRunKeepAlive(): RunKeepAlive {
-    return createRunKeepAlive({
+    const keepAlive = createRunKeepAlive({
         begin: () => beginInFlight('utility'),
         isHidden: pageHidden,
         onVisibility: (callback) => {
@@ -1678,6 +1682,17 @@ export function createPageRunKeepAlive(): RunKeepAlive {
         notifyNeedsYou: () => notifyReply(NEEDS_YOU_KEY, language.utilityNeedsYouTitle, language.utilityNeedsYouBody, false),
         cancelNeedsYou: () => cancelReplyNotification(NEEDS_YOU_KEY),
     })
+    return {
+        ...keepAlive,
+        wait: () => {
+            const endKeepAlive = keepAlive.wait()
+            const endTray = waitInTray()
+            return () => {
+                endTray()
+                endKeepAlive()
+            }
+        },
+    }
 }
 
 /** Runs `ask` as a user wait of the run: a hidden page releases the run's keep-alive while it is open. */
@@ -1694,7 +1709,7 @@ async function whileAsking<T>(keepAlive: RunKeepAlive, ask: () => Promise<T>): P
 /** The shown assistant turn of a run, as the keep-alive reads its end from. */
 type ShownTurn = (typeof utilityConversation.turns)[number]
 
-/** Where a send was made from: only a `hybrid` send is delivered to the final-reply listeners. */
+/** Where a send was made from: only a send that names a surface is delivered to the final-reply listeners. */
 export type SendSurface = 'hybrid' | 'quick-chat'
 
 export interface SendOptions {
@@ -1712,11 +1727,12 @@ interface FinalReplyOwner {
 
 /**
  * A reply that was announced with `streaming` gets exactly one of `final` and `ended` afterwards. `read` answers the reply
- * text so far, or null once the reply stopped being written or is no longer the current one.
+ * text so far, or null once the reply stopped being written or is no longer the current one. `quiet` says that
+ * `quietLiveReply` was called after the send began: the reply is written and saved as ever, and is not to be read by itself.
  */
 export type FinalReplyEvent =
-    | { kind: 'final', owner: FinalReplyOwner, text: string, isCurrent: () => boolean }
-    | { kind: 'streaming', owner: FinalReplyOwner, isCurrent: () => boolean, read: () => string | null }
+    | { kind: 'final', owner: FinalReplyOwner, text: string, isCurrent: () => boolean, quiet: boolean }
+    | { kind: 'streaming', owner: FinalReplyOwner, isCurrent: () => boolean, read: () => string | null, quiet: boolean }
     | { kind: 'ended', owner: FinalReplyOwner }
     | { kind: 'cancel', reason: 'new-send' | 'cleared' | 'opened' }
 
@@ -1736,6 +1752,14 @@ export function subscribeFinalReplies(listener: FinalReplyListener): () => void 
     return () => {
         finalReplyListeners.delete(listener)
     }
+}
+
+/** Bumped by `quietLiveReply`; a send that began under an older value makes a quiet reply. */
+let quietCount = 0
+
+/** Marks the reply being prepared or written as not to be read by itself. It changes nothing else about the run. */
+export function quietLiveReply(): void {
+    quietCount++
 }
 
 /** Clears every listener and the epoch; for tests only. */
@@ -1776,6 +1800,8 @@ interface ShownRun {
     turn: ShownTurn | null
     owner: ShownOwner | null
     surface: SendSurface | undefined
+    /** The quiet count when the send began. */
+    quietAt: number
     /** Set once `streaming` was emitted, so the run owes a `final` or an `ended`. */
     streamed: boolean
 }
@@ -1801,14 +1827,14 @@ function finalReplyOf(owner: ShownOwner | null): { owner: FinalReplyOwner, isCur
 function deliverFinal(result: SendResult, shown: ShownRun): boolean {
     try {
         const turn = shown.turn
-        if (shown.surface !== 'hybrid' || result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === '') {
+        if (shown.surface === undefined || result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === '') {
             return false
         }
         const named = finalReplyOf(shown.owner)
         if (named === null || !named.isCurrent()) {
             return false
         }
-        emitSpeechEvent({ kind: 'final', owner: named.owner, text: turn.content, isCurrent: named.isCurrent })
+        emitSpeechEvent({ kind: 'final', owner: named.owner, text: turn.content, isCurrent: named.isCurrent, quiet: shown.quietAt !== quietCount })
         return true
     }
     catch (error) {
@@ -1852,7 +1878,7 @@ function typedNow(preset: PresetCopy): boolean {
  */
 function announceStream(result: requestDataResponse, typedAtRequest: boolean, preset: PresetCopy, shown: ShownRun, signal: AbortSignal): void {
     try {
-        if (!typedAtRequest || !typedNow(preset) || result.type !== 'streaming' || shown.surface !== 'hybrid' || signal.aborted) {
+        if (!typedAtRequest || !typedNow(preset) || result.type !== 'streaming' || shown.surface === undefined || signal.aborted) {
             return
         }
         const named = finalReplyOf(shown.owner)
@@ -1862,7 +1888,7 @@ function announceStream(result: requestDataResponse, typedAtRequest: boolean, pr
         }
         const read = (): string | null => signal.aborted || turn.state !== 'streaming' || !named.isCurrent() ? null : turn.content
         shown.streamed = true
-        emitSpeechEvent({ kind: 'streaming', owner: named.owner, isCurrent: named.isCurrent, read })
+        emitSpeechEvent({ kind: 'streaming', owner: named.owner, isCurrent: named.isCurrent, read, quiet: shown.quietAt !== quietCount })
     }
     catch (error) {
         console.error('A streamed reply could not be announced:', error)
@@ -1880,7 +1906,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     }
     const keepAlive = createPageRunKeepAlive()
     // Read at the end: `turn` exists only once the run is past its refusals, so the end must not need it.
-    const shown: ShownRun = { turn: null, owner: null, surface, streamed: false }
+    const shown: ShownRun = { turn: null, owner: null, surface, quietAt: quietCount, streamed: false }
     let activity: ActivityHandle | null = null
     let result: SendResult
     let delivered = false

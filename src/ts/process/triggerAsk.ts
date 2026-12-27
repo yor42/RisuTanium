@@ -1,7 +1,7 @@
 import { alertConfirm, alertToast } from '../alert'
 import { language } from 'src/lang'
 import { createRunSubject, type Origin, type RunSubject } from './chatOrigin'
-import { isChatOnScreen } from './chatOnScreen.svelte'
+import { isChatOnScreenOrInTray } from './chatOnScreen.svelte'
 import type { CommandEntry } from './commandRegistry'
 import type { RunShared, TriggerSource } from './runShared'
 
@@ -66,7 +66,7 @@ export function askTrigger(entry: CommandEntry, resolvedLine: string, ctx: AskTr
     if (originName === null) {
         return false
     }
-    if (!isChatOnScreen(shared.origin)) {
+    if (!isChatOnScreenOrInTray(shared.origin)) {
         return offScreen(originName)
     }
     const subject = ctx.subject
@@ -82,12 +82,12 @@ export function askTrigger(entry: CommandEntry, resolvedLine: string, ctx: AskTr
 
 async function confirmAsk(entry: CommandEntry, memoKey: string, text: string, originName: string, ctx: AskTriggerContext, from: TriggerSource): Promise<boolean> {
     const { shared, signal } = ctx
-    const yes = await alertConfirm(text, { signal, stillWanted: () => isChatOnScreen(shared.origin) })
+    const yes = await alertConfirm(text, { signal, stillWanted: () => isChatOnScreenOrInTray(shared.origin) })
     if (signal?.aborted) {
         return false
     }
     // The prompt may have waited behind another one while the chat left the screen: an answer then counts for nothing.
-    if (!isChatOnScreen(shared.origin)) {
+    if (!isChatOnScreenOrInTray(shared.origin)) {
         return offScreen(originName)
     }
     if (!yes) {

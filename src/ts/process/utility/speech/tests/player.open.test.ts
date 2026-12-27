@@ -5,7 +5,7 @@
  * context. NEW behaviour: the evidence is the named mutants, not a base run.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openSpeechSession, resetSpeechPlayerForTest, type OpenSpeechSession } from '../player'
+import { openSpeechSession, resetSpeechPlayerForTest, startSpeechSession, type OpenSpeechSession } from '../player'
 import { cancelTTSPlayback, currentTTSSignal } from '../../../ttsPlayback'
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
 import type { SpeechAdapter, SpeechRequest, SpeechStartResult } from '../types'
@@ -200,6 +200,15 @@ describe('open session', () => {
         expect(calls[1].request.text).toBe('new')
         expect(started()).toHaveLength(1)
         expect(session.begun()).toBe(1)
+    })
+
+    it('counts the items handed to playback in a session with a fixed list too', async () => {
+        const { adapter, calls } = clipAdapter()
+        const session = startSpeechSession(adapter, [req('one')])
+        expect(session.begun()).toBe(0)
+        await answer(calls[0])
+        expect(session.begun()).toBe(1)
+        session.stop()
     })
 
     it('counts the items handed to playback, and keeps them over a withdraw', async () => {

@@ -222,11 +222,7 @@
 
     async function setLevel(field: 'mode' | 'quickChat', event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
         const level = event.currentTarget.value
-        if (field === 'mode' && (level === 'after-reply' || level === 'streaming')) {
-            await writeBinding({ mode: level })
-            return
-        }
-        if (level !== 'off' && level !== 'manual') return
+        if (level !== 'off' && level !== 'manual' && level !== 'after-reply' && level !== 'streaming') return
         await writeBinding(field === 'mode' ? { mode: level } : { quickChat: level })
     }
 
@@ -461,14 +457,16 @@
         {/if}
 
         <label class="mt-2 text-textcolor2" for="{uid}-quick" data-part="manager-field-label">{text.quickChat}</label>
-        <select id="{uid}-quick" class={fieldClass} value={view.quickChat} disabled={writing} onchange={(event) => setLevel('quickChat', event)} aria-describedby="{uid}-quick-help" data-testid="manager-voice-quickchat" data-part="manager-field">
+        <select id="{uid}-quick" class={fieldClass} value={view.quickChat} disabled={writing} onchange={(event) => setLevel('quickChat', event)} aria-describedby={view.quickChatAboveReplies ? `${uid}-quick-help ${uid}-quick-above` : `${uid}-quick-help`} data-testid="manager-voice-quickchat" data-part="manager-field">
             <option value="off">{text.levelOff}</option>
             <option value="manual">{text.levelManual}</option>
-            {#if view.quickChat === 'kept'}
-                <option value="kept" disabled>{text.levelKept}</option>
-            {/if}
+            <option value="after-reply">{text.levelAfterReply}</option>
+            <option value="streaming">{text.levelStreaming}</option>
         </select>
         <p id="{uid}-quick-help" class="text-sm text-textcolor2">{text.quickChatHelp}</p>
+        {#if view.quickChatAboveReplies}
+            <p id="{uid}-quick-above" class="text-sm text-textcolor2">{text.quickChatAboveReplies}</p>
+        {/if}
 
         {#if view.showLanguage}
             <label class="mt-2 text-textcolor2" for="{uid}-language" data-part="manager-field-label">{text.language}</label>

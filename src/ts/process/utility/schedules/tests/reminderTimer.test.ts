@@ -39,6 +39,7 @@ import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { DBState } from '../../../../stores.svelte'
 import { remindArmHash } from '../remindArm'
 import { createRemind, editRemind, listRemind, setSwitch } from '../remindCommands'
+import { setInTray } from '../../../../desktopShell/trayState.svelte'
 import { defaultReminderTimerDeps, nextCheck, rescanReminders, startReminderTimer, stopReminderTimer, type ReminderTimerDeps } from '../reminderTimer'
 import { requestRescan, resetRemindRuntimeForTests } from '../remindRuntime'
 import { writeRemindArm } from '../remindStore'
@@ -596,6 +597,27 @@ describe('notifications turned off in the host', () => {
 
         expect(posts()).toHaveLength(2)
         expect(asked).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('the default visibility in the tray', () => {
+    test('a due reminder with notifications off and no answer from the host is missed, with no toast', async () => {
+        const { isVisible } = defaultReminderTimerDeps()
+        await seed('a', '2026-12-19', 9, 0)
+        at('2026-12-19T08:59:00Z')
+        setInTray(true)
+        try {
+            startReminderTimer(deps({ isVisible, hostNotices: async () => null }))
+            await idle()
+            FakeNotification.permission = 'default'
+            at('2026-12-19T09:00:05Z')
+            await rescanReminders()
+        } finally {
+            setInTray(false)
+        }
+
+        expect(toast).not.toHaveBeenCalled()
+        expect(ledger().a).toMatchObject({ state: 'missed' })
     })
 })
 
