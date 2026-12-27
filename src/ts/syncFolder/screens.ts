@@ -3,7 +3,7 @@ import type { SyncResult } from '../drive/sync/syncRun'
 import { changedSinceChoice } from './answers'
 import {
     askDialog, resultLines, stopText, thrownText, unlockText,
-    type DialogText, type Formats, type PulledFrom, type StopAction,
+    type DialogText, type Formats, type StopAction,
 } from './texts'
 
 /**
@@ -42,21 +42,6 @@ export type Screen =
     | { readonly kind: 'restart', readonly lines: readonly string[] }
     | { readonly kind: 'message', readonly text: string, readonly action: StopAction }
 
-/** The sync a pull took, from the answer that asked for it. */
-function pulledFrom(answered: Answered | null): PulledFrom | null {
-    if (answered === null) {
-        return null
-    }
-    const { ask, answer } = answered
-    if (answer.act === 'finish') {
-        return ask.target
-    }
-    if (answer.act !== 'use') {
-        return null
-    }
-    return ask.tips.find(tip => tip.snapId === answer.snapId) ?? (ask.target?.snapId === answer.snapId ? ask.target : null)
-}
-
 const restartOf = (text: string): Screen => ({ kind: 'restart', lines: [text] })
 
 export function screenOf(outcome: Outcome, context: ScreenContext): Screen {
@@ -67,7 +52,7 @@ export function screenOf(outcome: Outcome, context: ScreenContext): Screen {
     }
     const { result } = outcome
     if (result.kind === 'done') {
-        const lines = resultLines(result.did, { from: pulledFrom(answered), landed, formats })
+        const lines = resultLines(result.did, { landed, formats })
         return landed ? { kind: 'restart', lines } : { kind: 'result', lines }
     }
     if (result.kind === 'stopped') {

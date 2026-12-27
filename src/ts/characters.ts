@@ -26,6 +26,7 @@ import { getAvatarThumbSrc, isThumbEligible, THUMB_ABORTED, type ThumbAborted, t
 import { awaitQueuedWholeRead } from "./media/queuedWholeRead";
 import { markCharacterForSave } from "./storage/characterSaveMarks";
 import { applyCharacterDefaults } from "./storage/characterDefaults";
+import { fillOpenedCharacter, fillOpenedChat } from "./storage/characterOpenFill";
 import { createSendSubject, hasWorkIn, originOf, readAt, stopWorkIn } from "./process/chatOrigin";
 import { beginBusy } from "./process/memory/busyActions";
 import { queueInlayCleanupForChat, queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
@@ -1104,81 +1105,17 @@ export function characterFormatUpdate(indexOrCharacter:number|character, arg:{
     if(!cha.chaId){
         cha.chaId = uuidv4()
     }
+    fillOpenedCharacter(cha, updateInlayScreen)
     if(cha.type !== 'group'){
-        if(checkNullish(cha.sdData)){
-            cha.sdData = defaultSdDataFunc()
-        }
-        if(checkNullish(cha.utilityBot)){
-            cha.utilityBot = false
-        }
-        cha.triggerscript = cha.triggerscript ?? []
-        cha.alternateGreetings = cha.alternateGreetings ?? []
-        cha.exampleMessage = cha.exampleMessage ?? ''
-        cha.creatorNotes = cha.creatorNotes ?? ''
-        cha.systemPrompt = cha.systemPrompt ?? ''
-        cha.tags = cha.tags ?? []
-        cha.creator = cha.creator ?? ''
-        cha.characterVersion = cha.characterVersion ?? ''
-        cha.personality = cha.personality ?? ''
-        cha.scenario = cha.scenario ?? ''
-        cha.firstMsgIndex = cha.firstMsgIndex ?? -1
-        cha.additionalData = cha.additionalData ?? {
-            tag: [],
-            creator: '',
-            character_version: ''
-        }
-        cha.voicevoxConfig = cha.voicevoxConfig ?? {
-            SPEED_SCALE: 1,
-            PITCH_SCALE: 0,
-            INTONATION_SCALE: 1,
-            VOLUME_SCALE: 1
-        }
         if(cha.postHistoryInstructions){
             cha.chats[cha.chatPage].note += "\n" + cha.postHistoryInstructions
             cha.chats[cha.chatPage].note = cha.chats[cha.chatPage].note.trim()
             cha.postHistoryInstructions = null
         }
-        cha.additionalText ??= ''
-        cha.depth_prompt ??= {
-            depth: 0,
-            prompt: ''
-        }
-        cha.hfTTS ??= {
-            model: '',
-            language: 'en'
-        }
-        cha.backgroundHTML ??= ''
-        cha.backgroundCSS ??= ''
         cha.creation_date ??= Date.now()
         // In place: reassigning the migrated copy would mark the character as content on every selection.
         // forEach, not for...of, so a hole is skipped as the map it replaces skipped it.
         cha.globalLore.forEach((entry) => { migrateLoreEntryToV2(entry) })
-        if(!cha.newGenData){
-            cha = updateInlayScreen(cha)
-        }
-        // Migrate legacy 'none' value to '' for UI dropdown compatibility
-        // Using '' because it's falsy, so `if (ttsMode)` correctly detects enabled TTS
-        if (cha.ttsMode === 'none') {
-            cha.ttsMode = ''
-        }
-        cha.ttsMode ??= ''
-    }
-    else{
-        if((!cha.characterTalks) || cha.characterTalks.length !== cha.characters.length){
-            cha.characterTalks = []
-            for(let i=0;i<cha.characters.length;i++){
-                cha.characterTalks.push(1 / 6 * 4)
-            }
-        }
-        if((!cha.characterActive) || cha.characterActive.length !== cha.characters.length){
-            cha.characterActive = []
-            for(let i=0;i<cha.characters.length;i++){
-                cha.characterActive.push(true)
-            }
-        }
-    }
-    if(checkNullish(cha.customscript)){
-        cha.customscript = []
     }
     if(arg.updateInteraction){
         cha.lastInteraction = Date.now()
@@ -1188,12 +1125,9 @@ export function characterFormatUpdate(indexOrCharacter:number|character, arg:{
     }
     for(let i = 0; i < cha.chats.length; i++){
         const chat = cha.chats[i]
-        chat.fmIndex ??= cha.firstMsgIndex ?? -1
+        fillOpenedChat(chat, cha)
         if(!chat.id){
             chat.id = uuidv4()
-        }
-        if(!chat.localLore){
-            chat.localLore = []
         }
     }
     return cha

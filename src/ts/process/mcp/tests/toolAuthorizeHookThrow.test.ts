@@ -55,6 +55,8 @@ vi.mock('../toolApproval', () => ({
         return 'once'
     }),
 }))
+// An empty store: no saved auto-approve choice, so the real choice code answers Ask. The real store would load globalApi, which needs Tauri here.
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => ({ capabilities: { conditionalWrites: false }, read: async () => ({ bytes: null, version: null }) }) }))
 vi.mock('../toolAudit', () => ({
     appendAudit: vi.fn(),
     appendAuditAwaited: vi.fn(async () => true),

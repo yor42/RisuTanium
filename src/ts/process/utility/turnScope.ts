@@ -31,6 +31,9 @@ const STREAMS_WITH_TOOLS: ReadonlyArray<{ provider: LLMProvider, format: LLMForm
     { provider: LLMProvider.OpenAI, format: LLMFormat.OpenAICompatible },
     // Anthropic's own service only: Bedrock and the legacy format differ in provider or format.
     { provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic },
+    // Google's own service and Vertex's own.
+    { provider: LLMProvider.GoogleCloud, format: LLMFormat.GoogleCloud },
+    { provider: LLMProvider.VertexAI, format: LLMFormat.VertexAIGemini },
 ]
 
 export interface ToolStreamRoute {

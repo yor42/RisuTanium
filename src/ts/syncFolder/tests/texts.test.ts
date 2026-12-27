@@ -11,14 +11,18 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { clearLandedPageForTests } from '../../drive/sync/pullCommit'
 import { PUT_UNREADABLE } from '../../drive/sync/syncNative'
 import type { SyncAsk, TipChoice } from '../../drive/sync/syncAsk'
+import type { CheckReport } from '../../drive/sync/syncCheck'
+import type { CleanApplyReply, CleanItem, CleanListReply } from '../../drive/sync/syncNative'
 import type { SyncDid, SyncStop, SyncStopCode } from '../../drive/sync/syncRun'
 import { askOfResult, didOf, editPreset, LITERAL_KEY, syncedWorld, type RunWorld } from '../../drive/sync/tests/syncNativeFake'
 import { MORE_SCENES, SCENES } from '../../drive/sync/tests/syncScenes'
 import { language } from '../../../lang'
 import {
-    askDialog, diffText, FOLDER_TEXTS, folderText, INIT_TEXTS, lowSpacePrompt, MARKER_TEXTS, PICK_WARNINGS, resultLines,
+    askDialog, checkLines, CLEAN_KIND_TEXTS, CLEAN_STOP_TEXTS, cleanConfirm, cleanHeldLine, cleanItemLine, cleanListLine,
+    cleanResultLines, diffText, FOLDER_TEXTS, folderText, forgetPrompt, INIT_TEXTS, lowSpacePrompt, MARKER_TEXTS, PICK_WARNINGS,
+    PRUNE_TEXTS, resultLines, retryStopText, retryUnlockText, REWRAP_STAGE_TEXTS, rewrapText, SAVED_LIST_TEXTS, savedListErrorText,
     STATUS_TEXTS, STOP_GROUPS, stopText, SWEEP_TEXTS, sweepLine, UNLOCK_TEXTS, unlockText, unsavedPrompt,
-    type DialogText, type Formats, type TextContext,
+    type DialogText, type Formats, type StopAction, type TextContext,
 } from '../texts'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
@@ -597,7 +601,10 @@ describe('T1-COPY: shapes the scenes do not make', () => {
             }
         }
         walk({ ...language.syncFolder, andList: null, joinSentences: null })
-        expect(all.filter(text => /can be restored|can be recovered|brought back|get (it|them) back|undo|for \d+ days|keeps (it|them)\b/i.test(text))).toEqual([])
+        // A moved file can be put back within 7 days, so only the two sentences about a move may say it.
+        expect(all.filter(text => /can be restored|can be recovered|brought back|get (it|them) back|undo|for \d+ days|keeps (it|them)\b/i.test(text)))
+            .toEqual([language.syncFolder.clean.undoMove, language.syncFolder.clean.movedBack])
+        expect(all.filter(text => /dropbox|onedrive|google drive|icloud|syncthing|nextcloud|\bmega\b|resilio|pcloud/i.test(text))).toEqual([])
     })
 })
 
@@ -610,15 +617,15 @@ async function realDid(): Promise<SyncDid> {
 }
 
 const linesOf = (did: SyncDid, more: Partial<Parameters<typeof resultLines>[1]> = {}): string[] =>
-    resultLines(did, { from: null, landed: false, formats: FORMATS, ...more })
+    resultLines(did, { landed: false, formats: FORMATS, ...more })
 
 describe('T1-RESULT: every fact of a finished Sync has its line', () => {
     test('the actions, on real results', async () => {
         const world = (await SCENES.diverged.make()).world
         const ask = askOfResult(await world.sync())
         const pulled = didOf(await world.sync({ act: 'use', snapId: ask.tips[0].snapId, fingerprint: ask.fingerprint }))
-        expect(linesOf(pulled, { from: ask.tips[0], landed: true })[0]).toBe('This PC now has Test PC\'s data from <1002>.')
-        expect(linesOf(pulled)[0]).toBe('This PC now has the folder\'s data.')
+        expect(linesOf(pulled, { landed: true })[0]).toBe('This PC now has Test PC\'s data from <1002>.')
+        expect(linesOf({ ...pulled, pulled: null })[0]).toBe('This PC now has the folder\'s data.')
         clearLandedPageForTests()
         await editPreset(world.a.backend, 'next')
         expect(linesOf(didOf(await world.sync()))[0]).toBe('This PC\'s data was uploaded.')
@@ -677,15 +684,15 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
             omittedUnits: [{ kind: 'unit', ref: 'u1', reason: 'unreadable' }, { kind: 'unit', ref: 'u2', reason: 'unreadable' }],
         }
         const from = { device: 'Laptop', createdAt: 9 }
-        expect(linesOf(did, { from }).slice(1)).toEqual([
+        expect(linesOf({ ...did, pulled: from }).slice(1)).toEqual([
             'Laptop\'s sync didn\'t include 2 files. If this PC had its own copies, it kept them. Otherwise they are missing here.',
             '2 task presets, alternative replies or saved conversations couldn\'t be read on Laptop. They are missing here now.',
         ])
-        expect(linesOf({ ...did, omittedUnits: null }, { from }).at(-1))
+        expect(linesOf({ ...did, pulled: from, omittedUnits: null }).at(-1))
             .toBe('Some parts were left out of Laptop\'s sync. The list can\'t be read.')
         expect(linesOf({ ...did, omittedUnits: [did.omittedUnits![0]], omitted: [] }).slice(1))
             .toEqual(['1 task preset, alternative reply or saved conversation couldn\'t be read on the other PC. It is missing here now.'])
-        expect(linesOf({ ...did, omitted: [{ kind: 'asset', reason: 'unreadable', count: 1 }], omittedUnits: [] }, { from }).slice(1))
+        expect(linesOf({ ...did, pulled: from, omitted: [{ kind: 'asset', reason: 'unreadable', count: 1 }], omittedUnits: [] }).slice(1))
             .toEqual(['Laptop\'s sync didn\'t include 1 file. If this PC had its own copy, it kept it. Otherwise it is missing here.'])
         expect(linesOf({ ...did, omitted: [{ kind: 'asset', reason: 'unreadable', count: 2 }], omittedUnits: [] }).slice(1))
             .toEqual(['That sync didn\'t include 2 files. If this PC had its own copies, it kept them. Otherwise they are missing here.'])
@@ -804,7 +811,7 @@ const TWICE = 'This folder was set up more than once, probably on two PCs at the
 const IDENTITY = 'The file that identifies the sync folder is missing or damaged. If your sync app is still working, wait, then sync again.'
 
 /** The sentence and the button of each stop, on a page that holds no landed pull and with nothing but the code known. */
-const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, 'ok' | 'choose-folder' | 'restart']>> = {
+const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, StopAction]>> = {
     internal: [ERROR, 'ok'], order: [ERROR, 'ok'], 'session-gone': [ERROR, 'ok'], 'not-fast-forward': [ERROR, 'ok'],
     'needs-choice': [ERROR, 'ok'], 'pull-pending': [ERROR, 'ok'], 'base-damaged': [ERROR, 'ok'],
     io: [STORAGE, 'ok'],
@@ -814,7 +821,7 @@ const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, 'ok' | 'choose-
     busy: ['Something else is still running, such as an import or a reply. Wait for it, then sync again.', 'ok'],
     newer: [NEWER, 'ok'],
     'set-up-twice': [TWICE, 'ok'],
-    'folder-changed': ['This isn\'t the sync folder this PC used before. Another folder may have been chosen, or this one was set up again. To use it, choose "Forget this folder", then choose it again.', 'ok'],
+    'folder-changed': ['This isn\'t the sync folder this PC used before. Another folder may have been chosen, or this one was set up again. To use it, choose "Forget this folder", then choose it again.', 'forget'],
     'not-bound': ['This PC has no sync folder. Choose one.', 'choose-folder'],
     'marker-not-ok': [IDENTITY, 'ok'],
     'verify-failed': ['The upload couldn\'t be verified. Sync again to send the missing parts.', 'ok'],
@@ -833,7 +840,7 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
 
     test('the stop codes, not landed and landed', () => {
         expect(sorted(Object.keys(STOP_ROWS))).toEqual(stopCodes())
-        for (const [code, [text, action]] of Object.entries(STOP_ROWS) as [SyncStopCode, readonly [string, 'ok' | 'choose-folder' | 'restart']][]) {
+        for (const [code, [text, action]] of Object.entries(STOP_ROWS) as [SyncStopCode, readonly [string, StopAction]][]) {
             expect(at(code), code).toEqual({ text, action })
             const landed = code === 'restart' ? STOP_ROWS.restart[0]
                 : code === 'replace-failed' ? 'Some files couldn\'t be replaced. Restart the app and sync again to finish.' : UNSURE
@@ -1042,7 +1049,7 @@ test('T1-RESULT: after a pull of a sync that left files out, the next Sync says 
     }).finally(() => vi.restoreAllMocks())
     const pulled = didOf(await world.sync())
     expect(pulled.action).toBe('pulled')
-    expect(linesOf(pulled, { from: { device: 'Laptop', createdAt: 9 } }))
+    expect(linesOf({ ...pulled, pulled: { device: 'Laptop', createdAt: 9 } }))
         .toContain('Laptop\'s sync didn\'t include 1 file. If this PC had its own copy, it kept it. Otherwise it is missing here.')
     clearLandedPageForTests()
     const again = didOf(await world.sync())
@@ -1055,4 +1062,204 @@ test('T1-RESULT: after a pull of a sync that left files out, the next Sync says 
         .toBe('The sync this PC last had doesn\'t include 2 files. If that sync was made here, they are still on this PC. Otherwise they may be only on the PC that made it.')
     expect(linesOf({ ...again, action: 'resolved', superseding: 'published' }).at(-1)).toBe(lines.at(-1))
     expect(lines.join(' ')).not.toMatch(/Not uploaded|stays? on this PC/)
+})
+
+// ---------------------------------------------------------------- T1-TABLES and T1-COPY: clean-up, Check, password, forget
+
+const cleanStops = (): string[] => sorted([...unionOf('ts/drive/sync/syncNative.ts', 'SweepStop').filter(code => code !== 'not-verified'), 'record'])
+
+describe('T1-TABLES: clean-up, Check, password change, forget and the saved list', () => {
+    test('every clean-up stop, item kind, prune outcome, password stage and saved-list reply has a text', () => {
+        expect(read('ts/drive/sync/syncNative.ts')).toContain("export type CleanStop = Exclude<SweepStop, 'not-verified'> | 'record'")
+        expect(sorted(Object.keys(CLEAN_STOP_TEXTS))).toEqual(cleanStops())
+        Object.entries(CLEAN_STOP_TEXTS).forEach(([code, text]) => expect(text({ by: null }, FORMATS), code).not.toBe(''))
+        expect(sorted(Object.keys(CLEAN_KIND_TEXTS))).toEqual(sorted(unionOf('ts/drive/sync/syncNative.ts', 'CleanKind')))
+        Object.values(CLEAN_KIND_TEXTS).forEach(text => expect(text(null)).not.toBe(''))
+        expect(sorted(Object.keys(PRUNE_TEXTS))).toEqual(sorted(unionOf('ts/drive/sync/syncKeys.ts', 'PruneOutcome')))
+        const stages = [...read('ts/drive/sync/syncKeys.ts').split('export type RewrapResult =')[1].split('\n\n')[0]
+            .split('stage:')[1].matchAll(/'([a-z-]+)'/g)].map(match => match[1])
+        expect(sorted(Object.keys(REWRAP_STAGE_TEXTS))).toEqual(sorted(stages))
+        expect(sorted(Object.keys(SAVED_LIST_TEXTS))).toEqual(['cancelled', 'empty', 'saved'])
+        expect(Object.entries(SAVED_LIST_TEXTS).filter(([, text]) => text === null).map(([reply]) => reply)).toEqual(['cancelled'])
+        for (const code of stopCodes()) {
+            expect(retryStopText({ code: code as SyncStopCode } as SyncStop).text, code).not.toBe('')
+        }
+        expect(retryStopText({ code: 'a-newer-rust-code' } as unknown as SyncStop).text).toBe(language.syncFolder.retry.error)
+    })
+
+    test('a clean-up, a Check or a password change never says that a Sync stopped or asks to sync again', () => {
+        const stops = stopCodes().filter(code => code !== 'replace-failed' && code !== 'record-full' && code !== 'damaged')
+        for (const code of stops) {
+            expect(retryStopText({ code: code as SyncStopCode } as SyncStop).text, code).not.toMatch(/sync stopped|sync again|Sync canceled|Upload canceled|nothing was uploaded|Nothing was synced/i)
+        }
+        for (const result of [
+            { kind: 'newer' }, { kind: 'marker', state: 'newer', copies: false }, { kind: 'marker', state: 'damaged', copies: false },
+            { kind: 'marker', state: 'absent', copies: true },
+        ] as const) {
+            expect(retryUnlockText(result).text, JSON.stringify(result)).not.toMatch(/sync again|Nothing was synced/i)
+        }
+        expect(retryUnlockText({ kind: 'wrong', damagedPresent: false, extraSlots: false })).toEqual({ text: 'Wrong password.', retry: true })
+    })
+
+    test('a folder of another set-up offers to forget it; the sentences that were already right are the Sync\'s own', () => {
+        const at = (code: SyncStopCode) => retryStopText({ code } as SyncStop)
+        expect(at('folder-changed')).toEqual(stopText({ code: 'folder-changed' } as SyncStop, { landed: false, afterQuestion: false }))
+        expect(at('folder-changed').action).toBe('forget')
+        expect(at('not-bound')).toEqual({ text: 'This PC has no sync folder. Choose one.', action: 'choose-folder' })
+        expect(at('restart')).toEqual({ text: 'Restart the app, then try again.', action: 'restart' })
+        expect(at('internal')).toEqual({ text: 'Couldn\'t finish because of an error. Try again.', action: 'ok' })
+        expect(at('busy').text).toBe('Something else is still running, such as an import or a reply. Wait for it, then try again.')
+    })
+})
+
+const item = (kind: CleanItem['kind'], bytes: number, why: CleanItem['why'] = null): CleanItem =>
+    ({ kind, name: `${kind}-file`, size: bytes, bytes, firstSeen: 1, why })
+
+const listed = (more: Partial<CleanListReply> = {}): CleanListReply =>
+    ({ stop: null, by: null, items: [], held: [], waiting: { count: 0, bytes: 0 }, gaps: [], ...more })
+
+const applied = (more: Partial<CleanApplyReply> = {}): CleanApplyReply =>
+    ({ stop: null, by: null, moved: 0, deleted: 0, failed: 0, skipped: 0, freedBytes: 0, logged: true, ...more })
+
+describe('T1-COPY: the clean-up', () => {
+    test('nothing to clean up, nothing yet, and a stop without items and beside them', () => {
+        expect(cleanListLine(listed(), FORMATS)).toBe('Nothing to clean up.')
+        expect(cleanListLine(listed({ waiting: { count: 1, bytes: 5 } }), FORMATS))
+            .toBe('Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another PC still needs it.')
+        expect(cleanListLine(listed({ waiting: { count: 3, bytes: 9 } }), FORMATS))
+            .toBe('Nothing to clean up yet. 3 files (9 B) aren\'t in use, but are kept for a while in case another PC still needs them.')
+        expect(cleanListLine(listed({ stop: 'absence', waiting: null }), FORMATS))
+            .toBe('This PC hasn\'t synced for over a week. Sync first, then come back in a day.')
+        expect(cleanListLine(listed({ items: [item('root', 1, 'bytes')] }), FORMATS)).toBeNull()
+        expect(cleanListLine(listed({ items: [item('root', 1, 'bytes')], stop: 'damaged-root' }), FORMATS))
+            .toBe('Nothing can be deleted right now. The folder has files this PC can\'t read, so old files stay.')
+        const gaps = [{ snapId: 's', device: 'Laptop', createdAt: 8, count: 2 }]
+        expect(cleanListLine(listed({ stop: 'incomplete', gaps }), FORMATS))
+            .toBe('Laptop\'s sync from <8> is missing 2 files, so old files stay. Let your sync app finish, or press Sync on Laptop.')
+        expect(cleanListLine(listed({ stop: 'clock', by: { snapId: 's', device: 'Laptop', createdAt: 8 } }), FORMATS))
+            .toBe('Laptop\'s sync is dated <8>, which is in the future. Old files stay until the clocks agree.')
+    })
+
+    test('the confirm says of each part only what is true for the selection', () => {
+        const items = [item('pack', 10), item('stray', 5), item('root', 3, 'bytes'), item('root', 4, 'body')]
+        const both = cleanConfirm(items, items.slice(0, 3), FORMATS)
+        expect(both.title).toBe('Clean up the sync folder?')
+        expect([both.cancel, both.confirm, both.danger]).toEqual(['Cancel', 'Clean up', true])
+        expect(both.lines).toEqual([
+            '2 unused files (15 B) will be deleted.',
+            '1 file this PC can\'t read (3 B) will be moved to the folder "risutanium-set-aside". This PC cannot read this file. Another PC might. Let your sync app finish first.',
+            '1 sync was written by another version of the app. Update this PC first.',
+            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list. Deleted files can\'t be restored.',
+        ])
+        expect(cleanConfirm(items, [items[0]], FORMATS).lines.at(-1)).toBe('This changes the folder for every PC. Deleted files can\'t be restored.')
+        expect(cleanConfirm(items, [items[0]], FORMATS).lines[0]).toBe('1 unused file (10 B) will be deleted.')
+        expect(cleanConfirm(items, [items[2], items[3]], FORMATS).lines).toEqual([
+            '2 files this PC can\'t read (7 B) will be moved to the folder "risutanium-set-aside". This PC cannot read these files. Another PC might. Let your sync app finish first.',
+            '1 sync was written by another version of the app. Update this PC first.',
+            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list.',
+        ])
+        expect(cleanConfirm([item('root', 4, 'body'), item('root', 4, 'body')], [], FORMATS).lines)
+            .toEqual(['2 syncs were written by another version of the app. Update this PC first.'])
+    })
+
+    test('item and held lines', () => {
+        expect(cleanItemLine(item('pack', 10), FORMATS)).toBe('Unused data: pack-file (10 B)')
+        expect(cleanItemLine(item('root', 2, 'body'), FORMATS)).toBe('Sync from another version of the app: snapshots/root-file (2 B)')
+        expect(cleanItemLine(item('root', 2, 'bytes'), FORMATS)).toBe('Unreadable sync: snapshots/root-file (2 B)')
+        expect(cleanItemLine(item('index', 2), FORMATS)).toContain(': packs/in/index-file (2 B)')
+        expect(cleanHeldLine({ name: 'x', size: 4 }, FORMATS)).toBe('x (4 B). Kept, because it is the only copy known here.')
+    })
+
+    test('files that still wait are named beside a stop', () => {
+        expect(cleanListLine(listed({ items: [], stop: 'damaged-root', waiting: { count: 1, bytes: 5 } }), FORMATS))
+            .toBe('The folder has files this PC can\'t read, so old files stay. Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another PC still needs it.')
+    })
+
+    test('what an apply did', () => {
+        const MOVED_BACK = 'To undo a move within 7 days: put a file that ends in .rti back in the folder "packs", in the subfolder named with the first two characters of its name. Put a file that ends in .rts directly in the folder "snapshots".'
+        expect(cleanResultLines(applied({ deleted: 2, moved: 1, failed: 1, skipped: 2, freedBytes: 7 }), FORMATS)).toEqual([
+            '2 files were deleted. 7 B was freed.',
+            '1 file was moved to the folder "risutanium-set-aside".',
+            MOVED_BACK,
+            '1 file couldn\'t be deleted or moved.',
+            '2 files changed since the list, so they were left.',
+        ])
+        expect(cleanResultLines(applied({ deleted: 1, skipped: 1, freedBytes: 2 }), FORMATS)).toEqual([
+            '1 file was deleted. 2 B was freed.', '1 file changed since the list, so it was left.',
+        ])
+        expect(cleanResultLines(applied({ moved: 2 }), FORMATS)).toEqual(['2 files were moved to the folder "risutanium-set-aside".', MOVED_BACK])
+        // Every chosen file was moved, so nothing says that the folder still has files this PC cannot read.
+        expect(cleanResultLines(applied({ moved: 1, stop: 'damaged-root' }), FORMATS)).toEqual(['1 file was moved to the folder "risutanium-set-aside".', MOVED_BACK])
+        expect(cleanResultLines(applied({ moved: 1, failed: 1, stop: 'damaged-index' }), FORMATS)).toContain('The folder has files this PC can\'t read, so old files stay.')
+        expect(cleanResultLines(applied({ moved: 1, skipped: 2, stop: 'damaged-root' }), FORMATS)).toEqual([
+            '1 file was moved to the folder "risutanium-set-aside".', MOVED_BACK, '2 chosen files were left as they were.',
+            'The folder has files this PC can\'t read, so old files stay.',
+        ])
+        // A stop for everything counts every chosen item as skipped; no line says they changed.
+        expect(cleanResultLines(applied({ skipped: 3, stop: 'record' }), FORMATS))
+            .toEqual(['This PC has no readable record of its last sync, so nothing can be cleaned up. Sync first, then try again.'])
+        expect(cleanResultLines(applied(), FORMATS)).toEqual(['Nothing was deleted or moved.'])
+    })
+})
+
+const report = (more: Partial<CheckReport> = {}): CheckReport => ({
+    checked: 8, total: 8, cancelled: false, repaired: 0, elsewhere: [], unrepaired: 0, unchecked: 0, incomplete: false, ...more,
+})
+
+describe('T1-COPY: Check and repair, the password, forget and the saved list', () => {
+    test('a finished Check, each outcome, singular and plural', () => {
+        expect(checkLines(report(), FORMATS)).toEqual(['All 8 files are fine.'])
+        expect(checkLines(report({ checked: 1, total: 1 }), FORMATS)).toEqual(['1 file is fine.'])
+        const elsewhere = [{ snapId: 's', device: 'Laptop', createdAt: 8, count: 2 }]
+        expect(checkLines(report({ repaired: 1, elsewhere, unrepaired: 2, unchecked: 1, incomplete: true }), FORMATS)).toEqual([
+            '1 damaged or missing file was repaired.',
+            'Laptop\'s sync from <8> has 2 missing or damaged files that this PC doesn\'t have. Run "Check and repair" on Laptop. If you no longer have Laptop, sync here and, if asked, choose "Keep this PC\'s data". Files that only Laptop had are lost.',
+            '2 damaged files couldn\'t be repaired. Run "Check and repair" again.',
+            '1 file couldn\'t be read now. Let your sync app finish, then check again.',
+            'Some files in use couldn\'t be identified, so this check may have missed something.',
+        ])
+        expect(checkLines(report({ elsewhere: [{ snapId: 's', device: '', createdAt: 8, count: 1 }] }), FORMATS)).toEqual([
+            'The sync from <8> has 1 missing or damaged file that this PC doesn\'t have. Run "Check and repair" on the PC that made it. If you no longer have that PC, sync here and, if asked, choose "Keep this PC\'s data". Files that only that PC had are lost.',
+        ])
+    })
+
+    test('a canceled Check says what it had done, and never that all files are fine', () => {
+        expect(checkLines(report({ cancelled: true, checked: 3 }), FORMATS)).toEqual(['Check canceled.', 'Checked 3 of 8 files.'])
+        expect(checkLines(report({ cancelled: true, unrepaired: 1 }), FORMATS))
+            .toEqual(['Check canceled.', '1 damaged or missing file wasn\'t repaired. Run "Check and repair" again.'])
+    })
+
+    test('a password change: every end, and only a wrong or old current password asks again', () => {
+        const ok = (prune: 'done' | 'skipped' | 'failed') => rewrapText({ kind: 'ok', slotId: 's', created: 1n, prune })
+        expect(ok('done')).toEqual({ text: 'Password changed. Use the new password on every PC.', retry: false })
+        const old = 'Password changed. The old password may still open the folder until the next change.'
+        expect([ok('skipped').text, ok('failed').text]).toEqual([old, old])
+        expect(rewrapText({ kind: 'newer' }))
+            .toEqual({ text: 'A newer password exists for this folder. Type the newest password as the current one.', retry: true })
+        const failed = (stage: 'created-overflow' | 'verify' | 'publish' | 'readback') => rewrapText({ kind: 'failed', stage }).text
+        const current = 'Couldn\'t change the password. The current password still works.'
+        const unsure = 'Couldn\'t confirm the new password. Try the new one first, then the old one.'
+        expect([failed('created-overflow'), failed('verify'), failed('publish'), failed('readback')]).toEqual([current, current, unsure, unsure])
+        expect(rewrapText({ kind: 'unlock', result: { kind: 'wrong', damagedPresent: false, extraSlots: false } }))
+            .toEqual({ text: 'Wrong password.', retry: true })
+    })
+
+    test('forget, the name hint, and the saved list', () => {
+        expect(forgetPrompt()).toEqual({
+            title: 'Forget this sync folder?',
+            lines: ['This PC stops syncing. Its data and the files in the folder stay. To sync again, choose the folder and type its password.'],
+            cancel: 'Cancel', confirm: 'Forget', danger: true,
+        })
+        expect(language.syncFolder.rename.hint).toBe('Older syncs keep the old name.')
+        expect([SAVED_LIST_TEXTS.saved?.(), SAVED_LIST_TEXTS.empty?.()]).toEqual(['Saved.', 'Nothing has been deleted yet.'])
+        expect(savedListErrorText('app-data')).toBe('That place is inside the app\'s own data. Choose another place.')
+        expect(savedListErrorText('folder-unsupported')).toBe('Sync folder works in the desktop app only.')
+        expect([savedListErrorText('io'), savedListErrorText('not-honoured')]).toEqual(['Couldn\'t save the list.', 'Couldn\'t save the list.'])
+    })
+
+    test('the controls carry the names that the texts of a Sync use', () => {
+        const { tools } = language.syncFolder
+        expect([tools.checkRepair, tools.cleanUp, tools.forgetFolder, tools.changePassword, tools.changeName, tools.saveDeletes, tools.more])
+            .toEqual(['Check and repair', 'Clean up', 'Forget this folder', 'Change password', 'Change this PC\'s name', 'Save the list of deletes', 'More'])
+    })
 })

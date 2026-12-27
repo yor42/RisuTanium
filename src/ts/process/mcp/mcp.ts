@@ -494,7 +494,7 @@ type SubjectAwareClient = {
     callTool(toolName:string, args:any, ctx?:{ subject?: RunSubject, toolLoop?: ToolLoopState }):Promise<RPCToolCallContent[]>;
 };
 
-/** Thrown inside the race's work when the arguments no longer match the snapshot an approval slot approved; `callMCPTool` turns it into a refusal. Never exported. */
+/** Thrown inside the race's work when the arguments no longer match the snapshot an automatic approval was given for; `callMCPTool` turns it into a refusal. Never exported. */
 class SlotArgsChanged extends Error {}
 
 async function callOnClient(url:string, client:MCPClientInstance, methodName:string, args:any, callCtx:{ subject?: RunSubject, toolLoop?: ToolLoopState }, approvedSnapshot?:string) {
@@ -550,7 +550,7 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     if(refusal) {
         return refusal;
     }
-    // A call let through as slot-approved with no snapshot to hold it to cannot be checked, so it does not run.
+    // A call let through as auto-approved with no snapshot to hold it to cannot be checked, so it does not run.
     if(via === 'auto' && approval === undefined) {
         return await refuseSlotCall(methodName, args, approval, toolLoop, mcpURL);
     }
@@ -592,9 +592,9 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
 }
 
 /**
- * Refuses a slot-approved call that must not run: one whose arguments changed before it ran, or one with no approval
+ * Refuses an auto-approved call that must not run: one whose arguments changed before it ran, or one with no approval
  * snapshot to hold it to (fail-closed). It never throws and does not depend on the audit write: the refusal is recorded
- * (awaited, existing `refused`/`slot` values) from the approved snapshot only, never from the live arguments. The step
+ * (awaited, as `refused`/`settings`) from the approved snapshot only, never from the live arguments. The step
  * shows the approved arguments when an approval snapshot exists, else the call's own arguments.
  */
 async function refuseSlotCall(methodName:string, args:unknown, approval:SlotApproval | undefined, toolLoop:ToolLoopState | undefined, mcpURL:string | undefined):Promise<RPCToolCallContent[]> {
@@ -608,7 +608,7 @@ async function refuseSlotCall(methodName:string, args:unknown, approval:SlotAppr
     }
     try {
         const { appendAuditAwaited } = await import('./toolAudit');
-        await appendAuditAwaited({ dec: 'refused', src: 'slot', why: null, cap: approval?.cap ?? null, tool: methodName, url: mcpURL, args: approvedArgs, toolLoop }, toolLoop?.signal);
+        await appendAuditAwaited({ dec: 'refused', src: 'settings', why: null, cap: approval?.cap ?? null, tool: methodName, url: mcpURL, args: approvedArgs, toolLoop }, toolLoop?.signal);
     } catch(error) {
         console.error(error);
     }

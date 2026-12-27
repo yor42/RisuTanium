@@ -173,6 +173,8 @@ describe('T1-CALLERS: nothing else reaches a Sync', () => {
         ['an import in the markup', 'lib/Page.svelte', "{#await import('src/ts/drive/sync/syncClean') then clean}{/await}"],
         ['a re-export', 'ts/barrel.ts', "export * from './drive/sync/syncRun'"],
         ['the set-up of a folder', 'ts/setting/data.ts', "import { initFolder as start } from '../drive/sync/syncKeys'"],
+        ['the password change', 'ts/setting/data.ts', "import { rewrap } from '../drive/sync/syncKeys'"],
+        ['the clean-up', 'ts/setting/data.ts', "import { syncCleanList } from '../drive/sync/syncClean'"],
         ['a namespace of the keys', 'ts/setting/data.ts', "import * as keys from '../drive/sync/syncKeys'"],
         ['the page entry', 'ts/setting/data.ts', "import { syncOnPage } from '../drive/sync/pageDeps'"],
         ['a command', 'ts/setting/data.ts', "void invoke('sync_folder_status')"],
@@ -203,12 +205,19 @@ describe('the wiring of the flow', () => {
         'landed: commit.pageHoldsLandedPull,',
         'flush: page.savePageQuietly,',
         'finishLanded: page.keepLandedPage,',
+        'check: check.syncCheck,',
+        'cleanList: clean.syncCleanList,',
+        'cleanApply: clean.syncCleanApply,',
+        'rewrap: keys.rewrap,',
     ])('the page hands it `%s`', line => {
         const text = readFileSync(join(SRC, 'ts/syncFolder/flow.svelte.ts'), 'utf8')
         const ports = text.slice(text.indexOf('async function appPorts()'))
         expect(ports.split(/\r?\n/).map(row => row.trim())).toContain(line)
         expect(ports).toContain("const page = await import('../drive/sync/pageDeps')")
         expect(ports).toContain("const commit = await import('../drive/sync/pullCommit')")
+        expect(ports).toContain("const keys = await import('../drive/sync/syncKeys')")
+        expect(ports).toContain("const clean = await import('../drive/sync/syncClean')")
+        expect(ports).toContain("const check = await import('../drive/sync/syncCheck')")
     })
 })
 

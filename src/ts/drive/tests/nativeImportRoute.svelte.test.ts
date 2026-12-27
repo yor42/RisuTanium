@@ -2295,7 +2295,9 @@ describe('the interrupted-restore marker over a .bin import', () => {
             return new Promise<void>(() => { })
         })
         void restoreOpenedBackup({ name: 'backup.bin', path: URI })
-        await vi.waitFor(() => { expect(waiting, 'the run is held in the replaced wait').toBe(true) })
+        // The run loads its modules afresh here, which can take longer than the default second beside other test files. A wait that
+        // gives up early leaves the run going, and the tests after this one then find a restore already busy.
+        await vi.waitFor(() => { expect(waiting, 'the run is held in the replaced wait').toBe(true) }, { timeout: 15000 })
         expect(commandsCalled()).toContain('native_import_copy')
         expect(hasMarker()).toBe(true)
         nativeFake.reset()

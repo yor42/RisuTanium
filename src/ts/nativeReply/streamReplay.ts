@@ -172,17 +172,19 @@ export interface GeminiStreamReplayInput {
  * snapshot per read, so the last emission under the per-line partition is everything committed before a `[DONE]` or a
  * malformed line halts it; a coarser feed would stop at the first halt before emitting. The thought signatures the read
  * meets are collected, never written: only the apply writes them, and only those whose token is in the text it writes.
- * The usage goes to `meter`.
+ * The usage goes to `meter`. `failed` says the stream carried a server error, which is never part of the text.
  * A tool call in the stream is not followed: only the text is recovered.
  */
 export async function replayGeminiStream(
     input: GeminiStreamReplayInput,
     meter: UsageMeterState,
-): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string }> {
+): Promise<{ modelText: string, signatures: GeminiSignatureRecord[], stopReason?: string, failed: boolean }> {
     const collected: GeminiSignatureRecord[] = []
+    let failed = false
     const transform = geminiStreamTransform(input.rule, {
         onUsage: (usage) => meter.report(usage),
         onSignature: (record) => collected.push(record),
+        onServerError: () => { failed = true },
     })
     const bytes = input.bytes
     const source = new ReadableStream<Uint8Array>({
@@ -202,8 +204,12 @@ export async function replayGeminiStream(
         },
     })
     // The readable is drained while the source is piped in, as the live request does; writing before reading would wait on
-    // a full queue.
-    const piping = source.pipeTo(transform.writable)
+    // a full queue. A server error ends the transform while the pipe still feeds it, as in the chat replay.
+    const piping = source.pipeTo(transform.writable).catch((error: unknown) => {
+        if (!failed) {
+            throw error
+        }
+    })
     const reader = transform.readable.getReader()
     let last: StreamResponseChunk | undefined
     for (;;) {
@@ -221,13 +227,14 @@ export async function replayGeminiStream(
         modelText,
         signatures: collected.filter((record) => modelText.includes('{{inlayeddata::' + record.id + '}}')),
         stopReason: last ? stopReasonOf(last) : undefined,
+        failed,
     }
 }
 
 /**
  * The one kind switch of a stream replay: the bytes go to the reader of the blob's own parse kind. Only a Gemini replay
  * returns signatures. `stopReason` is the one the live reader of the kind records for the same bytes, undefined when the
- * bytes carry none. `failed` says the bytes carry a server error; a Gemini replay does not look for one.
+ * bytes carry none. `failed` says the bytes carry a server error.
  */
 export async function replayStreamRecord(
     blob: StreamReplyBlob,
@@ -279,7 +286,7 @@ export async function replayStreamRecord(
                 },
                 subject,
             }, meter)
-            return { ...replayed, failed: false }
+            return replayed
         }
     }
 }

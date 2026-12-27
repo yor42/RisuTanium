@@ -1,10 +1,12 @@
 <script lang="ts">
     import { language } from 'src/lang'
-    import { endUtilityAllowance, getUtilityAllowance } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { endUtilityAllowance, getUtilityAllowance, utilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
+    import AutoApproveChip from './AutoApproveChip.svelte'
 
     /**
      * Shown only while the live run of the open conversation holds an "allow for this reply" permission. It names the
-     * classes in words and ends the permission on press; it has no timer because the permission lasts one reply.
+     * classes in words and ends the permission on press; it has no timer because the permission lasts one reply. The conversation's auto-approve
+     * choice has its own chip beside it.
      */
     const classes = $derived(getUtilityAllowance())
 
@@ -22,6 +24,7 @@
     ))
 </script>
 
+<AutoApproveChip chatKey={`${utilityConversation.mode}:${utilityConversation.conversationId}`} assistantId={utilityConversation.assistantId} />
 {#if classes.length > 0}
     <div class="ml-auto flex items-center gap-2 rounded-md border border-darkborderc bg-darkbg px-3 text-sm text-textcolor" role="status" data-testid="utility-allowance">
         <span data-testid="utility-allowance-text">{label}</span>

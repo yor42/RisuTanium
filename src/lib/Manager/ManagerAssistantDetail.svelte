@@ -16,6 +16,7 @@
     import Button from '../UI/GUI/Button.svelte'
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
     import AssistantMemoryControls from '../Utility/memory/AssistantMemoryControls.svelte'
+    import ToolApprovalChoice from '../Utility/ToolApprovalChoice.svelte'
     import ManagerAssistantFolders from './ManagerAssistantFolders.svelte'
     import ManagerAssistantIcon from './ManagerAssistantIcon.svelte'
     import ManagerAssistantNodeWorkspace from './ManagerAssistantNodeWorkspace.svelte'
@@ -276,6 +277,8 @@
             <p class="text-sm text-textcolor2" data-testid="manager-reads-app-data-help" data-part="manager-reads-app-data-help">{language.utility.manager.assistantReadsAppDataHelp}</p>
             {#if view.readsAppData && typeof view.readsEpoch === 'string'}<ManagerAssistantReadGrants assistantId={id} readsEpoch={view.readsEpoch} disabled={busy} />{/if}
         </div>
+
+        {#key id}<ToolApprovalChoice chatKey={null} assistantId={id} disabled={busy} />{/key}
 
         <ManagerAssistantNodeWorkspace {id} disabled={busy} />
 

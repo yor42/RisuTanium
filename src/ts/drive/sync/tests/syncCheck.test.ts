@@ -225,6 +225,7 @@ describe('S6-CHECK: Check and repair seals again what this PC holds and reports 
         expect(seen.length).toBeGreaterThan(2)
         expect(seen.map(progress => progress.bytes)).toEqual([...seen.map(progress => progress.bytes)].sort((a, b) => a - b))
         expect(seen.at(-1)?.bytes).toBe(seen.at(-1)?.totalBytes)
+        expect(seen.map(progress => progress.done)).toEqual(seen.map((_, at) => at === seen.length - 1))
         for (const name of ['view', 'repairBegin', 'pullFree', 'sweep']) {
             expect(count(world, name), name).toBe(0)
         }
@@ -274,8 +275,10 @@ describe('S6-CHECK-CANCEL: a cancelled Check repairs nothing and reports what it
         const world = quiet(await syncedWorld())
         world.native.damaged.add(sharedLeaf(world))
 
-        const report = await reportOf(world, { onProgress: () => 'cancel' })
+        const last: boolean[] = []
+        const report = await reportOf(world, { onProgress: progress => { last.push(progress.done); return 'cancel' } })
 
+        expect(last).toEqual([true])
         expect(report).toMatchObject({ cancelled: true, repaired: 0, unrepaired: 1, checked: report.total })
         expect(count(world, 'repairBegin')).toBe(0)
     })

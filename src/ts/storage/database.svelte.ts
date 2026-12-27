@@ -41,6 +41,7 @@ import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
 import { shareSafePreset } from '../shareStrip'
 import { safeStructuredClone } from '../polyfill';
+import { defaultSdDataFunc } from './defaultSdData';
 import { isLocked, lockedGroups, type LockHost } from './presetLocks';
 import { beforeActiveSlotOverwrite, presetSwitching } from './presetOverwriteHook';
 import { AssetList, toAssetList } from './assetList';
@@ -59,7 +60,7 @@ import { sameJsonValue, toPlainJson } from './store2/codec/normalize';
 import { LLMFormat as PresetFillFormat } from '../model/types';
 
 //APP_VERSION_POINT is to locate the app version in the database file for version bumping
-export let appVer = "0.1.5" //<APP_VERSION_POINT>
+export let appVer = "0.1.6" //<APP_VERSION_POINT>
 export let appSubVer = 'up2026.12.242'
 
 export type StreamingDisplayOptimizationMode = 'off'|'balanced'|'strong'
@@ -2505,19 +2506,7 @@ export const presetTemplate:botPreset = {
     verbosity: 1
 }
 
-const defaultSdData:[string,string][] = [
-    ["always", "solo, 1girl"],
-    ['negative', ''],
-    ["|character\'s appearance", ''],
-    ['current situation', ''],
-    ['$character\'s pose', ''],
-    ['$character\'s emotion', ''],
-    ['current location', ''],
-]
-
-export const defaultSdDataFunc = () =>{
-    return safeStructuredClone(defaultSdData)
-}
+export { defaultSdDataFunc }
 
 /** The working fields a saved preset never carries into a settings file: connection, endpoint and plugin-provider values. */
 type PresetOmittedSourceFields = 'currentPluginProvider' | 'textgenWebUIStreamURL' | 'textgenWebUIBlockingURL' | 'koboldURL' | 'proxyConnectionId'

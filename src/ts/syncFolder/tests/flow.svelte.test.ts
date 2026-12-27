@@ -89,6 +89,7 @@ function rig(options: RigOptions = {}): Rig {
                 pick: async () => ({ kind: 'cancelled' }),
                 forget: async () => { },
                 setName: async () => ({ saved: true }),
+                saveRemoved: async () => 'empty',
             },
             slots: (world?.native ?? unused) as SyncNative,
             session: (world?.native ?? unused) as SyncSessionNative,
@@ -110,6 +111,10 @@ function rig(options: RigOptions = {}): Rig {
                 const next = script.shift()
                 return next === undefined ? await syncOnPage({ ...input, slotOptions: { kdf: cheapKdf } }) : await next(input)
             },
+            check: async () => { throw new Error('no Check here') },
+            cleanList: async () => { throw new Error('no clean-up here') },
+            cleanApply: async () => { throw new Error('no clean-up here') },
+            rewrap: async () => { throw new Error('no password change here') },
             landed: options.landed ?? (() => pageHoldsLandedPull()),
             flush: async () => { },
             finishLanded: async hold => {
@@ -134,7 +139,7 @@ function rig(options: RigOptions = {}): Rig {
 const done = (patch: Partial<Extract<SyncResult, { kind: 'done' }>['did']> = {}): SyncResult => ({
     kind: 'done',
     did: {
-        action: 'pushed', resumed: false, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
+        action: 'pushed', resumed: false, pulled: null, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
         sweep: null, ownGap: false, ...patch,
     },
 })

@@ -283,7 +283,7 @@ fn code_text(code: SyncCode) -> String {
     code.as_str().to_owned()
 }
 
-fn gate() -> Result<(), String> {
+pub(super) fn gate() -> Result<(), String> {
     platform_gate(cfg!(desktop)).map_err(|code| code_text(SyncCode::from(code)))
 }
 
@@ -330,7 +330,7 @@ fn with_sync_ctx<T>(
 }
 
 /// Gate, then `body` on a blocking thread. Every error is a static code.
-async fn run<T, B>(app: AppHandle, body: B) -> Result<T, String>
+pub(super) async fn run<T, B>(app: AppHandle, body: B) -> Result<T, String>
 where
     T: Send + 'static,
     B: FnOnce(&SyncCtx<'_, RealFs, RealOps>) -> Result<T, SyncCode> + Send + 'static,

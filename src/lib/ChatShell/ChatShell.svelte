@@ -12,6 +12,7 @@
     import type SendFailureCardComponent from './SendFailureCard.svelte'
     import type NotificationsOffNoticeComponent from '../ChatScreens/NotificationsOffNotice.svelte'
     import type ReplyRunningNoticeComponent from '../ChatScreens/ReplyRunningNotice.svelte'
+    import type ChatAutoApproveNoticeComponent from '../ChatScreens/ChatAutoApproveNotice.svelte'
     import { chatWindowKey } from '../../ts/chatWindowPolicy'
     import type ShellHeaderComponent from './ShellHeader.svelte'
     import type ShellComposerComponent from './ShellComposer.svelte'
@@ -115,6 +116,7 @@
     // The notification-permission notice loads on its own so the character-only early return below never skips it.
     let NotificationsOffNotice: typeof NotificationsOffNoticeComponent | null = $state(null)
     let ReplyRunningNotice: typeof ReplyRunningNoticeComponent | null = $state(null)
+    let ChatAutoApproveNotice: typeof ChatAutoApproveNoticeComponent | null = $state(null)
     let messageList: ReturnType<typeof ShellMessageListComponent> | undefined = $state()
     // One action sheet and one customize sheet serve every row; they live outside the transcript so a row's clipping cannot cover them.
     let actionRequest: ActionRequest | null = $state.raw(null)
@@ -278,6 +280,10 @@
             if (!live) return
             ReplyRunningNotice = noticeModule.default
         }).catch((error) => console.error('The reply-running notice did not load:', error))
+        void import('../ChatScreens/ChatAutoApproveNotice.svelte').then((noticeModule) => {
+            if (!live) return
+            ChatAutoApproveNotice = noticeModule.default
+        }).catch((error) => console.error('The auto-approve notice did not load:', error))
         return () => { live = false }
     })
 
@@ -1182,6 +1188,7 @@
         <!-- The key is block identity only: a chat or character switch remounts the notice, so the instance that showed it is gone. -->
         {#if NotificationsOffNotice}{#key chatWindowKey(character?.chaId, shownChat)}<NotificationsOffNotice />{/key}{/if}
         {#if ReplyRunningNotice}{#key chatWindowKey(character?.chaId, shownChat)}<ReplyRunningNotice {character} />{/key}{/if}
+        {#if ChatAutoApproveNotice}<ChatAutoApproveNotice {character} />{/if}
         {#if ShellComposer}<ShellComposer onplus={openPlus} onpersona={openPersona} personaexpanded={personaOpen && !personaOverSheet} bind:stickersOpen onhardwarechange={(seen) => { hardwareKeyboardSeen = seen; if (seen) headerHidden = false }} />{/if}
     </div>
     {#if ActionSheet}<ActionSheet open={actionOpen} opener={actionRequest?.opener ?? null} anchor={actionRequest?.anchor} available={actionOpen ? actionRequest?.available() ?? [] : []} disabled={actionOpen ? actionRequest?.disabled() ?? [] : []} generating={actionOpen && actionRequest?.generating() === true} background={sheetBackground} onaction={(id) => actionRequest?.run(id)} onclose={() => actionOpen = false} />{/if}
