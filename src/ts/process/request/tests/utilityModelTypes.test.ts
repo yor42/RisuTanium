@@ -1,7 +1,8 @@
 /**
  * NanoGPT, OpenAI Responses (catalog and Custom API), Ollama (local, and cloud in its four request formats), Mistral, AWS
- * Bedrock Claude and Cohere in Utility and Hybrid. NanoGPT and Responses carry tools; Ollama, Mistral, Bedrock and Cohere
- * are text only. Each body is what a Roleplay request sends for the same messages.
+ * Bedrock Claude, Cohere, Kobold, Ooba and OpenRouter with the instruct prompt in Utility and Hybrid. NanoGPT and Responses
+ * carry tools; the others are text only. Each body is what a Roleplay request sends for the same messages, except that the
+ * prompt string of the last three carries no name and Ooba's stop words are its own.
  *
  * Drives the real `sendUtility`, `requestChatDataMain` and provider request paths. Mocked: as in `interceptorSkip.test.ts`;
  * the page's `fetch` answers every request with a fake reply of the format it was sent in.
@@ -77,7 +78,7 @@ vi.mock('../../../gui/colorscheme', () => ({ updateColorScheme: vi.fn(), updateT
 vi.mock('../../../observer.svelte', () => ({ startObserveDom: vi.fn() }))
 vi.mock('../../../gui/guisize', () => ({ updateGuisize: vi.fn() }))
 vi.mock('../../../hotkey', () => ({ initMobileGesture: vi.fn() }))
-vi.mock('../../modules', () => ({ moduleUpdate: vi.fn(async () => {}) }))
+vi.mock('../../modules', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../modules')>()), moduleUpdate: vi.fn(async () => {}) }))
 vi.mock('../../coldstorage.svelte', () => ({ getColdStorageItem: vi.fn() }))
 
 vi.mock('../../../tokenizer', () => ({
@@ -161,6 +162,12 @@ function replyFor(url: string): unknown {
     if (url.includes('api.cohere.com')) {
         return { text }
     }
+    if (url.includes('/api/v1/generate')) {
+        return { results: [{ text }] }
+    }
+    if (url.includes('openrouter.ai') || url.includes('ooba.test')) {
+        return { choices: [{ text }] }
+    }
     if (url.includes('/v1/messages') || url.includes('bedrock-runtime')) {
         return { content: [{ type: 'text', text }] }
     }
@@ -173,6 +180,13 @@ function responsesStreamReply(text: string): Response {
         { type: 'response.completed', response: { status: 'completed' } },
     ]
     return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+/** A stream of a `prompt` request: every piece has `text` and no `delta`. */
+function textStreamReply(text: string): Response {
+    const events = [...text].map((piece) => ({ choices: [{ index: 0, text: piece }] }))
+    const body = [...events, { choices: [{ index: 0, text: '', finish_reason: 'stop' }] }].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
 }
 
 function installFetch(): void {
@@ -191,6 +205,9 @@ function installFetch(): void {
         const queued = h.queue.shift()
         if (queued === undefined && url.includes('/v1/responses') && JSON.parse(body).stream === true) {
             return responsesStreamReply(h.reply || 'ok')
+        }
+        if (queued === undefined && url.includes('openrouter.ai') && JSON.parse(body).stream === true) {
+            return textStreamReply(h.reply || 'ok')
         }
         const reply = queued === undefined ? replyFor(url) : queued(JSON.parse(body))
         return new Response(JSON.stringify(reply), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -221,13 +238,23 @@ const ROWS: Row[] = [
         db: { connections: [{ id: 'conn-3', name: 'A', provider: 'anthropic', key: 'AKIDTEST:SECRETTEST:us-east-1' }] },
     },
     { name: 'Cohere', model: 'cohere-command-r-08-2024', db: { connections: [{ id: 'conn-4', name: 'Co', provider: 'cohere', key: 'ck' }] } },
+    { name: 'Kobold', model: 'kobold', db: { koboldURL: 'http://kobold.test', instructChatTemplate: 'chatml' } },
+    { name: 'Ooba', model: 'ooba', db: { textgenWebUIBlockingURL: 'http://ooba.test', instructChatTemplate: 'chatml' } },
+    {
+        name: 'OpenRouter instruct', model: 'openrouter',
+        db: {
+            useInstructPrompt: true, instructChatTemplate: 'chatml', openrouterRequestModel: 'vendor/model', openrouterProvider: {},
+            connections: [{ id: 'conn-5', name: 'Or', provider: 'openrouter', key: 'ork' }],
+        },
+    },
 ]
 
 const WITH_TOOLS = ['NanoGPT', 'Responses', 'Responses through the Custom API']
 const TEXT_ONLY = ROWS.filter((row) => !WITH_TOOLS.includes(row.name))
 const row = (name: string): Row => ROWS.find((candidate) => candidate.name === name)!
-/** Bedrock names its model in the URL, and a Cohere request names none in Roleplay either. */
-const NO_BODY_MODEL = ['Bedrock', 'Cohere']
+/** Bedrock names its model in the URL; a Cohere, Kobold or Ooba request names none in Roleplay either. */
+const NO_BODY_MODEL = ['Bedrock', 'Cohere', 'Kobold', 'Ooba']
+const PROMPT_TYPES = ['Kobold', 'Ooba', 'OpenRouter instruct']
 
 function installDb(row: Row, extra: Record<string, unknown> = {}): void {
     DBState.db = {
@@ -237,6 +264,7 @@ function installDb(row: Row, extra: Record<string, unknown> = {}): void {
         cipherChat: false, newOAIHandle: false, useStreaming: false, openAIKey: 'k', claudeAPIKey: 'k', mistralKey: 'mk', nanogptKey: 'nk', proxyKey: 'pk', ollamaApiKey: 'ok',
         nanogptRequestModel: 'nano/model', ollamaURL: 'http://ollama.test', ollamaModel: 'local-m', ollamaCloudModel: 'cloud-m', ollamaThinkingMode: 'default',
         top_k: 1, top_p: 1, frequencyPenalty: 0, PresensePenalty: 0, reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
+        ooba: { formating: { userPrefix: '', seperator: '' } },
         modelTools: [], customAPIFormat: 0, customProxyRequestModel: 'proxy-m', forceReplaceUrl: 'http://proxy.test/v1/chat/completions',
         proxyConnectionId: 'conn-1', connections: [{ id: 'conn-1', name: 'C', provider: 'reverse_proxy', url: 'http://proxy.test/v1/chat/completions', key: 'pk' }],
         jsonSchemaEnabled: false, jsonSchema: '', extractJson: '', useInstructPrompt: false,
@@ -279,7 +307,9 @@ async function send(row: Row, extra: Record<string, unknown> = {}, workspaceId: 
 type Body = Record<string, any>
 const bodies = (): Body[] => h.sent.map((sent) => JSON.parse(sent.body) as Body)
 /** The turns of a body, in one shape: Cohere keeps its history and its last message apart. */
-const messagesOf = (body: Body): Body[] => body.chat_history === undefined
+const messagesOf = (body: Body): Body[] => typeof body.prompt === 'string'
+    ? [{ role: 'prompt', content: body.prompt }]
+    : body.chat_history === undefined
     ? (body.messages ?? body.input) as Body[]
     : [...(body.chat_history as Body[]).map((entry) => ({ role: entry.role, content: entry.message })), { role: 'user', content: body.message }]
 const temperatureOf = (body: Body): unknown => body.options?.temperature ?? body.temperature
@@ -383,7 +413,9 @@ describe('T3: Hybrid with a workspace and the built-in tools switched on', () =>
             expect(message.type).not.toBe('function_call')
             expect(message.content).not.toBe('')
         }
-        expect(utility.utilityConversation.serverNotices).toEqual([{ key: 'model-type-no-tools', text: language.modelTypeNoTools }])
+        expect(utility.utilityConversation.serverNotices).toEqual([row.name === 'OpenRouter instruct'
+            ? { key: 'openrouter-instruct-no-tools', text: language.openRouterInstructNoTools }
+            : { key: 'model-type-no-tools', text: language.modelTypeNoTools }])
     })
 
     test.each(WITH_TOOLS)('%s carries the tools and has no notice', async (name) => {
@@ -506,7 +538,7 @@ describe('the main chat web search switch does not reach a Responses request of 
     })
 })
 
-test.each(['Ollama local', 'Bedrock', 'Cohere'])('T6: Stop aborts the signal the %s request received', async (name) => {
+test.each(['Ollama local', 'Bedrock', 'Cohere', 'Kobold', 'Ooba'])('T6: Stop aborts the signal the %s request received', async (name) => {
     const stopped = row(name)
     h.hang = true
     installDb(stopped)
@@ -526,15 +558,232 @@ test.each(['Ollama local', 'Bedrock', 'Cohere'])('T6: Stop aborts the signal the
 })
 
 test('T7: every format that was refused stays refused, a new one included', () => {
-    const accepted: Format[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere]
+    const accepted: Format[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere, LLMFormat.Kobold, LLMFormat.Ooba]
     const formats = Object.entries(LLMFormat)
     const refused = formats.filter(([, format]) => !accepted.includes(format))
     expect(refused.length).toBeGreaterThan(5)
     for (const [name, format] of refused) {
-        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), name).toBe(language.utility.refusalFormat)
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format }), name).toBe(language.utility.refusalFormat)
     }
     for (const [name, format] of formats.filter(([, format]) => accepted.includes(format))) {
-        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), name).toBeNull()
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format }), name).toBeNull()
     }
-    expect(utility.utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: true })).toBe(language.utility.refusalOpenRouterInstruct)
+    expect(utility.utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0 })).toBeNull()
+})
+
+const PRESET = (model: string) => ({ id: 'p1', name: 'F', instructions: 'x', model, temperature: 0.3, maxTokens: undefined, persona: '', connectionPin: null, parameterOverrides: undefined, thinkingOverrides: undefined })
+
+async function ask(model: string, formated: Array<{ role: string, content: string }>, extra: Record<string, unknown> = {}) {
+    return utility.requestWithPreset(PRESET(model) as never, { formated, bias: {}, useStreaming: false, noMultiGen: true, ...extra } as never, null)
+}
+
+describe('a Kobold, Ooba or OpenRouter instruct request carries no name', () => {
+    /** Every place a name can come from: the open character, the user, the user's stop words and the Ooba user prefix. */
+    const NAMES = {
+        instructChatTemplate: 'jinja',
+        JinjaTemplate: '{{ risu_char }}|{{ risu_user }}|{% for message in messages %}{{ message.content }}{% endfor %}',
+        localStopStrings: ['{{user}}:', '{{char}}:', '\\nNext'],
+        ooba: { formating: { userPrefix: 'GlobalUser:', seperator: '' } },
+        characters: [{ type: 'character', name: 'OpenChar', chaId: 'c1', chats: [{ message: [] }], chatPage: 0 }],
+    }
+    let selected: (typeof import('../../../storage/database.svelte'))['getCurrentCharacter']
+    let open: (typeof import('../../../stores.svelte'))['selectedCharID']
+
+    beforeEach(async () => {
+        selected = (await import('../../../storage/database.svelte')).getCurrentCharacter
+        open = (await import('../../../stores.svelte')).selectedCharID
+        vi.mocked(selected).mockReturnValue(NAMES.characters[0] as never)
+        open.set(0)
+    })
+
+    afterEach(() => {
+        vi.mocked(selected).mockReturnValue(undefined as never)
+        open.set(-1)
+    })
+
+    async function scheduled(model: string): Promise<void> {
+        const { scheduledRequestRest } = await import('../../utility/schedules/scheduledRequestRest')
+        const { newToolLoop } = await import('../toolLoop')
+        const result = await utility.requestWithPreset(
+            PRESET(model) as never,
+            scheduledRequestRest({ formated: [{ role: 'user', content: 'hello' }], maxTokens: 100, temperature: 0.3, toolLoop: newToolLoop(null), usagePurpose: 'utility' }),
+            null,
+        )
+        expect(result.type).not.toBe('fail')
+    }
+
+    test.each(PROMPT_TYPES)('%s: in Utility, Hybrid and a scheduled request', async (name) => {
+        const current = row(name)
+        await send(current, NAMES)
+        await send(current, NAMES, 'ws-1', 'hybrid')
+        installDb(current, NAMES)
+        await scheduled(current.model)
+
+        expect(h.sent).toHaveLength(3)
+        for (const sent of h.sent) {
+            expect(sent.body).not.toContain('OpenChar')
+            expect(sent.body).not.toContain('GlobalUser')
+            expect((JSON.parse(sent.body) as Body).prompt).toContain('Assistant|User|')
+        }
+    })
+
+    test.each(PROMPT_TYPES)('control: a Roleplay request of %s carries both names', async (name) => {
+        installDb(row(name), NAMES)
+
+        await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true, maxTokens: 100 }, 'model', null)
+
+        expect(h.sent[0].body).toContain('OpenChar')
+        expect(h.sent[0].body).toContain('GlobalUser')
+    })
+
+    const FIXED = ['GPT4 User', '</s>', '<|end', '<|im_end']
+    const WORDS = [['user', 'USER', 'User'], ['human', 'HUMAN', 'Human'], ['input', 'INPUT', 'Input'], ['inst', 'INST', 'Inst'], ['instruction', 'INSTRUCTION', 'Instruction']]
+    const PLAIN_STOPS = [...FIXED, ...WORDS.flatMap(([lower, upper, title]) => [`<<${lower}>>`, `### ${lower}`, `${upper}:`, `<<${upper}>>`, `### ${upper}`, `<<${title}>>`, `### ${title}`])]
+
+    test('Ooba stop words: no name, no user prefix, and only the upper-case forms with a colon', async () => {
+        await send(row('Ooba'), { ...NAMES, localStopStrings: undefined })
+
+        expect(bodies()[0].stop).toEqual(PLAIN_STOPS)
+    })
+
+    test('Ooba stop words the user set are used as written, not parsed, with line breaks and no empty entry', async () => {
+        await send(row('Ooba'), { ...NAMES, localStopStrings: ['{{user}}:', '', '\\nNext'] })
+
+        expect(bodies()[0].stop).toEqual(['{{user}}:', '\nNext'])
+    })
+
+    test('the Roleplay stop words of Ooba are unchanged', async () => {
+        installDb(row('Ooba'), { ...NAMES, localStopStrings: undefined })
+
+        await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true }, 'model', null)
+
+        expect(bodies()[0].stop).toEqual([
+            ...FIXED, 'GlobalUser:',
+            ...WORDS.flatMap((forms) => forms.flatMap((word) => [`${word}:`, `<<${word}>>`, `### ${word}`])),
+        ])
+    })
+
+    test('the Roleplay stop words the user set are parsed as before', async () => {
+        installDb(row('Ooba'), { ...NAMES, localStopStrings: ['{{user}}:', '\\nNext'] })
+
+        await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true }, 'model', null)
+
+        expect(bodies()[0].stop).toEqual(['GlobalUser:', '\nNext'])
+    })
+})
+
+describe('the built-in templates render a Utility prompt', () => {
+    const PROMPT = [
+        { role: 'system', content: 'rule-one' }, { role: 'system', content: 'rule-two' },
+        { role: 'user', content: 'first-question' }, { role: 'assistant', content: 'first-answer' },
+        { role: 'user', content: 'second-question' }, { role: 'user', content: 'third-question' },
+    ]
+
+    test.each(['llama3', 'llama2', 'chatml', 'gpt2', 'gemma', 'mistral', 'vicuna', 'alpaca'])('%s', async (template) => {
+        installDb(row('Ooba'), { instructChatTemplate: template })
+
+        const result = await ask('ooba', PROMPT)
+
+        expect(result.type).toBe('success')
+        for (const message of PROMPT) {
+            expect(bodies()[0].prompt).toContain(message.content)
+        }
+    })
+
+    test('the list above is every built-in template', async () => {
+        const { chatTemplates } = await import('../../templates/chatTemplate')
+        expect(Object.keys(chatTemplates).sort()).toEqual(['alpaca', 'chatml', 'gemma', 'gpt2', 'llama2', 'llama3', 'mistral', 'vicuna'])
+    })
+})
+
+describe('the preset values of a prompt type', () => {
+    test('Ooba: the temperature of the preset wins over the Ooba settings, set or removed', async () => {
+        for (const reverseProxyOobaArgs of [{ temperature: 1.9 }, { temperature: null }]) {
+            h.sent.length = 0
+            await send(row('Ooba'), { reverseProxyOobaArgs })
+
+            expect(bodies()[0].temperature).toBe(0.3)
+        }
+    })
+
+    test('Ooba sends the preset samplers in the body', async () => {
+        const ooba = row('Ooba')
+
+        await send(ooba, { taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model: ooba.model, temperature: 0.3, topP: 0.25, frequencyPenalty: 0.5, presencePenalty: 0.75 }] })
+
+        expect(bodies()[0]).toMatchObject({ top_p: 0.25, frequency_penalty: 0.5, presence_penalty: 0.75 })
+    })
+
+    test('Kobold sends the preset samplers under its own names', async () => {
+        const kobold = row('Kobold')
+
+        await send(kobold, { taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model: kobold.model, temperature: 0.3, topP: 0.25, topK: 7 }] })
+
+        expect(bodies()[0]).toMatchObject({ temperature: 0.3, top_p: 0.25, top_k: 7 })
+    })
+
+    test('an Ooba reply keeps `##` lines in Utility and loses them without plainReply', async () => {
+        h.reply = 'one##\ntwo'
+        await send(row('Ooba'))
+        expect(lastReply().content).toBe('one##\ntwo')
+
+        const result = await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true }, 'model', null)
+
+        expect(result.result).toBe('onetwo')
+    })
+})
+
+describe('OpenRouter with the instruct prompt', () => {
+    test('sends a prompt, no messages and no tools, and reads an unstreamed text reply', async () => {
+        setBuiltinToolsEnabled(true)
+        h.reply = 'plain answer'
+
+        await send(row('OpenRouter instruct'), { modelTools: ['search'] }, 'ws-1', 'hybrid')
+
+        const body = bodies()[0]
+        expect(typeof body.prompt).toBe('string')
+        expect(body.messages).toBeUndefined()
+        expect(body.tools).toBeUndefined()
+        expect(lastReply().content).toBe('plain answer')
+    })
+
+    test('a streamed reply made of text pieces without delta lands in the turn', async () => {
+        h.reply = 'streamed answer'
+
+        await send(row('OpenRouter instruct'), { useStreaming: true })
+
+        expect(bodies()[0].stream).toBe(true)
+        expect(lastReply()).toMatchObject({ state: 'done', content: 'streamed answer' })
+    })
+
+    test('with the instruct prompt off it still carries tools', async () => {
+        setBuiltinToolsEnabled(true)
+        h.queue.push(() => ({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }))
+
+        await send(row('OpenRouter instruct'), { useInstructPrompt: false }, 'ws-1', 'hybrid')
+
+        expect(bodies()[0].messages.length).toBeGreaterThan(0)
+        expect(bodies()[0].tools.length).toBeGreaterThan(0)
+        expect(utility.utilityConversation.serverNotices).toEqual([])
+    })
+})
+
+describe('a request that cannot be built is a failed turn', () => {
+    test.each(PROMPT_TYPES)('%s: a template that throws', async (name) => {
+        await send(row(name), { instructChatTemplate: 'jinja', JinjaTemplate: "{{ raise_exception('template boom') }}" })
+
+        expect(h.sent).toHaveLength(0)
+        expect(lastReply()).toMatchObject({ state: 'failed' })
+        expect(lastReply().error).toContain('template boom')
+        expect(utility.utilityConversation.runId).toBeNull()
+    })
+
+    test.each([['Kobold', { koboldURL: 'not a url' }], ['Ooba', { textgenWebUIBlockingURL: 'not a url' }]] as const)('%s: a server address that is not a URL', async (name, extra) => {
+        await send(row(name), extra)
+
+        expect(h.sent).toHaveLength(0)
+        expect(lastReply()).toMatchObject({ state: 'failed' })
+        expect(lastReply().error).toBeTruthy()
+        expect(utility.utilityConversation.runId).toBeNull()
+    })
 })

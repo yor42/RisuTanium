@@ -175,6 +175,10 @@ function noteReceived(round: OpenAIChatRound, choices: unknown, multiGen: boolea
         try {
             const delta = choice.delta
             if(!delta){
+                // A piece of a `prompt` request has its text beside the choice.
+                if(typeof choice.text === 'string' && (!multiGen || choice.index.toString() === '0')){
+                    round.content = appendStreamingFragment(round.content, choice.text)
+                }
                 continue
             }
             if(!multiGen || choice.index.toString() === '0'){
@@ -402,11 +406,12 @@ export function openAIChatStreamTransform(
                     state.usage = chunkUsage
                 }
                 for(const choice of choices){
-                    // First in the loop body: a final choice without a delta throws at the read below and must still report its reason.
+                    // First in the loop body: a final choice without a delta or text throws at the read below and must still report its reason.
                     if(typeof choice?.finish_reason === 'string' && choice.finish_reason !== ''){
                         readed[FINISH_REASON_KEY] = choice.finish_reason
                     }
-                    const chunk = choice.delta.content ?? choice.text
+                    // A piece of a `prompt` request has `text` and may have no `delta`.
+                    const chunk = !choice.delta && typeof choice.text === 'string' ? choice.text : choice.delta.content ?? choice.text
                     if(chunk){
                         if(rule.multiGen){
                             const ind = choice.index.toString()

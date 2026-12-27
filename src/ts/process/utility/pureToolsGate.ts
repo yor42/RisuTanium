@@ -20,14 +20,21 @@ export const TEXT_ONLY_FORMATS: readonly number[] = [
     LLMFormat.Mistral,
     LLMFormat.AWSBedrockClaude,
     LLMFormat.Cohere,
+    LLMFormat.Kobold,
+    LLMFormat.Ooba,
 ]
 
+/** OpenRouter with the instruct prompt on sends one prompt string, which carries no tools. */
+export function isOpenRouterInstruct(model: string, instructPrompt: boolean): boolean {
+    return model === 'openrouter' && instructPrompt
+}
+
 /**
- * Whether a run of `model` takes no tools: a plugin model, or a text-only format. The Custom API is judged by the format
- * it sends in (`proxyFormat`), every other model by its catalog or custom entry.
+ * Whether a run of `model` takes no tools: a plugin model, OpenRouter with the instruct prompt, or a text-only format. The
+ * Custom API is judged by the format it sends in (`proxyFormat`), every other model by its catalog or custom entry.
  */
-export function runsWithoutTools(model: string, proxyFormat: number | undefined): boolean {
-    if (isPluginModel(model)) {
+export function runsWithoutTools(model: string, proxyFormat: number | undefined, instructPrompt: boolean): boolean {
+    if (isPluginModel(model) || isOpenRouterInstruct(model, instructPrompt)) {
         return true
     }
     const format = model === 'reverse_proxy' ? proxyFormat : getModelInfo(model).format

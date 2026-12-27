@@ -16,7 +16,7 @@ import { decodeToolCall, getTools } from "../mcp/mcp";
 import type { MCPTool } from "../mcp/mcplib";
 import { NovelAIBadWordIds, stringlizeNAIChat } from "../models/nai";
 import { OobaParams } from "../prompt";
-import { getRequestCharName, getStopStrings, stringlizeAINChat, unstringlizeAIN, unstringlizeChat } from "../stringlize";
+import { getPlainStopStrings, getRequestCharName, getStopStrings, stringlizeAINChat, unstringlizeAIN, unstringlizeChat } from "../stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import { runTransformers } from "../transformers";
 import { runTrigger } from "../triggers";
@@ -31,7 +31,7 @@ import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type LLMParameter, type ModelModeExtended } from './shared';
 import { buildOllamaOptions } from './providerOptions';
-import { TEXT_ONLY_FORMATS } from '../utility/pureToolsGate';
+import { isOpenRouterInstruct, TEXT_ONLY_FORMATS } from '../utility/pureToolsGate';
 import { auxSlotModel } from './auxModelSlot';
 import { ConnectionPinError, leaseArgKey, limitedField, readKeyField, resolveRequestKey, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
 import { requestTargetIdentity } from './requestTarget';
@@ -1026,7 +1026,7 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     // Ollama Cloud chooses its own request format, and some of those carry tools.
     const sentFormat = targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format
     // A text-only type is offered nothing, whoever sent the tools, so its stored calls also go out as text.
-    if(targ.plainReply && TEXT_ONLY_FORMATS.includes(format)){
+    if(targ.plainReply && (TEXT_ONLY_FORMATS.includes(format) || isOpenRouterInstruct(targ.aiModel, db.useInstructPrompt))){
         targ.tools = []
     }
     // Awaited only when there is a stored call: a request without one reaches its provider with no added tick.
@@ -1358,9 +1358,9 @@ async function requestOoba(arg:RequestDataArgumentExtended):Promise<requestDataR
     const aiModel = arg.aiModel
     const maxTokens = arg.maxTokens
     const temperature = arg.temperature
-    const prompt = applyChatTemplate(formated, { subject: arg.subject })
-    let stopStrings = getStopStrings(false)
-    if(db.localStopStrings){
+    const prompt = applyChatTemplate(formated, { subject: arg.subject, plain: arg.plainReply })
+    let stopStrings = arg.plainReply ? getPlainStopStrings() : getStopStrings(false)
+    if(!arg.plainReply && db.localStopStrings){
         stopStrings = db.localStopStrings.map((v) => {
             return risuChatParser(v.replace(/\\n/g, "\n"), { subject: arg.subject })
         })
@@ -1388,6 +1388,16 @@ async function requestOoba(arg:RequestDataArgumentExtended):Promise<requestDataR
         }
         else if(bodyTemplate[key]){
             delete bodyTemplate[key]
+        }
+    }
+    // A request's own values win over the Ooba settings above, also over a setting that removed the field.
+    if(arg.temperatureOverride !== undefined){
+        bodyTemplate.temperature = arg.temperatureOverride
+    }
+    const bodyFields = ['top_p', 'presence_penalty', 'frequency_penalty']
+    for(const [key, value] of Object.entries(arg.parameterOverrides ?? {})){
+        if(value !== undefined && (bodyFields.includes(key) || Object.hasOwn(bodyTemplate, key))){
+            bodyTemplate[key] = value
         }
     }
 
@@ -1422,7 +1432,7 @@ async function requestOoba(arg:RequestDataArgumentExtended):Promise<requestDataR
     const text:string = response.data.choices[0].text ?? ''
     return {
         type: 'success',
-        result: text.replace(/##\n/g, '')
+        result: arg.plainReply ? text : text.replace(/##\n/g, '')
     }
     
 }
@@ -1563,7 +1573,7 @@ async function requestKobold(arg:RequestDataArgumentExtended):Promise<requestDat
     const maxTokens = arg.maxTokens
     const abortSignal = arg.abortSignal
 
-    const prompt = applyChatTemplate(formated, { subject: arg.subject })
+    const prompt = applyChatTemplate(formated, { subject: arg.subject, plain: arg.plainReply })
     const url = new URL(db.koboldURL)
     if(url.pathname.length < 3){
         url.pathname = 'api/v1/generate'
@@ -1583,7 +1593,9 @@ async function requestKobold(arg:RequestDataArgumentExtended):Promise<requestDat
     ], {
         'repetition_penalty': 'rep_pen'
     }, arg.mode, {
-        modelId: arg.aiModel
+        modelId: arg.aiModel,
+        temperature: arg.temperatureOverride,
+        parameterOverrides: arg.parameterOverrides
     }) as KoboldGenerationInputSchema
 
     let headers: Record<string, string> = {

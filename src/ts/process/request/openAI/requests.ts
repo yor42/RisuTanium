@@ -481,7 +481,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
         if(db.useInstructPrompt){
             delete body.messages
-            const prompt = applyChatTemplate(formated, { subject: arg.subject })
+            const prompt = applyChatTemplate(formated, { subject: arg.subject, plain: arg.plainReply })
             body.prompt = prompt
         }
     }

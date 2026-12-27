@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * A scheduled Responses reply in the Android background: the preparer over the REAL request path gives the entry native
+ * A scheduled Responses or OpenRouter instruct reply in the Android background: the preparer over the REAL request path gives the entry native
  * sends, the page run sends the same request, and the stored reply reads with the entry's read rule. REAL: the preparer, the
  * runner, `requestChatDataMain`, the Responses builder, the vault store (over a fake Keystore) and the replay. MOCKED: the
  * network (`fetchNative` and `globalFetch` record and refuse), the byte store, the save loop, the tokenizer and the plugin
@@ -114,7 +114,7 @@ async function rearm(prep: Prep): Promise<void> {
 }
 
 type Entry = {
-    request: { url: string, headers: Record<string, string>, body: string, readRule: { kind: 'openai-responses-stream', extractJson: string | null, jsonSchema: boolean } }
+    request: { url: string, headers: Record<string, string>, body: string, readRule: Parameters<typeof replayScheduledBody>[0] }
     credential: { placement: { kind: string, name: string } }
 }
 
@@ -169,5 +169,70 @@ describe('a scheduled Responses reply prepared for the Android background', () =
         const replayed = await replayScheduledBody(entry.request.readRule, new TextEncoder().encode(stream))
 
         expect(replayed.modelText).toBe('Good morning')
+    })
+})
+
+describe('a scheduled OpenRouter reply with the instruct prompt prepared for the Android background', () => {
+    async function preparedInstruct(): Promise<Entry> {
+        p = await prepSetup({ format: 'openai', real: true, presetExtra: { model: 'openrouter' } })
+        providerSettings(p.db)
+        Object.assign(p.db, {
+            username: 'GlobalUser', useInstructPrompt: true, instructChatTemplate: 'jinja',
+            JinjaTemplate: '{{ risu_char }}|{{ risu_user }}|{% for message in messages %}{{ message.content }};{% endfor %}',
+            openrouterRequestModel: 'vendor/model', openrouterProvider: {}, openrouterMiddleOut: false, openrouterFallback: false,
+            reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
+        })
+        p.conn.provider = 'openrouter'
+        await rearm(p)
+        const result = await prepareDueEntry(p.item, p.ctx)
+        expect(result).toMatchObject({ ok: true })
+        return (result.ok ? result.entry : {}) as unknown as Entry
+    }
+
+    test('the entry is a streamed prompt request with a placeholder, no name and no tools, equal to the page run', async () => {
+        const entry = await preparedInstruct()
+
+        expect(JSON.stringify(entry.request.headers)).toContain(SCHED_KEY_PLACEHOLDER)
+        expect(JSON.stringify(entry)).not.toContain(PLAIN)
+        const body = JSON.parse(entry.request.body) as { prompt: string, messages?: unknown, stream: unknown, tools?: unknown }
+        expect(body.stream).toBe(true)
+        expect(body.messages).toBeUndefined()
+        expect(body.tools).toBeUndefined()
+        expect(body.prompt).toContain('Assistant|User|')
+        expect(body.prompt).toContain('good morning')
+        expect(body.prompt).not.toContain('GlobalUser')
+        expect(net.calls).toEqual([])
+
+        await p.h.runner.trigger()
+
+        expect(net.calls.length).toBeGreaterThan(0)
+        expect(net.calls[0].url).toBe(entry.request.url)
+        expect(JSON.parse(net.calls[0].body)).toEqual(body)
+    })
+
+    test('a stream of text pieces read with the entry\'s rule gives the reply text', async () => {
+        const entry = await preparedInstruct()
+        const stream = ['Good ', 'morning'].map((text) => `data: ${JSON.stringify({ choices: [{ index: 0, text }] })}\n\n`).join('') + 'data: [DONE]\n\n'
+
+        const replayed = await replayScheduledBody(entry.request.readRule, new TextEncoder().encode(stream))
+
+        expect(replayed.modelText).toBe('Good morning')
+    })
+})
+
+describe('the local server types, which Android does not send in the background', () => {
+    test.each(['kobold', 'ooba'])('%s: the schedule can be armed, the preparer refuses the format and sends nothing', async (model) => {
+        p = await prepSetup({ format: 'openai', real: true, presetExtra: { model } })
+        providerSettings(p.db)
+        Object.assign(p.db, {
+            instructChatTemplate: 'chatml', koboldURL: 'https://kobold.example.invalid', textgenWebUIBlockingURL: 'https://ooba.example.invalid',
+            maxContext: 4000, reverseProxyOobaArgs: {},
+        })
+        await rearm(p)
+        const { runArmHashOf } = await import('../../utility/schedules/runCommands')
+        expect((await runArmHashOf(p.db as never, p.item.raw)).hash).not.toBeNull()
+
+        expect(await prepareDueEntry(p.item, p.ctx)).toEqual({ ok: false, reason: 'format' })
+        expect(net.calls).toEqual([])
     })
 })

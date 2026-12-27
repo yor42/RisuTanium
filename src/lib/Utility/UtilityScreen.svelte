@@ -316,7 +316,7 @@
         })
         return () => { live = false }
     })
-    const toolFree = $derived(chosen !== undefined && runsWithoutTools(chosen.model, effectiveProxyFormat(pinOf(chosen), DBState.db)))
+    const toolFree = $derived(chosen !== undefined && runsWithoutTools(chosen.model, effectiveProxyFormat(pinOf(chosen), DBState.db), DBState.db.useInstructPrompt))
     const grantsPaused = $derived(grantsPausedFor({ workspaceFolder: workspaceFolder === true, toolFree }))
     // An assistant that cannot be read has no preset, so the plugin-model reason never resolves for it. The workspace reason does not need a preset, so a bound workspace keeps the line while that assistant's grants remain.
     const showGrantsLine = $derived(

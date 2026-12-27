@@ -207,7 +207,7 @@ describe('A2-T9 model types native does not send', () => {
     })
 
     test('a model type Utility refuses cannot be armed', async () => {
-        await ready('openai', PLAIN, 'kobold')
+        await ready('openai', PLAIN, 'horde:::synthetic')
         const { runArmHashOf } = await import('../runCommands')
         expect((await runArmHashOf(p.db as never, p.item.raw)).hash).toBeNull()
         expect(await prepareDueEntry(p.item, p.ctx)).toEqual({ ok: false, reason: 'unarmed' })
