@@ -21,7 +21,7 @@
 ## Tests
 - The reproducers failed on the old source; Gate 2 repeated that (73 failed). Every planned mutant fails a test.
 - Gate 2 compared the normal chat's chunks of old and new source in 40 cases: identical.
-- CI: see the PR for the result on the final commit.
+- CI: see the PR for the result on the final commit. It was red twice in the backup restore test RB2, whose wait was too short; the wait is longer now (GATE2.md, follow-up).
 
 ## Not proven: rows for the release check with a real provider (needs the maintainer's consent and key)
 1. Gemini API, a 3.x Flash model with thinking, streamed, two tool rounds: the follow-ups are accepted.

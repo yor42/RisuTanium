@@ -80,3 +80,9 @@ None.
 
 ## Artifacts
 All in `C:/Users/yoonc/AppData/Local/Temp/risu-b715/hybgoogle/g2/`: `vt.config.mjs`, `run.mjs`, `mutants.mjs`, `probe.txt`, `old/`, `cache/`, `runs.txt`, `runs-firsttry.txt`, `chunks-*.json`, `*.log`.
+
+## Follow-up after Gate 2: the wait of test RB2
+- CI was red twice on 2f1a7a71e (run 52052965543, one re-run allowed by the maintainer), only in `nativeImportRoute.svelte.test.ts`: RB2, both GB rows and GB1. This ticket changes no file under `src/ts/drive`.
+- The logs show the restore still running after RB2 stopped waiting: late, not stuck. A 1.5 s delay in a scratch copy failed the same four tests with the default 1 s wait; with 15 s all 103 passed. Why the runner was slow both times is not proven.
+- The maintainer chose to raise that one wait to 15 s in this PR. No assertion changed. A fresh reviewer read the change: [APPROVE], no findings. Its local type check ran out of memory, so CI is the type check.
+- Note, not changed: the GB3 rows also pass when their restore is refused as busy.
