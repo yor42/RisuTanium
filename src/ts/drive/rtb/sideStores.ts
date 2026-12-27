@@ -26,6 +26,7 @@
 import localforage from 'localforage'
 import { acceptStagedLine } from '../../connections/restoredKeys'
 import { wrapForStaging } from '../../connections/keyVaultStore.svelte'
+import { flushForageDb } from './forageFlush'
 import { nodeCreatableViolation, tauriCreatableViolation } from '../../storage/store/keyRules'
 import type { ByteStore } from '../../storage/store/contract'
 import { CONNECTION_KEYS_ID, SIDE_SECTION_IDS, type SideSectionId, type StoreSideSectionId } from './entryNames'
@@ -59,6 +60,8 @@ export interface SideBackends {
     stageWrap?(plain: string): Promise<string | null>
     /** The byte store holding the ChroMemory vector folders; absent means the page's own store. */
     vectors?(): Promise<ByteStore>
+    /** Makes what a forage database holds survive a power cut; rejects when it cannot. Absent means it cannot. */
+    flushForage?(config: ForageStoreConfig): Promise<void>
 }
 
 /**
@@ -81,6 +84,7 @@ export const defaultSideBackends: SideBackends = {
     forage: (config) => localforage.createInstance(config),
     local: () => localStorage,
     stageWrap: wrapForStaging,
+    flushForage: flushForageDb,
 }
 
 type StoreKind =
@@ -101,6 +105,12 @@ const STORE_KINDS: Readonly<Record<SideSectionId, StoreKind>> = {
     'side.ui-prefs': { kind: 'ui-prefs' },
     'side.connection-keys': { kind: 'staging' },
     'side.chromemory-vectors': { kind: 'vectors' },
+}
+
+/** The forage database of a side, or null when it is not held in one. */
+export function forageConfigOf(id: SideSectionId): ForageStoreConfig | null {
+    const spec = STORE_KINDS[id]
+    return spec.kind === 'forage' ? spec.config : null
 }
 
 const UI_PREFS_SET: ReadonlySet<string> = new Set(UI_PREFS_KEYS)
