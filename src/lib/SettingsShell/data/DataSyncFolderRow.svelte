@@ -22,19 +22,23 @@
     let status = $state.raw<SyncFolderStatus | null>(null)
     let loading = $state(false)
     let primary = $state<HTMLButtonElement>()
-    let secondary = $state<HTMLButtonElement>()
+    let moreOpen = $state(false)
     let reading = 0
 
+    const moreId = `${uid}-more`
     const running = $derived(hostState.running)
     const unusable = $derived(status === null ? null : STATUS_TEXTS[status.state])
     /** Chosen, but set-up never finished. */
     const unfinished = $derived(status !== null && status.state === 'bound' && !status.paired)
+    /** Set up and joined: the folder takes Check, clean-up and the rest. */
+    const ready = $derived(status !== null && status.state === 'bound' && status.paired)
     const label = $derived(
-        running ? texts.syncing
+        running && !hostState.upkeep ? texts.syncing
             : !desktop || status?.state === 'none' ? texts.chooseFolder
                 : unfinished ? texts.finishSetup : texts.sync,
     )
     const chooseShown = $derived(unfinished || status?.state === 'unreadable')
+    const forgetShown = $derived(unfinished || status?.state === 'unreadable')
     const unavailable = $derived(!desktop || running || loading)
 
     async function refresh(): Promise<void> {
@@ -55,7 +59,9 @@
         if (desktop && !running) void refresh()
     })
 
-    async function press(kind: 'press' | 'choose'): Promise<void> {
+    type Kind = 'press' | 'choose' | 'clean' | 'check' | 'password' | 'rename' | 'save-list' | 'forget'
+
+    async function press(kind: Kind, pressed: HTMLButtonElement): Promise<void> {
         if (unavailable) return
         loading = true
         let flow: typeof import('../../../ts/syncFolder/flow.svelte')
@@ -70,15 +76,38 @@
         } finally {
             loading = false
         }
-        await (kind === 'choose' ? flow.chooseAnotherFolder() : flow.pressSync())
+        switch (kind) {
+            case 'press': await flow.pressSync(); break
+            case 'choose': await flow.chooseAnotherFolder(); break
+            case 'clean': await flow.pressCleanUp(); break
+            case 'check': await flow.pressCheck(); break
+            case 'password': await flow.pressChangePassword(); break
+            case 'rename': await flow.pressRename(); break
+            case 'save-list': await flow.pressSaveList(); break
+            case 'forget': await flow.pressForget(); break
+        }
+        // The state is read before the focus moves, so it does not land on a button that this press removed.
+        if (desktop) await refresh()
         await tick()
         // Focus comes back only when it was lost with the last dialog, never from a control the person has moved to.
         const active = document.activeElement
         if ((active !== null && active !== document.body) || coversPage(get(alertStore).type)) return
-        const pressed = kind === 'choose' ? secondary : primary
-        if (!returnFocus(pressed)) returnFocus(primary ?? secondary)
+        if (!returnFocus(pressed)) returnFocus(primary)
     }
+
+    const buttonClass = 'self-start min-h-11 px-4 rounded-md bg-(--settings-raised) text-(--settings-text) hover:bg-(--settings-hover) mb-2'
 </script>
+
+{#snippet action(kind: Kind, text: string)}
+    <button
+        type="button"
+        class={[buttonClass, { 'opacity-60': unavailable }]}
+        data-part="settings-data-action"
+        data-sync-action={kind}
+        aria-disabled={unavailable ? 'true' : undefined}
+        onclick={(event) => press(kind, event.currentTarget)}
+    >{text}</button>
+{/snippet}
 
 <div class="flex flex-col" data-sync-row>
     {#if unusable !== null}
@@ -88,24 +117,42 @@
         <button
             bind:this={primary}
             type="button"
-            class={['self-start min-h-11 px-4 rounded-md bg-(--settings-raised) text-(--settings-text) hover:bg-(--settings-hover) mb-2', { 'opacity-60': unavailable }]}
+            class={[buttonClass, { 'opacity-60': unavailable }]}
             data-part="settings-data-action"
             data-sync-action="press"
             aria-disabled={unavailable ? 'true' : undefined}
             aria-describedby={desktop ? undefined : reasonId}
-            onclick={() => press('press')}
+            onclick={(event) => press('press', event.currentTarget)}
         >{label}</button>
     {/if}
     {#if chooseShown}
+        {@render action('choose', texts.chooseAnotherFolder)}
+    {/if}
+    {#if forgetShown}
+        {@render action('forget', texts.tools.forgetFolder)}
+    {/if}
+    {#if ready}
+        {@render action('check', texts.tools.checkRepair)}
+        {@render action('clean', texts.tools.cleanUp)}
         <button
-            bind:this={secondary}
             type="button"
-            class={['self-start min-h-11 px-4 rounded-md bg-(--settings-raised) text-(--settings-text) hover:bg-(--settings-hover) mb-2', { 'opacity-60': unavailable }]}
+            class={[buttonClass, { 'opacity-60': unavailable }]}
             data-part="settings-data-action"
-            data-sync-action="choose"
+            data-sync-more
+            aria-label={texts.tools.moreLabel}
+            aria-expanded={moreOpen}
+            aria-controls={moreOpen ? moreId : undefined}
             aria-disabled={unavailable ? 'true' : undefined}
-            onclick={() => press('choose')}
-        >{texts.chooseAnotherFolder}</button>
+            onclick={() => { if (!unavailable) moreOpen = !moreOpen }}
+        >{texts.tools.more}</button>
+        {#if moreOpen}
+            <div id={moreId} class="flex flex-col pl-4" role="group" aria-label={texts.tools.moreLabel}>
+                {@render action('password', texts.tools.changePassword)}
+                {@render action('rename', texts.tools.changeName)}
+                {@render action('save-list', texts.tools.saveDeletes)}
+                {@render action('forget', texts.tools.forgetFolder)}
+            </div>
+        {/if}
     {/if}
     {#if !desktop}
         <p id={reasonId} class="text-sm text-(--settings-text-2) mb-2" data-sync-reason>{texts.folder.desktopOnly}</p>

@@ -73,6 +73,9 @@ describe('S7: the folder commands, which need no session', () => {
         ['forget', 'sync_folder_forget', [], {}, undefined, () => tauriSyncFolderCommands.forget()],
         ['status', 'sync_folder_status', [], status, status, () => tauriSyncFolderCommands.status()],
         ['setName', 'sync_folder_set_name', [{ name: 'PC' }], { saved: false }, { saved: false }, () => tauriSyncFolderCommands.setName('PC')],
+        ['saveRemoved', 'sync_folder_removed_save', [], { saved: true }, 'saved', () => tauriSyncFolderCommands.saveRemoved()],
+        ['a list that is not there', 'sync_folder_removed_save', [], { empty: true }, 'empty', () => tauriSyncFolderCommands.saveRemoved()],
+        ['a cancelled save', 'sync_folder_removed_save', [], { cancelled: true }, 'cancelled', () => tauriSyncFolderCommands.saveRemoved()],
     ]
 
     test.each(commands)('%s calls its command and answers what Rust did; a code is a SyncNativeError', async (_name, command, args, reply, answer, run) => {
@@ -104,6 +107,11 @@ describe('S7: the folder commands, which need no session', () => {
         ['status', { ...status, name: 3 }, () => tauriSyncFolderCommands.status()],
         ['setName', {}, () => tauriSyncFolderCommands.setName('PC')],
         ['setName', { saved: 'true' }, () => tauriSyncFolderCommands.setName('PC')],
+        ['saveRemoved', null, () => tauriSyncFolderCommands.saveRemoved()],
+        ['saveRemoved', {}, () => tauriSyncFolderCommands.saveRemoved()],
+        ['saveRemoved', { saved: false }, () => tauriSyncFolderCommands.saveRemoved()],
+        ['saveRemoved', { done: true }, () => tauriSyncFolderCommands.saveRemoved()],
+        ['saveRemoved', { saved: true, empty: true }, () => tauriSyncFolderCommands.saveRemoved()],
     ]
 
     test.each(badReplies)('%s: the reply %j is the code `internal`, never a success', async (_name, reply, run) => {

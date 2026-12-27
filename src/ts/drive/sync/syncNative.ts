@@ -1154,6 +1154,8 @@ export interface SyncFolderCommands {
     status(): Promise<SyncFolderStatus>
     /** `saved` false: the folder has no entry yet and nothing was written. A name the rule refuses is the code `bad-name`. */
     setName(name: string): Promise<{ readonly saved: boolean }>
+    /** Saves this PC's list of what it deleted or moved in the folder to a file the user chooses. `empty`: there is no list, so no dialog opened. */
+    saveRemoved(): Promise<'saved' | 'empty' | 'cancelled'>
 }
 
 const FOLDER_STATES: Readonly<Record<SyncFolderState, true>> = { none: true, bound: true, unreadable: true, newer: true }
@@ -1203,6 +1205,17 @@ function statusOf(reply: unknown): SyncFolderStatus {
     }
 }
 
+/** One member out of `saved`, `empty` and `cancelled`, and it is true. */
+function removedSaveOf(reply: unknown): 'saved' | 'empty' | 'cancelled' {
+    const value = replyObject(reply)
+    const names = Object.keys(value)
+    const name = names[0]
+    if (names.length !== 1 || value[name] !== true) {
+        return internal()
+    }
+    return name === 'saved' || name === 'empty' || name === 'cancelled' ? name : internal()
+}
+
 export const tauriSyncFolderCommands: SyncFolderCommands = {
     pick: () => command(async () => pickOf(await invoke<unknown>('sync_folder_pick'))),
     forget: () => command(async () => {
@@ -1212,4 +1225,5 @@ export const tauriSyncFolderCommands: SyncFolderCommands = {
     }),
     status: () => command(async () => statusOf(await invoke<unknown>('sync_folder_status'))),
     setName: name => command(async () => ({ saved: flagOf(replyObject(await invoke<unknown>('sync_folder_set_name', { name })).saved) })),
+    saveRemoved: () => command(async () => removedSaveOf(await invoke<unknown>('sync_folder_removed_save'))),
 }

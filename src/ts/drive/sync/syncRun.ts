@@ -84,9 +84,16 @@ export interface SweepFailed {
     readonly retention?: never
 }
 
+export interface PulledSync {
+    readonly device: string
+    readonly createdAt: number
+}
+
 export interface SyncDid {
     /** `resolved`: a recorded choice was finished. */
     readonly action: 'unchanged' | 'pushed' | 'pulled' | 'resolved'
+    /** The sync whose data a pull brought in; null without a pull, or when its root is no longer in the folder. */
+    readonly pulled: PulledSync | null
     /** An interrupted sync was finished. */
     readonly resumed: boolean
     readonly notice: null | SyncNotice
@@ -306,6 +313,8 @@ interface Recovering {
 const linksOfRoot = (view: SyncView, snapId: string): RootBody | null =>
     view.kept.find(root => root.snapId === snapId && root.status === 'ok')?.body ?? null
 
+const pulledOf = (root: RootBody): PulledSync => ({ device: root.device.label, createdAt: root.createdAt })
+
 const brokenOf = (snapId: string, stop: PullStop): BrokenSync => ({
     snapId, code: stop.code, detail: stop.detail, device: stop.device ?? null, createdAt: stop.createdAt ?? null,
     count: stop.count ?? 0,
@@ -453,11 +462,13 @@ class Run {
                 return await this.recoveryQuestion(outcome.ask, outcome.items, outcome.restored, null)
             case 'declined':
                 return await this.declinedPull()
-            case 'pulled':
+            case 'pulled': {
+                const landed = linksOfRoot(seen.view, snapId)
                 return this.done({
-                    action: 'pulled', resumed: true, omitted: linksOfRoot(seen.view, snapId)?.omitted.counts ?? [],
-                    omittedUnits: outcome.omittedUnits,
+                    action: 'pulled', resumed: true, omitted: landed?.omitted.counts ?? [], omittedUnits: outcome.omittedUnits,
+                    pulled: landed === null ? null : pulledOf(landed),
                 })
+            }
             case 'stopped': {
                 // A write that failed in two recoveries is asked about: only this PC's data can get past it.
                 if (outcome.stop.offer === 'keep-mine') {
@@ -923,6 +934,7 @@ class Run {
             case 'pulled':
                 return this.done({
                     action: 'pulled', resumed: recovering?.resumed === true, omitted: root.omitted.counts, omittedUnits: result.omittedUnits, repair,
+                    pulled: pulledOf(root),
                     notice: notice === null ? null : { kind: notice, device: root.device.label },
                 })
             case 'stopped':
@@ -993,13 +1005,14 @@ class Run {
         readonly omittedUnits: SyncDid['omittedUnits']
         readonly repair?: RepairReport | null
         readonly notice?: SyncNotice | null
+        readonly pulled?: PulledSync | null
     }): SyncResult {
         // A run that published an owed superseding root and then had nothing else to do finished a recorded choice.
         const resolved = this.superseding === 'published' && did.action === 'unchanged'
         return {
             kind: 'done',
             did: {
-                action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed,
+                action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed, pulled: did.pulled ?? null,
                 notice: did.notice ?? (this.interrupted ? { kind: 'interrupted', device: null } : null),
                 omitted: did.omitted, omittedUnits: did.omittedUnits, superseding: this.superseding, held: [], repair: did.repair ?? null,
                 sweep: null, ownGap: false,
