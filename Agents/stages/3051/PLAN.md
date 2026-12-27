@@ -263,3 +263,15 @@ INHERITED FROM SIZING: opening changes only `manifest.shards`; no opening write 
 - UNCERTAIN until PC-5: writes of the mounted chat screen.
 - For the orchestrator: check that the branch of PR 2 of #2587 does not also edit syncRun.ts or syncDiff.ts. I could not compare it, because this session may not run git in that worktree. The edits here are small and away from `SyncDid`.
 - Artifacts: `C:\Users\yoonc\AppData\Local\Temp\risu-b715\synccompare\scratch-design1\` (judge.ts, zz-design1.test.ts, vitest.scratch.config.mjs, out.txt, cache). `git status` of the worktree is unchanged.
+
+## Amendments after Gate 1 r1 (EDITORIAL on f477d339b, `gate1-r1.md`); they win over the text above
+
+- **E1, fixed in part 1.** Showing a chat clears its new-reply mark, which lives in `st` of the chat's last chunk. Rule as the reviewer gave it: in a chat entry `chunks` may differ when both lists have the same length, every Ref but the last is equal, and the two last chunk bodies (type 8) are equal in every member except `st`; `st` (absent reads as empty) differs only in `unseenReply`, whose base value is `'reply'` or `'error'` and which is absent here. A mark that is new or changed here, an unknown mark, or any second difference counts as a change. The Ref's own count member must be equal.
+  - T27 (reproducer, through `syncRun`): a chat with a mark, Sync, the mark cleared, Sync: `unchanged`; on the base commit `pushed`.
+  - T28 (judge): both known marks cleared pass, also when `st` held nothing else; a mark set, changed or unknown, another `st` member changed too, a message changed too, an earlier chunk changed, and another length count.
+  - Mutants: M20 `st` may differ in any member (T28); M21 a mark that is set here passes (T28); M22 `msgs` not compared (T28).
+- **E2, known limitation.** In the new chat layout, the first opening of a chat with more than 2,000 messages stores "hint shown" in `fixed.chatDrafts` and uploads once. Goes under "What stays changed" and into the PR body.
+- **E3, PC-5.** Also open a chat whose reply ended off screen and, in the new layout, a chat with more than 2,000 messages (this one is expected to upload once).
+- The shell's `catch` answers `false` and logs with `console.error`, so a fault in the judge can be seen.
+- Mutants: M23 "must be present here" dropped (T24); M24 any differing member of a chat core passes (T19, chat name).
+- PR body: a second PC used every few weeks while the main PC syncs daily is asked each time a character was opened since its last Sync, because the clean-up has removed its base files.
