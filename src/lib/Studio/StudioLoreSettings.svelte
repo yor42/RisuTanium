@@ -11,7 +11,7 @@
     import { customLoreFloorOf } from '../../ts/process/memory/chroMemory/settings'
     import { chroLoreTrace } from '../../ts/process/memory/chroMemory/traceStore'
     import { DEFAULT_HYPA_MODEL } from '../../ts/process/memory/embeddingModels'
-    import { isMobile } from '../../ts/platform'
+    import { localModelsBlocked } from 'src/ts/process/memory/chroMemory/localModelsOnPhone.svelte'
     import type { character } from '../../ts/storage/database.svelte'
     import type { OwnerHistoryService, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
@@ -46,7 +46,7 @@
     const lorePlusOn = $derived(showLorePlus && live?.lorePlus === true)
     const loreDenseSettings = $derived({
         model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
-        mobile: isMobile,
+        mobile: localModelsBlocked(),
         remoteEnabled: LORE_REMOTE_DENSE,
         hasKey: loreHasKey(DBState.db.hypaModel || DEFAULT_HYPA_MODEL, DBState.db),
         customFloor: customLoreFloorOf(DBState.db.ltmSettings),

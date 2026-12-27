@@ -15,7 +15,7 @@
     import { slotConnection } from 'src/ts/connections/connections';
     import { connectionHasKey } from 'src/ts/connections/keyAccess';
     import { beginBusy } from "src/ts/process/memory/busyActions";
-    import { isTauri } from "src/ts/platform"
+    import { isMobile, isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import SlotKeyField from "src/lib/SettingsShell/connections/SlotKeyField.svelte";
@@ -48,6 +48,9 @@
     import { QUERY_TIMEOUT_MS } from "src/ts/process/memory/chroMemory/dense";
     import { LORE_CUSTOM_FLOOR_START } from "src/ts/process/memory/chroMemory/loreDense";
     import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
+    import { isLocalEmbeddingModel } from "src/ts/process/memory/chroMemory/loreStatus";
+    import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
+    import LocalModelsOnPhone from "./LocalModelsOnPhone.svelte";
 
     // One hold per reference image; they end with the page.
     const lookups = useCharImageLookups();
@@ -1441,6 +1444,10 @@
             <OptionInput value="voyageContext4">Voyage Context 4</OptionInput>
             <OptionInput value="custom">{language.settingsPage.customOpenAiCompatible}</OptionInput>
         </SelectInput>
+
+        {#if (chroMemoryOn(DBState.db) || DBState.db.useExperimental) && isLocalEmbeddingModel(DBState.db.hypaModel || DEFAULT_HYPA_MODEL) && isMobile}
+            <LocalModelsOnPhone />
+        {/if}
 
         {#if DBState.db.hypaModel === 'openai3small' || DBState.db.hypaModel === 'openai3large' || DBState.db.hypaModel === 'ada'}
             <span class="text-textcolor" id="{uid}-f33">{fillLang(language.settingsPage.nameApiKey, { name: 'OpenAI' })}</span>

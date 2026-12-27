@@ -47,6 +47,7 @@ vi.mock('src/ts/studio/historyFocus', async (importOriginal) => {
 
 import { language } from 'src/lang'
 import { setServiceKey } from 'src/ts/connections/serviceKeys'
+import { setLocalModelsOnPhoneAllowed } from 'src/ts/process/memory/chroMemory/localModelsOnPhone.svelte'
 import { DBState, selIdState } from 'src/ts/stores.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { character } from 'src/ts/storage/database.svelte'
@@ -364,7 +365,16 @@ describe('T23m Lore Plus entries per message and the status line', () => {
     test('T12 regression reproducer: on a phone with a local model the line names the refusal before any send', async () => {
         h.mobile = true
         await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'MiniLM' })
-        expect(lineOf(show())).toBe(language.loreStatusPhone)
+        const shown = show()
+        expect(lineOf(shown)).toBe(language.loreStatusPhone)
+        // The line follows the switch for local models on this phone.
+        try {
+            setLocalModelsOnPhoneAllowed(true)
+            flushSync()
+            expect(lineOf(shown)).toBe(language.loreStatusNoSend)
+        } finally {
+            setLocalModelsOnPhoneAllowed(false)
+        }
     })
 
     test('T15 regression reproducer: a hosted model with a key names its provider in the privacy line and reads as ready to check', async () => {

@@ -99,6 +99,7 @@ export const LORE_REMOTE_PROVIDERS: Readonly<Record<string, string>> = {
 export interface LoreDenseSettings {
     /** The embedding model setting, with the default already applied. */
     model: HypaModel | string
+    /** A phone whose user has not allowed local models (`localModelsBlocked`). */
     mobile: boolean
     remoteEnabled: boolean
     /** Whether the key slot of a hosted model holds a key; read from `loreHasKey`. */
