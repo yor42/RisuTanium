@@ -6,7 +6,7 @@
         deleteRun, listRuns, setRunPaused, setScheduleSwitch, stopRun,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, formatRunTime, groupTitle, nextLine, nodeRunnerLines, pauseStateText, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, formatRunTime, groupTitle, lastReasonText, nextLine, nodeRunnerLines, pauseStateText, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
     import { answerPausedQuestion, pausedQuestions, requestPauseRead } from 'src/ts/process/utility/schedules/pausedQuestions.svelte'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { runnerUnpair } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
@@ -413,6 +413,10 @@
                                     {/if}
                                     {#if entry.last !== null}
                                         <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last, nodeZone ?? undefined)}</p>
+                                        {@const lastReason = lastReasonText(entry.last)}
+                                        {#if lastReason !== null}
+                                            <p class="text-sm text-textcolor2" data-testid="scheduled-run-last-reason">{lastReason}</p>
+                                        {/if}
                                     {/if}
                                 {/if}
                                 {#each questionsOf(fields.id) as row (row.key)}

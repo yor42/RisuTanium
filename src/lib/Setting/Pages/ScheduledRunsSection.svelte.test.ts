@@ -793,6 +793,24 @@ describe('Run now', () => {
         expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastDone(formatRunWhen(at)))
     })
 })
+describe('T31 why the last run was skipped', () => {
+    const skipped = (reason: string, state: 'skipped' | 'failed' | 'done' = 'skipped') => ({ slot: 's1', slotAt: 1000, state, reason, at: Date.UTC(2027, 0, 4, 9, 31), owner: null }) as never
+    const reasonOf = async (last: never): Promise<string | null> => {
+        const root = await render(listing([row('a1', 'active', { last })]))
+        return byId(root, 'scheduled-run-last-reason')?.textContent ?? null
+    }
+
+    test('T31 (R) a skip for the cap or for the length shows its reason and remedy', async () => {
+        expect(await reasonOf(skipped('conversation-cap'))).toContain('token cap')
+        expect(await reasonOf(skipped('prompt-too-long'))).toContain(language.utility.compactNow)
+    })
+
+    test('T31 (G) another reason, a slot done by hand and a failed run show none', async () => {
+        expect(await reasonOf(skipped('outbox-full'))).toBeNull()
+        expect(await reasonOf(skipped('by-you', 'done'))).toBeNull()
+        expect(await reasonOf(skipped('conversation-cap', 'failed'))).toBeNull()
+    })
+})
 describe('T4-11 the Node runner lines', () => {
     const lineIds = (root: ParentNode): string[] => [...root.querySelectorAll('[data-testid^="scheduled-runs-node-"]:not([data-testid$="-unpair"])')].map((node) => node.getAttribute('data-testid') ?? '')
 

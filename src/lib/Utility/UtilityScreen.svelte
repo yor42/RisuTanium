@@ -95,6 +95,7 @@
     import ReminderCard from './ReminderCard.svelte'
     import IrisTurnCards from './IrisTurnCards.svelte'
     import PausedCallStep, { pausedStepsOf } from './PausedCallStep.svelte'
+    import SavedToolSteps from './SavedToolSteps.svelte'
     import ScheduledReplyServices from './ScheduledReplyServices.svelte'
     import ScheduledReplyUndo from './ScheduledReplyUndo.svelte'
     import UsedMemory from './memory/UsedMemory.svelte'
@@ -789,6 +790,10 @@
                         <IrisTurnCards conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} running={utilityConversation.runId !== null} />
                         <ScheduledReplyServices conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
                         <PausedCallStep conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
+                        <!-- While the live list shows the last reply's steps, its stored line would list them twice. -->
+                        {#if index !== utilityConversation.turns.length - 1 || getUtilitySteps().length === 0}
+                            <SavedToolSteps conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
+                        {/if}
                         <ScheduledReplyUndo conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} assistantId={boundAssistantId} refreshKey={utilityConversation.runId ?? ''} />
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && utilityConversation.turnMeta[index]?.usedMemory !== undefined}

@@ -5028,6 +5028,8 @@ export const languageSpanish = {
         "outcomeSkippedPluginRunner": "Ejecución programada omitida: los modelos de plugin aún no pueden ejecutarse en el ejecutor del servidor",
         "outcomeSkippedOutboxFull": "Ejecución programada omitida: hay demasiadas respuestas en espera",
         "outcomeSkippedTools": `Ejecución programada omitida: este dispositivo no puede ejecutar herramientas. Desactiva "Usar herramientas" para la ejecución.`,
+        "outcomeSkippedCap": "Ejecución programada omitida: la conversación alcanzó su límite de tokens",
+        "outcomeSkippedTooLong": "Ejecución programada omitida: la conversación es demasiado larga",
         "outcomeFailedNotDelivered": "La respuesta programada no se entregó",
         "replyDroppedRestore": "Es posible que una respuesta programada no se haya entregado porque se inició una restauración",
         "pauseDroppedRestore": "Se eliminó una pregunta de una ejecución programada porque se inició una restauración",
@@ -5179,6 +5181,8 @@ export const languageSpanish = {
         "lastFailed": (when: string) => `Última: falló ${when}`,
         "lastPaused": (when: string) => `Última: se detuvo para preguntarte ${when}`,
         "lastSkipped": (when: string) => `Última: omitida ${when}`,
+        "lastReasonCap": "La conversación alcanzó su límite de tokens. Sube el límite para continuar.",
+        "lastReasonTooLong": 'La conversación es demasiado larga para una ejecución programada. Ábrela y elige "Compactar ahora".',
         "lastMissed": (when: string) => `Última: perdida ${when}`,
         "lastRunning": (when: string) => `Última: iniciada ${when}`,
         "lastDoneByYou": (when: string) => `Última: hecha por ti ${when}`,
@@ -8583,6 +8587,9 @@ export const languageSpanish = {
         },
         steps: {
             heading: "Pasos de herramientas de esta ejecución",
+            savedHeading: (count: number) => `Pasos de herramientas (${count})`,
+            savedOtherHeading: (count: number) => `Otros pasos de herramientas (${count})`,
+            savedOmitted: (count: number) => `Pasos no conservados: ${count}`,
             outcome: {
                 ran: "ejecutado",
                 denied: "denegado",

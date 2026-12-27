@@ -87,6 +87,20 @@ describe('the step line of a paused run', () => {
         expect(show('a1').textContent?.trim()).toBe('')
     })
 
+    test('T12 a reply with marked calls shows only the asked ones', async () => {
+        const id = await landCall({
+            conversationId: 'c1', attempt: 6, path: 'notes/a.txt', outcome: 'ran',
+            steps: { rows: [{ name: 'folder_read', summary: 'other.txt', outcome: 'ran' }], omitted: 0 },
+        })
+        expect(turnsOf().find((turn) => turn.id === id)?.steps?.map((step) => step.asked)).toEqual([true, undefined])
+
+        const root = show(id)
+
+        expect(root.querySelectorAll('[data-testid="paused-call-step"]')).toHaveLength(1)
+        expect(root.textContent).toContain('notes/a.txt')
+        expect(root.textContent).not.toContain('other.txt')
+    })
+
     test('markup in a path is shown as text', async () => {
         const id = await landCall({ conversationId: 'c1', attempt: 6, path: 'notes/a.txt', outcome: 'ran' })
         // The builder refuses such a path, but a saved turn can hold any text.
