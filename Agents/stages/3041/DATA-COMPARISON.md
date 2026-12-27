@@ -1,6 +1,6 @@
 # Saved data, server files and permissions: 0.1.5 against 0.1.6
 
-Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` (main on 2026-12-27) on the diff and the merged PRs. "Ran" means that a ticket ran the released code; everything else is read from source. An independent check read both sides (2026-12-27): no path was found where data is lost, and its corrections are in.
+Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` (main on 2026-12-27) on the diff and the merged PRs. "Ran" means that a ticket ran the released code; everything else is read from source. An independent check compared both sides (2026-12-27; it did not read the request, UI and speech playback changes in full): it found no path where data is lost, and its corrections are in.
 
 ## 1. One change that older versions refuse
 
@@ -12,7 +12,7 @@ Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` (main on 2026-12-27) o
 | 0.1.3, 0.1.4 | the same by source: `chat-alt-shared` is not in their list of known names. Not run |
 | 0.1.6 with older data | reads it in place; a chat converts when its kept replies change, normally at the next reroll, swipe or branch |
 
-- `.bin` is unchanged, so a `.bin` made by 0.1.6 is the way back, with losses that the app names before the export: kept replies the chat did not continue from, Utility and Hybrid conversations, assistants and their memory, schedules, reminders, MCP servers and the skill library. A kept reply that was continued becomes an extra chat.
+- `.bin` is unchanged, so a `.bin` made by 0.1.6 is the way back, with losses that the app names before the export, among them: kept replies the chat did not continue from, Utility and Hybrid conversations, assistants and their memory, workspaces, task presets, schedules and reminders, custom slash commands, MCP servers, the skill library, Iris conversations and theme packs. A kept reply that was continued becomes an extra chat.
 - Other ways to the new form: copying such a chat, deleting messages that re-attaches kept replies, keeping this page's version after a conflict between two pages, and an import.
 - On a Node server the refusal also meets a tab that still runs 0.1.5 after the server was updated.
 - The real-app check is `ROWS-REROLL.md` (session of worktree rel016rows).

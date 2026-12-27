@@ -1,10 +1,10 @@
 # Release notes, RisuTanium 0.1.6, prepared 2026-12-27
 
-Refs #3041. Source: the merges since 0.1.5 (`038304591..160e51bcb`). Two independent checks compared every sentence with the source: one false sentence, eleven misleading ones between them, and missing conditions. The text is corrected; a third check of the changed sentences is running.
+Refs #3041. Source: the merges since 0.1.5 (`038304591..160e51bcb`). Two independent checks compared every sentence with the source, and a third read every changed sentence. They found one false sentence and eleven misleading ones; all corrections are in.
 
 ## 1. User notes
 
-The dispatch reads `release-notes-0.1.6.txt` in this folder, which holds this block and nothing else (3992 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
+The dispatch reads `release-notes-0.1.6.txt` in this folder, which holds this block and nothing else (4028 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
 
 ```text
 RisuTanium 0.1.6 is a larger update with a change to how data is saved, so please read the next part first. The Android build is signed with the same key as before, so it installs over the earlier one. Please make a backup before you update, and use a .rtb backup if you want to keep Utility and Hybrid conversations, assistants, their memory, schedules and workspaces, because a .bin backup leaves them out.
@@ -13,7 +13,7 @@ OLDER VERSIONS CANNOT OPEN THE NEW DATA. After you update, a chat with long-term
 
 REPLIES AND TOOLS. Claude now runs its tools when the reply is streamed or batched; before, such a reply simply ended. With Claude Batching on, each tool step is a new batch and can take a long time. Translation, summaries and other background tasks now work with Claude Batching on, and are sent unbatched at the normal price. If an OpenAI-style service or Claude reports an error in the middle of a streamed chat reply, the reply now counts as failed and keeps its text. If you press Stop after a tool has run, the text written so far stays.
 
-CHAT. If a chat did not finish opening, the app now asks before it opens it again and offers to show it as plain text, where you can read, copy, edit and delete messages. On the classic chat screen, Back now closes an open menu, list or editor before it leaves the chat. If plugins reload while a message is being sent, it now stops with an error instead of hanging, and you can send it again.
+CHAT. If a chat did not finish opening, the app now asks before it opens it again and offers to show it as plain text, where you can read, copy, edit and delete messages. On the classic chat screen, Back now closes an open menu, list or editor before it leaves the chat. If plugins reload while a message is being sent, it now ends instead of hanging. A reply already on its way still arrives; if you get an error, send it again.
 
 UTILITY, HYBRID AND ASSISTANTS. With response streaming on and "Simplified tool usage" off, replies from OpenAI and Anthropic models used directly now appear while they are written, also in chats that offer tools. In Hybrid, many of these replies can also be read aloud while they are written; choose "As the reply is written" under "Read replies". The "Read aloud" button no longer reads the model's thoughts. Assistants can have emotion images for the side chat's novel view. When an assistant asks to read a character, you can now choose "Always allow". "Undo this reply" now leaves a file alone if it cannot restore it correctly, and warns you when older changes are no longer kept.
 
@@ -23,7 +23,7 @@ WINDOWS. While the app is running, reminders and other notices now appear as Win
 
 SELF-HOSTED SERVER. After updating the server, reload every open tab and restart a schedule runner that you start yourself. Fixed: in 0.1.4 and 0.1.5, scheduled runs on a server never sent the schedule's own message to the model. A schedule can now pause and ask you before a file change, and with most models it goes on after your answer. Schedules that already had a signed-in MCP server ticked now use it. When two open pages change the same data, the question which version to keep now waits until a running Utility, Hybrid or scheduled reply has finished, and changes to different workspace files are merged without a question. New speech server connections go through the RisuTanium server; for a saved one, change "Connect through" yourself. MCP servers that are programs can run on the server, but only if you start it with RISU_MCP_PROGRAMS=1; such a program can read your chats and saved keys. If you use Docker Compose, take the new version of your compose file.
 
-GOOD TO KNOW. On pages of a self-hosted server, assistant voices no longer offer the browser's online voices; Web Speech voices of characters still do. The icon of a module is not part of a .risum file; export the module as CharX to keep it.
+GOOD TO KNOW. On pages of a self-hosted server, assistant voices no longer offer the browser's online voices; characters' Web Speech still offers them. The icon of a module is not part of a .risum file; export the module as CharX to keep it.
 ```
 
 ## 2. For the maintainer (not part of the dispatch input)

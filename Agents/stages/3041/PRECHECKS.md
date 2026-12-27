@@ -108,18 +108,18 @@ Why: Claude replies with tools were changed in #3010, #3027 and #3036, and so fa
 
 **Prepare**
 1. Settings: enter your Claude key and choose a Claude model. Turn thinking on.
-2. Settings, Modules, "Import MCP module": choose "Dice Tool Client (internal:dice)". Turn the module on for a test chat.
+2. Settings, Modules: press the icon button just before the import icon (it has no text; its name is "Import MCP module"), type or pick `internal:dice`, and confirm. Turn the module on for a test chat.
 
 **Normal chat.** Send each time: "Roll 2d6 with the tool, then tell me the result in one sentence."
 
 3. Response streaming on, Claude batching off. Expected: text appears while it is written, the dice are rolled once, and the reply goes on after the roll.
-4. Claude batching on (Settings, Advanced). Expected: the same result, later and all at once.
-5. Keep Claude batching on and translate one message with Claude as the translator. Expected: a translation, not an error.
+4. Claude batching on (Settings, Advanced). Expected: the same result, later. Each part appears all at once; text written before the roll may appear first.
+5. Keep Claude batching on. In Settings, Language, choose a translator language and Translator Type "Ax. Model", and set the Auxiliary Model to Claude. Translate one message. Expected: a translation, not an error.
 6. Claude batching off again.
 
 **Hybrid**
 
-7. Open Hybrid with the same Claude model and send: "What time is it? Then write ten sentences about rain." Expected: "Using tools" shows for a moment, then the text appears while it is written.
+7. Create a persona preset with the same Claude model and open Hybrid with it (response streaming on, "Simplified tool usage" off). Send: "What time is it? Then write ten sentences about rain." Expected: "Using tools" may show for a moment, then the text appears while it is written.
 8. Send the same again, and press Stop while the sentences are being written. Expected: the text so far stays.
 
 **Afterwards**
