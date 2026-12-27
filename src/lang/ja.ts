@@ -7169,7 +7169,7 @@ export const languageJapanese = {
         markdownTitleHybrid: "ハイブリッドの会話",
         markdownFileName: "utility-conversation.md",
         refusalNoModel: "このタスクプリセットにはモデルがありません。",
-        refusalFormat: "ユーティリティはOpenAI互換、Anthropic、Google、プラグインのモデルのみをサポートします。",
+        refusalFormat: "ユーティリティはこの種類のモデルを使用できません。OpenAI互換、Anthropic、Google、NanoGPT、Ollama、Mistral、プラグインのモデルをサポートしています。",
         refusalOpenRouterInstruct: "ユーティリティは、instructプロンプトが有効なOpenRouterをサポートしていません。",
         failureUnsupportedReply: "モデルがサポートされていない返信を返しました。",
         failureUnavailable: "このページではユーティリティを利用できません。",

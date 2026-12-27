@@ -7059,7 +7059,7 @@ export const languageChineseTraditional = {
         "markdownTitleHybrid": "混合對話",
         "markdownFileName": "utility-conversation.md",
         "refusalNoModel": "此任務預設集沒有模型。",
-        "refusalFormat": "工具僅支援 OpenAI 相容、Anthropic、Google 和外掛模型。",
+        "refusalFormat": "工具無法使用此模型類型。它支援 OpenAI 相容、Anthropic、Google、NanoGPT、Ollama、Mistral 和外掛模型。",
         "refusalOpenRouterInstruct": "工具不支援開啟 instruct 提示詞的 OpenRouter。",
         "failureUnsupportedReply": "模型回傳了不受支援的回覆。",
         "failureUnavailable": "工具在此頁面上無法使用。",

@@ -22,6 +22,9 @@ const TESTED_FORMATS = [
     LLMFormat.Anthropic,
     LLMFormat.GoogleCloud,
     LLMFormat.VertexAIGemini,
+    LLMFormat.NanoGPT,
+    LLMFormat.Mistral,
+    LLMFormat.Ollama,
 ]
 
 describe('UTILITY_FORMATS', () => {

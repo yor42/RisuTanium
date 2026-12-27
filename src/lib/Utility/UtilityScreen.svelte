@@ -123,7 +123,8 @@
     import InstructionSources from './InstructionSources.svelte'
     import { assistantHoldsFolderAccess, refreshFolderGrants } from 'src/ts/manager/assistantFolders.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
-    import { isPluginModel } from 'src/ts/model/pluginModel'
+    import { runsWithoutTools } from 'src/ts/process/utility/pureToolsGate'
+    import { effectiveProxyFormat, pinOf } from 'src/ts/process/utility/presetConnection'
     import ToolStepList from './ToolStepList.svelte'
     import ReplyLine from './ReplyLine.svelte'
     import { hybridEntryVisible, takeUtilityLanding } from './hybridEntry'
@@ -315,7 +316,7 @@
         })
         return () => { live = false }
     })
-    const toolFree = $derived(chosen !== undefined && isPluginModel(chosen.model))
+    const toolFree = $derived(chosen !== undefined && runsWithoutTools(chosen.model, effectiveProxyFormat(pinOf(chosen), DBState.db)))
     const grantsPaused = $derived(grantsPausedFor({ workspaceFolder: workspaceFolder === true, toolFree }))
     // An assistant that cannot be read has no preset, so the plugin-model reason never resolves for it. The workspace reason does not need a preset, so a bound workspace keeps the line while that assistant's grants remain.
     const showGrantsLine = $derived(
