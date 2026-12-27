@@ -513,6 +513,26 @@ async function bootNodeRunner(): Promise<void> {
         block('runner-start')
     }
 }
+/**
+ * The waiting questions of the desktop app show whether or not the schedule switch is on, and so does the notice for the ones
+ * a restore dropped. A load that fails leaves the runner as it is.
+ */
+async function startDesktopPauseWatch(): Promise<void> {
+    try {
+        const [{ startPauseWatch }, { createDesktopPauseWatch, noticeDroppedPauses }] = await Promise.all([import('./pauseWatch'), import('./desktopPauses')])
+        stopNodeTriggers.push(startPauseWatch(createDesktopPauseWatch({
+            trigger: () => {
+                void startScheduledRunsIfOn().catch((error: unknown) => {
+                    console.error('Schedules: The runner did not start:', error)
+                })
+            },
+        })))
+        void noticeDroppedPauses()
+    } catch (error) {
+        console.error('Schedules: The watcher of waiting questions did not start:', error)
+    }
+}
+
 async function continueBoot(state: NativeSyncAnswer, owner: ScheduleOwner): Promise<void> {
     if (state === 'open') {
         await bootNative(owner)
@@ -558,6 +578,7 @@ async function bootPage(): Promise<void> {
         }
         pagePauseOf = async () => (await import('./desktopPauses')).createDesktopPagePause(owner)
         await bootStateFile(owner)
+        await startDesktopPauseWatch()
         return
     }
     setSchedProbeEventSink((event) => {

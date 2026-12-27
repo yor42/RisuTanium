@@ -1,5 +1,5 @@
 import { DBState } from '../../../stores.svelte'
-import { pauseList } from './nodeRunnerTransport'
+import { pauseList, type RunnerAnswer } from './nodeRunnerTransport'
 import { onNodeStateRevision } from './nodeStateRevision'
 import { closePauseNotifications, notifyPausedQuestions } from './pauseNotify'
 import { bindPauseWatcher, pausedQuestions, showPausedQuestions, type PausedQuestion } from './pausedQuestions.svelte'
@@ -10,9 +10,9 @@ import { readSchedules } from './scheduleList'
 import { runPauseOf } from './scheduleRunRule'
 
 /**
- * The only reader of the waiting calls of paused scheduled runs that a signed-in Node page shows. It reads at its start, when
- * the schedule state's revision moves, when the page becomes visible, when the Settings list opens and after an answer. A
- * visible page with a known question also reads every `VISIBLE_MS`. A hidden page reads every `HIDDEN_MS`, only while a
+ * The only reader of the waiting calls of paused scheduled runs that the desktop app and a signed-in Node page show. It reads at
+ * its start, when its source reports a change (on a Node page: when the schedule state's revision moves on a visible page),
+ * when the page becomes visible, when the Settings list opens and after an answer. A visible page with a known question also reads every `VISIBLE_MS`. A hidden page reads every `HIDDEN_MS`, only while a
  * schedule can pause or a question is known, and does nothing else with what it reads than to show it: no intake, no drain and
  * no state read. A failed read keeps the rows.
  */
@@ -20,12 +20,38 @@ import { runPauseOf } from './scheduleRunRule'
 const VISIBLE_MS = 10_000
 const HIDDEN_MS = 60_000
 
+/** Where the watcher reads the waiting calls of its host. */
+export type PauseWatchSource = {
+    list: () => Promise<RunnerAnswer>
+    /** Calls `read` when the waiting calls may have changed; the returned function ends that. */
+    onChange: (read: () => void) => () => void
+    /** A question left the list, so what it landed may be waiting to be shown. */
+    gone: () => void
+    /** Asks the person about one question; absent for the server's answer flow. */
+    answer?: (key: string) => Promise<void>
+}
+
+/** A landing does not move the revision, so the conversation line would otherwise wait for the next visit. */
+const nodeSource: PauseWatchSource = {
+    list: () => pauseList(),
+    onChange: (read) => onNodeStateRevision(() => {
+        if (document.visibilityState === 'visible') {
+            read()
+        }
+    }),
+    gone: () => {
+        if (document.visibilityState === 'visible') {
+            void runIntake('report')
+        }
+    },
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** The questions of one listing answer, or null when the server did not answer with one. */
-function readRows(answer: Awaited<ReturnType<typeof pauseList>>): PausedQuestion[] | null {
+function readRows(answer: RunnerAnswer): PausedQuestion[] | null {
     const listed = readPauseListing(answer)
     const body = answer.body
     if (listed === null || !isObject(body) || !Array.isArray(body.items)) {
@@ -63,7 +89,7 @@ function hiddenNeedsRead(): boolean {
 }
 
 /** Starts the watcher; the returned function stops it, with its listeners, its timer and what it showed. */
-export function startPauseWatch(): () => void {
+export function startPauseWatch(source: PauseWatchSource = nodeSource): () => void {
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | null = null
     let reading = false
@@ -102,16 +128,15 @@ export function startPauseWatch(): () => void {
         const gone = pausedQuestions.rows.some((row) => !keys.has(row.key))
         showPausedQuestions(rows)
         notifyPausedQuestions(rows, (key) => { void answer(key) })
-        // A landing does not move the revision, so the conversation line would otherwise wait for the next visit.
-        if (gone && document.visibilityState === 'visible') {
-            void runIntake('report')
+        if (gone) {
+            source.gone()
         }
     }
 
     const readOnce = async (): Promise<void> => {
         let rows: PausedQuestion[] | null = null
         try {
-            rows = readRows(await pauseList())
+            rows = readRows(await source.list())
         } catch (error) {
             console.error('Schedules: The waiting questions could not be read:', error)
         }
@@ -147,9 +172,9 @@ export function startPauseWatch(): () => void {
         }
         answering.add(key)
         try {
-            const { answerQuestion } = await import('./pauseAnswer')
+            const ask = source.answer ?? (await import('./pauseAnswer')).answerQuestion
             if (!stopped) {
-                await answerQuestion(key)
+                await ask(key)
             }
         } catch (error) {
             console.error('Schedules: A waiting question could not be answered:', error)
@@ -169,11 +194,7 @@ export function startPauseWatch(): () => void {
     }
 
     const unbind = bindPauseWatcher({ read: () => { void read() }, answer: (key) => { void answer(key) } })
-    const stopRevision = onNodeStateRevision(() => {
-        if (document.visibilityState === 'visible') {
-            void read()
-        }
-    })
+    const stopChanges = source.onChange(() => { void read() })
     document.addEventListener('visibilitychange', onVisibility)
     if (document.visibilityState === 'hidden') {
         arm()
@@ -184,7 +205,7 @@ export function startPauseWatch(): () => void {
         stopped = true
         clearTimer()
         document.removeEventListener('visibilitychange', onVisibility)
-        stopRevision()
+        stopChanges()
         closePauseNotifications()
         unbind()
     }

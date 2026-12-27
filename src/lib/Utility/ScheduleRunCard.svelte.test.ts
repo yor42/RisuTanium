@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
     fileOperationFolders: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
-    page: { isMobile: false },
+    page: { isMobile: false, isTauri: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
 // The runner's zone is a scripted answer, and the page's own zone is pinned, so no row reads the host's zone.
@@ -48,7 +48,7 @@ vi.mock('../../ts/globalApi.svelte', () => ({
     // Read only by the real command module, which one row loads for its reading of a stored item.
     readImage: vi.fn(), saveAsset: vi.fn(), loadAsset: vi.fn(), getFileSrc: vi.fn(), downloadFile: vi.fn(),
 }))
-vi.mock('../../ts/platform', () => ({ isTauri: false, isNodeServer: true, get isMobile() { return mocks.page.isMobile } }))
+vi.mock('../../ts/platform', () => ({ get isTauri() { return mocks.page.isTauri }, isNodeServer: true, get isMobile() { return mocks.page.isMobile } }))
 vi.mock('../../ts/process/utility/schedules/pageCanNotify', () => ({ pagePostsHere: () => false, markNotificationThrew: vi.fn() }))
 vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/storage/tauriByteTransport')>()), isAndroidTransport: () => false,
@@ -71,6 +71,7 @@ import { resetVaultStoreForTest } from '../../ts/connections/keyVaultStore.svelt
 import { defHash } from '../../ts/process/mcp/library/mcpServerHash'
 import { addServerRecord, writeOAuthSlotValue, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
 import { addHttp, originOf, pickOf, recordOf } from '../../ts/process/utility/schedules/tests/runServicesRig'
+import { pauseNoticesPossible } from '../../ts/process/utility/schedules/pauseNotify'
 import { DBState } from '../../ts/stores.svelte'
 import ScheduleRunCard from './ScheduleRunCard.svelte'
 
@@ -1476,11 +1477,69 @@ describe('the desktop app (#3045)', () => {
         })
     })
 
-    test('a stored pause says it is not available here and is saved as it was', async () => {
+    describe('the pause (T2)', () => {
+        async function openPause(over: { autoApprove?: true, newFiles?: number } = {}): Promise<HTMLElement> {
+            host('desktop')
+            mocks.pauseAvailable.mockResolvedValue(true)
+            mocks.fileOperationsAvailable.mockResolvedValue(true)
+            mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
+            mocks.fileOperationFolders.mockResolvedValue({ names: ['docs'], newFiles: over.newFiles ?? 3 })
+            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: true, ...(over.autoApprove ? { autoApprove: true } : {}) })
+            const { root } = await open({ editing: { view, fields: { ...fields, onException: 'pause', pauseHours: 6 }, auth: { tools: true, files: true } } })
+            await vi.waitFor(async () => {
+                await settle()
+                expect(byId(root, 'schedule-run-files-limits')).not.toBeNull()
+            })
+            return root
+        }
+
+        test('the desktop offers it, with the hours, the note and the limits that need approval, and saves it', async () => {
+            const root = await openPause()
+
+            const pause = root.querySelector<HTMLInputElement>('[data-testid="schedule-run-exception-pause"]')!
+            expect(pause.disabled).toBe(false)
+            expect(pause.checked).toBe(true)
+            expect(byId(root, 'schedule-run-pause-unavailable')).toBeNull()
+            expect(lineOf(root, 'schedule-run-pause-note')).toBe(text.cardPauseNote)
+            expect(byId(root, 'schedule-run-pause-hours')).not.toBeNull()
+            expect(lineOf(root, 'schedule-run-files-limits')).toBe(text.cardFilesLimitsDesktopPause(20, 3, 5))
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).toEqual({ tools: true, files: true, onException: 'pause' })
+        })
+
+        test('the desktop app can post a notification without a secure page, a browser cannot', () => {
+            vi.stubGlobal('isSecureContext', false)
+            vi.stubGlobal('Notification', { permission: 'granted' })
+            try {
+                expect(pauseNoticesPossible()).toBe(false)
+                mocks.page.isTauri = true
+                expect(pauseNoticesPossible()).toBe(true)
+            } finally {
+                mocks.page.isTauri = false
+                vi.unstubAllGlobals()
+            }
+        })
+
+        test('the desktop limits read true for one change and no new files', () => {
+            expect(text.cardFilesLimitsDesktopPause(1, 0, 5)).toContain('any change after the first in a run')
+            expect(text.cardFilesLimitsDesktopPause(1, 0, 5)).not.toContain('new file')
+            expect(text.cardFilesLimitsDesktopPause(20, 1, 5)).toContain('Up to 1 new file is made')
+        })
+
+        test('with auto-approve on the pause note goes and the auto-approve line stands', async () => {
+            const root = await openPause({ autoApprove: true })
+
+            expect(byId(root, 'schedule-run-pause-note')).toBeNull()
+            expect(lineOf(root, 'schedule-run-files-limits')).toBe(text.cardFilesAutoApproved)
+        })
+    })
+
+    test('a stored pause on a desktop that cannot offer it is shown disabled and saved as it was', async () => {
         host('desktop')
+        mocks.pauseAvailable.mockResolvedValue(false)
         const root = await openStored({ ...fields, onException: 'pause', pauseHours: 6 })
 
-        expect(lineOf(root, 'schedule-run-pause-unavailable')).toBe(text.cardPauseUnavailable)
+        expect(root.querySelector<HTMLInputElement>('[data-testid="schedule-run-exception-pause"]')!.disabled).toBe(true)
         await save(root)
         expect(mocks.editRun.mock.calls.at(-1)![1].authority).toEqual({ tools: true, files: false, onException: 'pause' })
     })

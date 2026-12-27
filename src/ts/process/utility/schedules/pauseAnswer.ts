@@ -23,12 +23,15 @@ export type PauseAnswerDeps = {
     post: (key: string, body: PauseAnswerBody) => Promise<RunnerAnswer>
     ask: (view: ToolApprovalView) => Promise<'once' | 'always' | 'deny' | 'later'>
     say: (text: string) => void
-    readGrant: (assistant: string) => Promise<boolean>
-    /** Turns the assistant's saved file-changes approval on. */
-    setGrant: (assistant: string) => Promise<{ ok: boolean }>
+    /** Whether the "always" of the folder the question was asked about is already on. */
+    readGrant: (assistant: string, pause: Entry['pause']) => Promise<boolean>
+    /** Turns that "always" on: the assistant's saved file-changes approval, or the one of its remembered folder. */
+    setGrant: (assistant: string, pause: Entry['pause']) => Promise<{ ok: boolean }>
     changeLimit: () => Promise<number>
     /** A read of the schedule ledger; it writes nothing. */
     snapshot: (items: readonly { id: string, armHash: string | null }[]) => Promise<ScheduleSnapshotRead>
+    /** Set where a run changes the assistant's remembered folders (the desktop app), whose stored view names the folder. */
+    rememberedFolders?: true
 }
 
 export const defaultPauseAnswerDeps: PauseAnswerDeps = {
@@ -119,13 +122,16 @@ async function buildView(entry: Entry, note: string | null, deps: PauseAnswerDep
     const found = findAssistant(assistant)
     const assistantName = found === undefined ? '' : assistantLabel(found)
     const folderOff = entry.auth.epoch === null
-    const offerAlways = stored.runClass === 'folder-write' && !folderOff && !(await deps.readGrant(assistant))
+    // Only a remembered folder is named from the stored view; a server folder is worded as the assistant's own.
+    const grantFolder = deps.rememberedFolders === true && typeof stored.grantFolder === 'string' ? stored.grantFolder : undefined
+    const offerAlways = stored.runClass === 'folder-write' && !folderOff && !(await deps.readGrant(assistant, entry.pause))
     const notes = new Set<string>()
     if (note !== null) {
         notes.add(note)
     }
     if (folderOff) {
-        notes.add(text.pauseFolderOff(assistantName === '' ? assistant : assistantName))
+        const owner = assistantName === '' ? assistant : assistantName
+        notes.add(grantFolder === undefined ? text.pauseFolderOff(owner) : text.pauseFolderOffDesktop(owner))
     }
     if (entry.question > entry.firstQuestion) {
         notes.add(text.pauseAskAgain)
@@ -146,10 +152,12 @@ async function buildView(entry: Entry, note: string | null, deps: PauseAnswerDep
         server: await describeServer(ask.url),
         summary: ask.summary,
         run: [typeof blob.text === 'string' ? noticeName(blob.text) : '', assistantName].filter((line) => line !== ''),
-        assistantFolder: true,
+        ...(grantFolder === undefined ? { assistantFolder: true } : { grantFolder }),
         runClass: 'folder-write',
         offerAlways,
-        ...(changeLimit === undefined ? {} : { changeLimit, changesNote: text.pauseAlwaysNote(changeLimit) }),
+        ...(changeLimit === undefined ? {} : {
+            changeLimit, changesNote: grantFolder === undefined ? text.pauseAlwaysNote(changeLimit) : text.pauseAlwaysNoteFolder(changeLimit),
+        }),
         laterLabel: text.pauseLater,
         notes: [...notes],
         onceBlocked: folderOff,
@@ -192,7 +200,7 @@ export async function answerQuestion(key: string, deps: PauseAnswerDeps = defaul
         } else if (choice === 'once' && view.onceBlocked !== true && auth.epoch !== null) {
             body = { question, d: 'once', auth: { epoch: auth.epoch, grants: auth.grants } }
         } else if (choice === 'always' && view.offerAlways && auth.epoch !== null) {
-            if (!(await deps.setGrant(assistant)).ok) {
+            if (!(await deps.setGrant(assistant, entry.pause)).ok) {
                 note = text.pauseSendFailed
                 continue
             }

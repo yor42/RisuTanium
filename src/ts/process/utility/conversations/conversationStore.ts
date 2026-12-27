@@ -658,7 +658,7 @@ function isScheduledTurn(turn: Turn, scheduled: { id: string, slot: string }): b
  * a compaction whose end names no stored turn is not used and the whole history would be sent again. Every other turn and
  * record member stays. A save is requested. A read-only conversation is refused with nothing assigned.
  */
-export function withdrawScheduledTurn(conversationId: string, turnId: string, scheduled: { id: string, slot: string }): WriteResult {
+export function withdrawScheduledTurn(conversationId: string, turnId: string, scheduled: { id: string, slot: string }): { ok: true } | { ok: false, reason: 'absent' | 'read-only' } {
     const index = indexOfReadable(conversationId)
     if (index < 0) {
         return { ok: false, reason: 'absent' }
