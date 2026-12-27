@@ -11,12 +11,15 @@ export const PURE_TOOL_FORMATS: readonly number[] = [
     LLMFormat.GoogleCloud,
     LLMFormat.VertexAIGemini,
     LLMFormat.NanoGPT,
+    LLMFormat.OpenAIResponseAPI,
 ]
 
 /** The formats Utility accepts as text only: nothing is offered, resolved or registered for their runs. */
 export const TEXT_ONLY_FORMATS: readonly number[] = [
     LLMFormat.Ollama,
     LLMFormat.Mistral,
+    LLMFormat.AWSBedrockClaude,
+    LLMFormat.Cohere,
 ]
 
 /**

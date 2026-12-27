@@ -623,6 +623,9 @@ export const UTILITY_FORMATS: readonly number[] = [
     LLMFormat.NanoGPT,
     LLMFormat.Ollama,
     LLMFormat.Mistral,
+    LLMFormat.OpenAIResponseAPI,
+    LLMFormat.AWSBedrockClaude,
+    LLMFormat.Cohere,
 ]
 
 // The check lives in a leaf so the built-in Iris seed can ask it without loading the conversation engine.

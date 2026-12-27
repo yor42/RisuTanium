@@ -16,6 +16,7 @@ describe('pureToolsAllowed', () => {
         ['a Google catalog model', firstOf(LLMFormat.GoogleCloud)],
         ['a Vertex Gemini catalog model', firstOf(LLMFormat.VertexAIGemini)],
         ['the NanoGPT model', 'nanogpt'],
+        ['an OpenAI Responses catalog model', 'gpt4o-response-api'],
     ])('%s is allowed', (_title, id) => {
         expect(pureToolsAllowed(id, true)).toBe(true)
     })
@@ -28,6 +29,8 @@ describe('pureToolsAllowed', () => {
         ['a blank id', ''],
         ['a Mistral catalog model', firstOf(LLMFormat.Mistral)],
         ['a plugin model id', 'pluginmodel:::p'],
+        ['a Bedrock catalog model', firstOf(LLMFormat.AWSBedrockClaude)],
+        ['a Cohere catalog model', firstOf(LLMFormat.Cohere)],
     ])('%s is refused', (_title, id) => {
         expect(pureToolsAllowed(id, true)).toBe(false)
     })
@@ -52,7 +55,7 @@ describe('pureToolsAllowed', () => {
         for (const format of PURE_TOOL_FORMATS) {
             expect(UTILITY_FORMATS).toContain(format)
         }
-        expect([...PURE_TOOL_FORMATS].sort()).toEqual([LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT].sort())
+        expect([...PURE_TOOL_FORMATS].sort()).toEqual([LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.OpenAIResponseAPI].sort())
     })
 })
 
@@ -64,6 +67,10 @@ describe('runsWithoutTools', () => {
         ['a Mistral catalog model', 'mistral-small-latest', undefined],
         ['the Custom API in Mistral format', 'reverse_proxy', LLMFormat.Mistral],
         ['the Custom API in Ollama format', 'reverse_proxy', LLMFormat.Ollama],
+        ['a Bedrock catalog model', firstOf(LLMFormat.AWSBedrockClaude), undefined],
+        ['a Cohere catalog model', 'cohere-command-r-08-2024', undefined],
+        ['the Custom API in Bedrock format', 'reverse_proxy', LLMFormat.AWSBedrockClaude],
+        ['the Custom API in Cohere format', 'reverse_proxy', LLMFormat.Cohere],
     ])('%s takes no tools', (_title, id, proxyFormat) => {
         expect(runsWithoutTools(id, proxyFormat)).toBe(true)
     })
@@ -71,6 +78,8 @@ describe('runsWithoutTools', () => {
     test.each([
         ['an OpenAI-compatible model', 'gpt4o', undefined],
         ['NanoGPT', 'nanogpt', undefined],
+        ['an OpenAI Responses model', 'gpt4o-response-api', undefined],
+        ['the Custom API in Responses format', 'reverse_proxy', LLMFormat.OpenAIResponseAPI],
         ['the Custom API in OpenAI format', 'reverse_proxy', LLMFormat.OpenAICompatible],
         ['the Custom API with no format', 'reverse_proxy', undefined],
     ])('%s takes tools', (_title, id, proxyFormat) => {
