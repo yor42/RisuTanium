@@ -9,7 +9,7 @@ import { basename, resolve } from 'node:path'
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { cMapReaderFactory, cMapUrls } from '../pdfCMaps'
-import { PDF_TEXT_LIMIT, PDF_TIME_LIMIT_MS, readPdfText, type PdfEngine, type PdfOpenOptions, type PdfPageSource } from '../pdfText'
+import { PDF_TEXT_LIMIT, PDF_TIME_LIMIT_MS, readPdfText, readPdfTextCached, type PdfEngine, type PdfOpenOptions, type PdfPageSource } from '../pdfText'
 import { buildPdf } from './pdfBuilder'
 
 const MAPS = resolve(process.cwd(), 'node_modules/pdfjs-dist/cmaps')
@@ -221,5 +221,14 @@ describe('the limits, Stop and cleaning with a fake engine', () => {
 
         const pair = await readPdfText(some, { engine: fakeEngine([pageOf('\uD83D\uDE00')]), textLimit: '--- Page 1 of 1 ---\n'.length + 1 })
         expect(pair).toMatchObject({ ok: true, cut: true, text: '--- Page 1 of 1 ---\n' })
+    })
+})
+
+describe('the kept text of the last PDF', () => {
+    test('a read that is already stopped is not answered from it', async () => {
+        const engine = fakeEngine([pageOf('kept')])
+        expect(await readPdfTextCached(some, 'kept-hash', { engine })).toMatchObject({ ok: true })
+
+        expect(await readPdfTextCached(some, 'kept-hash', { engine, signal: AbortSignal.abort() })).toEqual({ ok: false, code: 'pdf-stopped' })
     })
 })

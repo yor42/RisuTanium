@@ -13,7 +13,7 @@
 
 ## Adobe character maps (from pdfjs-dist 4.10.38)
 
-- The `.bcmap` files that map the character codes of Chinese, Japanese and Korean PDFs. They ship unmodified from the npm package and are loaded only when a PDF needs one.
+- The `.bcmap` files that map the character codes of Chinese, Japanese and Korean PDFs. They ship unmodified from the npm package and are loaded only when a PDF is read.
 - License:
 
 ```text
