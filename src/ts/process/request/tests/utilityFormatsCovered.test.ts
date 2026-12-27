@@ -28,6 +28,8 @@ const TESTED_FORMATS = [
     LLMFormat.OpenAIResponseAPI,
     LLMFormat.AWSBedrockClaude,
     LLMFormat.Cohere,
+    LLMFormat.Kobold,
+    LLMFormat.Ooba,
 ]
 
 describe('UTILITY_FORMATS', () => {
@@ -38,7 +40,7 @@ describe('UTILITY_FORMATS', () => {
     test('excludes the formats that stay refused', () => {
         const refused = [
             LLMFormat.AnthropicLegacy, LLMFormat.OpenAILegacyInstruct, LLMFormat.NovelAI, LLMFormat.NovelList, LLMFormat.Horde,
-            LLMFormat.WebLLM, LLMFormat.Kobold, LLMFormat.Ooba, LLMFormat.OobaLegacy, LLMFormat.Echo,
+            LLMFormat.WebLLM, LLMFormat.OobaLegacy, LLMFormat.Echo,
         ]
         for (const format of refused) {
             expect(format).not.toBeUndefined()

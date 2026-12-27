@@ -305,10 +305,10 @@ describe('refusals', () => {
     })
 
     test('formats outside the allowlist and a blank model are refused', () => {
-        h.models['kobold-m'] = { id: 'kobold-m', format: LLMFormat.Kobold }
-        const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
+        h.models['horde-m'] = { id: 'horde-m', format: LLMFormat.Horde }
+        const base = { customAPIFormat: LLMFormat.OpenAICompatible }
 
-        expect(utilityRefusal({ model: 'kobold-m' }, base)).not.toBeNull()
+        expect(utilityRefusal({ model: 'horde-m' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: '' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: 'gpt4o' }, base)).toBeNull()
     })
@@ -316,7 +316,7 @@ describe('refusals', () => {
     test('a registered plugin model is accepted and an unregistered plugin id is refused as not available', () => {
         h.models['pluginmodel:::a'] = { id: 'pluginmodel:::a', format: LLMFormat.Plugin }
         h.models['plugin-legacy'] = { id: 'plugin-legacy', format: LLMFormat.Plugin }
-        const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
+        const base = { customAPIFormat: LLMFormat.OpenAICompatible }
 
         expect(utilityRefusal({ model: 'pluginmodel:::a' }, base)).toBeNull()
         expect(utilityRefusal({ model: 'plugin-legacy' }, base)).toBeNull()
@@ -324,36 +324,35 @@ describe('refusals', () => {
     })
 
     test('each allowlisted format is accepted', () => {
-        for (const format of [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere]) {
+        for (const format of [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere, LLMFormat.Kobold, LLMFormat.Ooba]) {
             h.models['m'] = { id: 'm', format }
-            expect(utilityRefusal({ model: 'm' }, { customAPIFormat: 0, useInstructPrompt: false })).toBeNull()
+            expect(utilityRefusal({ model: 'm' }, { customAPIFormat: 0 })).toBeNull()
         }
     })
 
     test('a reverse proxy is judged by the configured API format, not by its catalog entry', () => {
         h.models['reverse_proxy'] = { id: 'reverse_proxy', format: LLMFormat.OpenAICompatible }
 
-        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Kobold, useInstructPrompt: false })).not.toBeNull()
-        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Anthropic, useInstructPrompt: false })).toBeNull()
+        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Horde })).not.toBeNull()
+        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Anthropic })).toBeNull()
     })
 
-    test('OpenRouter with the instruct prompt on is refused and accepted with it off', () => {
+    test('OpenRouter is accepted, the instruct prompt included', () => {
         h.models['openrouter'] = { id: 'openrouter', format: LLMFormat.OpenAICompatible }
 
-        expect(utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: true })).not.toBeNull()
-        expect(utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: false })).toBeNull()
+        expect(utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0 })).toBeNull()
     })
 
     test('a send the model check refuses makes no request, adds no turn and returns the reason for the screen', async () => {
-        h.models['kobold-m'] = { id: 'kobold-m', format: LLMFormat.Kobold }
-        db().taskPresets = [preset({ model: 'kobold-m' })]
+        h.models['horde-m'] = { id: 'horde-m', format: LLMFormat.Horde }
+        db().taskPresets = [preset({ model: 'horde-m' })]
 
         const result = await sendUtility('p1', 'hello')
 
         expect(h.request).not.toHaveBeenCalled()
         expect(utilityConversation.turns).toEqual([])
         expect(result).toMatchObject({ status: 'refused', reason: 'model-refused' })
-        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'kobold-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
+        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'horde-m' }, { customAPIFormat: LLMFormat.OpenAICompatible }))
     })
 
     test('a first send refused by the model check creates no saved conversation', async () => {

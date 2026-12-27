@@ -136,6 +136,7 @@ function installDb(extra: Record<string, unknown>): void {
         nanogptKey: 'k', nanogptRequestModel: 'nano/model', mistralKey: 'k', ollamaApiKey: 'k', ollamaCloudModel: 'cloud-m', ollamaRequestFormat: 15,
         ollamaModel: 'local-m', ollamaURL: 'http://ollama.test', ollamaThinkingMode: 'default',
         top_k: 1, top_p: 1, frequencyPenalty: 0, PresensePenalty: 0, reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
+        koboldURL: 'http://kobold.test', textgenWebUIBlockingURL: 'http://ooba.test', instructChatTemplate: 'chatml', ooba: { formating: { userPrefix: '', seperator: '' } },
         modelTools: [], customAPIFormat: 0, customProxyRequestModel: 'proxy-m', forceReplaceUrl: 'http://proxy.test/v1/chat/completions',
         jsonSchemaEnabled: false, jsonSchema: '', extractJson: '', useInstructPrompt: false,
         // hasWorkspace is mocked true, so the record it stands for exists too: a missing record reads as locked rules,
@@ -222,6 +223,19 @@ describe('the first request of a Utility send', () => {
             expect(JSON.parse(sent[0].body).message).toBe('hello')
             expect(h.seen).toEqual([])
         })
+    }
+
+    for (const [model, host] of [['kobold', 'kobold.test'], ['ooba', 'ooba.test']] as const) {
+        for (const [title, workspaceId] of [['a workspace run', 'ws-1'], ['a run without a workspace', null]] as const) {
+            test(`${model} names no interceptor: ${title} sends its own body and reaches none`, async () => {
+                await send(model, workspaceId)
+
+                const sent = h.sent.filter((request) => request.url.includes(host))
+                expect(sent).toHaveLength(1)
+                expect(JSON.parse(sent[0].body).prompt).toContain('hello')
+                expect(h.seen).toEqual([])
+            })
+        }
     }
 
     test('Ollama local is reached through the page\'s fetch and reaches no interceptor', async () => {

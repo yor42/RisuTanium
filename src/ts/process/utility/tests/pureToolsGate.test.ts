@@ -71,8 +71,16 @@ describe('runsWithoutTools', () => {
         ['a Cohere catalog model', 'cohere-command-r-08-2024', undefined],
         ['the Custom API in Bedrock format', 'reverse_proxy', LLMFormat.AWSBedrockClaude],
         ['the Custom API in Cohere format', 'reverse_proxy', LLMFormat.Cohere],
+        ['a Kobold model', 'kobold', undefined],
+        ['an Ooba model', 'ooba', undefined],
     ])('%s takes no tools', (_title, id, proxyFormat) => {
-        expect(runsWithoutTools(id, proxyFormat)).toBe(true)
+        expect(runsWithoutTools(id, proxyFormat, false)).toBe(true)
+    })
+
+    test('OpenRouter takes no tools with the instruct prompt on, and only OpenRouter', () => {
+        expect(runsWithoutTools('openrouter', undefined, true)).toBe(true)
+        expect(runsWithoutTools('openrouter', undefined, false)).toBe(false)
+        expect(runsWithoutTools('gpt4o', undefined, true)).toBe(false)
     })
 
     test.each([
@@ -83,6 +91,6 @@ describe('runsWithoutTools', () => {
         ['the Custom API in OpenAI format', 'reverse_proxy', LLMFormat.OpenAICompatible],
         ['the Custom API with no format', 'reverse_proxy', undefined],
     ])('%s takes tools', (_title, id, proxyFormat) => {
-        expect(runsWithoutTools(id, proxyFormat)).toBe(false)
+        expect(runsWithoutTools(id, proxyFormat, false)).toBe(false)
     })
 })
