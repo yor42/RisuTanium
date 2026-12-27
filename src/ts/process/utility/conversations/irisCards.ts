@@ -1,6 +1,7 @@
 import type { JsonObject, JsonValue } from '../../../storage/blockFrame'
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import { IRIS_SCALAR_SETTING_KEYS } from '../../../iris/irisOwnedKind'
 import type { Conversation, Turn } from './conversationModel'
 
 /**
@@ -63,7 +64,7 @@ export const IRIS_OWNED_TOOLS: readonly string[] = [IRIS_SETTINGS_TOOL, IRIS_PER
 const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
 
 /** The tool arguments of a settings suggestion that name a setting, in apply order, and of a persona suggestion that name a field. */
-const SETTINGS_ARGS: readonly string[] = ['temperature', 'maxResponse', 'theme', 'lineHeight']
+const SETTINGS_ARGS: readonly string[] = IRIS_SCALAR_SETTING_KEYS
 const PERSONA_ARGS: readonly string[] = ['name', 'description', 'note']
 /** The tool arguments of a module suggestion and of a preset suggestion that name a field, in apply order. */
 const MODULE_ARGS: readonly string[] = ['name', 'description', 'backgroundEmbedding', 'customModuleToggle']

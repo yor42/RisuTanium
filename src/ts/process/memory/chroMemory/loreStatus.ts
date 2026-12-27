@@ -4,7 +4,7 @@
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { EMBEDDING_RECIPES, type HypaModel } from '../embeddingModels'
-import { loreDenseFloor } from './loreDense'
+import { loreFloorOf } from './loreDense'
 import type { ChroLoreTrace, LoreDenseStatus } from './loreRecall'
 
 export type LoreStatusKey =
@@ -95,26 +95,54 @@ export const LORE_REMOTE_PROVIDERS: Readonly<Record<string, string>> = {
     voyageContext4: 'Voyage AI',
 }
 
+/** The settings side of dense matching, read by the refusal, the notice and the status line. */
+export interface LoreDenseSettings {
+    /** The embedding model setting, with the default already applied. */
+    model: HypaModel | string
+    mobile: boolean
+    remoteEnabled: boolean
+    /** Whether the key slot of a hosted model holds a key; read from `loreHasKey`. */
+    hasKey: boolean
+    /** The user's threshold for the custom model (`customLoreFloorOf`); absent reads as none set. */
+    customFloor?: number | null
+    /** The server URL of the custom model, for the disclosure line. */
+    customUrl?: string
+}
+
 /**
  * The refusal the settings alone decide, before any send; null when the settings allow dense matching. Order follows the
- * embedder gate, with the custom model named on its own: it has no floor row, so it never gets dense matching.
+ * embedder gate, with the custom model named on its own: it gets dense matching only with a threshold the user set.
  */
-export function loreStaticRefusal(input: { model: string, mobile: boolean, remoteEnabled: boolean, hasKey: boolean }): LoreStatusKey | null {
+export function loreStaticRefusal(input: LoreDenseSettings): LoreStatusKey | null {
     const local = isLocalEmbeddingModel(input.model)
     if (!local && !input.remoteEnabled) return 'loreStatusRemoteOff'
     if (local && input.mobile) return 'loreStatusPhone'
-    if (input.model === 'custom') return 'loreStatusCustomModel'
-    if (loreDenseFloor(input.model) === null) return 'loreStatusKeywordsOnly'
+    const floor = loreFloorOf(input.model, input.customFloor ?? null)
+    if (input.model === 'custom' && floor === null) return 'loreStatusCustomModel'
+    if (floor === null) return 'loreStatusKeywordsOnly'
     if (!local && !input.hasKey) return 'loreStatusNoKey'
     return null
 }
 
+/** The host of the custom embedding server, or null when the setting holds no URL. */
+function customHostOf(url: string | undefined): string | null {
+    try {
+        return new URL((url ?? '').trim()).host || null
+    } catch {
+        return null
+    }
+}
+
 /**
  * The disclosure line naming the provider that receives lore text, or null. It is non-null exactly when the settings allow
- * dense matching with a hosted model that has a listed provider.
+ * dense matching with a hosted model that has a listed provider, or with the custom model, whose server's host it names.
  */
-export function loreProviderNotice(input: { model: string, mobile: boolean, remoteEnabled: boolean, hasKey: boolean }): LoreStatusLine | null {
+export function loreProviderNotice(input: LoreDenseSettings): LoreStatusLine | null {
     if (loreStaticRefusal(input) !== null || isLocalEmbeddingModel(input.model)) return null
+    if (input.model === 'custom') {
+        const host = customHostOf(input.customUrl)
+        return host === null ? null : { key: 'lorePrivacyProvider', params: { provider: host } }
+    }
     const provider = Object.prototype.hasOwnProperty.call(LORE_REMOTE_PROVIDERS, input.model) ? LORE_REMOTE_PROVIDERS[input.model] : undefined
     if (provider === undefined) return null
     return { key: 'lorePrivacyProvider', params: { provider } }
@@ -126,13 +154,7 @@ export function ownerLoreTrace(trace: Readonly<ChroLoreTrace> | null, chaId: str
     return trace.chatKey.startsWith(chaId + ':') ? trace : null
 }
 
-export interface LoreStatusInput {
-    /** The embedding model setting, with the default already applied. */
-    model: HypaModel | string
-    mobile: boolean
-    remoteEnabled: boolean
-    /** Whether the key slot of a hosted model holds a key; read from `loreHasKey`. */
-    hasKey: boolean
+export interface LoreStatusInput extends LoreDenseSettings {
     /** The owner's last trace (`ownerLoreTrace`), or null. */
     trace: Readonly<ChroLoreTrace> | null
 }

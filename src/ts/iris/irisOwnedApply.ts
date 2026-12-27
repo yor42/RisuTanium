@@ -18,7 +18,7 @@ import type { OwnerHistoryService } from '../studio/history/ownerHistory.svelte'
 import type { OwnerKey } from '../studio/history/ownerPhase'
 import type { IrisApplyOutcome } from './irisApply'
 import type { HybridApplyResult } from './irisCardApply'
-import type { IrisOwnedChange, IrisOwnedProposal } from './irisOwnedKind'
+import type { IrisOwnedChange, IrisOwnedProposal, IrisScalarSettingKey } from './irisOwnedKind'
 import { personaRefused, personaStale } from './irisPersonaProposal'
 import { settingsRefused, settingsStale } from './irisSettingsProposal'
 
@@ -26,13 +26,31 @@ import { settingsRefused, settingsStale } from './irisSettingsProposal'
 export interface OwnedOps {
     setModuleGlobal: (id: string, on: boolean) => void
     editPersona: (db: Database, id: string, field: 'name' | 'personaPrompt' | 'note', value: string) => boolean
+    /** Shows written settings that the page holds outside the database (text colors and font, interface sizes, animation speed). */
+    refreshLook: (paths: readonly IrisScalarSettingKey[]) => void
 }
 
+const COLOR_PATHS: readonly IrisScalarSettingKey[] = ['textTheme', 'font']
+const SIZE_PATHS: readonly IrisScalarSettingKey[] = ['textAreaSize', 'textAreaTextSize', 'sideBarSize']
+
 export async function loadOwnedOps(): Promise<OwnedOps> {
-    const [list, persona] = await Promise.all([import('../process/moduleListOps'), import('../personaList')])
+    const [list, persona, colors, sizes, animation] = await Promise.all([
+        import('../process/moduleListOps'), import('../personaList'), import('../gui/colorscheme'), import('../gui/guisize'), import('../gui/animation'),
+    ])
     return {
         setModuleGlobal: list.setModuleGlobal,
         editPersona: persona.editPersona as OwnedOps['editPersona'],
+        refreshLook: (paths) => {
+            if (paths.some((path) => COLOR_PATHS.includes(path))) {
+                colors.updateTextThemeAndCSS()
+            }
+            if (paths.some((path) => SIZE_PATHS.includes(path))) {
+                sizes.updateGuisize()
+            }
+            if (paths.includes('animationSpeed')) {
+                animation.updateAnimationSpeed()
+            }
+        },
     }
 }
 
@@ -67,6 +85,10 @@ function write(proposal: IrisOwnedProposal, ops: OwnedOps): void {
                 console.error('Iris: A suggestion was applied but no persona held its id, so a value was not written.')
             }
         }
+    }
+    const written = proposal.changes.flatMap((change) => (change.kind === 'scalar' ? [change.path] : []))
+    if (written.length > 0) {
+        ops.refreshLook(written)
     }
 }
 

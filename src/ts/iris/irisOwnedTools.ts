@@ -11,7 +11,7 @@ import {
 } from '../process/utility/conversations/irisCards'
 import { ownedFpOf } from './irisCardFacts'
 import { irisListToolDefs } from './irisListTools'
-import { IRIS_MODULE_IDS_MAX, IRIS_PERSONA_NAME_MAX, IRIS_THEME_OPTIONS } from './irisOwnedKind'
+import { IRIS_MODULE_IDS_MAX, IRIS_PERSONA_NAME_MAX, IRIS_SETTING_RULES, type IrisSettingRule } from './irisOwnedKind'
 import type { IrisOwnedStored, IrisProposalSink } from './irisProposalSink'
 import { irisSinkRefusalText } from './irisProposalSink'
 
@@ -29,19 +29,23 @@ const TEMPLATE_ADD_KINDS_TEXT = 'plain, jailbreak, chat, persona, description, a
 
 const SUGGEST_COMMON = 'Nothing changes until the user taps Apply on the suggestion card; you then see the outcome as a [Note] line.'
 
-/** The theme values are named here, not in an `enum`: a function declaration may not carry an empty enum value, and the empty string is a valid theme. */
-const THEME_DESCRIPTION = `The chat theme. One of: ${IRIS_THEME_OPTIONS.filter((option) => option !== '').map((option) => `"${option}"`).join(', ')}, or an empty string for the default theme.`
+/** The choices are named in the description, not in an `enum`: a function declaration may not carry an empty enum value, and the empty string is a valid theme. */
+function settingSchema(rule: IrisSettingRule): Record<string, unknown> {
+    switch (rule.kind) {
+        case 'number': return { type: rule.whole ? 'integer' : 'number', description: `${rule.about} ${rule.max === undefined ? `${rule.min} or more` : `${rule.min} to ${rule.max}`}.` }
+        case 'option': return { type: 'string', description: `${rule.about} One of: ${rule.options.filter((option) => option !== '').map((option) => `"${option}"`).join(', ')}${rule.options.includes('') ? ', or an empty string for the default' : ''}.` }
+        case 'switch': return { type: 'boolean', description: rule.about }
+        case 'model': return { type: 'string', description: `${rule.about} Only a model the app lists; an unknown id is answered with the matching ones.` }
+    }
+}
 
 export const SETTINGS_TOOL: MCPTool = {
     name: IRIS_PROPOSE_SETTINGS_TOOL,
-    description: `Suggest changes to a few general settings of the app, or turning modules on or off for all chats. Read the current values with app_read_settings first. Name only what to change. ${SUGGEST_COMMON}`,
+    description: `Suggest changes to settings of the app (its look, how chats behave, reply values, the models), or turning modules on or off for all chats. Read the current values with app_read_settings first. Name only what to change. ${SUGGEST_COMMON}`,
     inputSchema: {
         type: 'object',
         properties: {
-            temperature: { type: 'integer', description: 'The temperature times 100, 0 to 200.' },
-            maxResponse: { type: 'integer', description: 'The maximum response length in tokens, 0 or more.' },
-            theme: { type: 'string', description: THEME_DESCRIPTION },
-            lineHeight: { type: 'number', description: 'The line height, 0.5 to 3.' },
+            ...Object.fromEntries(Object.entries(IRIS_SETTING_RULES).map(([key, rule]) => [key, settingSchema(rule)])),
             enableModules: { type: 'array', items: { type: 'string' }, description: `Ids of modules (from app_list) to turn on for all chats, at most ${IRIS_MODULE_IDS_MAX}.` },
             disableModules: { type: 'array', items: { type: 'string' }, description: `Ids of modules (from app_list) to turn off for all chats, at most ${IRIS_MODULE_IDS_MAX}.` },
         },

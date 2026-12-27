@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The settings card, from the propose tool to the write: the five-key allow-list, the value rules, the module toggle rule at
+ * The settings card, from the propose tool to the write: the allow-list, the value rules, the module toggle rule at
  * its three sites (propose, read, the synchronous block before the first write), the generic refusal text, the outcome-first
  * commit order and the Low Level Access fact. Items are stored by the run's own sink from the real tool; module rows are built
  * like the real producers (stored bodies, and stubs minted from their index entries). The toggle rule against the real module
@@ -28,6 +28,9 @@ vi.mock('src/ts/stores.svelte', async () => {
 
 import { DBState } from 'src/ts/stores.svelte'
 import { language } from 'src/lang'
+import { getModelList, LLMFormat } from 'src/ts/model/modellist'
+import { addedSourceOf } from 'src/ts/model/modelData/addedModels.svelte'
+import { isPluginModel } from 'src/ts/model/pluginModel'
 import { advertisedFor } from 'src/ts/process/utility/advertisedFor'
 import { assembleDatabase, unitMapSource } from 'src/ts/storage/store2/codec'
 import { moduleEntryFields, storedModule } from 'src/ts/storage/store2/codec/modules'
@@ -121,7 +124,9 @@ const ops: OwnedOps = {
         db().enabledModules = list
     },
     editPersona: () => false,
+    refreshLook: (paths) => { looks.push([...paths]) },
 }
+const looks: string[][] = []
 const deps = (extra: Partial<HybridCardDeps> = {}): HybridCardDeps => ({ requestSave: () => {}, now: () => 4242, owned: { load: async () => ops }, ...extra })
 
 /** A context that records what Apply decided. */
@@ -150,12 +155,25 @@ afterEach(() => {
 })
 
 describe('S-T1 the write list', () => {
-    test('the literal list holds the five keys and nothing that decides which modules are referenced', () => {
-        expect([...IRIS_SETTINGS_WRITE_KEYS]).toEqual(['temperature', 'maxResponse', 'theme', 'lineHeight', 'enabledModules'])
+    test('the literal list holds the plain settings and the enabled modules, and nothing else', () => {
+        expect([...IRIS_SETTINGS_WRITE_KEYS]).toEqual([
+            'temperature', 'maxResponse', 'theme', 'lineHeight',
+            'zoomsize', 'iconsize', 'textAreaSize', 'textAreaTextSize', 'sideBarSize', 'assetWidth', 'animationSpeed', 'waifuWidth', 'waifuWidth2', 'font', 'textTheme', 'roundIcons', 'textBorder', 'textScreenRounded',
+            'sendWithEnter', 'swipe', 'fixedChatTextarea', 'clickToEdit', 'autoScrollToNewMessage', 'alwaysScrollToNewMessage', 'newMessageButtonStyle', 'showMemoryLimit', 'showFirstMessagePages', 'hideAllImages', 'showFolderName', 'useChatCopy', 'playMessage',
+            'maxContext', 'frequencyPenalty', 'PresensePenalty', 'top_p', 'top_k', 'min_p', 'top_a', 'repetition_penalty', 'reasoningEffort', 'verbosity', 'loreBookDepth', 'loreBookToken',
+            'aiModel', 'subModel', 'enabledModules',
+        ])
     })
 
-    test('parse refuses maxContext, language, openAIKey, plugins and moduleIntergration, and accepts the five', () => {
-        for (const key of ['maxContext', 'language', 'openAIKey', 'plugins', 'moduleIntergration', 'zoomsize']) {
+    test('no key, address, plugin, permission, experimental switch, custom code or ask-first switch can be suggested', () => {
+        for (const key of ['openAIKey', 'proxyKey', 'forceReplaceUrl', 'connections', 'plugins', 'pluginV2', 'currentPluginProvider', 'useExperimental', 'customCSS', 'guiHTML', 'customFont', 'customTextTheme', 'askRemoval', 'instantRemove', 'autoTranslate', 'requestRetrys', 'genTime', 'customModels', 'hypaCustomSettings', 'ltmSettings', 'utilityWorkspaces', '__proto__', 'constructor']) {
+            const args = JSON.parse(`{"temperature": 90, "${key}": true}`) as Record<string, unknown>
+            expect(parseSettingsArgs(args).ok, key).toBe(false)
+        }
+    })
+
+    test('parse refuses language, openAIKey, plugins and moduleIntergration, and a value of the wrong type', () => {
+        for (const key of ['maxContext', 'swipe', 'language', 'openAIKey', 'plugins', 'moduleIntergration', 'zoomsize']) {
             const parsed = parseSettingsArgs({ [key]: 'x' })
             expect(parsed.ok, key).toBe(false)
         }
@@ -169,7 +187,12 @@ describe('S-T1 the write list', () => {
             { enableModules: Array.from({ length: 21 }, (_, at) => `m${at}`) }, { enableModules: [''] }, { enableModules: 'A' }, {}]) {
             expect(parseSettingsArgs(args).ok, JSON.stringify(args)).toBe(false)
         }
-        for (const args of [{ temperature: 0 }, { temperature: 200 }, { maxResponse: 65536 }, { lineHeight: 0.5 }, { lineHeight: 3 }]) {
+        for (const args of [{ zoomsize: 49 }, { zoomsize: 201 }, { zoomsize: 100.5 }, { assetWidth: -2 }, { animationSpeed: 1.1 }, { font: 'custom' }, { textTheme: 'custom' }, { newMessageButtonStyle: 'x' }, { swipe: 1 }, { swipe: 'true' }, { maxContext: -1 },
+            { top_p: -1000 }, { top_k: 1.5 }, { reasoningEffort: 5 }, { verbosity: 3 }, { loreBookDepth: -1 }]) {
+            expect(parseSettingsArgs(args).ok, JSON.stringify(args)).toBe(false)
+        }
+        for (const args of [{ zoomsize: 120 }, { animationSpeed: 0 }, { font: 'timesnewroman' }, { swipe: false }, { maxContext: 32000 }, { top_p: 0.95 }, { reasoningEffort: -1 }, { loreBookToken: 0 },
+            { temperature: 0 }, { temperature: 200 }, { maxResponse: 65536 }, { lineHeight: 0.5 }, { lineHeight: 3 }]) {
             expect(parseSettingsArgs(args).ok, JSON.stringify(args)).toBe(true)
         }
     })
@@ -184,8 +207,8 @@ describe('S-C2 no reference input is writable', () => {
 })
 
 describe('S-T2 a stored item cannot widen the list', () => {
-    test('stored arguments naming zoomsize read unusable', async () => {
-        seed({ tool: SETTINGS, target: { k: 'settings' }, args: { zoomsize: 5 }, fp: 'f' })
+    test('stored arguments naming a setting outside the list read unusable', async () => {
+        seed({ tool: SETTINGS, target: { k: 'settings' }, args: { customCSS: 'x' }, fp: 'f' })
         expect(await readIrisCard('c1', 'a1', 1)).toEqual({ kind: 'unusable' })
     })
 
@@ -250,6 +273,61 @@ describe('S-T5 the theme', () => {
         }
         expect(parseSettingsArgs({ theme: '' }).ok).toBe(true)
         expect(parseSettingsArgs({ theme: 'other' }).ok).toBe(false)
+    })
+})
+
+describe('S-T12 the model', () => {
+    const listed = () => getModelList().filter((model) => !isPluginModel(model.id) && addedSourceOf(model.id) === undefined)
+
+    test('a listed model and an own custom model are accepted; an unknown id, a plugin model and an empty one are not', () => {
+        setDb({ customModels: [{ id: 'xcustom:::mine', name: 'My server model', format: LLMFormat.OpenAICompatible }, { id: 'xcustom:::plug', name: 'Plug', format: LLMFormat.Plugin }] })
+        expect(parseSettingsArgs({ aiModel: listed()[0].id }).ok).toBe(true)
+        expect(parseSettingsArgs({ subModel: 'xcustom:::mine' }).ok).toBe(true)
+        for (const id of ['', 'no-such-model', 'pluginmodel:::x', 'xcustom:::plug', 'xcustom:::other', 'horde:::any', 'hf:::any', 5]) {
+            expect(parseSettingsArgs({ aiModel: id }).ok, String(id)).toBe(false)
+        }
+    })
+
+    test('a refusal names matching listed models, at most 20, and never a custom one', () => {
+        setDb({ customModels: [{ id: 'xcustom:::gpt-secret', name: 'gpt secret', format: LLMFormat.OpenAICompatible }] })
+        const refused = parseSettingsArgs({ aiModel: 'GPT' })
+        const text = refused.ok === false ? refused.error : ''
+        const ids = text.split('Matching ids: ')[1].replace(/\.$/, '').split(', ')
+        expect(ids.length).toBeGreaterThan(0)
+        expect(ids.length).toBeLessThanOrEqual(20)
+        for (const id of ids) expect(parseSettingsArgs({ aiModel: id }).ok, id).toBe(true)
+        expect(text).not.toContain('secret')
+    })
+
+    test('the card reads the names of the old and the new model after the module facts', async () => {
+        setDb({ aiModel: 'old-id', customModels: [{ id: 'xcustom:::mine', name: 'Mine', format: LLMFormat.OpenAICompatible }] })
+        seed(await draftOf({ aiModel: 'xcustom:::mine', enableModules: ['A'] }))
+        const read = await readIrisCard('c1', 'a1', 1)
+        expect(read.kind === 'live-owned' && read.facts).toEqual([{ id: 'A', name: 'Mod A', lowLevel: false }, { id: 'old-id', name: 'old-id', lowLevel: false }, { id: 'xcustom:::mine', name: 'Mine', lowLevel: false }])
+    })
+
+    test('a custom model deleted after the card was made is not written', async () => {
+        setDb({ aiModel: 'old', customModels: [{ id: 'xcustom:::mine', name: 'Mine', format: LLMFormat.OpenAICompatible }] })
+        const proposal = await proposalOf({ aiModel: 'xcustom:::mine' })
+        db().customModels = []
+        const held = context()
+        expect(await applyOwnedCard(proposal, held)).toEqual({ kind: 'ignored' })
+        expect(held.decisions).toEqual([])
+        expect(db().aiModel).toBe('old')
+    })
+})
+
+describe('S-T13 switches and the look', () => {
+    test('a switch is written as a boolean, one the database lacks counts as off, and the note names it', async () => {
+        setDb({ swipe: true })
+        expect((await propose({ textBorder: false })).text).toContain('already')
+        seed(await draftOf({ swipe: false, textBorder: true, zoomsize: 120 }))
+        looks.length = 0
+        expect(await applyHybridCard('c1', 'a1', 1, deps())).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect([db().swipe, db().textBorder, db().zoomsize]).toEqual([false, true, 120])
+        expect(looks).toEqual([['zoomsize', 'textBorder', 'swipe']])
+        const found = stateOf()
+        expect(found?.kind === 'decided' && irisCardOutcomeText(found.item)).toBe(`Applied to ${language.iris.ownedSettingsName}: ${language.UISize}, ${language.textBorder}, ${language.SwipeRegenerate}`)
     })
 })
 

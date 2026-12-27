@@ -125,12 +125,23 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(loreStatusText(line)).toBe('As of your last message: Matching by keywords and meaning.')
     })
 
-    test('regression reproducer (T7): custom reads as unsupported with the switch on and as switched off with it off; a trace never overrides either', () => {
+    test('regression reproducer (T7): custom with no threshold reads as such with the switch on and as switched off with it off; a trace never overrides either', () => {
         const ready = traceOf('c1:chat', dense('ready', null))
         expect(loreStatusOf({ model: 'custom', mobile: false, remoteEnabled: true, hasKey: true, trace: ready }).key).toBe('loreStatusCustomModel')
         expect(loreStatusOf({ model: 'custom', mobile: true, remoteEnabled: true, hasKey: false, trace: null }).key).toBe('loreStatusCustomModel')
         expect(loreStatusOf({ model: 'custom', mobile: false, remoteEnabled: false, hasKey: true, trace: ready }).key).toBe('loreStatusRemoteOff')
         expect(loreStaticRefusal({ model: 'custom', mobile: false, remoteEnabled: true, hasKey: true })).toBe('loreStatusCustomModel')
+    })
+
+    test('custom with a threshold is matched like a hosted model, needs no key, and names the host of its server', () => {
+        const custom = { model: 'custom', mobile: false, remoteEnabled: true, hasKey: true, customFloor: 0.5 }
+        expect(loreStaticRefusal(custom)).toBeNull()
+        expect(loreStaticRefusal({ ...custom, customFloor: 0 })).toBeNull()
+        expect(loreStaticRefusal({ ...custom, remoteEnabled: false })).toBe('loreStatusRemoteOff')
+        expect(loreStatusOf({ ...custom, trace: null }).key).toBe('loreStatusNoSend')
+        expect(loreProviderNotice({ ...custom, customUrl: ' http://user:pw@10.0.0.5:8080/v1 ' })).toEqual({ key: 'lorePrivacyProvider', params: { provider: '10.0.0.5:8080' } })
+        expect(loreProviderNotice({ ...custom, customUrl: 'not a url' })).toBeNull()
+        expect(loreProviderNotice({ ...custom, customFloor: null, customUrl: 'http://10.0.0.5/v1' })).toBeNull()
     })
 
     test('new rule (T7b): a missing key reads as no key for a hosted model; remote off, phone and custom win; a local model ignores the key', () => {

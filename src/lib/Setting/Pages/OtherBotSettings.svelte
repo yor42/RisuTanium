@@ -44,8 +44,10 @@
     } from "src/ts/process/memory/hypaV3Presets";
     import { chroMemoryOn, legacyEngineFields, memoryEngineOf, setMemoryEngine, type MemoryEngine } from "src/ts/process/memory/memoryEngine";
     import { dropVectorsUnlessWanted } from "src/ts/process/memory/chroMemory/vectorPersist";
-    import { budgetInputValue, defaultBudgetTokens, LORE_RECALL_CAP_DEFAULT, loreRecallCapInputValue, normalizeBudgetInput, queryWaitMsOf, waitMsFromSeconds, writeLtmSettings } from "src/ts/process/memory/chroMemory/settings";
+    import { budgetInputValue, customLoreFloorOf, defaultBudgetTokens, LORE_RECALL_CAP_DEFAULT, loreRecallCapInputValue, normalizeBudgetInput, normalizeLoreFloor, queryWaitMsOf, waitMsFromSeconds, writeLtmSettings } from "src/ts/process/memory/chroMemory/settings";
     import { QUERY_TIMEOUT_MS } from "src/ts/process/memory/chroMemory/dense";
+    import { LORE_CUSTOM_FLOOR_START } from "src/ts/process/memory/chroMemory/loreDense";
+    import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
 
     // One hold per reference image; they end with the page.
     const lookups = useCharImageLookups();
@@ -1454,6 +1456,21 @@
             <ServiceConnectionRow service="hypaCustomSettings.key" />
             <span class="text-textcolor" id="{uid}-f36">{language.proxyRequestModel}</span>
             <TextInput labelId="{uid}-f36" size="sm" marginBottom bind:value={DBState.db.hypaCustomSettings.model}/>
+            {#if DBState.db.useExperimental}
+                <span class="text-textcolor" id="{uid}-lore-floor">{language.loreThreshold}</span>
+                <NumberInput labelId="{uid}-lore-floor" describedBy="{uid}-lore-floor-desc" size="sm" min={0} max={1} value={customLoreFloorOf(DBState.db.ltmSettings)} onChange={(e) => {
+                    const input = e.currentTarget
+                    const floor = normalizeLoreFloor(input.valueAsNumber)
+                    writeLtmSettings(DBState.db, { customLoreFloor: floor })
+                    input.value = floor === null ? "" : String(floor)
+                }} />
+                <div class="mb-4 flex max-w-full flex-col text-textcolor2 text-sm text-wrap wrap-break-word" id="{uid}-lore-floor-desc">
+                    <span>{fillLang(language.loreThresholdDesc, { start: LORE_CUSTOM_FLOOR_START.toFixed(2) })}</span>
+                    {#if $chroLoreTrace?.dense?.customBest !== undefined}
+                        <span data-part="lore-floor-best">{fillLang(language.loreThresholdBest, { score: $chroLoreTrace.dense.customBest.toFixed(2) })}</span>
+                    {/if}
+                </div>
+            {/if}
         {/if}
 
         {#if DBState.db.hypaModel === 'voyageContext3' || DBState.db.hypaModel === 'voyageContext4'}

@@ -1,28 +1,33 @@
 /**
  * An Iris suggestion to change settings: the model's arguments are parsed against the app's live modules, then read against
- * the stored values into one frozen proposal that the card shows and Apply writes. Nothing here writes. Only the five keys of
+ * the stored values into one frozen proposal that the card shows and Apply writes. Nothing here writes. Only the keys of
  * `IRIS_SETTINGS_WRITE_KEYS` can change, and a module is switched on or off only when exactly one module row answers to its id.
  * Loaded only by dynamic import.
  */
 import { language } from 'src/lang'
 import { DBState } from '../stores.svelte'
 import { matchesModuleRef, type ModuleRefShape } from '../process/moduleRefs'
+import { getModelInfo, getModelList } from '../model/modellist'
+import { addedSourceOf } from '../model/modelData/addedModels.svelte'
+import { isPluginModel } from '../model/pluginModel'
 import { listableModules } from '../process/mcp/appdata/appDataAdmit'
 import {
-    IRIS_MODULE_IDS_MAX, IRIS_SETTINGS_ARGS, IRIS_SETTINGS_WRITE_KEYS, IRIS_THEME_OPTIONS, MODULE_TOGGLE_REFUSED,
-    type IrisBeforeScalar, type IrisOwnedChange, type IrisOwnedFact, type IrisOwnedProposal, type IrisScalarSettingKey,
+    IRIS_MODULE_IDS_MAX, IRIS_SCALAR_SETTING_KEYS, IRIS_SETTING_RULES, IRIS_SETTINGS_WRITE_KEYS, MODULE_TOGGLE_REFUSED,
+    type IrisBeforeSetting, type IrisOwnedChange, type IrisOwnedFact, type IrisOwnedProposal, type IrisScalarSettingKey, type IrisSettingRule, type IrisSettingValue,
 } from './irisOwnedKind'
 
 export type SettingsRefusal = { ok: false, error: string }
 
 export type ParsedSettings = {
-    scalars: readonly { key: IrisScalarSettingKey, value: string | number }[]
+    scalars: readonly { key: IrisScalarSettingKey, value: IrisSettingValue }[]
     enable: readonly string[]
     disable: readonly string[]
 }
 
 const ENABLED_LIST_TEXT = 'The modules turned on for all chats cannot be changed from here right now.'
-const ARGUMENT_NAMES: readonly string[] = [...Object.keys(IRIS_SETTINGS_ARGS), 'enableModules', 'disableModules']
+const ARGUMENT_NAMES: readonly string[] = [...IRIS_SCALAR_SETTING_KEYS, 'enableModules', 'disableModules']
+/** The most model ids one refusal names. */
+const MODEL_MATCHES_MAX = 20
 
 let proposalSeq = 0
 
@@ -96,20 +101,53 @@ function occurrences(list: readonly unknown[], id: string): number {
 
 // ---------------------------------------------------------------- values
 
-function scalarAllowed(key: IrisScalarSettingKey, value: unknown): value is string | number {
-    switch (key) {
-        case 'temperature': return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 200
-        case 'maxResponse': return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-        case 'lineHeight': return typeof value === 'number' && Number.isFinite(value) && value >= 0.5 && value <= 3
-        case 'theme': return typeof value === 'string' && IRIS_THEME_OPTIONS.includes(value)
+function ruleOf(key: IrisScalarSettingKey): IrisSettingRule {
+    return IRIS_SETTING_RULES[key]
+}
+
+/** The built-in models a suggestion may name: what the picker lists, without plugin models and the ones it asks about first. */
+function suggestableModels() {
+    return getModelList().filter((model) => {
+        const source = addedSourceOf(model.id)
+        return source !== 'dataset' && source !== 'provider' && !isPluginModel(model.id)
+    })
+}
+
+/** Whether `id` is a model the app lists, or one of the person's own custom models; a model a plugin answers is neither. */
+function modelAllowed(id: string): boolean {
+    if (id === '' || isPluginModel(id)) {
+        return false
+    }
+    const custom: unknown = DBState.db.customModels
+    return (Array.isArray(custom) && custom.some((model: unknown) => isRecord(model) && model.id === id)) || suggestableModels().some((model) => model.id === id)
+}
+
+function scalarAllowed(key: IrisScalarSettingKey, value: unknown): value is IrisSettingValue {
+    const rule = ruleOf(key)
+    switch (rule.kind) {
+        case 'number': return typeof value === 'number' && (rule.whole ? Number.isSafeInteger(value) : Number.isFinite(value)) && value >= rule.min && (rule.max === undefined || value <= rule.max)
+        case 'option': return typeof value === 'string' && rule.options.includes(value)
+        case 'switch': return typeof value === 'boolean'
+        case 'model': return typeof value === 'string' && modelAllowed(value)
     }
 }
 
-const SCALAR_TEXT: Record<IrisScalarSettingKey, string> = {
-    temperature: '"temperature" must be a whole number from 0 to 200.',
-    maxResponse: '"maxResponse" must be a whole number, 0 or more.',
-    lineHeight: '"lineHeight" must be a number from 0.5 to 3.',
-    theme: `"theme" must be one of: ${IRIS_THEME_OPTIONS.map((option) => (option === '' ? '"" (the standard theme)' : `"${option}"`)).join(', ')}.`,
+/** What the model is told about a refused value. A model id that is not listed is answered with the closest built-in ones; custom models are never listed. */
+function scalarText(key: IrisScalarSettingKey, given: unknown): string {
+    const rule = ruleOf(key)
+    switch (rule.kind) {
+        case 'number': return `"${key}" must be a ${rule.whole ? 'whole ' : ''}number${rule.max === undefined ? `, ${rule.min} or more` : ` from ${rule.min} to ${rule.max}`}.`
+        case 'option': return `"${key}" must be one of: ${rule.options.map((option) => (option === '' ? '"" (the standard one)' : `"${option}"`)).join(', ')}.`
+        case 'switch': return `"${key}" must be true or false.`
+        case 'model': {
+            const words = typeof given === 'string' ? given.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '') : []
+            const found = words.length === 0 ? [] : suggestableModels().filter((model) => {
+                const text = `${model.id} ${model.name}`.toLowerCase()
+                return words.every((word) => text.includes(word))
+            }).slice(0, MODEL_MATCHES_MAX)
+            return `"${key}" must be the id of a model the app lists.${found.length === 0 ? ' No listed model matches; try a shorter name.' : ` Matching ids: ${found.map((model) => model.id).join(', ')}.`}`
+        }
+    }
 }
 
 function idList(args: Record<string, unknown>, name: 'enableModules' | 'disableModules'): string[] | SettingsRefusal {
@@ -128,7 +166,7 @@ function idList(args: Record<string, unknown>, name: 'enableModules' | 'disableM
 
 /**
  * Checks the model's arguments and the live modules they name. A suggestion with any refused part is refused whole. Only the
- * four scalar settings and the two module lists can be given; any other key is refused.
+ * plain settings of `IRIS_SETTING_RULES` and the two module lists can be given; any other key is refused.
  */
 export function parseSettingsArgs(args: unknown): { ok: true, parsed: ParsedSettings } | SettingsRefusal {
     if (!isRecord(args)) {
@@ -139,15 +177,14 @@ export function parseSettingsArgs(args: unknown): { ok: true, parsed: ParsedSett
             return refuse(`"${key}" cannot be suggested. The settings are: ${ARGUMENT_NAMES.join(', ')}.`)
         }
     }
-    const scalars: { key: IrisScalarSettingKey, value: string | number }[] = []
-    for (const arg of Object.keys(IRIS_SETTINGS_ARGS) as (keyof typeof IRIS_SETTINGS_ARGS)[]) {
-        const given = args[arg]
+    const scalars: { key: IrisScalarSettingKey, value: IrisSettingValue }[] = []
+    for (const key of IRIS_SCALAR_SETTING_KEYS) {
+        const given = args[key]
         if (given === undefined) {
             continue
         }
-        const key = IRIS_SETTINGS_ARGS[arg]
         if (!scalarAllowed(key, given)) {
-            return refuse(SCALAR_TEXT[key])
+            return refuse(scalarText(key, given))
         }
         scalars.push({ key, value: given })
     }
@@ -191,14 +228,19 @@ function deepFreeze<T extends object>(value: T): T {
 }
 
 /** What the database holds now for a scalar setting; a value of the wrong type reads as absent. */
-function scalarNow(key: IrisScalarSettingKey): IrisBeforeScalar {
+function scalarNow(key: IrisScalarSettingKey): IrisBeforeSetting {
     const value: unknown = (DBState.db as unknown as Record<string, unknown>)[key]
-    const fits = key === 'theme' ? typeof value === 'string' : typeof value === 'number' && Number.isFinite(value)
-    return fits ? { had: true, value: value as string | number } : { had: false }
+    switch (ruleOf(key).kind) {
+        case 'number': return typeof value === 'number' && Number.isFinite(value) ? { had: true, value } : { had: false }
+        case 'switch': return typeof value === 'boolean' ? { had: true, value } : { had: false }
+        case 'option':
+        case 'model': return typeof value === 'string' ? { had: true, value } : { had: false }
+    }
 }
 
-function sameScalar(before: IrisBeforeScalar, after: string | number): boolean {
-    return before.had && before.value === after
+/** Whether a setting already has the value; a switch the database lacks is off. */
+function sameScalar(before: IrisBeforeSetting, after: IrisSettingValue): boolean {
+    return before.had ? before.value === after : after === false
 }
 
 /**
@@ -303,7 +345,7 @@ export function settingsStale(proposal: IrisOwnedProposal): boolean {
     return false
 }
 
-/** What a settings card shows beside its changes, read now: the toggled row's own name and whether Low Level Access is on for an enable. */
+/** What a settings card shows beside its changes, read now: the toggled row's own name and whether Low Level Access is on for an enable, then the names of the models a model setting names. */
 export function settingsFacts(proposal: IrisOwnedProposal): IrisOwnedFact[] {
     const facts: IrisOwnedFact[] = []
     for (const change of proposal.changes) {
@@ -313,6 +355,17 @@ export function settingsFacts(proposal: IrisOwnedProposal): IrisOwnedFact[] {
         const row = moduleToggleRows(change.id, moduleRows())[0]
         const name: unknown = row?.name
         facts.push({ id: change.id, name: typeof name === 'string' ? name : '', lowLevel: change.after && row?.lowLevelAccess === true })
+    }
+    for (const change of proposal.changes) {
+        if (change.kind !== 'scalar' || ruleOf(change.path).kind !== 'model') {
+            continue
+        }
+        for (const id of [change.before.had ? change.before.value : '', change.after]) {
+            if (typeof id === 'string' && id !== '') {
+                const info = getModelInfo(id)
+                facts.push({ id, name: info.fullName || info.name, lowLevel: false })
+            }
+        }
     }
     return facts
 }

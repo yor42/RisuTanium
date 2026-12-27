@@ -8,7 +8,7 @@ Note: Utility mode is a RisuTanium feature. Upstream RisuAI has no equivalent. I
 
 ## Where it works
 
-Utility mode is available in the desktop app, in the Android app and on a Node server page whose server has a paired schedule runner, on a profile that uses the app's own save format. It is not available in a plain browser page, or on a Node server page without a paired runner. The server's readme explains how to pair one (`server/node/readme.md`, "Schedule runner supervisor" or "Docker runner"). A page checks this when it loads, so reload it after you pair or unpair. On a Node server page, where this page says "this device" or "the device", the data is kept on your server. Where Utility is not available, Home shows only Roleplay and the Utility entries do not appear.
+Utility mode is available in the desktop app, in the Android app and on a Node server page, on a profile that uses the app's own save format. It is not available in a plain browser page. On a Node server page only scheduled runs need a schedule runner paired with the server. The server's readme explains how to pair one (`server/node/readme.md`, "Schedule runner supervisor" or "Docker runner"). A page checks this when it loads, so reload it after you pair or unpair. On a Node server page, where this page says "this device" or "the device", the data is kept on your server. Where Utility is not available, Home shows only Roleplay and the Utility entries do not appear.
 
 <!-- src/ts/process/utility/utilityAvailable.ts (utilityAllowedIn); src/ts/process/utility/schedules/nodeRunnerGate.ts; server/node/readme.md "Schedule runner supervisor", "Docker runner"; src/lib/UI/Home/homeSwitcher.ts (availableHomeModes) -->
 
@@ -162,7 +162,8 @@ An older build refuses data that needs a newer one and keeps the data unchanged.
 
 ## What is not supported
 
-- Plain browser pages, and Node server pages without a paired schedule runner: the Utility screen is not available.
+- Plain browser pages: the Utility screen is not available.
+- Scheduled runs on a Node server page whose server has no paired schedule runner.
 - Program (stdio) MCP servers on Android, and on a Node server page whose server does not set `RISU_MCP_PROGRAMS=1`.
 - Linked folders on a Node server page.
 - Tools with plugin models.

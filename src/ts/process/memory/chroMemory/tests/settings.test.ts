@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BUDGET_CAP_TOKENS, LORE_RECALL_CAP_DEFAULT, SEARCH_LORE_DEFAULT, budgetInputValue, defaultBudgetTokens, loreRecallCapInputValue, normalizeBudgetInput, queryWaitMsOf, readLtmSettings, waitMsFromSeconds, writeLtmSettings } from '../settings'
+import { BUDGET_CAP_TOKENS, LORE_RECALL_CAP_DEFAULT, SEARCH_LORE_DEFAULT, budgetInputValue, customLoreFloorOf, defaultBudgetTokens, normalizeLoreFloor, loreRecallCapInputValue, normalizeBudgetInput, queryWaitMsOf, readLtmSettings, waitMsFromSeconds, writeLtmSettings } from '../settings'
 
 describe('defaultBudgetTokens', () => {
     test('new rule: caps at the S0 budget and scales with a small context', () => {
@@ -183,6 +183,12 @@ describe('the wait for the embedding model', () => {
         const db = { ltmSettings: { budgetTokens: 900, future: 1 } as unknown }
         writeLtmSettings(db as never, { queryWaitMs: 4000 })
         expect(db.ltmSettings).toEqual({ budgetTokens: 900, future: 1, queryWaitMs: 4000 })
+        writeLtmSettings(db as never, { customLoreFloor: 0.5 })
+        expect(db.ltmSettings).toEqual({ budgetTokens: 900, future: 1, queryWaitMs: 4000, customLoreFloor: 0.5 })
+        expect(customLoreFloorOf(db.ltmSettings)).toBe(0.5)
+        writeLtmSettings(db as never, { customLoreFloor: null })
+        expect(customLoreFloorOf(db.ltmSettings)).toBeNull()
+        expect([Number.NaN, '0.5', null, 5, -1, 0].map(normalizeLoreFloor)).toEqual([null, null, null, 1, 0, 0])
         writeLtmSettings(db as never, { queryWaitMs: null })
         expect(db.ltmSettings).toEqual({ budgetTokens: 900, future: 1 })
     })

@@ -6,7 +6,8 @@
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
     import { IRIS_CARD_COLLAPSE_OVER } from 'src/ts/iris/irisCardClip'
     import type { IrisListCardRow, IrisListOp, IrisListPosition } from 'src/ts/iris/irisListKind'
-    import type { IrisOwnedChange } from 'src/ts/iris/irisOwnedKind'
+    import { IRIS_SETTING_RULES, type IrisOwnedChange } from 'src/ts/iris/irisOwnedKind'
+    import { settingBeforeText, settingLabels, settingValueText } from 'src/ts/iris/irisSettingText'
     import { createReview, markFullOpened, MODULE_BACKGROUND_PATH, needsReview, reviewReady, reviewTicked, reviewUnlocked, setTicked } from 'src/ts/iris/irisReview.svelte'
     import IrisListChangeRows from 'src/lib/Others/IrisListChangeRows.svelte'
     import IrisMarkupList from 'src/lib/Others/IrisMarkupList.svelte'
@@ -32,12 +33,8 @@
         | { kind: 'list', change: Extract<IrisOwnedChange, { kind: 'list' }> }
         | { kind: 'template', change: Extract<IrisOwnedChange, { kind: 'template' }> }
 
-    const SETTING_LABELS: Record<string, string> = {
-        temperature: language.temperature,
-        maxResponse: language.maxResponseSize,
-        theme: language.theme,
-        lineHeight: language.lineHeight,
-    }
+    const SETTING_LABELS = settingLabels()
+    const modelNames = $derived(new Map(read.facts.map((fact) => [fact.id, fact.name])))
     const PERSONA_LABELS: Record<string, string> = { name: language.name, description: language.description, note: language.note }
     const MODULE_LABELS: Record<string, string> = {
         name: language.name,
@@ -95,7 +92,7 @@
 
     function rowOf(change: IrisOwnedChange, moduleAt: number, at: number): Row {
         if (change.kind === 'scalar') {
-            return { kind: 'value', label: SETTING_LABELS[change.path] ?? change.path, before: change.before.had ? shown(change.before.value, false) : language.iris.proposalEmpty, after: shown(change.after, false), multiline: false, id: `${at}`, background: false }
+            return { kind: 'value', label: SETTING_LABELS[change.path] ?? change.path, before: shown(settingBeforeText(change.path, change.before, modelNames), false), after: shown(settingValueText(change.path, change.after, modelNames), false), multiline: false, id: `${at}`, background: false }
         }
         if (change.kind === 'module') {
             const fact = read.facts[moduleAt]
@@ -140,6 +137,9 @@
             case 'settings': return language.iris.settingsCardTitle
         }
     })
+
+    // A new model sends the chats to its own provider, so the card says so.
+    const changesModel = $derived(read.proposal.changes.some((change) => change.kind === 'scalar' && IRIS_SETTING_RULES[change.path]?.kind === 'model'))
 
     const reviewed = $derived(needsReview(read.proposal))
     // Every proposed background embedding text, one per line, as the list reads it.
@@ -220,6 +220,9 @@
             </div>
         {/if}
     {/each}
+    {#if changesModel}
+        <div class="text-xs text-textcolor2 break-words" data-part="utility-iris-card-owned-model-note">{language.iris.settingsModelNote}</div>
+    {/if}
     {#if reviewed}
         <IrisMarkupList text={backgroundText} kind="module" />
         <label class="flex min-h-11 items-center gap-2 text-sm text-textcolor" data-part="iris-background-confirm">

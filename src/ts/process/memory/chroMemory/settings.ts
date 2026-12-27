@@ -89,29 +89,44 @@ export function queryWaitMsOf(raw: unknown): number {
     return storedQueryWaitMs(raw) ?? QUERY_TIMEOUT_MS
 }
 
+/** A typed similarity threshold held to 0..1, else null: any value that is not a number counts as none set. */
+export function normalizeLoreFloor(v: unknown): number | null {
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null
+}
+
+/** The stored LoreBook+ similarity threshold of the custom embedding model, or null when none is set. */
+export function customLoreFloorOf(raw: unknown): number | null {
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        return normalizeLoreFloor((raw as { customLoreFloor?: unknown }).customLoreFloor)
+    }
+    return null
+}
+
 /**
  * The only writer of `ltmSettings`; call it from a user action only, never from
  * a reader, getter or mount. An object is replaced by a copy that keeps every
- * unknown key, and `budgetTokens: null`, `loreRecallCap: null` or `queryWaitMs: null` removes the key
- * (blank means automatic). A value that is not an object is replaced by the patch alone.
+ * unknown key, and `budgetTokens: null`, `loreRecallCap: null`, `queryWaitMs: null` or `customLoreFloor: null`
+ * removes the key (blank means automatic, or no threshold). A value that is not an object is replaced by the patch alone.
  */
 export function writeLtmSettings(
     db: Pick<Database, 'ltmSettings'>,
-    patch: { shadow?: boolean, budgetTokens?: number | null, searchLore?: boolean, loreRecallCap?: number | null, retrieval?: RetrievalMode, queryWaitMs?: number | null },
+    patch: { shadow?: boolean, budgetTokens?: number | null, searchLore?: boolean, loreRecallCap?: number | null, retrieval?: RetrievalMode, queryWaitMs?: number | null, customLoreFloor?: number | null },
 ): void {
-    const set: { shadow?: boolean, budgetTokens?: number, searchLore?: boolean, loreRecallCap?: number, retrieval?: RetrievalMode, queryWaitMs?: number } = {}
+    const set: { shadow?: boolean, budgetTokens?: number, searchLore?: boolean, loreRecallCap?: number, retrieval?: RetrievalMode, queryWaitMs?: number, customLoreFloor?: number } = {}
     if (patch.shadow !== undefined) set.shadow = patch.shadow
     if (typeof patch.budgetTokens === 'number') set.budgetTokens = patch.budgetTokens
     if (patch.searchLore !== undefined) set.searchLore = patch.searchLore
     if (typeof patch.loreRecallCap === 'number') set.loreRecallCap = patch.loreRecallCap
     if (patch.retrieval === 'lexical' || patch.retrieval === 'hybrid') set.retrieval = patch.retrieval
     if (typeof patch.queryWaitMs === 'number') set.queryWaitMs = patch.queryWaitMs
+    if (typeof patch.customLoreFloor === 'number') set.customLoreFloor = patch.customLoreFloor
     const old = db.ltmSettings
     if (typeof old === 'object' && old !== null && !Array.isArray(old)) {
         const next: Record<string, unknown> = { ...old, ...set }
         if (patch.budgetTokens === null) delete next.budgetTokens
         if (patch.loreRecallCap === null) delete next.loreRecallCap
         if (patch.queryWaitMs === null) delete next.queryWaitMs
+        if (patch.customLoreFloor === null) delete next.customLoreFloor
         db.ltmSettings = next
     } else {
         db.ltmSettings = set

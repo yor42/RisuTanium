@@ -372,7 +372,7 @@ vi.mock(import('../memory/chroMemory/loreRecall'), async (importOriginal) => {
 vi.mock('../memory/chroMemory/loreDense', async (importOriginal) => {
     try {
         const actual = await importOriginal<Record<string, unknown>>()
-        return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey) }
+        return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey), loreFloorOf: (modelKey: string) => h.loreFloor(modelKey) }
     } catch {
         return {}
     }
