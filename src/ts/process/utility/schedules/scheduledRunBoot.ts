@@ -14,7 +14,7 @@ import { runIdsOf } from './scheduleList'
 import { createStateFileReportStore, drainStoredReports } from './scheduleReportStore'
 import { emitScheduleRunEvent, requestReportDrain, setReportDrain, showReport, type ScheduleRunnerStatus } from './scheduleRunEvents'
 import { currentRunnerStatus, resetRunnerStatusForTests, setRunnerStatus } from './scheduleRunnerStatus'
-import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
+import type { PauseRunnerSeams, ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
 
 /**
  * The page's scheduled-run start. It reads the state file, never creates it, and loads the runner only when the device switch
@@ -39,8 +39,8 @@ import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
  * The desktop app (the Tauri store off Android) takes the state-file path with tool seams: its runner builds the tool loop of a
- * tool item through `unattendedRun` and reports on the page through `scheduleToolReport`. Android gets neither, whatever its
- * host answers.
+ * tool item through `unattendedRun`, reports on the page through `scheduleToolReport` and holds paused calls through
+ * `desktopPauses`. Android gets none of them, whatever its host answers.
  *
  * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
@@ -67,6 +67,8 @@ let runnerStopped = false
 let switchWatch = false
 /** The seams of the Node runner page (delivery, visibility, notices) or of the desktop app (tools and their report); null elsewhere. */
 let runnerSeams: Partial<ScheduledRunSeams> | null = null
+/** The desktop app's `pagePause`, built when the runner starts, so its modules load with the runner; null elsewhere. */
+let pagePauseOf: (() => Promise<PauseRunnerSeams>) | null = null
 
 /** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
 export function runnerStatus(): ScheduleRunnerStatus {
@@ -157,7 +159,8 @@ export async function startScheduledRunsIfOn(): Promise<boolean> {
     }
     const attempt = (async (): Promise<ScheduledRunner | null> => {
         const { createPageScheduledRunner } = await import('./scheduledRun')
-        const runner = createPageScheduledRunner(port as ScheduleClaimPort, runnerSeams ?? {})
+        const pagePause = pagePauseOf === null ? undefined : await pagePauseOf()
+        const runner = createPageScheduledRunner(port as ScheduleClaimPort, { ...runnerSeams, ...(pagePause === undefined ? {} : { pagePause }) })
         await runner.start()
         return runner
     })()
@@ -510,6 +513,50 @@ async function bootNodeRunner(): Promise<void> {
         block('runner-start')
     }
 }
+
+/**
+ * The waiting questions of the desktop app show whether or not the schedule switch is on, and so does the notice for the ones
+ * a restore dropped. The watcher and its modules load only once there is a waiting call: one in the file at boot, or the first
+ * one written later. A load that fails leaves the runner as it is.
+ */
+async function startDesktopPauseWatch(): Promise<void> {
+    try {
+        const { decodeToolPauses, openToolPausesStore, setToolPausesListener, TOOL_PAUSES_KEY } = await import('./toolPausesFile')
+        // Listening before the read, so a call written meanwhile is not missed. The watcher then puts its own listener in place.
+        let loading = false
+        const load = (): void => {
+            if (!loading) {
+                loading = true
+                void loadDesktopPauseWatch()
+            }
+        }
+        setToolPausesListener(load)
+        stopNodeTriggers.push(() => setToolPausesListener(null))
+        const held = decodeToolPauses((await (await openToolPausesStore()).read(TOOL_PAUSES_KEY)).bytes)
+        if (held.kind === 'loaded' && Object.keys(held.doc.items).length > 0) {
+            load()
+        }
+    } catch (error) {
+        console.error('Schedules: The waiting questions could not be looked up:', error)
+    }
+}
+
+async function loadDesktopPauseWatch(): Promise<void> {
+    try {
+        const [{ startPauseWatch }, { createDesktopPauseWatch, noticeDroppedPauses }] = await Promise.all([import('./pauseWatch'), import('./desktopPauses')])
+        stopNodeTriggers.push(startPauseWatch(createDesktopPauseWatch({
+            trigger: () => {
+                void startScheduledRunsIfOn().catch((error: unknown) => {
+                    console.error('Schedules: The runner did not start:', error)
+                })
+            },
+        })))
+        void noticeDroppedPauses()
+    } catch (error) {
+        console.error('Schedules: The watcher of waiting questions did not start:', error)
+    }
+}
+
 async function continueBoot(state: NativeSyncAnswer, owner: ScheduleOwner): Promise<void> {
     if (state === 'open') {
         await bootNative(owner)
@@ -553,6 +600,10 @@ async function bootPage(): Promise<void> {
             },
             pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
         }
+        pagePauseOf = async () => (await import('./desktopPauses')).createDesktopPagePause(owner)
+        // Before the boot, whose first pass may run a due slot for a long time: a question of an earlier session shows meanwhile.
+        // An answer given before the runner is ready is stored, and the pass that starts it reads it.
+        await startDesktopPauseWatch()
         await bootStateFile(owner)
         return
     }
@@ -596,6 +647,7 @@ export function resetScheduledRunBootForTests(): void {
     runnerStopped = false
     switchWatch = false
     runnerSeams = null
+    pagePauseOf = null
     started = null
     port = null
     portKind = null

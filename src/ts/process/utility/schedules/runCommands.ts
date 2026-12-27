@@ -964,10 +964,13 @@ export async function setScheduleSwitch(on: boolean): Promise<RunDone> {
     }
 }
 
-/** A fresh read of one waiting question, or null when the server gave no clear answer. */
+/** A fresh read of one waiting question from the page's own store or the server's, or null when there was no clear answer. */
 async function readWaiting(key: string) {
-    const [{ pauseRead }, { readFullPause }] = await Promise.all([import('./nodeRunnerTransport'), import('./pausedCall')])
-    return await pauseRead(key).then(readFullPause, () => null)
+    const { readFullPause } = await import('./pausedCall')
+    const read = await isTauriStore()
+        ? (await import('./desktopPauses')).createDesktopToolPauses().read
+        : (await import('./nodeRunnerTransport')).pauseRead
+    return await read(key).then(readFullPause, () => null)
 }
 
 /**

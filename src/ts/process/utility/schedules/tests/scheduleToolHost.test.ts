@@ -93,7 +93,7 @@ describe('scheduleToolHost', () => {
         expect(await libraryServersAvailable()).toBe(true)
         expect(await libraryPrivateAllowed()).toBe(false)
         expect(await fileOperationsAvailable()).toBe(true)
-        expect(await pauseAvailable()).toBe(false)
+        expect(await pauseAvailable()).toBe(true)
     })
 
     test('is false on Android, a web page and a read-only desktop page', async () => {
@@ -149,7 +149,7 @@ describe('scheduleToolHost', () => {
         expect(await fileOperationsAvailable()).toBe(false)
     })
 
-    test('the pause check follows the server capability on a Node page and asks nothing on any other', async () => {
+    test('the pause check follows the server capability on a Node page, is true on the desktop app and asks nothing there', async () => {
         waiting.capable = true
         expect(await pauseAvailable()).toBe(true)
         waiting.capable = false
@@ -160,7 +160,13 @@ describe('scheduleToolHost', () => {
         waiting.capable = true
         waiting.asked = 0
         store.kind = 'tauri'
+        expect(await pauseAvailable()).toBe(true)
+        transport.kind = 'android'
         expect(await pauseAvailable()).toBe(false)
+        transport.kind = 'desktop'
+        store.kind = 'web'
+        expect(await pauseAvailable()).toBe(false)
+        store.kind = 'tauri'
         store.fail = true
         expect(await pauseAvailable()).toBe(false)
         expect(waiting.asked).toBe(0)

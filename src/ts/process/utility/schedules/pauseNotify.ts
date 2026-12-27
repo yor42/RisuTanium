@@ -1,5 +1,5 @@
 import { language } from 'src/lang'
-import { isMobile } from 'src/ts/platform'
+import { isMobile, isTauri } from 'src/ts/platform'
 import { markNotificationThrew, pagePostsHere } from './pageCanNotify'
 import type { PausedQuestion } from './pausedQuestions.svelte'
 
@@ -81,10 +81,10 @@ export function closePauseNotifications(): void {
 }
 
 /**
- * Whether this browser can show the notification of a waiting question at all, for the card's words. Passing reasons do not
- * count here, unlike in `canNotify()`.
+ * Whether this page can show the notification of a waiting question at all, for the card's words. Passing reasons do not
+ * count here, unlike in `canNotify()`. A browser needs a secure page for one; the desktop app does not.
  */
 export function pauseNoticesPossible(): boolean {
-    return typeof isSecureContext !== 'undefined' && isSecureContext && !isMobile
-        && typeof Notification !== 'undefined' && Notification.permission === 'granted'
+    const secure = isTauri || (typeof isSecureContext !== 'undefined' && isSecureContext)
+    return secure && !isMobile && typeof Notification !== 'undefined' && Notification.permission === 'granted'
 }

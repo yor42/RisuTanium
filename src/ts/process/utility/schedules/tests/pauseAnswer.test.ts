@@ -177,8 +177,8 @@ async function answer(key: string, presses: Press[], extra: Partial<PauseAnswerD
     const queue = [...presses]
     await answerQuestion(key, {
         ...defaultPauseAnswerDeps,
-        setGrant: async (assistant) => {
-            const set = await defaultPauseAnswerDeps.setGrant(assistant)
+        setGrant: async (assistant, pause) => {
+            const set = await defaultPauseAnswerDeps.setGrant(assistant, pause)
             order.push('grant')
             return set
         },

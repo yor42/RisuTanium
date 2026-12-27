@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     created: [] as Array<Record<string, unknown>>,
     loopFor: vi.fn(async (_run: unknown, _open?: unknown) => null),
     report: vi.fn(async (_report: unknown) => { }),
+    pagePause: { seam: 'desktop' },
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -34,6 +35,7 @@ vi.mock('../scheduledRun', () => ({
     },
 }))
 vi.mock('../unattendedRun', () => ({ unattendedLoopFor: h.loopFor }))
+vi.mock('../desktopPauses', () => ({ createDesktopPagePause: () => h.pagePause }))
 vi.mock('../scheduleToolReport', () => ({ reportPageRun: h.report }))
 
 import { DBState } from '../../../../stores.svelte'
@@ -66,13 +68,14 @@ afterEach(() => {
 })
 
 describe('T3: the desktop boot', () => {
-    test('hands the runner the tool loop and the page report, each loaded when a run asks', async () => {
+    test('hands the runner the tool loop, the page report and the pauses, each loaded when a run asks', async () => {
         h.kind = 'desktop'
         await scheduledRunsAtBoot()
 
         expect(h.created).toHaveLength(1)
-        const seams = h.created[0] as { loopFor: (run: unknown) => Promise<unknown>, pageReport: (report: unknown) => Promise<void>, nodeRunner?: unknown }
-        expect(Object.keys(seams).sort()).toEqual(['loopFor', 'pageReport'])
+        const seams = h.created[0] as { loopFor: (run: unknown) => Promise<unknown>, pageReport: (report: unknown) => Promise<void>, pagePause: unknown, nodeRunner?: unknown }
+        expect(Object.keys(seams).sort()).toEqual(['loopFor', 'pagePause', 'pageReport'])
+        expect(seams.pagePause).toBe(h.pagePause)
         expect(h.loopFor).not.toHaveBeenCalled()
         await seams.loopFor({ id: 'r1' })
         await seams.pageReport({ run: 'sched-1' })

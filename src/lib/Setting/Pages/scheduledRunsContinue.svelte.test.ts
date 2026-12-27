@@ -114,6 +114,14 @@ const lineOf = (root: HTMLElement): string | undefined => root.querySelector('[d
 const stopOf = (root: HTMLElement): HTMLButtonElement | null => root.querySelector('[data-testid="scheduled-run-question-stop"] button')
 
 describe('T30b a question whose run went on', () => {
+    test('the desktop app, which has no server note, offers Stop too', async () => {
+        mocks.readNote.mockResolvedValue({ kind: 'not-node' })
+
+        const root = await render([question()])
+
+        expect(stopOf(root)).not.toBeNull()
+    })
+
     test('says so and offers Stop, a button reached by keyboard and named by its text', async () => {
         const root = await render([question()])
 
