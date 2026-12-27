@@ -84,7 +84,7 @@ Rules for a scope cut:
 - It never binds a later ticket. A designer, reviewer or arbitrator does not cite one as a spec or as a rejection criterion, just as no document cites an unconfirmed proposal as a hard constraint (MC-12900, above).
 - A later ticket may build the deferred part without asking the maintainer for a reversal; its plan cites the entry and the follow-up issue.
 - A reviewer reports the old behavior as `accepted-limitation` only for the ticket that made the cut, naming the entry. For any other ticket the cut is background; derived (design choice): neither a diff that builds the deferred part nor one that leaves it deferred is a finding on that ground.
-- A scope cut is not an [accepted-risk record](#accepted-risk-records-mc-12896-mc-12905). Where the same entry also accepts a consequential trade-off, the risk fields below apply to that part unchanged (invariants, reopen triggers), and, derived (design choice), the cut's follow-up issue serves as the Review trigger when the limit is temporary. Prior approval of a cut never suppresses a security or data-integrity defect (MC-12900).
+- A scope cut is not an [accepted-risk record](#accepted-risk-records-mc-12896-mc-12905). Where the same entry also accepts a consequential trade-off, the risk fields below apply to that part unchanged (invariants, reopen triggers), and, derived (design choice), the cut's follow-up issue serves as the Review trigger when the limit is temporary. Prior approval of a cut never suppresses a real defect in what the [core rule](gates.md#core-rule-mc-17060) protects (MC-12900).
 - "Never / not wanted" is a product ruling. [Scope questions](gates.md#before-gate-1-sizing-and-product-behavior) offer it apart from "Not in this ticket, build later", so the answer says which kind it is.
 
 ## Accepted-risk records (MC-12896, MC-12905)
@@ -101,9 +101,9 @@ A consequential trade-off the maintainer accepts gets a short record, normally i
 | Review trigger | for a temporary limit ("until X"), the event that calls for reconsideration and who owns it |
 
 - A later ticket may cite the record without reopening it; a reviewer reports the behavior it covers as `accepted-limitation` while its invariants hold and none of its reopen triggers has fired.
-- A materially changed risk is raised with the maintainer even after an earlier approval: the reviewer reports it as `new-risk` and names the trigger that fired.
+- A materially greater harm that the user did not choose is raised with the maintainer even after an earlier approval: the reviewer reports it as `new-risk` and names the trigger that fired.
 - When the condition of a temporary limit becomes true, its owner starts the review; the existing behavior stays until a change is authorized.
-- A record covers only the residual risk it names. Prior approval never suppresses a security or data-integrity defect (MC-12900): a failure the record does not name is `defect` or `new-risk`, even inside the behavior it covers, whether a diff introduced it or review newly found it. The worked example in [gates](gates.md#finding-classifications-mc-12896-mc-12901) shows the four cases.
+- A record covers only the residual risk it names. Prior approval never suppresses a real defect in what the [core rule](gates.md#core-rule-mc-17060) protects (MC-12900): such a failure that the record does not name is `defect` or `new-risk`. What a user switches on knowingly after a clear warning needs no such record and is no `new-risk`.
 - This revision does not reopen MC-11770 ("a local model is not yet a trustworthy auto-approve judge", #1282 closed not planned).
 
 ## Batching and session discipline
