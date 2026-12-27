@@ -146,11 +146,26 @@ function isExecutable(fs, file) {
     }
 }
 
+// A Windows app alias (as of Microsoft Store Python) can be started although
+// `stat` cannot open it; `lstat` still sees it.
+function isFileOrAlias(fs, file) {
+    try {
+        return fs.statSync(file).isFile();
+    } catch {
+        try {
+            const link = fs.lstatSync(file);
+            return link.isFile() || link.isSymbolicLink();
+        } catch {
+            return false;
+        }
+    }
+}
+
 // A program of the user's list: a full path is that file only, a bare name is
 // searched in the server's own PATH.
 function resolveOwn(command, args, { platform, env, fs }) {
     const windows = platform === 'win32';
-    const runs = windows ? isFile : isExecutable;
+    const runs = windows ? isFileOrAlias : isExecutable;
     if (/[\\/:]/.test(command)) {
         return runs(fs, command) ? { file: command, args } : 'not-installed';
     }

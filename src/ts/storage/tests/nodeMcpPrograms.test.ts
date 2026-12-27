@@ -1016,6 +1016,33 @@ describe('P20: what an own program runs', () => {
         expect(launch.resolveLaunch('D:\\my apps\\t.exe', [], windows)).toEqual({ file: 'D:\\my apps\\t.exe', args: [] })
     })
 
+    /** An `fs` that sees `alias` as the Microsoft Store leaves it: `stat` cannot open it, `lstat` sees a link. */
+    const aliasAt = (alias: string): object => ({
+        statSync: (file: string) => {
+            throw Object.assign(new Error('refused'), { code: file === alias ? 'EACCES' : 'ENOENT' })
+        },
+        lstatSync: (file: string) => {
+            if (file !== alias) {
+                throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+            }
+            return { isFile: () => false, isSymbolicLink: () => true }
+        },
+        accessSync: () => undefined,
+    })
+
+    test('a Windows app alias that stat cannot open is found, by bare name and by full path', () => {
+        const alias = 'C:\\tools\\python.exe'
+        const options = { ...win, fs: aliasAt(alias), ownPrograms: ['python', alias, 'other'] }
+        expect(launch.resolveLaunch('python', ['a'], options)).toEqual({ file: alias, args: ['a'] })
+        expect(launch.resolveLaunch(alias, [], options)).toEqual({ file: alias, args: [] })
+        expect(launch.resolveLaunch('other', [], options)).toBe('not-installed')
+    })
+
+    test('the alias rule is for own programs on Windows only', () => {
+        expect(launch.resolveLaunch('python', [], { ...linux, fs: aliasAt('/opt/x/python'), ownPrograms: ['python'] })).toBe('not-installed')
+        expect(launch.resolveLaunch('docker', [], { ...win, fs: aliasAt('C:\\tools\\docker.exe') })).toBe('not-installed')
+    })
+
     test('a name that is not listed exactly is refused, although the file exists', () => {
         const options = { ...linux, fs: onlyFiles('/opt/x/python', '/opt/x/Python'), ownPrograms: ['Python'] }
         expect(launch.resolveLaunch('python', [], options)).toBe('not-allowed')

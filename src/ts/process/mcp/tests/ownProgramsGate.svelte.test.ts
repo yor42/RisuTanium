@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
     yes: true,
     typedUrl: '',
     errors: [] as string[],
+    toasts: [] as string[],
     /** The programs of the enabled modules. */
     entries: [] as Array<{ url: string, moduleId: string, moduleName: string }>,
     allowFails: false,
@@ -100,7 +101,7 @@ vi.mock('../../../stores.svelte', async () => {
 })
 vi.mock('../../../alert', () => ({
     alertError: vi.fn((error: unknown) => { h.errors.push(String(error)) }),
-    alertToast: vi.fn(), alertInput: vi.fn(async () => h.typedUrl), alertNormal: vi.fn(),
+    alertToast: vi.fn((message: string) => { h.toasts.push(message) }), alertInput: vi.fn(async () => h.typedUrl), alertNormal: vi.fn(),
     alertStdioConsent: vi.fn(async () => {
         h.events.push('prompt')
         return h.yes ? 'remember' : 'decline'
@@ -220,6 +221,7 @@ beforeEach(async () => {
     h.store = createMemoryByteStore()
     h.events.length = 0
     h.errors.length = 0
+    h.toasts.length = 0
     h.yes = true
     h.typedUrl = ''
     h.entries = []
@@ -243,13 +245,27 @@ afterEach(() => {
 //#endregion
 
 describe('a module program that is not built in', () => {
-    test('unlisted: refused by name, nothing asked, granted or started', async () => {
+    test('unlisted: skipped and named, nothing asked, granted or started', async () => {
         moduleRuns('python')
 
-        await expect(M.mcp.getMCPTools()).rejects.toThrow(refusedByName)
+        expect(await M.mcp.getMCPTools()).toEqual([])
 
+        expect(h.toasts).toEqual([refusedByName])
         expect(h.events).toEqual([])
         expect(approvals()).toEqual([])
+    })
+
+    test('unlisted beside another server: the other tools come back, and the program is named once per page', async () => {
+        moduleRuns('python')
+        h.entries.push({ url: URL_OF_MODULE('npx'), moduleId: 'm2', moduleName: 'Mod Two' })
+
+        expect((await M.mcp.getMCPTools()).map((tool) => tool.mcpURL)).toEqual([URL_OF_MODULE('npx')])
+        expect((await M.mcp.getMCPTools()).map((tool) => tool.mcpURL)).toEqual([URL_OF_MODULE('npx')])
+        await M.mcp.initializeMCPs()
+        expect(Object.keys(await M.mcp.getMCPMeta())).toEqual([URL_OF_MODULE('npx')])
+
+        expect(h.toasts).toEqual([refusedByName])
+        expect(h.events).toEqual(['prompt', 'spawn:npx'])
     })
 
     test('unlisted: a tool call is refused the same way', async () => {
@@ -287,8 +303,9 @@ describe('a module program that is not built in', () => {
         expect(await M.own.removeOwnProgram('python')).toEqual({ ok: true })
         h.events.length = 0
 
-        await expect(M.mcp.getMCPTools()).rejects.toThrow(refusedByName)
+        expect(await M.mcp.getMCPTools()).toEqual([])
 
+        expect(h.toasts).toEqual([refusedByName])
         expect(h.events).toEqual([])
     })
 
@@ -297,8 +314,9 @@ describe('a module program that is not built in', () => {
         h.store!.files.set(LIST, bytes)
         moduleRuns('python')
 
-        await expect(M.mcp.getMCPTools()).rejects.toThrow(refusedByName)
+        expect(await M.mcp.getMCPTools()).toEqual([])
 
+        expect(h.toasts).toEqual([refusedByName])
         expect(h.events).toEqual([])
         expect(h.store!.files.get(LIST)).toEqual(bytes)
     })

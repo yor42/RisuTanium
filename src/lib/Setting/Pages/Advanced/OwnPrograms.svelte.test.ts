@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
     store: null as MemoryByteStore | null,
     yes: true,
     asked: [] as string[],
+    labels: [] as unknown[],
     hostList: [] as string[],
     hostCalls: [] as string[],
     hostUnavailable: false,
@@ -27,8 +28,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock('src/ts/platform', () => ({ get isTauri() { return h.isTauri } }))
 vi.mock('src/ts/alert', () => ({
-    alertConfirm: vi.fn(async (message: string) => {
+    alertConfirm: vi.fn(async (message: string, options?: { labels?: unknown }) => {
         h.asked.push(message)
+        h.labels.push(options?.labels)
         return h.yes
     }),
 }))
@@ -102,6 +104,7 @@ beforeEach(() => {
     h.store = createMemoryByteStore()
     h.yes = true
     h.asked.length = 0
+    h.labels.length = 0
     h.hostList = []
     h.hostCalls.length = 0
     h.hostUnavailable = false
@@ -142,6 +145,12 @@ describe('on the desktop', () => {
         expect(h.asked).toEqual([text.warning('python')])
         expect(stored()).toBeNull()
         expect(names(root)).toEqual([])
+    })
+
+    test('the question is answered with Cancel and Add', async () => {
+        const root = await open()
+        await enter(root, 'python')
+        expect(h.labels).toEqual([{ yes: text.add, no: language.cancel }])
     })
 
     test('a yes saves the program and lists it', async () => {

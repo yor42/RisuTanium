@@ -383,9 +383,10 @@ describe('a record set that came back from a real full .rtb restore', () => {
         const { restored } = await roundTrip(database)
 
         // A page that has only just loaded: one module graph for the owner, the approvals and the listing.
-        h.consentStore = createMemoryByteStore()
+        const consentStore = createMemoryByteStore()
+        h.consentStore = consentStore
         // A program outside the built-in names starts only from the device's own list.
-        h.consentStore.files.set('consent/mcp-own-programs.json', new TextEncoder().encode(JSON.stringify({ v: 1, programs: ['cmd-local'] })))
+        consentStore.files.set('consent/mcp-own-programs.json', new TextEncoder().encode(JSON.stringify({ v: 1, programs: ['cmd-local'] })))
         vi.resetModules()
         const stores = await import('src/ts/stores.svelte')
         const alert = await import('src/ts/alert')

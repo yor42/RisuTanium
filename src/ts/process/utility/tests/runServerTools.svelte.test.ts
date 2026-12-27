@@ -15,8 +15,7 @@
 import { writable } from 'svelte/store'
 import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from '../../../storage/database.svelte'
-import type { ByteStore } from '../../../storage/store/contract'
-import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
+import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 
 vi.mock(import('../../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -39,7 +38,7 @@ const h = vi.hoisted(() => ({
     policy: ((_message: string): boolean | null => true) as (message: string) => boolean | null,
     open: [] as Array<(answer: boolean) => void>,
     /** The approvals' byte store, shared by the whole file. */
-    store: null as ByteStore | null,
+    store: null as MemoryByteStore | null,
 }))
 
 /** The fake programs of the stdio servers: each answers like a real MCP server over stdio unless its command is listed silent. */

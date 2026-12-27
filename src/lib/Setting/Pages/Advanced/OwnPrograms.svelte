@@ -68,7 +68,8 @@
             const { program } = checked;
             // Loaded when asked: the alert module pulls in the app's stores.
             const { alertConfirm } = await import("src/ts/alert");
-            if (!await alertConfirm(host ? text.warningHost(program) : text.warning(program))) {
+            const labels = { yes: text.add, no: language.cancel };
+            if (!await alertConfirm(host ? text.warningHost(program) : text.warning(program), { labels })) {
                 return;
             }
             const added = host ? await nodeAddOwnProgram(program) : await addOwnProgram(program);
