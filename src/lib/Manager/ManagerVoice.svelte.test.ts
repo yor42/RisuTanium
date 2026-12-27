@@ -1726,4 +1726,3 @@ describe('the speaking style and the mark\'s movement (#2925)', () => {
         expect(body.instructions).toBe('Speak in a lively, upbeat and energetic tone.')
     })
 })
-

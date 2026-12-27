@@ -295,6 +295,8 @@ describe('a clip is heard only while its context runs (T2)', () => {
         expect(reading.audible).toBe(false)
         context().to('running')
         expect(reading.audible).toBe(true)
+        // The mark follows the listeners, so a later context change has to reach them as well.
+        expect(seen.slice(2)).toEqual([['playing', false], ['playing', true]])
         await endNode(0)
         await flush()
         expect(reading.end).toEqual({ kind: 'done' })
