@@ -106,6 +106,8 @@ let backgroundRevision = $state(0)
 let reopenedShown = $state(false)
 // Modules rounds that may still answer Replace, counted from the round's start until it ends; reactive, so a card hides its button.
 let detachedModulesRounds = $state(0)
+// Holders of the page cover; reactive, so the inert scope follows each take and release.
+let pageCovers = $state(0)
 
 const defaultClock: TaskClock = {
     now: () => performance.now(),
@@ -384,9 +386,23 @@ export function taskOpener(): HTMLElement | null {
     return entry?.opener ?? null
 }
 
-/** Whether a task is in the slot, running or showing its result. It covers the page whether or not the card is yielded. */
+/**
+ * Whether the page is covered: a task is in the slot, running or showing its result, or a page cover is held. A task
+ * covers the page whether or not its card is yielded.
+ */
 export function taskShown(): boolean {
-    return shownView !== null
+    return shownView !== null || pageCovers > 0
+}
+
+/** Covers the page without a task card until the returned release is called; each release counts once. */
+export function holdPageCover(): () => void {
+    pageCovers += 1
+    let released = false
+    return () => {
+        if (released) return
+        released = true
+        pageCovers = Math.max(0, pageCovers - 1)
+    }
 }
 
 /** Whether the shown task has ended and its card waits for an answer. */
@@ -477,6 +493,7 @@ export function resetTaskHostForTests(): void {
     shownView = null
     reopenedShown = false
     detachedModulesRounds = 0
+    pageCovers = 0
     presenter = null
     clockOverride = null
     pendingActions.clear()

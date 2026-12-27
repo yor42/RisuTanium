@@ -10,12 +10,13 @@ import { encodeInlayPlain } from '../inlayPlain'
 import { id32ToText, oidOf } from '../objectIds'
 import type { RootBody } from '../snapshotRoot'
 import { clearLandedPageForTests } from '../pullCommit'
-import type { SyncAsk, SyncCase } from '../syncAsk'
+import type { SyncAsk } from '../syncAsk'
 import {
     askOfResult, bytesOfText, CrashError, didOf, editPreset, folderSnapshot, forgeRoot, killedSync, LITERAL_KEY,
-    manifestBodyOf, mineAnswer, restoreManifest, rootOf, runWorld, snapIdOf, syncedWorld, tipsInFolder, useAnswer,
-    type PullWorldSpec, type RunWorld,
+    mineAnswer, rootOf, runWorld, syncedWorld, tipsInFolder, useAnswer,
+    type RunWorld,
 } from './syncNativeFake'
+import { divergedScene, forgedId, keptChoiceScene, mineId, restore, SCENES, type Scene } from './syncScenes'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -26,144 +27,6 @@ afterEach(() => {
     clearLandedPageForTests()
     vi.restoreAllMocks()
 })
-
-/** The id of the `n`th root this PC publishes. */
-const mineId = (n: number): string => snapIdOf(100 + n)
-
-const forgedId = (letter: string): string => letter.repeat(25) + 's'
-
-// ---------------------------------------------------------------- the situations that ask
-
-interface Scene {
-    readonly world: RunWorld
-    /** A root body of B's first push, for planting further roots. */
-    readonly like: RootBody
-}
-
-async function scene(spec: PullWorldSpec = {}, synced = true): Promise<Scene> {
-    const world = synced ? await syncedWorld(spec) : await runWorld(spec)
-    return { world, like: rootOf(world.b, world.snapId) }
-}
-
-const restore = (world: RunWorld, note = 'restored'): Promise<void> => editPreset(world.a.backend, note, 'restore')
-
-async function divergedScene(): Promise<Scene & { t: string }> {
-    const held = await scene()
-    const t = await held.world.advanceB('one')
-    await editPreset(held.world.a.backend, 'mine')
-    return { ...held, t }
-}
-
-/** A Mine answer to `diverged` killed before its root: the record keeps the choice. */
-async function keptChoiceScene(): Promise<Scene & { t: string }> {
-    const held = await divergedScene()
-    const asked = askOfResult(await held.world.sync())
-    await killedSync(held.world, 'before:pushPublishRoot', mineAnswer(asked))
-    return held
-}
-
-const SCENES: Readonly<Record<string, { readonly case: SyncCase, readonly make: () => Promise<Scene> }>> = {
-    'join': { case: 'join', make: () => scene({}, false) },
-    'diverged': { case: 'diverged', make: divergedScene },
-    'superseded': {
-        case: 'superseded',
-        make: async () => {
-            const held = await scene()
-            forgeRoot(held.world, held.like, forgedId('e'), { supersedes: [held.world.snapId] })
-            await editPreset(held.world.a.backend, 'mine')
-            return held
-        },
-    },
-    'unlinked': {
-        case: 'unlinked',
-        make: async () => {
-            const held = await scene()
-            held.world.native.roots.delete(held.world.snapId)
-            forgeRoot(held.world, held.like, forgedId('g'))
-            await editPreset(held.world.a.backend, 'mine')
-            return held
-        },
-    },
-    'rollback': {
-        case: 'rollback',
-        make: async () => {
-            const held = await scene()
-            const t = await held.world.advanceB('one')
-            didOf(await held.world.sync())
-            clearLandedPageForTests()
-            held.world.native.roots.delete(t)
-            return held
-        },
-    },
-    'own-unreadable': {
-        case: 'own-unreadable',
-        make: async () => {
-            const held = await scene()
-            const root = held.world.native.roots.get(held.world.snapId)
-            held.world.native.roots.set(held.world.snapId, { snapId: held.world.snapId, plain: root?.plain ?? null, state: 'damaged' })
-            return held
-        },
-    },
-    'rolled-back': {
-        case: 'rolled-back',
-        make: async () => {
-            const held = await scene()
-            await held.world.advanceB('one')
-            forgeRoot(held.world, held.like, forgedId('h'), { lineage: [held.world.snapId] })
-            didOf(await held.world.sync(mineAnswer(askOfResult(await held.world.sync()))))
-            held.world.native.roots.delete(mineId(1))
-            return held
-        },
-    },
-    'competing': {
-        case: 'competing',
-        make: async () => {
-            const held = await scene()
-            await held.world.advanceB('one')
-            forgeRoot(held.world, held.like, forgedId('h'), { lineage: [held.world.snapId] })
-            return held
-        },
-    },
-    'broken-sync': {
-        case: 'broken-sync',
-        make: async () => {
-            const held = await scene()
-            const t = await held.world.advanceB('one')
-            held.world.native.objects.delete(rootOf(held.world.b, t).manifest.oid)
-            return held
-        },
-    },
-    'publish over an empty folder': {
-        case: 'publish',
-        make: async () => {
-            const held = await scene({}, false)
-            const asked = askOfResult(await held.world.sync())
-            await killedSync(held.world, 'before:pushPublishRoot', mineAnswer(asked))
-            await restore(held.world)
-            held.world.native.roots.clear()
-            return held
-        },
-    },
-    'publish with a change over the base': {
-        case: 'publish',
-        make: async () => {
-            const held = await scene()
-            await restore(held.world)
-            return held
-        },
-    },
-    'publish over a plain push still pending': {
-        case: 'publish',
-        make: async () => {
-            const held = await scene()
-            const before = await manifestBodyOf(held.world)
-            await editPreset(held.world.a.backend, 'mine')
-            await killedSync(held.world, 'before:pushPublishRoot')
-            await restoreManifest(held.world, before)
-            return held
-        },
-    },
-}
 
 const NAMES = Object.keys(SCENES)
 
