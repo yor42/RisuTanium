@@ -79,3 +79,19 @@ Kind: product ruling
    - Rejected: real names in this PR; the number now and names in a follow-up issue.
 3. Cancel at "Not enough free space." while an unfinished pull is resumed (asked 2026-12-27). Ruling: "Ask again": "Cancel drops the unfinished sync, so the next Sync starts over. This matches your answer for Cancel at \"unsaved changes\". It needs a small engine change, and parts already downloaded may be downloaded again."
    - Rejected: going on without a question, with a line that says so; leaving it for a later ticket.
+
+### MC-16960 — #2587: only opening a character must not count as a change, in a ticket of its own before the row shows, 2026-12-27
+
+Kind: scope cut
+
+- Asked after the PC rows of PR 1: opening a character changes its `lastInteraction` time, and the next Sync uploads. On two PCs this leads to a question although nothing was edited.
+- Ruling: "Own ticket, before the row shows": "Only opening a character no longer counts as a change. A separate ticket with its own review, because it changes how the sync engine compares data. The third PR, which shows the row, waits for it."
+- Deferred part: #3051.
+- Rejected: the fix in PR 1; showing the row without it and fixing it later; never.
+
+### MC-16961 — #2587: the row shows in both Settings screens, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Show it in both screens": "The third PR also adds the same row to the old \"Backup & Files\" page. Small addition, same texts and same flow."
+- Rejected: only in the new Settings screen; building it later.
