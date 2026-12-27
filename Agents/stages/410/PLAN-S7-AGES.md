@@ -238,3 +238,17 @@ Report: `S7-AGES-gate1.md`, [EDITORIAL] at `a5641d346`. They win over the text a
 2. `s6_skip_a_pack_in_use_and_a_pack_of_other_sizes_lose_their_age_all_the_same` also changes: its comment says that for `Vanished` and `Io` the early end alone takes the age of `p`.
 3. T4: "o" is removed directly after `run_verify`, before the next `run_view`, and the lost ages are read from disk at that point.
 4. The first view is judged by the walk of `recover` on every path but one: with a damaged record the page asks first and `recover` does not run. There are no ages and nothing is due then; the comment of `adopt_view` says so. What is left of E1: a first view stopped by a newer format or a second marker takes nothing, as before. `DESIGN.md` section 6, "Age (MC-16625)", reads "no walk or later look since".
+
+## Evidence (2026-12-27)
+
+- PR #3084. The whole Rust suite passed on GitHub on the first commit: 2345 tests, the model included.
+- Old behaviour, run on Windows through a switch in a copy: 14 tests fail, among them T1, T4, T5, T7, T8, T9, T11 and runs (i), (ii), (iv) and (v) of the model. T2, T3, T6 and T13 pass, as compatibility guards.
+- All mutants of the table, G-A21c and G-A23a are caught, each by the test named or by more. A5 is caught in the helper and in `look_and_take`.
+- States of the model:
+  - AC19, shipped: 21618 states, 9 justified deletes
+  - (i): 103177 states, 89 justified deletes
+  - (v) finding: 192748 states, 95 justified deletes
+  - (ii): 198429 states, 94 justified deletes
+  - (iv): 201668 states, 178 justified deletes
+  - (v) recent use: 335445 states, 120 justified deletes
+  - (iii): 540666 states, 196 justified deletes
