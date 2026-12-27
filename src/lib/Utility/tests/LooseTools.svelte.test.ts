@@ -11,13 +11,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 
-const h = vi.hoisted(() => ({ store: null as MemoryByteStore | null }))
+const h = vi.hoisted(() => ({ store: null as MemoryByteStore | null, askAgain: vi.fn() }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('src/ts/process/mcp/stdioApproval', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/mcp/stdioApproval')>()),
+    resetWorkspaceStdioDecline: h.askAgain,
+}))
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: vi.fn() }))
 vi.mock('src/ts/skills/registry', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/skills/registry')>()),
@@ -65,6 +69,7 @@ const box = (root: HTMLElement, name: string) => root.querySelector<HTMLInputEle
 
 beforeEach(async () => {
     h.store = createMemoryByteStore()
+    h.askAgain.mockReset()
     resetLooseToolsForTests()
     DBState.db = { utilityMcpServers: [server('https://mcp.example.invalid/a')], utilityWorkspaces: [{ id: 'w1', name: 'Notes', createdAt: 1, files: [] }] } as unknown as Database
     setPageStorageMode({ kind: 'store2' })
@@ -109,6 +114,16 @@ describe('the skills and servers of chats without a workspace', () => {
         box(root, 'Docs').click()
         await vi.waitFor(() => { flushSync(); expect(root.querySelector('[data-testid="loose-servers-problem"]')).toBeNull() })
         expect(box(root, 'Docs').checked).toBe(true)
+    })
+
+    test('a new tick of a server clears an earlier decline of its program, and an untick does not', async () => {
+        const root = await open()
+        openButton(root)!.click()
+        flushSync()
+        await click(root, 'Docs', 'enabledMcp', 1)
+        expect(h.askAgain.mock.calls).toEqual([[{ workspaceId: LOOSE_SCOPE, entryId: 'srv' }]])
+        await click(root, 'Docs', 'enabledMcp', 0)
+        expect(h.askAgain).toHaveBeenCalledTimes(1)
     })
 
     test('a change that cannot be saved says so and leaves the box as it was', async () => {

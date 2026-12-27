@@ -180,9 +180,9 @@ async function openRunGrants(subject: GrantSubject, conversationId: string, held
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks. A plugin model provider is accepted but its run is tool-free: no workspace, server, folder, built-in or
  * app-data tool is advertised or registered, and a notice says so when the run would otherwise have had them. V3 body interceptors with the replacer grant
- * still see and can replace the body of an unbound Utility run without a workspace. The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
- * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`). Without a workspace, only the pure
- * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
+ * still see and can replace the body of an unbound Utility run without a workspace while nothing is ticked in the user's list of skills and servers for such chats (`looseTools`). The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
+ * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`), and so do those of a run with something ticked there. Without a workspace, the skills and servers of that list
+ * are advertised beside the pure built-in tools, which are advertised only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
  * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
  * text is read, and is not streamed. The workspace id lives in this state and is never read from a model's output.
@@ -1059,7 +1059,7 @@ type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status
 /**
  * Whether the requests of this mode, workspace and binding are guarded from plugin body interceptors the user did not allow:
  * every Hybrid run, every run with a workspace and every run bound to an assistant. An unbound Utility run without a
- * workspace keeps all its interceptors.
+ * workspace keeps all its interceptors here; its caller also guards it once the user ticked skills or servers for such chats.
  */
 export function guardsRequests(mode: UtilityMode, workspaceId: string | null, assistantId: string | null): boolean {
     return mode === 'hybrid' || workspaceId !== null || assistantId !== null
@@ -2247,7 +2247,7 @@ async function runSendWith(
             }
             // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
             // close in the `finally` below) and before any workspace text is read, so the tool set is still fixed first. A
-            // run without a workspace lists nothing. Hybrid reaches the same code.
+            // run without a workspace lists nothing here. Hybrid reaches the same code.
             // The approved scripts of the workspace are listed first: a script keeps its name against a server tool of the same
             // name. A script is offered only with a workspace, in Utility and in Hybrid alike.
             let serverTools: AdvertisedTool[] = []

@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
     limit: vi.fn(),
     confirm: vi.fn(async (_message: string, _options?: { signal?: AbortSignal }) => false),
     toast: vi.fn(),
+    /** The stored list of skills and servers for chats without a workspace. */
+    loose: null as Uint8Array | null,
     summary: undefined as unknown as () => Promise<unknown>,
     bundled: [] as Array<{ name: string, description: string, body: string, audience: string[], hash: string }>,
 }))
@@ -56,6 +58,7 @@ vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
     isDesktopTransport: () => true,
 }))
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => ({ read: async (key: string) => ({ bytes: key === 'consent/loose-tools.json' ? h.loose : null, version: null }) }) }))
 vi.mock('src/ts/process/request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm, alertToast: h.toast }))
 vi.mock('src/ts/tokenizer', () => ({ tokenizeNum: async (text: string) => new Array<number>(text.length).fill(0) }))
@@ -81,6 +84,7 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import {
     getUtilityPinnedSkill, newUtilityConversation, setUtilityWorkspace, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
+import { refreshLooseTools } from 'src/ts/process/utility/library/looseTools.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import UtilityScreen from './UtilityScreen.svelte'
 
@@ -136,6 +140,7 @@ const userMessagesSent = () => h.request.mock.calls
     .map((call) => (call[0] as { formated: Array<{ role: string, content: string }> }).formated.at(-1)?.content)
 
 function seed(): void {
+    h.loose = null
     h.bundled.length = 0
     for (const name of ['review', 'my skill', 'alpha-one', 'alpha-two', 'switched-off']) {
         h.bundled.push({ name, description: `about ${name}`, body: `BODY OF ${name}`, audience: ['workspace'], hash: HASH })
@@ -351,6 +356,19 @@ describe('/skill (T4.2, T4.3, T4.8)', () => {
         expect(h.toast).toHaveBeenCalledWith(language.utility.slash.skillNoWorkspace)
         expect(draftOf(root)).toBe('/skill review')
         expect(h.request).not.toHaveBeenCalled()
+    })
+
+    test('with no workspace a skill ticked for such chats is pinned, and another is not found', async () => {
+        await newUtilityConversation(async () => true)
+        setUtilityWorkspace(null)
+        h.loose = new TextEncoder().encode(JSON.stringify({ v: 1, enabledSkills: [{ src: 'bundled', id: 'review', hash: HASH, at: 1 }] }))
+        await refreshLooseTools()
+        const root = open()
+
+        await send(root, '/skill alpha-one')
+        expect(h.toast).toHaveBeenCalledWith(fillLang(language.utility.slash.skillNotFound, { name: 'alpha-one' }))
+        await send(root, '/skill review')
+        expect(getUtilityPinnedSkill()).toBe('review')
     })
 })
 

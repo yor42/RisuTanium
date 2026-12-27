@@ -295,6 +295,8 @@ describe('the user\'s own list in a chat without a workspace (#3057 L16)', () =>
         await sendUtility('p1', 'go')
 
         expect(h.listing.mock.calls[0][0].workspaceId).toBe(LOOSE_SCOPE)
+        const reserved = h.listing.mock.calls[0][0].reservedNames as ReadonlySet<string>
+        expect([reserved.has('calculate'), reserved.has('read_file')]).toEqual([true, false])
         expect(names()).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist', 'read_skill', 'srv_tool'])
         expect(sent().toolLoop?.workspace).toBeUndefined()
         expect(sent().formated[0].content).toContain('Library skills enabled for this chat.')

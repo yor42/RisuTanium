@@ -922,7 +922,7 @@ describe('a run without a workspace and the user\'s own list (#3057 L16)', () =>
         const loop = looseRun()
         const list = DBState.db.utilityMcpServers as unknown as Array<{ http: { url: string } }>
         list[0] = { ...list[0], http: { url: 'https://other.example.invalid/x' } }
-        loop.advertised!.add(advertisedToolKey('echo', urlOf()))
+        loop.advertised = new Set([...loop.advertised!, advertisedToolKey('echo', urlOf())])
         expect(textOf(await call(loop, 'echo', {}, urlOf()))).toBe(SERVER_CHANGED('echo'))
         expect(h.asked).toEqual([])
     })

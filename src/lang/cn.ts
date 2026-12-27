@@ -2354,7 +2354,7 @@ export const languageChinese = {
         "keepAnswerHint": "你允许的访问权限会一直有效，直到该插件的脚本发生变化。",
         "keepAnswerConfirm": "不再就你已允许“{name}”的访问权限询问你吗？在该插件的脚本发生变化或你关闭此项之前，应用不会再次询问。",
         "requestEdits": "编辑混合和助手请求",
-        "requestEditsHint": "也适用于带工作区的工具对话。",
+        "requestEditsHint": "也适用于带工作区或启用了技能或服务器的工具对话。",
         "requestEditsConfirm": "允许“{name}”读取和更改混合、工作区和助手请求吗？之后它能看到其中的一切内容：你的消息、记忆笔记、文件内容，以及 Iris 读取的角色和聊天。它可能会将这些内容发送到别处。当该插件的脚本发生变化时，此权限即结束。",
         "stoppedReply": "提供此模型的插件已停止。",
         "reloadEndedSend": "插件已重新加载，未能完成发送。请重试。",

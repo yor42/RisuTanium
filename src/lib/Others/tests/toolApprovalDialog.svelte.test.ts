@@ -79,6 +79,13 @@ afterEach(async () => {
 })
 
 describe('ToolApprovalPrompt.svelte', () => {
+    test('"always" names the workspace, and in a run without one it names the chats without a workspace', () => {
+        expect(button(mountPrompt(VIEW), language.toolApprovalAllowAlways)).toBeDefined()
+        const loose = mountPrompt({ ...VIEW, noWorkspace: true })
+        expect(button(loose, language.toolApprovalAllowAlwaysNoWorkspace)).toBeDefined()
+        expect(button(loose, language.toolApprovalAllowAlways)).toBeUndefined()
+    })
+
     test('a hostile path, summary and replacement render as text, never as elements', () => {
         const target = mountPrompt({
             ...VIEW,

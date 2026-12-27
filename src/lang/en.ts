@@ -2507,7 +2507,7 @@ export const languageEnglish = {
         keepAnswerHint: "Access you allow stays allowed until the plugin's script changes.",
         keepAnswerConfirm: "Stop asking again about access you allowed for \"{name}\"? The app won't ask again until the plugin's script changes or you turn this off.",
         requestEdits: "Edit Hybrid and assistant requests",
-        requestEditsHint: "Also covers Utility chats with a workspace.",
+        requestEditsHint: "Also covers Utility chats with a workspace or with skills or servers turned on.",
         requestEditsConfirm: "Let \"{name}\" read and change Hybrid, workspace and assistant requests? It then sees everything in them: your messages, remembered notes, file contents, and the characters and chats Iris reads. It could send them elsewhere. This ends when the plugin's script changes.",
         stoppedReply: "The plugin that provides this model was stopped.",
         reloadEndedSend: "Couldn't finish sending because plugins reloaded. Try again.",

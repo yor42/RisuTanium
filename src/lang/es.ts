@@ -2358,7 +2358,7 @@ export const languageSpanish = {
         "keepAnswerHint": "El acceso que permitas seguirá permitido hasta que cambie el script del plugin.",
         "keepAnswerConfirm": "¿Dejar de volver a preguntar por el acceso que permitiste a \"{name}\"? La app no volverá a preguntar hasta que cambie el script del plugin o desactives esta opción.",
         "requestEdits": "Editar solicitudes de Híbrido y de asistentes",
-        "requestEditsHint": "También incluye las conversaciones de Utilidad con un espacio de trabajo.",
+        "requestEditsHint": "También incluye las conversaciones de Utilidad con un espacio de trabajo o con habilidades o servidores activados.",
         "requestEditsConfirm": "¿Permitir que \"{name}\" lea y cambie las solicitudes de Híbrido, de espacios de trabajo y de asistentes? Así verá todo lo que contienen: tus mensajes, las notas de memoria, el contenido de los archivos y los personajes y chats que lee Iris. Podría enviarlos a otro lugar. Esto termina cuando cambie el script del plugin.",
         "stoppedReply": "Se detuvo el plugin que proporciona este modelo.",
         "reloadEndedSend": "No se pudo completar el envío porque los plugins se recargaron. Inténtalo de nuevo.",

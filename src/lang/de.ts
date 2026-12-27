@@ -2382,7 +2382,7 @@ export const languageGerman = {
         "keepAnswerHint": "Ein Zugriff, den Sie erlauben, bleibt erlaubt, bis sich das Skript des Plugins ändert.",
         "keepAnswerConfirm": "Nicht mehr erneut nach Zugriffen fragen, die Sie \"{name}\" erlaubt haben? Die App fragt erst wieder, wenn sich das Skript des Plugins ändert oder Sie diese Option ausschalten.",
         "requestEdits": "Hybrid- und Assistentenanfragen bearbeiten",
-        "requestEditsHint": "Gilt auch für Dienstprogramm-Unterhaltungen mit Arbeitsbereich.",
+        "requestEditsHint": "Gilt auch für Dienstprogramm-Unterhaltungen mit Arbeitsbereich oder mit aktivierten Skills oder Servern.",
         "requestEditsConfirm": "\"{name}\" erlauben, Hybrid-, Arbeitsbereichs- und Assistentenanfragen zu lesen und zu ändern? Es sieht dann alles darin: Ihre Nachrichten, Gedächtnisnotizen, Dateiinhalte sowie die Charaktere und Chats, die Iris liest. Es könnte sie an andere Stellen senden. Dies endet, wenn sich das Skript des Plugins ändert.",
         "stoppedReply": "Das Plugin, das dieses Modell bereitstellt, wurde gestoppt.",
         "reloadEndedSend": "Das Senden konnte nicht abgeschlossen werden, weil die Plugins neu geladen wurden. Versuchen Sie es erneut.",
