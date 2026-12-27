@@ -2,6 +2,7 @@
  * Every non-streamed chat request site asks `globalFetch` to deliver its reply while a hidden Android page is
  * frozen, and nothing else does. A missing flag at one site keeps that provider on the plugin route whose body
  * read never settles on a frozen page. Bedrock is signed by hand and stays on its own route.
+ * Anthropic-format sites also ask for `withoutOrigin`: Anthropic refuses a request that carries an Origin header.
  *
  * Drives the real `requestChatData` for each provider with `globalFetch` and `fetchNative` mocked; only the
  * arguments the site passes are asserted, so the test says nothing about the transport behind them.
@@ -13,7 +14,7 @@ import type { Database } from '../../../storage/database.svelte'
 import '../../../polyfill'
 
 const h = vi.hoisted(() => ({
-    calls: [] as Array<{ via: string, url: string, deliverWhileFrozen: unknown }>,
+    calls: [] as Array<{ via: string, url: string, deliverWhileFrozen: unknown, withoutOrigin?: unknown }>,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -44,8 +45,8 @@ vi.mock('../../../globalApi.svelte', () => ({
         h.calls.push({ via: 'fetchNative', url: String(url), deliverWhileFrozen: undefined })
         return new Response(JSON.stringify({ message: { content: 'ok' } }), { status: 500 })
     }),
-    globalFetch: vi.fn(async (url: string, opts?: { deliverWhileFrozen?: unknown }) => {
-        h.calls.push({ via: 'globalFetch', url: String(url), deliverWhileFrozen: opts?.deliverWhileFrozen })
+    globalFetch: vi.fn(async (url: string, opts?: { deliverWhileFrozen?: unknown, withoutOrigin?: unknown }) => {
+        h.calls.push({ via: 'globalFetch', url: String(url), deliverWhileFrozen: opts?.deliverWhileFrozen, withoutOrigin: opts?.withoutOrigin })
         return { ok: false, data: {} }
     }),
     addFetchLog: vi.fn(), textifyReadableStream: vi.fn(async () => ''),
@@ -156,6 +157,14 @@ describe('a non-streamed chat request site delivers while frozen', () => {
             expect(sent.every((call) => call.deliverWhileFrozen === true)).toBe(true)
         })
     }
+
+    test('only the Anthropic site asks to leave without an Origin header', async () => {
+        const claude = await ask('claude-3-5-sonnet-latest')
+        expect(claude.map((call) => call.withoutOrigin)).toEqual([true])
+        h.calls.length = 0
+        const openai = await ask('gpt4o')
+        expect(openai.map((call) => call.withoutOrigin)).toEqual([undefined])
+    })
 
     test('Bedrock is signed by hand and does not ask for the frozen route', async () => {
         const sent = await ask('anthropic.claude-sonnet-4-5-20250929-v1:0', { claudeAPIKey: 'AKID:SECRET:us-east-1' })
