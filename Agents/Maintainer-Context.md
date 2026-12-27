@@ -64332,3 +64332,913 @@ Kind: product ruling
 
 - MC-16910 starts only once a run has gone on after an answer. A run that never asked behaves as before under "Always".
 - MC-16911, "the same file change": every change that touches the denied file, and for a denied move both of its names.
+
+### MC-17050 — #2603: the desktop host for scheduled runs that use tools is sized now, 2026-12-27
+
+Kind: product ruling
+
+- Question (asked by lane A): should the desktop app itself run scheduled tasks that use tools while nobody is there?
+- Ruling (as staged by lane A): "Yes, size it now": a session works out the design and the security questions and brings them to the maintainer before anything is built.
+- Effect: no build is approved by this entry.
+
+MC-17051 to MC-17057 answer the questions of `Agents/stages/2603/SIZING.md`, asked after its security part was reviewed.
+
+### MC-17051 — #2603: the desktop app runs schedules that use tools and ticked online servers, 2026-12-27
+
+Kind: product ruling
+
+- Question: whether the desktop app itself runs schedules that use tools. It stated that every tool of a ticked server then runs without asking, also one that sends or deletes, as on a Node server.
+- Ruling ("Build it", recommended option): "Schedules with tools run while the app is open or in the tray, with the permission rules of the Node server. The reply shows what each server was used for and what was refused."
+- Not chosen: later; not building it.
+
+### MC-17052 — #2603: such a run may start while the window is hidden in the tray, 2026-12-27
+
+Kind: product ruling
+
+- Ruling ("Yes, also in the tray", recommended option): "The run happens at its time while nobody is watching. The result and anything refused wait for you in the conversation."
+- Effect: settles, for runs with tools, what MC-14723 left open. The question stated that schedules without tools already run in the tray on Windows.
+- Not chosen: only with the window open.
+
+### MC-17053 — #2603, #2679: desktop schedules may use the assistant's granted folders, with a warning, 2026-12-27
+
+Kind: product ruling
+
+- Question: it stated that these are the user's real folders, that hidden instructions could make the model read private files there and pass them to a ticked server or change files, that files are never deleted, and that Undo covers only the newest 50 changes of all folders and chats together.
+- Ruling ("Build it, with a warning", recommended option): "Off by default for each schedule. The card warns when files are on together with an online server or web search." It comes after the first stage.
+- Effect: builds the scheduled half of what MC-14949 deferred, on the desktop. Sub-tasks stay in #2679.
+- Not chosen: read only; later; never.
+
+### MC-17054 — #2603: a desktop schedule may start local MCP programs that are ticked on its card, off by default, 2026-12-27
+
+Kind: product ruling
+
+- Question: it stated that such a program can do everything the user can do on the PC, that the app's folder rules and Undo do not apply to it, and that Node servers do not allow this in schedules.
+- Ruling ("Build it, off by default", over the recommended "Not now, build later"): "You tick a program on the schedule's card, which shows the exact command. That tick is the permission for this schedule." It comes after the first stage.
+- Effect: the separate opt-in for execution of MC-14241, for desktop schedules. A program that is not ticked is left out and reported (MC-16192). Node schedules are unchanged.
+- Not chosen: later; never.
+
+### MC-17055 — #2603: desktop schedules can pause and ask, as a third stage after files, 2026-12-27
+
+Kind: product ruling
+
+- Ruling ("Build it as a third stage", over the recommended "Not now, build later"): "The run waits for your answer, with a Windows notification, and then goes on. The largest part: about 750 to 1400 lines and a new saved file. It comes after files."
+- Not chosen: later; never.
+
+### MC-17056 — #2603, #2679: only permanently allowed folders count in a desktop schedule, 2026-12-27
+
+Kind: product ruling
+
+- Ruling ("Permanent folders only", recommended option): "Only folders you allowed permanently, with everything saved for them, including the allowance for new files. A folder allowed until the app closes stays a chat matter."
+- Not chosen: the same as in chats; permanent folders without the allowance for new files.
+
+### MC-17057 — #2603: three stage issues are filed, 2026-12-27
+
+Kind: product ruling
+
+- Ruling ("Yes, file them", recommended option): one new issue each for tools and online servers, local programs, and pause and ask; files go into #2679. It is one more than the limit of MC-2745. Filed as #3045, #3047 and #3046.
+- Not chosen: only the first two.
+
+### MC-17000 — A finished Hybrid or Utility reply posts a "has replied" notice on Windows and Node pages (#3040)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Build it in this ticket", not the recommended option). Date: 2026-12-27. Sweep ref: none.
+- Decided: such a reply posts a notice when its chat is not on screen, and a click opens that conversation. It is part of #3040.
+- Behaviour, second answer the same day ("Same as character chats", recommended): a short message inside the app and one chime, plus the system notice when the existing Notification setting is on. The notice names the assistant (or Hybrid / Utility) and the conversation title.
+- Why asked: the issue lists a Hybrid chat and a Utility conversation, but only character and group chats posted this notice.
+- Rejected: building it later; never; the system notice alone.
+- Related: `MC-16827`, `MC-16671`.
+
+### MC-17001 — The same notice on Android is built later (#3040)
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Not here, build later", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: this ticket changes nothing on Android. A finished Hybrid or Utility reply posts no notice there; a failed, stopped or waiting one is shown as before.
+- Deferred part: the Android notice of a finished Hybrid or Utility reply and its tap. Follow-up issue: #3042.
+- Related: `MC-17000`.
+
+### MC-17002 — The Windows rows of #3040 may use a temporary shortcut and link type (#3040)
+
+Kind: scope cut
+
+- Tag: approval (maintainer answers via AskUserQuestion, 2026-12-27: "Yes, add and remove both" and "When the build is ready", both recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the rows may add a Start menu shortcut "RisuTanium notices test" and a link type `risutaniumnoticestest` for the current user; both are removed and checked afterwards. The rows may use the screen, the mouse and the notification list without another question once the build is ready. This ticket only.
+- Deferred part: none. A later ticket asks again.
+- Related: `MC-16823`.
+
+### MC-17060 — Core rule: protect saved data and people from harm they did not choose; what a person switches on knowingly is theirs, 2026-12-27
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by lane A). Date: 2026-12-27. Sweep ref: none.
+- Question (verbatim): "Should this become the top rule of the project, above older stricter rulings? "We protect saved data, and protect people from harm they did not choose. What a person switches on knowingly is theirs: one clear warning, then it works, provided as is." Today a design only has to weigh "warn rather than restrict" and may still restrict."
+- Answer: "Yes, top rule (Recommended)". Its option text: "Goes into AGENTS.md and gates.md. Agents may no longer block or shrink an opt-in feature because it could be misused. Your own deny rules, saved data and hidden dangers stay protected." Not chosen: "Only for Hybrid and Utility"; "No, keep today's rules".
+- Supersedes, for opt-in features, every older or stricter reading, including the `MC-8040` check as `MC-12900` and `MC-12904` worded it (weigh it, but a restriction may still win) and the undefined word "security" in `MC-2745` and `MC-2746`. Extends `MC-8040`, `MC-14640`, `MC-16770` and `MC-16771`.
+- Related: `MC-175`, `MC-912`, `MC-16710`, `MC-16810`, #3052 (auto-approve switch; that session records its own answer).
+
+Lane A's wording, not the maintainer's: the list of what stays strict (saved data, storage formats and migration, a stuck app, an outsider acting through something the user did not knowingly give that power, leaked keys); that shared content, an import or a model cannot make the choice for the user; that "It is not proven safe" is not a finding; that a question about a risk always offers "let the user switch it on, with a warning" and does not recommend the strict option only because it is safer.
+
+This session's wording, not the maintainer's: a danger that the warning leaves out is fixed by naming it there; what the warning names is chosen, also when files are deleted or sent; weakening a protection counts as Tier 2 only when it changes something for people who have not switched the feature on; a new optional setting is no format change when older data loads without it; a leaked key counts even when no outsider acts.
+
+### MC-17061 — Opt-in and experimental features get one review and one round of fixes, then ship, 2026-12-27
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by lane A). Date: 2026-12-27. Sweep ref: none.
+- Question (verbatim): "How should opt-in and experimental features be reviewed? Today anything near security gets a designer, two gates and as many rounds as it takes; 29 of 101 recent tickets had three or more rejections. Fewer rounds mean faster features and more bugs that users find first."
+- Answer: "One review, then ship (Recommended)". Its option text: "One short plan, one review, one round of fixes. What is left is listed as a known limit. Only lost data, a stuck app or harm the user did not choose holds it longer. Storage and migration keep the full gates." Not chosen: "Two rounds at most"; "Keep the gates as they are".
+- Amends, for these features: `MC-2746` (Tier 2 for "security") and the round rules of `MC-16770`.
+
+Lane A's wording, not the maintainer's: the fixes get a short check that they do what they say, not a new hunt; being near security does not make such a feature Tier 2. This session's wording: the one review is an opus-reviewer's when the diff changes the code of a protection against outsiders (`MC-912`).
+
+### MC-17062 — Existing limits on opt-in features are listed and the maintainer picks, 2026-12-27
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by lane A). Date: 2026-12-27. Sweep ref: none.
+- Question (verbatim): "What should happen to the restrictions that already exist? Many were chosen by an agent or by a question whose recommended answer was the strict one: for example limits on changes per reply, files that always ask, and features that are refused instead of warned about."
+- Answer: "List them for me to pick (Recommended)". Its option text: "One session collects every restriction on opt-in features in one plain table: what it blocks, why, who decided it. You choose which become a warning or a setting." Not chosen: "Only from now on"; "Loosen them all".
+- Consequence: `MC-8861`, `MC-8863` and the other existing limits stay in the app until the maintainer picks from that table (session limitlist). No ticket removes one on the side.
+
+### MC-17063 — What "security" was meant for in the rules, 2026-12-27
+
+Kind: product ruling
+
+- Tag: maintainer statement (typed to lane A in chat, 01:45 UTC). Date: 2026-12-27. Sweep ref: none.
+- Verbatim: "I think problem was my initial security scope - I remember adding security to the rule to fix major security holes, where 3rd party attacker could attack the app through iframe of realm, etc. but I think it drifted to 'everything must be proven safe'."
+- Meaning for the rules: "security" means protection against an outsider's attack, not proof that a feature is safe.
+
+What the repository shows (session evidence, not the maintainer's words): the first rule that sends a security change to an Opus gate is `MC-912` (2026-10-31, commit 9c691d01b). It sent changes to a single point that enforces a security boundary to an Opus review, and its case was CHORE-552, the native network policy for untrusted card and plugin requests. `MC-2745` and `MC-2746` (2026-11-20, commit cbc4e39bd) then made the bare word "security" a Tier 2 ground and a blocks-merge ground, without saying whose attack is meant. `MC-16771` (2026-12-26) narrowed it to genuine dangers. Older mentions are minor: AGENTS.md (e712a3505, 2026-09-20) names "security isolation checks" as an example of a specialist task, and 7ccb62d8c (2026-10-08) kept security work out of the low-cost review pilot. No record of the Realm iframe reason was found in the decision log.
+
+### MC-17064 — The wording of the core rule in the workflow documents is approved (PR #3054), 2026-12-27
+
+Kind: product ruling
+
+- Tag: maintainer approval (AskUserQuestion, asked by the corerule session). Date: 2026-12-27. Sweep ref: none.
+- Question (its first sentence, verbatim): "Do you approve writing your core rule into the workflow documents like this (PR #3054, documents only)?" The preview showed each changed rule, old and new.
+- Answer: "Approve (Recommended)". Not chosen: "Change something first"; "Do not merge".
+- Shown in the preview, among others: a new optional setting does not count as a change to how data is stored; a leaked key counts like an outsider's attack; the example table of `MC-12903` is removed; existing limits stay until the maintainer picks (`MC-17062`).
+
+### MC-16930 — #2587: S7 ships as three PRs and the row stays hidden until the last, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "3 PRs, hidden": "PR 1: set-up, Sync and its questions. PR 2: clean-up, Check and repair, password change, forget. Both show only in development builds. PR 3 shows the row, after the test with MEGA and one other real sync app and the PC tests still owed from S5 have passed."
+- Effect: row D13 is a condition of PR 3, not optional as DESIGN calls it. The owed rows are D4, D4b, D10, D15 (the choice half), D16, D17 and D18.
+- Rejected: PR 3 without the owed S5 rows; showing the row earlier with the automatic delete switched off.
+
+### MC-16931 — #2587: set-up asks for this PC's name, with the computer name filled in, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Ask, prefilled": "Set-up asks once and suggests the Windows computer name. You can edit it, and change it later. Older syncs keep the old name."
+- Rejected: an empty field; the computer name without a question.
+
+### MC-16932 — #2587: a Sync covers the app, and only an upload or a Check can go on in the background, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Background for uploads": "A progress card covers the app. While uploading and during Check, it offers \"Keep going in the background\". Never while another PC's data is being taken over."
+- Rejected: always covering the app; always offering the background.
+
+### MC-16933 — #2587: an upload and a Check can be canceled, a pull cannot, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Cancel for uploads": "Upload and Check can be canceled. Taking over another PC's data cannot. Needs new code in the upload part."
+- Rejected: Cancel only for Check; Cancel also during the download of a pull.
+
+### MC-16934 — #2587: after a pull the result stays until the user restarts the app, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Result, then Restart": "The result stays on screen with one button, \"Restart now\". The app cannot be used until then. If you close it there, the data is already in place."
+- Rejected: restarting first and showing the result after the start; showing it only when something was left out or replaced.
+
+### MC-16935 — #2587: the password is typed once per press of Sync, 2026-12-26
+
+Kind: product ruling
+
+- Question: whether an answer to a question of the same Sync needs the password again, given "typed on every run and never stored" (MC-12979).
+- Ruling: "Once per Sync press": "Kept in memory only until this Sync ends, is canceled or the app closes. Never written anywhere. The same for one clean-up: list, then confirm."
+- Rejected: typing it for every answer; a time limit on an open question.
+
+### MC-16936 — #2587: the list of deletes can be saved as a file, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Save it as a file": "A menu item on the sync page saves the list where you choose. Useful for a bug report, little extra screen." Answers obligation 4 of S6.
+- Rejected: a page in the app; a later ticket; never.
+
+### MC-16937 — #2587: the text names no sync app, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "None, \"your sync app\"": "Makes no promise about an app and needs no update when apps change."
+- Rejected: naming the tested apps; naming all the kinds of MC-12979 item 13.
+
+### MC-16938 — #2587: after a canceled "Keep this PC's data" the next Sync asks again, 2026-12-26
+
+Kind: product ruling
+
+- Asked after plan r1 (its question Q1). Ruling: "Ask again": "The next Sync shows the question again, in case you took the choice back. Parts already uploaded are kept and not sent twice. Exception: if the question was only about uploading after you restored a backup, the next Sync uploads without asking again. A crash still continues without a question."
+- Effect: narrows the resume of a recorded choice (DESIGN 5.1.1) for a canceled upload only.
+- Rejected: continuing without asking.
+- Note (derived, not a ruling): Gate 1 round 1 (E1) read that the exception probably does not occur in the usual case. The record keeps the mark of the restore, so the next Sync asks again. That is the safer behavior; the plan's test settles which one happens.
+
+### MC-16939 — #2587: Cancel at unsaved changes asks again, and removed parts by kind and number, 2026-12-27
+
+Kind: product ruling
+
+1. A person chose another PC's data, the app then found changes it couldn't save, and the person pressed Cancel. Ruling: "Ask again": "Cancel drops the unfinished sync, so the next Sync asks you again from the start. This matches what you chose for a canceled \"Keep this PC's data\". Small change in the sync engine; what was already downloaded may be downloaded again."
+   - Rejected: continuing without a question, with a warning in the dialog.
+2. The result of a pull that removed units the other PC couldn't read. Ruling: "Kind and number": "For example: \"2 task presets, alternative replies or saved conversations couldn't be read on Laptop. They are missing here now.\" No extra engine work." Settles what "names them" in MC-15730 means for the text.
+   - Rejected: real names in this PR; the number now and names in a follow-up issue.
+3. Cancel at "Not enough free space." while an unfinished pull is resumed (asked 2026-12-27). Ruling: "Ask again": "Cancel drops the unfinished sync, so the next Sync starts over. This matches your answer for Cancel at \"unsaved changes\". It needs a small engine change, and parts already downloaded may be downloaded again."
+   - Rejected: going on without a question, with a line that says so; leaving it for a later ticket.
+
+### MC-16960 — #2587: only opening a character must not count as a change, in a ticket of its own before the row shows, 2026-12-27
+
+Kind: scope cut
+
+- Asked after the PC rows of PR 1: opening a character changes its `lastInteraction` time, and the next Sync uploads. On two PCs this leads to a question although nothing was edited.
+- Ruling: "Own ticket, before the row shows": "Only opening a character no longer counts as a change. A separate ticket with its own review, because it changes how the sync engine compares data. The third PR, which shows the row, waits for it."
+- Deferred part: #3051.
+- Rejected: the fix in PR 1; showing the row without it and fixing it later; never.
+
+### MC-16961 — #2587: the row shows in both Settings screens, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Show it in both screens": "The third PR also adds the same row to the old \"Backup & Files\" page. Small addition, same texts and same flow."
+- Rejected: only in the new Settings screen; building it later.
+
+### MC-17080 — Own servers and models: built-in tools, more model types, no runner needed for Hybrid, reasoning settings, 2026-12-27
+
+Kind: product ruling
+
+- "Tools with own servers" (L1): a switch, off by default, gives Utility and Hybrid their built-in tools with a Custom API or custom model. Keeps the default of MC-12840; amends MC-12880, under which these always run without tools.
+- "More model types in Hybrid" (L2): the refused formats are added type by type, some of them text only. Amends MC-934 (Q4: name-embedding formats and instruct mode refused at send).
+- "Hybrid without a runner" (L3): a self-hosted server always shows Utility and Hybrid; only schedules need the runner. Replaces MC-13330, which the option named, its refinement MC-14217 (closed on a Node server without a paired runner), and the Node part of MC-3370.
+- "Reasoning for own servers" (L4): the user ticks which reasoning settings their server understands.
+- Built in #3056.
+
+### MC-17081 — Larger images, a notice for what was not sent, no number ceilings, lasting plugin answers, 2026-12-27
+
+Kind: product ruling
+
+- "Larger images to models" (L7): a setting for the image size instead of the fixed 1024 x 1024 pixels in total.
+- "Say what was not sent" (L5): one notice, naming the setting, when tools are dropped or an image is replaced by a caption.
+- "No ceilings on numbers" (L6, L79): max response, lorebook budget and scan depth take any number in Studio, and max response in Iris suggestions. Amends the ranges of MC-4150; its rounding (MC-4172) stays.
+- "Plugins: keep my answer" (L63): a choice for each plugin that ends the 3-day question of MC-1077. A changed plugin still asks.
+- Built in #3056.
+
+### MC-17082 — Files and workspaces: 5 MB files, larger workspaces, reading PDFs and images, skills without a workspace, 2026-12-27
+
+Kind: product ruling
+
+- "Folder files up to 5 MB" (L13): replaces the 1 MiB limit that MC-8007 took over for real folders.
+- "Bigger in-app workspaces" (L14): the limits of MC-3373 and MC-3414 become a setting; the old values stay as the starting values.
+- "Read PDFs and images" (L15): in workspaces and folders. Writing stays text only. Amends MC-3372 and MC-8007.
+- "Skills without a workspace" (L16): library skills and MCP servers can be ticked for ordinary Utility chats. Replaces MC-7213.
+- Built in #3057.
+
+### MC-17083 — MCP servers and tools: http by name, own programs, adjustable tool limits, one tool step setting, 2026-12-27
+
+Kind: product ruling
+
+- "http servers by name" (L28): host names, Tailscale addresses and tailnet names work over http after one warning for each address. The option stated that keys and data travel unencrypted and that others could read them if the name leads to the internet. Amends MC-4120 for what the user types in Import MCP.
+- "Own local programs" (L29): the user adds program names. The option stated that they run with the user's rights on the PC. Amends MC-16893.
+- "More tools per server" (L30): the limits of MC-7999 become settings, and a first start gets more time.
+- "Tool steps everywhere" (L31): the 4 to 250 setting also counts in roleplay chats and scheduled runs. Replaces what MC-13230 left of the fixed 25 of MC-1010.
+- Built in #3057.
+
+### MC-17084 — Scheduled runs: no maximums, no MCP block on Android, provider web search, hourly and monthly, 2026-12-27
+
+Kind: product ruling
+
+- "No maximums" (L43): any number, or 0 for no limit, also for the background limit per chat on Android. The option stated that a mistake can cost real money unnoticed. The starting values of MC-13148 stay. Amends MC-13701.
+- "MCP no longer blocks Android" (L44): replaces the orchestrator record MC-13705.
+- "Provider web search" (L45): allowed in background runs on Android, after a check on a phone. Amends the orchestrator record MC-13704.
+- "Hourly and monthly" (L46): repeats every few hours, and monthly.
+- Built in #3058.
+
+### MC-17085 — Scheduled runs: memory and checklist, summarising long chats, own lateness limit, deletes and programs, 2026-12-27
+
+Kind: product ruling
+
+- "Use memory and checklist" (L47): a scheduled Hybrid reply uses them as a normal reply does. The option stated that the notes go to the provider without the user present.
+- "Summarise long chats" (L48): the chat is summarised first instead of the run being skipped.
+- "Late start: your choice" (L49): the 15 minutes of MC-13144 become a setting, as MC-13230 announced.
+- "Deletes and programs" (L50): a switch on each schedule, off by default, with a warning, for deleting files, for scripts, and for local programs on a server. The option stated that hidden instructions in a page could then delete files unseen. Amends MC-14241 and MC-14693, and MC-17054 where it leaves Node schedules without local programs.
+- Built in #3058.
+
+### MC-17086 — Memory and lorebooks: note size, own embedding servers, the wait, local models on phones, 2026-12-27
+
+Kind: product ruling
+
+- "More remembered notes" (L77): settings for the tokens per reply and per note.
+- "Lore with own embeddings" (L80): matching by meaning with an own embedding server and a threshold the user sets. Amends MC-8124 for own servers; voyage-context-4 stays with #2682.
+- "Wait for slow embeddings" (L81): a setting for the 1.5 seconds.
+- "Local embedding on phones" (L82): a switch with a warning, after a phone test. Amends MC-8072.
+- Built in #3056.
+
+### MC-17087 — Request plugins in Hybrid, more Iris suggestions, VOICEVOX and online voices on Android, 2026-12-27
+
+Kind: product ruling
+
+- "Request plugins in Hybrid" (L64): a switch for each plugin, with a warning. The option stated that the plugin then sees remembered notes and file contents. Amends MC-3378, MC-7886 and MC-13550; without the switch they still apply.
+- "Iris suggests more settings" (L65): more settings, without keys or plugins; the user still taps Apply. Extends MC-13891.
+- "VOICEVOX on Android" (L69): works with a server on the PC. Replaces "Not now" in MC-1530 for VOICEVOX only.
+- "Online voices on Android" (L70): listed, with one warning. The option stated that the reply text goes to the maker of the voice. Replaces MC-14434, which it named.
+- Built in #3056.
+
+### MC-17040 — The Voyage Context 4 lore floor is measured now, and the maintainer runs the script with their own key, 2026-12-27
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer to lane A via AskUserQuestion, 2026-12-27: "Measure it, I run the script"). Date: 2026-12-27.
+- Decided: the session writes and tests the measuring script; the maintainer runs it with their own Voyage key and hands back only the numbers. No session reads, asks for, stores or uses the key.
+- Derived, not asked: the set and script of MC-8128 and MC-8771 were kept only in a temporary folder on another PC. A new synthetic set is committed in `Agents/Tools/lore-floor/`, and Voyage Context 3 (recorded floor 0.39) is measured with it as the link to the older numbers.
+- Related: `MC-8128`, `MC-8771`, `MC-14916`.
+
+### MC-17041 — The Voyage Context 4 lore floor is 0.30, stricter than the rule's 0.25 on the new set, 2026-12-27
+
+Kind: product ruling
+
+- Tag: decision (maintainer answer via AskUserQuestion, 2026-12-27: "0.30 (Recommended)"). Date: 2026-12-27.
+- Decided: `voyageContext4` gets the floor 0.30 in `LORE_DENSE_FLOORS`.
+- Reason: the MC-8128 rule gives 0.25 on the new set, but Voyage Context 3 gives 0.32 there against its recorded 0.39, so the new set is easier and 0.25 would be looser than the other models' floors. At 0.30 Context 4 finds 39 of 40 matching entries in English and in Korean and lets 1 and 3 of 1,560 unrelated pairs through, about as strict as Context 3 at 0.39 (37 and 29 found, 1 and 1 let through).
+- Rejected: 0.25, the rule as it is (40 and 40 found, 12 and 16 let through); 0.32, the rule plus the 0.07 gap (38 and 37 found, 0 and 2 let through).
+- Closes the deferred part of `MC-14916`. The recorded floors of the other models are unchanged. Confidence: high (maintainer answer; one measurement on a small synthetic set).
+- Related: `MC-8128`, `MC-8771`, `MC-8772`, `MC-14916`, `MC-17040`.
+
+### MC-17020 — The release notes text of 0.1.6 is approved (#3041)
+
+Kind: product ruling
+
+- Tag: approval (maintainer answer via AskUserQuestion, 2026-12-27: "Approve", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: `Agents/stages/3041/release-notes-0.1.6.txt` goes into the build as it is (sha256 `b781c4bbbf1e63e98f6fe45abf19787a4a9cee0f85b60459dddc869bf5b4088b` with LF line endings).
+- The question said that tickets which merge before the build may add one or two lines, and that the maintainer is asked again for those.
+- Rejected: a shorter text; a change of single points.
+- Related: `MC-16681`, `MC-16684`, `MC-16787`.
+
+### MC-17021 — The changed release notes text of 0.1.6 is approved (#3041)
+
+Kind: product ruling
+
+- Tag: approval (maintainer answer via AskUserQuestion, 2026-12-27: "Approve", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the text changed at the freeze (main `79674e57a`) goes into the build as it is (`Agents/stages/3041/release-notes-0.1.6.txt`, sha256 `9395610747fbb0e3d04f3132708a8545eb9d4df2312332f4990d9bf2d8e1550e` with LF line endings). It replaces the text of `MC-17020`.
+- The question showed every changed line: the size of the save folder, Claude requests without streaming on desktop and the cache keep-alive, the notices of finished Utility and Hybrid replies on each platform, and LoreBook+ with Voyage Context 4.
+- Rejected: a change of single points.
+- Related: `MC-17020`, `MC-16681`, `MC-17001`, `MC-17041`.
+
+### MC-17022 — The session may re-run the release build when only the Mac machine is missing (#3041)
+
+Kind: scope cut
+
+- Tag: approval (maintainer answer via AskUserQuestion, 2026-12-27: "Yes, and repeat it", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: for run 52067537689, the ticket session presses "Re-run failed jobs", and again whenever the only reason is a missing Mac machine. For any other red job it stops and asks.
+- Bounds: this one release run. It gives no permission to start a release build or for a later release. No follow-up issue: the next release asks again.
+- Rejected: only this once; the maintainer presses it.
+- Result: attempts 1 to 12 got no Mac runner; attempt 13 was green.
+- Related: `MC-17021`.
+
+### MC-16990 — Ticket 3001, 2026-12-27: early speech also starts in Google and Vertex chats that offer tools
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: question Q1 of the #3001 stage 3 plan, checked by an independent question check. Google and Vertex are on the early-speech list already, so it follows once their replies stream with tools. The gain is small, because Google replies normally begin with thoughts.
+- Alternatives rejected: not in this ticket, build later; never.
+- Related: `MC-16460`, `MC-16464`, `MC-16720`, `MC-16760`.
+
+**What was decided (maintainer).** Include it in this PR. The conditions are those of chats without tools: a reply without thoughts is read while it is written, and reading stops with the known notice if a thought arrives after text that was already read.
+
+### MC-16991 — Ticket 3001, 2026-12-27: a Google reply that says nothing more after a tool counts as finished
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: plan revision r1 of #3001 stage 3. With streaming the automatic second try of an empty answer is gone, and the plan would have marked such a reply as failed.
+- Alternatives rejected: failed, with "Got empty response" below the text.
+- Related: `MC-16762`, `MC-16720`.
+
+**What was decided (maintainer).** In a streamed Hybrid reply, when there is already text and Google reports a normal end, the reply counts as finished, without an alert, and the workspace rules that run after a reply still run. If the whole reply has no text at all, it counts as failed. A reply that Google blocks or breaks off always counts as failed and shows Google's reason.
+
+### MC-16992 — Ticket 3001, 2026-12-27: a Google reply that is cut off in its text stays finished
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: open question Q2 of plan revision r2 of #3001 stage 3. The question behind MC-16991 said that a blocked or broken-off reply "always" counts as failed, which was meant for an empty answer only. This entry gives that sentence its limit.
+- Alternatives rejected: failed with Google's reason, in this PR; the same later, with a follow-up issue.
+- Related: `MC-16991`, `MC-16880`.
+
+**What was decided (maintainer).** Keep it as today: a Hybrid reply with text that Google cuts off, for example for safety reasons, counts as finished and no reason is shown, with streaming on or off. Only an empty last answer counts as failed under MC-16991. A server error in the middle of a reply is separate: it fails the reply and keeps its text.
+
+### MC-17070 — Tool calls can be auto-approved, chosen per chat or assistant (#3052)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion by lane A, 2026-12-27: "Yes, for everything"). Date: 2026-12-27. Sweep ref: none.
+- Decided: "Off by default, chosen per chat or assistant: Ask, Auto-approve file changes, Auto-approve everything. One warning when switched on. Your deny rules and the blocked places (key files, app data) stay."
+- The question named what always asks today (overwriting, some deletes, scripts and changes to characters) and the risk: a web page or server with hidden instructions could make the model delete or change files, or send private ones away, and nobody would be asked. There is no AI judge and no "zero wrong approvals" bar.
+- Where the user has switched it on, this replaces the "always asks" parts of `MC-7190`, `MC-7191`, `MC-7197`, `MC-7980`, `MC-8290`, `MC-8850`, `MC-8855`, `MC-11770`, `MC-12894`, `MC-12898` and `MC-13892`. With Ask selected they hold unchanged.
+
+### MC-17071 — The choice also counts for scheduled runs (#3052)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Yes, it counts there too", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: with file changes or everything, a scheduled run creates and overwrites files in the assistant's folder without asking and without a count limit. The question said that nobody is there to stop a wrong or tricked run. A scheduled run still never deletes files, runs scripts or starts local programs.
+- Rejected: only when the user sends; a separate checkbox.
+
+### MC-17072 — No limit on file changes per reply while auto-approve is on (#3052)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "No limit", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a reply may change as many files as it wants; Stop and the tool round limit still end it. The limit in Settings keeps applying to saved and this-reply permissions.
+- Rejected: refusing further changes at the limit.
+
+### MC-17073 — "Everything" also applies suggestion cards after the reply (#3052)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Yes, apply them after the reply", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: when a reply ends, its cards are applied one after another, including code, deletes to the trash and settings. A card that can't be applied then (for example, the character isn't open) stays a card. Undo works where a card has it today.
+- Amends `MC-13892` Q5 where the user chose everything.
+
+### MC-17074 — The control, its place and the full warning (#3052)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion with a preview, 2026-12-27: "Full warning", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the control sits in the chat's options and on the assistant's page; a chat follows its assistant unless the user chooses something else for that chat; the chat header shows the active choice with an Ask button. The warning appears each time the user switches from Ask to one of the other two. The choice is saved on this device only, so an imported backup or card can't bring it along, and restoring a backup sets it back to Ask.
+
+### MC-17100 — #3051: only switching to another chat doesn't count as a change for the sync folder, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Doesn't count": "Looking at another chat is treated like opening a character. New, deleted, renamed or edited chats still count as changes."
+- Rejected: ignoring only the last-used time.
+
+### MC-17101 — #3051: a pull without a question brings the other PC's last-used times and open chats, 2026-12-27
+
+Kind: product ruling
+
+- Asked for a PC on which characters were only opened while another PC uploaded real edits.
+- Ruling: "The other PC's": "The recent characters and the open chats then match the other PC. This is what taking over data does today, and it needs no extra writing to saved data."
+- Rejected: keeping this PC's; the newer time per character.
+
+### MC-16980 — #2570: the next scheduled run reads the replies that still wait on the server; the runner does not write the save, 2026-12-27
+
+Kind: product ruling
+
+- Question: while no page is open, replies of scheduled runs wait on the server, and the next run in that conversation does not see them. Context given: a runner that writes the save cannot save only one conversation, and a "keep mine" answer on an open page could lose the reply.
+- Ruling: "Next run reads them": "The runner reads the waiting replies and gives them to the next run. It writes nothing to your save. Replies still enter the chat when a page opens. After 256 waiting replies, runs are still skipped (about 25 days at 10 runs a day)."
+- Effect: ends the limitation accepted in MC-14951 for Node servers. MC-14630 and MC-14823 stay: the runner never writes the save. #2570 closes with this PR.
+- Rejected: a runner that writes the save, in its own session; building it later; never.
+
+### MC-16981 — #2611: a tool step of a scheduled reply holds what a chat's step holds, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Same as chats": "Name, result and file path. No tool output and no other input is stored, so private text from files or servers does not end up in the save a second time."
+- Rejected: also about 200 characters of each output, now or in a later ticket.
+
+### MC-16982 — #2611: every saved reply with tool steps shows them under a closed line, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "All saved replies": "A closed line such as "Tool steps (5)" under every saved reply that has steps, scheduled or not. You open it to see the list. Older replies that already stored steps show them too."
+- Rejected: scheduled replies only, for good or with a later ticket for the others.
+
+MC-16983 to MC-16986 answer the open points of the grilling step (`Agents/stages/2611/GRILL.md`), asked before Gate 1.
+
+### MC-16983 — #2570: when waiting replies make the request too long, the oldest waiting ones are left out, 2026-12-27
+
+Kind: product ruling
+
+- Context given with the question: the runner cannot shorten a conversation. Once a page has brought the replies into the chat, runs are skipped as too long until the user sends a message there or presses Compact now, as today.
+- Ruling: "Leave out oldest waiting": "The run gets the saved conversation and the newest waiting replies. The oldest waiting ones are missing from this request only; they still enter the chat later. The run gets no hint about the gap."
+- Rejected: leaving out the oldest messages of the whole conversation; skipping the run.
+
+### MC-16984 — #2570: the tokens of waiting replies count toward the conversation's token limit, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Yes, count them": "The limit also holds while you are away. A schedule can then stop earlier than today. It goes on after you open a page and raise the limit."
+- Rejected: counting them only after a page has imported them.
+
+### MC-16985 — #2570: a run skipped for length or for the token limit says why, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Say why": "One short reason for each case, so you know whether to raise the limit or compact the conversation. Other skipped runs already give such a reason."
+- Rejected: its own ticket; never.
+
+### MC-16986 — #2611: the side chat panel and the quick chat window show no tool step line, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Main chat screen only": "The small views stay as they are, for good. The same conversation shows its steps when you open it on the main screen."
+- Effect: narrows MC-16982 to the main chat screen.
+- Rejected: its own ticket; both views in this ticket.
+
+### Derived by the session, no ruling
+
+- On a reply of a run that asked first, the closed line reads "Other tool steps (n)", because the asked calls stand above it.
+- The line for steps that were only counted says "Steps not kept", which is also true when no step is listed. A reply with a count and no steps shows the line.
+
+### MC-16970 — Automatic reading in Quick Chat is off until it is chosen (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Stays off", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the Quick Chat choice in an assistant's Voice settings keeps "On demand" as its default and gains "After each reply" and "As the reply is written". Nothing changes for current users.
+- Rejected: new voice setups follow Read replies.
+- Related: `MC-13912`, `MC-14180`, `MC-16460`.
+
+### MC-16971 — Closing Quick Chat stops the sound (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Sound stops", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: Esc or X in Quick Chat ends the reading at once, and that reply is not read later by itself, also when it was not finished yet. The reply is still written and saved.
+- Rejected: reading goes on while the window is minimized.
+- Related: `MC-14182`, `MC-16465`, `MC-13111`.
+
+### MC-16972 — Replies are read automatically only where their chat shows (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Only where chat shows", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a reply is read by itself only while the Hybrid screen or Quick Chat shows its conversation. This answers the part MC-14182 had deferred.
+- Rejected: reading anywhere in the app; the same with a follow-up issue.
+- Related: `MC-14182`.
+
+### MC-16973 — Notices treat a window in the tray as not visible (#2924, #2580)
+
+Kind: product ruling for Hybrid and Utility questions, finished replies and reminders. Kind: scope cut for questions in roleplay chats.
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Include in this PR", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: finished replies, waiting questions and due reminders post a system notice while the window is in the tray. Saving and scheduled runs keep working as they do today.
+- Rejected: a follow-up issue; not wanted.
+- Related: `MC-14725`, `MC-13417`, `MC-16825`.
+- Deferred part (second answer via AskUserQuestion, 2026-12-27: "Not in this ticket, build later", recommended): a system notice for a waiting tool approval or trigger question in a roleplay chat, which posts none today. Follow-up issue: #3050.
+
+### MC-16974 — Quick Chat replies get the Read aloud button and its notice row (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Include in this PR", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: each finished reply in Quick Chat has the full screen's Read aloud button and notice row. With "Off" for Quick Chat, a tap says that reading is off.
+- Rejected: a follow-up issue; no button.
+- Related: `MC-14181`, `MC-13912`.
+
+### MC-16975 — A running reading goes on when Quick Chat opens or expands (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Reading goes on", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: opening Quick Chat over the full Hybrid screen does not end a reading that has started, also when Quick Chat may not read by itself, and no text is requested a second time. Quick Chat shows the Stop bar. Later replies follow the Quick Chat choice. From Quick Chat to the full chat, reading goes on as well.
+- Rejected: the Quick Chat choice stops the voice at once.
+- Related: `MC-16971`.
+
+### MC-16976 — Behind Settings, Studio and the manager a running reading goes on, and a new one waits (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Current reading goes on", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a reading that can already be heard is read to its end while one of these screens covers the chat. A reply that finishes there is not started there; it is read once when the user comes back. There is no Stop button behind these screens, as today.
+- Corrects the question behind MC-16972, which said that a reply finishing outside the Hybrid screen is not read today. Behind these three screens it is.
+- Rejected: the sound stops; these screens as an exception to MC-16972.
+- Related: `MC-16972`, `MC-16465`.
+
+### MC-16977 — A reply that was being written when the window went to the tray stays silent (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Stays silent", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: going to the tray means quiet for that reply, also when the window is opened again before the reply is finished. Read aloud works and the next reply is read as usual.
+- Rejected: reading it once when nothing of it was heard.
+- Related: `MC-16971`, `MC-14182`.
+
+### MC-16978 — Voice settings opened from Quick Chat lie over the full Hybrid chat (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "The full Hybrid chat", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a notice's settings button in Quick Chat first opens the full chat, then the settings over it. Closing them returns to the reply. A roleplay chat that was open underneath is left and stays saved.
+- Rejected: the settings over the screen that was underneath.
+- Related: `MC-16974`, `MC-16975`.
+
+### MC-16979 — How the Quick Chat choice applies and how the settings explain it (#2924)
+
+Kind: product ruling
+
+- Tag: decisions (two maintainer answers via AskUserQuestion, 2026-12-27: "The view you look at" and "Show a short line", both recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the setting of the view that is open when reading would start decides, not the view the message was sent from. The Quick Chat choice offers all four levels; when it is higher than Read replies, one line below it says that Read replies must be raised too.
+- Rejected: the view of the send; offering only the levels that work; raising Read replies as well; the existing help text alone.
+- Related: `MC-16970`, `MC-16975`.
+
+### MC-17130 — The warning for an MCP server over http at a name or a Tailscale address, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Clear and short" (marked recommended; the other option was one sentence with the danger only). The approved text: "Connect to http://nas.local:3000 without encryption? / Anyone on the network path can read or change what is sent, including your keys and chat data. / This is usually fine on your home network or a VPN such as Tailscale. Don't allow it if this name leads to the internet. / Only this address is allowed."
+- It appears once for each address, in the server's settings and in Import MCP. After "yes", exactly that address works.
+
+### MC-17131 — Highest values of the MCP tool limits, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: up to 1000 tools per server, 1000 tools per reply and 1 MiB per result (marked recommended; the other options were 256 / 512 / 512 KiB and no ceiling).
+- Today's values stay the starting values: 64, 128 and 64 KiB.
+
+### MC-17132 — How long an MCP server may take to start, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Setting, plus 2 min first" (marked recommended). A local program gets 2 minutes until it has started once since the app opened, then 20 seconds. A setting from 10 to 600 seconds changes the 20 seconds, also for http servers.
+
+### MC-17133 — The tool limits and the start time are stored on the device, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "On this device" (marked recommended; the other option was the database). They are not in backups, a restored backup never changes them, and a new device starts with the starting values.
+
+### MC-17120 — "Keep my answer" is a checkbox in the plugin list, 2026-12-27
+
+Kind: product ruling
+
+- One checkbox under each plugin's name in Settings > Plugins, off by default, on this device only, with one confirmation when it is turned on. Access the user allowed then stays allowed until the plugin's script changes.
+- The permission question itself stays as it is. Rejected options: a second question after Allow, and both together.
+
+### MC-17121 — Attached images: a list of five sizes, 2026-12-27
+
+Kind: product ruling
+
+- 1024 x 1024 (default), 1536 x 1536, 2048 x 2048, 4096 x 4096 and the original size, next to Vision Quality in Advanced settings. The help names Vision Quality, because "Low" makes some models shrink the image again.
+- Rejected option: a free number.
+
+### MC-17122 — The notice for unsent tools and captioned images appears once per model, 2026-12-27
+
+Kind: product ruling
+
+- The first time for each model and reason after the app starts, then quiet until the next start. It names the setting that changes it.
+- Rejected option: on every reply. The existing notice for plugin models was not part of the question and stays as it is.
+
+### MC-17200 — Every waiting dialog posts a system notice while nobody can see the app (#3050)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Every waiting dialog", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: tool approvals, questions from triggers, Lua scripts and plugins, and tool sign-in, API key or program-start questions post one notice while the app cannot be seen. One notice stands for all open dialogs, and it goes when the question is answered or cancelled. Its text is the app's own.
+- Also decided (second answer via AskUserQuestion, 2026-12-27: "Keep it", recommended): a parked Hybrid or Utility question keeps its own notice and does not silence a dialog, so in that rare case two notices stand, also when the dialog is the one of that same parked question.
+- Rejected: only tool approvals and card scripts.
+- Related: `MC-16973`, `MC-14725`.
+
+### MC-17201 — A minimized desktop window counts for waiting questions (#3050)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Tray and minimized", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a waiting question, Hybrid and Utility ones included, posts its notice when the window is in the tray or minimized. Finished-reply and reminder notices stay as they are.
+- Rejected: tray only.
+- Related: `MC-16973`.
+
+### MC-17202 — Waiting questions are announced on desktop, Android and a Node server page (#3050)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "All three", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: the desktop app, Android in the background and a Node server page in a hidden tab (only where the browser already allows notifications) post the notice.
+- Rejected: desktop only.
+- Related: `MC-17200`.
+
+### MC-17160 — Background requests get no chat tools (2026-12-27)
+
+Kind: product ruling
+
+Maintainer, AskUserQuestion, #3071: "Stop all". Besides translation, memory summaries, reply suggestions, image-prompt writing, subtitle making and image translation no longer offer the chat's switched-on tools to the model. The chat's own replies, triggers, Lua scripts and the "run LLM" tool keep them.
+
+### MC-17161 — The post-response prompt keeps the chat's tools (2026-12-27)
+
+Kind: product ruling
+
+Maintainer, AskUserQuestion, #3071: "Keep them". The user's post-response prompt, whose answer is appended to the reply, is offered the chat's tools as before.
+
+### MC-17220 — The switch for request plugins covers every Hybrid, workspace and assistant request, chats with Iris included, 2026-12-27
+
+Kind: product ruling
+
+- One switch for each plugin, off by default, on this device only, with one warning. The warning names the messages, the remembered notes, the file contents and the characters and chats Iris reads, and says that the plugin could send them elsewhere. It ends when the plugin's script changes.
+- The question stated that the safety check of auto-approve and the emotion picks stay closed to plugins.
+- Rejected option: leaving out chats where an assistant may read app data.
+
+### MC-17221 — The same switch covers scheduled replies, 2026-12-27
+
+Kind: product ruling
+
+- Plugins the user allowed also edit scheduled Hybrid and assistant replies. The option stated that on Android those replies then wait until the app is open, and that the files are shared with #3045, so one of the two waits for the other.
+- Rejected options: later in #3058, and never.
+
+### MC-17222 — Iris may suggest four more groups of settings, 2026-12-27
+
+Kind: product ruling
+
+- Look and size, chat behavior, reply values, and the main and auxiliary model. The user sees the old and the new value and taps Apply every time.
+- The model comes only from the models the app already lists, never a plugin model, and the card says that chats then go to that model's provider with the saved key and may cost more.
+- Always left out, as the question stated: keys, plugins, server addresses, permissions, experimental switches, custom CSS and HTML, the switches that ask before deleting, automatic translation, retries and several replies at once.
+
+### MC-17223 — Lorebook matching by meaning with an own embedding server starts with an empty field, 2026-12-27
+
+Kind: product ruling
+
+- One field for the threshold and no extra switch. Empty means off: nothing is sent to the server until the user enters a number. The hint suggests 0.50 to start with and shows the best score of the last message.
+- Rejected options: a switch that starts at 0.50, and one that starts at 0.40.
+
+### MC-17150 — Ticket 3001, 2026-12-27: early speech reads DeepSeek replies while they are written, on the documentation
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling. It ends the scope cut of MC-16461.
+- Source: sizing of #3001 stage 4 and the check carried over from #2936. DeepSeek's documentation lists `reasoning_content` as its own field of a streamed delta. No real reply was checked.
+- Alternatives rejected: not yet, a real reply first; never.
+- Related: `MC-16460`, `MC-16461`, `MC-16464`.
+
+**What was decided (maintainer).** DeepSeek's own service joins the early-speech list. A `<think>` mark inside the text also stops reading. That thoughts sent as unmarked text would be read aloud is accepted. The check with a real reply stays on the release list.
+
+### MC-17151 — Ticket 3001, 2026-12-27: a streamed reply estimates every request whose server reports no usage
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: sizing of #3001 stage 4. Some Custom servers report used tokens only without streaming, and the estimate covered the first prompt and the visible text only.
+- Alternatives rejected: sending the "include usage" field to Custom servers; leaving it as it is.
+- Related: `MC-16720`.
+
+**What was decided (maintainer).** The app estimates each request of such a reply itself, tool rounds included, so that the token limit asks at about the right time. Nothing new is sent to the server, and the number stays an estimate.
+
+### MC-17152 — Ticket 3001, 2026-12-27: a refused follow-up after a tool fails the streamed Hybrid reply on DeepSeek, OpenRouter and Custom too
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling. It extends MC-16762 to these routes.
+- Source: sizing of #3001 stage 4.
+- Alternatives rejected: finished, with the general alert, as today.
+- Related: `MC-16762`.
+
+**What was decided (maintainer).** After the retries the reply is marked failed, keeps its text and shows the server's message. Tools are not run again.
+
+### MC-17153 — Ticket 3072, 2026-12-27: the blank lines are fixed for Google too
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: `google.ts` joins empty parts of a reply that is not streamed in the same way as the OpenAI-style path of #3072.
+- Alternatives rejected: a later ticket; never.
+- Related: none.
+
+**What was decided (maintainer).** The same PR corrects both. Only the blank lines for empty parts go away; text and saved replies stay as they are.
+
+### MC-17154 — Ticket 3001, 2026-12-27: a Custom server that cannot stream with tools fails, and the way back is named
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-27. Sweep ref: none.
+- Kind: product ruling.
+- Source: question Q1 of the #3001 stage 4 plan, corrected by an independent question check. llama.cpp refused streaming with tools until May 2025.
+- Alternatives rejected: a second try without streaming; a switch with a warning; Custom servers in a later ticket.
+- Related: `MC-16760`, `MC-17152`.
+
+**What was decided (maintainer).** Custom servers stream with tools like the other routes. A reply that such a server refuses fails and shows what the server sent. The way back is "Simplified tool usage" on, or Response streaming off for all chats; the release note names both.
+
+### MC-17210 — Who adds own programs on a Node server, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Settings page" (marked recommended; the other option was an environment variable only). Anyone signed in to the server's page adds names in the settings, after the warning. It works only when `RISU_MCP_PROGRAMS=1` is set. The list is stored on the server, outside backups.
+
+### MC-17211 — The warning and the place for own programs, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Short and concrete" (marked recommended; the other option was one sentence without examples). The approved text: "Add "python"? / MCP servers can then run this program with all your rights on this computer. It can read, change and delete your files and use the network. Add it only if you trust it. / [Cancel] [Add]". On a Node server it says "with all the rights of the server's account".
+- The list is in Settings, Advanced, next to "Remembered programs". Servers that come with a card or module still ask before they start a program.
+
+### MC-17212 — Highest workspace limits on a PC or Node server, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Up to 1000 MiB, with warning" (marked recommended; the other options were 500 MiB and 250 MiB). At most 16 MiB per file, 10,000 files per workspace, and 1000 MiB per workspace and in all. Above 100 MiB in all, one warning says that starting takes longer and uses more memory.
+- Today's values stay the starting values: 1 MiB per file, 25 MiB and 500 files per workspace, 100 MiB in all.
+
+### MC-17213 — Workspace limits on phones, 2026-12-27
+
+Kind: product ruling
+
+- Chosen: "Note 9 test decides" (marked recommended; the other options were the PC's values with a warning, and today's limits on phones). The highest phone value is the largest size that restores and starts reliably on a Note 9; PCs keep their own higher value.
+- The limits are set per device and are not in backups. Workspaces that arrive by backup or sync stay whole, also above the device's limit.
+
+### MC-17180 — #3045 takes the shorter process for opt-in features instead of Tier 2, 2026-12-27
+
+Kind: product ruling
+
+- Question: the issue says Tier 2, MC-17061 allows less for an opt-in feature. It stated that tools are off until switched on for each schedule, that the shared permission code and all saved formats stay unchanged, and that the main risk is a regression for Node schedules and for schedules without tools.
+- Ruling ("Shorter process", recommended option): "I write a short plan myself. After the build, one strict independent review also checks that Node schedules and schedules without tools behave as before. Then one round of fixes, a check of those fixes, and it ships. The Windows checks (in the tray, minimised, quit in the middle of a run) stay."
+- Not chosen: the full process with a designer and a plan review.
+
+### MC-17190 — The speaking mark and the speaking style ship in one PR (#2925)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Both in this PR", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: #2925 delivers both parts, although they share only the Voice settings page.
+- Rejected: the mark now and the style in a follow-up issue; no speaking style at all.
+
+### MC-17191 — A speaking style is chosen from a short list or written by the user (#2925)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "List plus own text", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: an assistant's Voice settings offer a few ready-made styles and "Custom" with the user's own instruction. The default is none. The style goes to the speech server with each sentence, only when one is chosen, and the setting is hidden for device voices.
+- Rejected: the list only; own text only.
+- Related: `MC-13912`, which had deferred the delivery style.
+
+### MC-17192 — The speaking mark is a small badge of sound bars (#2925)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Small sound bars", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: while the voice can be heard, small moving bars show in the corner of the assistant's picture in the Hybrid chat and Quick Chat. Without a picture they show beside the title. They stay off while speech loads, waits or is paused, and when a browser never reports that its voice started. With reduced motion the bars are shown without movement.
+- Rejected: a pulsing ring; bars on a picture only.
+
+### MC-17193 — Each assistant has a switch for the movement of the speaking mark (#2925)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Switch per assistant", recommended). Date: 2026-12-27. Sweep ref: none.
+- Decided: a switch in the assistant's Voice settings, on by default. Off keeps the mark still while the voice speaks. The app's Reduced motion setting stops the movement in every case.
+- Rejected: Reduced motion alone; the same switch off by default.
+
+### MC-17170 — #2587: D13 runs with MEGA and Dropbox, by the maintainer, as soon as the test app is built, 2026-12-27
+
+Kind: product ruling
+
+- Ruling, when: "Once the app is built": "I first try the test app and the sheet on this PC, then give you the folder to copy to both PCs."
+- Ruling, second app: "Dropbox".
+- Ruling, accounts: "I do all of it": "You use your own accounts and make one new empty folder, risu-test, in each app. I only read and write inside the paths of risu-test that you give me."
+- Effect: the session installs no sync app, signs in nowhere and touches no other folder. MC-16930 stays: the row is not shown before D13 passed.
+- Rejected: another day; skipping the test; Google Drive or Syncthing as the second app; separate test accounts; hands off entirely.
+
+### MC-17171 — #2587: the D13 test app may be built once with 11 GB of free memory, 2026-12-27
+
+Kind: scope cut
+
+- Ruling: "Build now with 11 GB": "A one-time exception. I use at most 4 build jobs and stop the build by itself if free memory drops below 3 GB."
+- Bounds: this one build of this ticket. The 14 GB rule of the shared build slot is unchanged for every other build. Nothing is deferred, so there is no follow-up issue.
+
+### MC-17172 — #2587: D13 runs with MEGA only, 2026-12-27
+
+Kind: product ruling
+
+- Ruling (typed by the maintainer in the session, not through AskUserQuestion): "Dropbox isn't installed, so I think we should only run mega."
+- Effect: replaces "Dropbox" in MC-17170 and the "one other real sync app" of MC-16930 as a condition of PR 3. The sync folder ships tested with MEGA only.
+- Known gap: how Dropbox, Google Drive, Syncthing or a network share carry a move, or files kept online only, is not tested. The records say so.
+
+### MC-17173 — #2587: the sync folder ships without a repeat of D13 step 7, 2026-12-27
+
+Kind: product ruling
+
+- Question: Gate 2 of PR #3074 found that D13 step 7 deleted no unused file, because the sheet could not cause a delete. The session offered to repeat only that step.
+- Ruling: "Skip it, ship as is": "The row goes to users without this test. The records will say that deleting unused files was never tested with a real sync app. The risk: a wrong or half-carried delete would first show up on a user's PC."
+- Effect: replaces step 7 as a pass condition of D13 (MC-16930, MC-17170). The gap is named in `S7-D13.md`, the handoff and the PR. No follow-up issue: nothing is known to be broken.
+- Rejected: repeating step 7 with MEGA before the release.
+
+### MC-17240 — #2679: folder access for sub-tasks comes later, in its own PR, 2026-12-27
+
+Kind: scope cut
+
+- Question: whether helpers (sub-tasks) get the assistant's allowed folders. It stated that today a helper sees only the text it is given and has the small built-in tools, in chats and in schedules, and that the assistant can read files itself and pass the text on.
+- Ruling ("Later, in its own PR"): "This PR covers schedules only and #2679 stays open for the helper part. We then decide whether helpers may only read, or also change files."
+- Deferred part: folder access in sub-tasks, in chats and schedules. Follow-up: #2679 itself, which stays open.
+- Not chosen: not wanted (recommended); reading only, in this PR.
+
+### MC-17241 — #2679: the schedule half takes the shorter process for opt-in features, 2026-12-27
+
+Kind: product ruling
+
+- Question: it stated that a run reads and changes real files while nobody watches, that the switch is off by default for each schedule, that nothing changes in how anything is saved, that the existing permission check still decides every file change, and that the main risks are a folder that was not allowed permanently and Undo missing a folder.
+- Ruling ("Shorter process", recommended option): "As for #3045: a short plan by me, the build, then one strict independent review that also checks that server schedules, Android and schedules without files behave as before. One round of fixes, a check of those fixes, and the test in the real Windows app."
+- Not chosen: the full process with a designer and a plan review.
+
+### MC-17260 — Model types are added to Utility and Hybrid in three groups, 2026-12-27
+
+Kind: product ruling
+
+- Order, "1, then 2, then 3": (1) NanoGPT with tools, Ollama local and cloud and Mistral as text only; (2) OpenAI Responses with tools, AWS Bedrock Claude and Cohere as text only; (3) Kobold, Ooba and OpenRouter with the instruct prompt as text only. One small PR for each group.
+- Asked which of these services they use or want to use there, the maintainer picked only "OpenAI Responses, Bedrock, Cohere", which is group 2.
+- Rejected options: group 2 first; only groups 1 and 2; only group 1.
+
+### MC-17261 — The story, community and very old model types stay refused in Utility and Hybrid, 2026-12-27
+
+Kind: product ruling
+
+- "Never, not wanted": NovelAI, NovelList, Horde, WebLLM, Mancer, the old OpenAI instruct format and the Echo test model. They keep a message that names what works; Roleplay is unchanged.
+- Rejected options: build them later; build them too, with a warning.

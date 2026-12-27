@@ -506,3 +506,28 @@ describe('planZipImport per-file limit', () => {
         expect(messageOf(lying(deflated()), 1000)).toContain('unpacks past 1000 bytes')
     })
 })
+
+describe('export over many files', () => {
+    test('R: the export reads each file path a bounded number of times', () => {
+        const counter = { reads: 0 }
+        const files = Array.from({ length: 2000 }, (_, index) => {
+            const path = `f${index}.md`
+            return { id: `f${index}`, get path() { counter.reads++; return path }, text: 'alpha', size: 5, mtime: 1 }
+        })
+        DBState.db = { utilityWorkspaces: [{ id: 'w', name: 'W', createdAt: 1, files }] } as unknown as Database
+        const result = exportWorkspaceZip('w')
+        expect(result).toMatchObject({ ok: true, files: 2000 })
+        expect(counter.reads).toBeLessThan(20_000)
+    })
+
+    test('G: damaged files are named in list order and the rest is exported in list order', () => {
+        const entry = (id: string, path: string, text?: string) => ({ id, path, ...(text === undefined ? {} : { text }), size: 1, mtime: 1 })
+        DBState.db = { utilityWorkspaces: [{ id: 'w', name: 'W', createdAt: 1, files: [entry('1', 'z.md', 'z'), entry('2', 'm/lost.md'), entry('3', 'a.md', 'a'), entry('4', 'b.md')] }] } as unknown as Database
+        expect(exportWorkspaceZip('w')).toEqual({ ok: false, reason: 'damaged', paths: ['m/lost.md', 'b.md'] })
+        const result = exportWorkspaceZip('w', { omitDamaged: true })
+        expect(result).toMatchObject({ ok: true, files: 2, omitted: ['m/lost.md', 'b.md'] })
+        if (result.ok === true) {
+            expect(Object.keys(unzipSync(result.bytes))).toEqual(['z.md', 'a.md'])
+        }
+    })
+})

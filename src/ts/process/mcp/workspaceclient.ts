@@ -8,13 +8,16 @@ import { bundledFor } from "../../skills/registry";
 import { DBState } from "../../stores.svelte";
 import { normalizeWorkspacePath } from "../utility/workspace/paths";
 import { filterDeniedPaths, getWorkspacePolicyView } from "../utility/workspace/workspacePolicy";
-import { commitWorkspaceChange, hasWorkspace, listFiles, readText, statFile, type WorkspaceOp } from "../utility/workspace/workspaceModel.svelte";
+import { commitWorkspaceChange, hasWorkspace, listFiles, readText, readWorkspaceFiles, statFile, type WorkspaceLimits, type WorkspaceOp } from "../utility/workspace/workspaceModel.svelte";
+import { readWorkspaceLimits } from "../utility/workspace/workspaceLimits";
 
 /** At most this many UTF-8 bytes of file text come back from one `read_file` call. */
 export const READ_FILE_MAX_BYTES = 64 * 1024;
 /** At most this many matches come back from one `search_files` call, each cut to `SEARCH_LINE_MAX` characters. */
 export const SEARCH_MATCH_MAX = 200;
 export const SEARCH_LINE_MAX = 300;
+/** At most this many files come back from one `list_files` call. */
+export const LIST_FILES_MAX = 500;
 
 const stringProp = (description: string) => ({ type: 'string', description });
 
@@ -25,8 +28,8 @@ const stringProp = (description: string) => ({ type: 'string', description });
 export const WORKSPACE_TOOLS: readonly MCPTool[] = [
     {
         name: 'list_files',
-        description: 'List the files of the workspace, optionally only those under a directory.',
-        inputSchema: { type: 'object', properties: { dir: stringProp('Directory to list, e.g. "notes". Omit for every file.') } },
+        description: 'List the files of the workspace, optionally only those under a directory. At most 500 per call: an answer with nextOffset has more.',
+        inputSchema: { type: 'object', properties: { dir: stringProp('Directory to list, e.g. "notes". Omit for every file.'), offset: { type: 'integer', description: 'First file to return, starting at 1.' } } },
     },
     {
         name: 'read_file',
@@ -186,12 +189,22 @@ function listTool(workspaceId: string, args: unknown): ToolResult {
         }
         prefix = `${dir.path}/`;
     }
+    const offset = argInteger(args, 'offset');
+    if (offset !== undefined && offset < 1) {
+        return fail('"offset" must be at least 1.');
+    }
     const files = filterDeniedPaths(getWorkspacePolicyView(workspaceId), listFiles(workspaceId).filter(file => file.path.startsWith(prefix)))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
         .map(file => file.placeholder
             ? { path: file.path, size: file.size, mtime: file.mtime, damaged: true }
             : { path: file.path, size: file.size, mtime: file.mtime });
-    return { files };
+    const start = (offset ?? 1) - 1;
+    const page = files.slice(start, start + LIST_FILES_MAX);
+    if (files.length <= LIST_FILES_MAX) {
+        return { files: page };
+    }
+    const next = start + page.length;
+    return next < files.length ? { files: page, total: files.length, nextOffset: next + 1 } : { files: page, total: files.length };
 }
 
 function readTool(workspaceId: string, args: unknown): ToolResult {
@@ -249,15 +262,14 @@ function searchTool(workspaceId: string, args: unknown): ToolResult {
     const matches: { path: string, line: number, text: string }[] = [];
     const damaged: string[] = [];
     let truncated = false;
-    const files = filterDeniedPaths(getWorkspacePolicyView(workspaceId), listFiles(workspaceId).filter(file => file.path.startsWith(prefix)))
+    const files = filterDeniedPaths(getWorkspacePolicyView(workspaceId), readWorkspaceFiles(workspaceId).filter(file => file.path.startsWith(prefix)))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     scan: for (const file of files) {
-        const read = readText(workspaceId, file.path);
-        if (read.state !== 'ok') {
+        if (file.text === undefined) {
             damaged.push(file.path);
             continue;
         }
-        const lines = splitLines(read.text);
+        const lines = splitLines(file.text);
         for (let index = 0; index < lines.length; index++) {
             const haystack = caseSensitive ? lines[index] : lines[index].toLowerCase();
             if (!haystack.includes(needle)) {
@@ -273,12 +285,16 @@ function searchTool(workspaceId: string, args: unknown): ToolResult {
     return damaged.length > 0 ? { matches, truncated, damaged } : { matches, truncated };
 }
 
-function commit(workspaceId: string, ops: WorkspaceOp[]): ToolResult | undefined {
-    const result = commitWorkspaceChange(workspaceId, ops);
+function commit(workspaceId: string, ops: WorkspaceOp[], limits?: WorkspaceLimits): ToolResult | undefined {
+    const result = commitWorkspaceChange(workspaceId, ops, undefined, limits);
     return result.ok === true ? undefined : fail(result.error.detail, result.error.code);
 }
 
-function writeTool(workspaceId: string, args: unknown): ToolResult {
+/**
+ * The arguments are all taken before the limits are read: the caller compared them with what was approved, and they must
+ * not be read again after a wait.
+ */
+async function writeTool(workspaceId: string, args: unknown, signal: AbortSignal | null): Promise<ToolResult> {
     const target = pathArg(args, 'path');
     if ('error' in target) {
         return target.error;
@@ -287,15 +303,19 @@ function writeTool(workspaceId: string, args: unknown): ToolResult {
     if (text === undefined) {
         return fail('"text" must be a string.');
     }
+    const limits = await readWorkspaceLimits();
+    if (signal?.aborted) {
+        return fail('The run was stopped. Nothing was written.');
+    }
     const created = statFile(workspaceId, target.path) === undefined;
-    const failure = commit(workspaceId, [{ kind: 'write', path: target.path, text }]);
+    const failure = commit(workspaceId, [{ kind: 'write', path: target.path, text }], limits);
     if (failure) {
         return failure;
     }
     return { path: target.path, size: statFile(workspaceId, target.path)?.size ?? 0, created };
 }
 
-function editTool(workspaceId: string, args: unknown): ToolResult {
+async function editTool(workspaceId: string, args: unknown, signal: AbortSignal | null): Promise<ToolResult> {
     const target = pathArg(args, 'path');
     if ('error' in target) {
         return target.error;
@@ -304,6 +324,11 @@ function editTool(workspaceId: string, args: unknown): ToolResult {
     const newText = argString(args, 'new_text');
     if (oldText === undefined || oldText === '' || newText === undefined) {
         return fail('"old_text" must be a non-empty string and "new_text" a string.');
+    }
+    const replaceAll = argFlag(args, 'replace_all');
+    const limits = await readWorkspaceLimits();
+    if (signal?.aborted) {
+        return fail('The run was stopped. Nothing was written.');
     }
     const content = textOfFile(workspaceId, target.path);
     if ('error' in content) {
@@ -314,10 +339,10 @@ function editTool(workspaceId: string, args: unknown): ToolResult {
     if (replacements === 0) {
         return fail(`"old_text" was not found in "${target.path}".`, 'no-match');
     }
-    if (replacements > 1 && !argFlag(args, 'replace_all')) {
+    if (replacements > 1 && !replaceAll) {
         return fail(`"old_text" matches ${replacements} times in "${target.path}"; make it unique or set replace_all.`, 'ambiguous-match');
     }
-    const failure = commit(workspaceId, [{ kind: 'write', path: target.path, text: pieces.join(newText) }]);
+    const failure = commit(workspaceId, [{ kind: 'write', path: target.path, text: pieces.join(newText) }], limits);
     if (failure) {
         return failure;
     }
@@ -405,7 +430,7 @@ export async function readSkillTool(workspaceId: string, args: unknown): Promise
     return { name: skill.label, path, text, truncated: read.truncated || text.length < read.text.length };
 }
 
-const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown) => ToolResult | Promise<ToolResult>>> = {
+const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown, signal: AbortSignal | null) => ToolResult | Promise<ToolResult>>> = {
     list_files: listTool,
     read_file: readTool,
     search_files: searchTool,
@@ -451,7 +476,7 @@ export class WorkspaceClient extends MCPClientLike {
             return asContent(fail(`Unknown workspace tool: ${toolName}`));
         }
         try {
-            return asContent(await handler(workspaceId, args));
+            return asContent(await handler(workspaceId, args, ctx?.toolLoop?.signal ?? null));
         } catch (error) {
             return asContent(fail(`${toolName} failed: ${error instanceof Error ? error.message : String(error)}`));
         }

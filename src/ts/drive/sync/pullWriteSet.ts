@@ -37,8 +37,8 @@ export interface WriteSet {
     readonly post: readonly string[]
 }
 
-/** The only synced side with a byte-store tree: the others live in the browser (MC-15734). */
-const VECTOR_SIDE = 'side.chromemory-vectors'
+/** The only synced side with a byte-store tree, and so the only one flushed as files; `sideDurable` covers the others. */
+export const VECTOR_SIDE = 'side.chromemory-vectors'
 
 /** An inlay's meta key and, when its record is readable, its current body key. */
 async function inlayKeys(id: string, readInlayBody: WriteSetInput['readInlayBody']): Promise<string[]> {

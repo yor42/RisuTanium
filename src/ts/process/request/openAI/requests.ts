@@ -259,7 +259,8 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
     console.log(formatedChat)
     if(arg.modelInfo.format === LLMFormat.Mistral){
-        requestModel = aiModel
+        // The Custom API and a custom model name their own model; a catalog model is named by its id.
+        requestModel = aiModel === 'reverse_proxy' || aiModel.startsWith('xcustom:::') ? arg.modelInfo.internalID : aiModel
 
         let reformatedChat:OpenAIChatExtra[] = []
 
@@ -321,7 +322,9 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
                 safe_prompt: false,
                 max_tokens: arg.maxTokens,
             }, ['temperature', 'presence_penalty', 'frequency_penalty', 'top_p'], {}, arg.mode, {
-                modelId: arg.modelInfo.id
+                modelId: arg.modelInfo.id,
+                temperature: arg.temperatureOverride,
+                parameterOverrides: arg.parameterOverrides
             } ),
             headers: {
                 "Authorization": "Bearer " + (arg.key != null ? await sendArgKey(arg) : await sendKeyLine(arg, 'mistralKey')),
@@ -478,7 +481,7 @@ export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<req
 
         if(db.useInstructPrompt){
             delete body.messages
-            const prompt = applyChatTemplate(formated, { subject: arg.subject })
+            const prompt = applyChatTemplate(formated, { subject: arg.subject, plain: arg.plainReply })
             body.prompt = prompt
         }
     }

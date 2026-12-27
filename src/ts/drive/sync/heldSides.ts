@@ -1,5 +1,7 @@
 import { applySideAction, defaultSideBackends, type SideBackends } from '../rtb/sideStores'
 import { VECTORS_KEY_PREFIX } from '../rtb/sideStoreConfig'
+import { VECTOR_SIDE } from './pullWriteSet'
+import { settleBrowserSide } from './sideDurable'
 import { readBase, type BaseSummary, type PendingSummary } from './baseRecord'
 import { id32FromText, id32ToText, oidOf } from './objectIds'
 import { SyncNativeError, type HeldSide, type HeldSides, type SyncSessionNative } from './syncNative'
@@ -11,7 +13,8 @@ import type { SyncSession } from './syncSession'
 import type { SyncView } from './syncView'
 
 /**
- * Held stores (#410 S5): a side store that a landed pull left half written. The record maps such a store to `{target, at}`:
+ * Held stores (#410 S5): a side store that a landed pull left half written, or whose restored value the browser lost
+ * (`findReverted`). The record maps such a store to `{target, at}`:
  * `target` is the oid of the whole copy it stands for, `at` the half value this PC last saw, or null when that is not known.
  * Until the store is whole again, builds, the state and roots take it at `target`, so the half value never travels.
  *
@@ -229,26 +232,28 @@ export async function findHeldCopy(run: LocalRun, input: HeldInput, target: stri
 export interface HeldResult {
     readonly id: string
     readonly state: 'restored' | 'broken' | 'changed'
+    /** The store was replaced beneath the running page although its entry stays, so the page must be closed. */
+    readonly reload?: true
 }
 
 type WriteBackDeps = Pick<PullDeps, 'sideBackends' | 'flush' | 'newSnapId' | 'watch'>
 
 /** The search vectors are files, so a write of them is durable only once flushed; the other stores are the browser's. */
-async function durable(session: SyncSession, id: string): Promise<boolean> {
-    if (id !== 'side.chromemory-vectors') {
-        return true
+async function durable(session: SyncSession, id: string, backends: SideBackends): Promise<boolean> {
+    if (id !== VECTOR_SIDE) {
+        return await settleBrowserSide(backends, id)
     }
     const answers = await session.native.pullFlush(session.token, [VECTORS_KEY_PREFIX])
     return answers.every(answer => answer !== 'failed')
 }
 
 /** One entry: released once the store is whole and durable, restored when it still holds the half value last seen. */
-async function writeBackOne(session: SyncSession, deps: WriteBackDeps, id: string, entry: HeldSide): Promise<HeldResult['state'] | null> {
+async function writeBackOne(session: SyncSession, deps: WriteBackDeps, id: string, entry: HeldSide): Promise<Omit<HeldResult, 'id'> | null> {
     const { native, token, kId } = session
     const backends = deps.sideBackends ?? defaultSideBackends
     const value = (): Promise<string> => sideValueOf(kId, id, backends)
     const release = async (): Promise<boolean> => {
-        if (!await durable(session, id)) {
+        if (!await durable(session, id, backends)) {
             return false
         }
         await native.heldSide(token, id, null)
@@ -257,30 +262,30 @@ async function writeBackOne(session: SyncSession, deps: WriteBackDeps, id: strin
     const now = await value()
     const state = heldStateOf(entry, now)
     if (state === 'whole') {
-        return await release() ? null : 'broken'
+        return await release() ? null : { state: 'broken' }
     }
     const oid = id32FromText(entry.target)
     if (state === 'changed' || now !== entry.at || !isSyncedSide(id) || oid === null) {
-        return state
+        return { state }
     }
     const stage = deps.newSnapId()
     if ((await native.stageObjects(token, stage, [oid]))[0].status !== 'staged') {
-        return 'broken'
+        return { state: 'broken' }
     }
     const length = await native.stageLen(token, stage, oid)
     const body = length.status === 'ok' ? await readStage(native, token, stage, oid, length.plainLen) : null
     if (body === null) {
-        return 'broken'
+        return { state: 'broken' }
     }
     try {
         await deps.flush()
     } catch {
-        return 'broken'
+        return { state: 'broken' }
     }
     await deps.watch?.phase('store')
     // A write made meanwhile is not overwritten; the entry keeps the old value, so the next run asks.
     if (await value() !== now) {
-        return 'changed'
+        return { state: 'changed' }
     }
     const row = { id, v: 1, required: false, prefix: '', entries: 0, bytes: body.length, meta: null }
     const result = await applySideAction({ kind: 'restore', id, row }, async sink => {
@@ -289,10 +294,13 @@ async function writeBackOne(session: SyncSession, deps: WriteBackDeps, id: strin
     }, backends)
     const left = await value()
     if (result.status === 'ok' && result.skipped.length === 0 && left === entry.target) {
-        return await release() ? 'restored' : 'broken'
+        if (await release()) {
+            return { state: 'restored' }
+        }
+        return id === VECTOR_SIDE ? { state: 'broken' } : { state: 'broken', reload: true }
     }
     await native.heldSide(token, id, { target: entry.target, at: left })
-    return 'broken'
+    return { state: 'broken' }
 }
 
 /**
@@ -308,9 +316,9 @@ export async function writeBackHeld(session: SyncSession, deps: WriteBackDeps): 
         }
         for (const [id, entry] of Object.entries(read.record.heldSides)) {
             try {
-                const state = await writeBackOne(session, deps, id, entry)
-                if (state !== null) {
-                    out.push({ id, state })
+                const result = await writeBackOne(session, deps, id, entry)
+                if (result !== null) {
+                    out.push({ id, ...result })
                 }
             } catch (error) {
                 if (!(error instanceof SyncNativeError)) {

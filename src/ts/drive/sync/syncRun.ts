@@ -13,6 +13,7 @@ import {
     answerStands, askOf, choiceFor, choiceValid, emptyPublishAsk, judgeChoice, overOf, phaseOf, restoredSince, tableT, unreadableOf,
     warningsOf, type AskFacts, type ChoiceFacts, type PullFacts,
 } from './syncCases'
+import { defaultSideBackends } from '../rtb/sideStores'
 import { countsOf, diffsOf, holdsNothing } from './syncDiff'
 import type { NotOpened, SlotOptions } from './syncKeys'
 import { SyncNativeError, type HeldSides, type PullItem, type SweepReply, type SyncNative, type SyncSessionNative } from './syncNative'
@@ -23,6 +24,7 @@ import {
 } from './syncPush'
 import { withSyncSession, type SyncSession } from './syncSession'
 import { pullWriteSet } from './pullWriteSet'
+import { browserSidesOf, findReverted, settleBrowserSide } from './sideDurable'
 import { publishSuperseding, supersedeLanded, supersedingChoiceOf, type Superseding } from './syncSupersede'
 import { decodeSyncTable, encodeSyncTable, restoreSignal, type SyncTable } from './syncTable'
 import { readView, type SyncView } from './syncView'
@@ -30,7 +32,8 @@ import { readView, type SyncView } from './syncView'
 /**
  * One Sync of the sync folder (#410): the busy entry and the flush, the key session, then the rows of the run, first match
  * wins. A run ends in exactly one of a stop, a question or a completed effect, and a question writes nothing to the record or
- * the folder.
+ * the folder, except that a lost restore of the localStorage store is recorded as a held entry before the question about it
+ * (`findReverted`).
  *
  *  - the page holds a landed pull: reload first;
  *  - the record cannot be read at all, the view is newer or the folder was set up twice: stop;
@@ -44,8 +47,8 @@ import { readView, type SyncView } from './syncView'
  * A PC whose data differs from its base only in what opening does (`onlyOpened`) counts as unchanged: it asks nothing and
  * pushes nothing for that, and a sync above its base is pulled over it.
  *
- * A side store that a landed pull left half written is held: it is published as the whole copy it stands for, a change to it
- * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
+ * A side store that a landed pull left half written, or whose restore was lost, is held: it is published as the whole copy
+ * it stands for, a change to it since is asked about, and a run that ends without a pull writes it back (`heldSides`).
  *
  * A run that completes without a pull then cleans the folder, once; the cleaning never changes what the Sync ended in.
  *
@@ -259,14 +262,14 @@ async function ownGapOf(session: SyncSession, sweep: SweepReply | SweepFailed, r
 
 /**
  * A run that ended without a pull, a question or a stop writes the half-written stores back last. A page whose store was
- * restored reloads.
+ * written reloads.
  */
 async function withWriteBack(session: SyncSession, deps: SyncDeps, result: SyncResult): Promise<SyncResult> {
     if (result.kind !== 'done' || result.did.action === 'pulled') {
         return result
     }
     const held = await writeBackHeld(session, deps)
-    if (held.some(store => store.state === 'restored')) {
+    if (held.some(store => store.state === 'restored' || store.reload === true)) {
         await deps.finishLanded(null)
     }
     return { kind: 'done', did: { ...result.did, held } }
@@ -335,6 +338,8 @@ class Run {
     private interrupted = false
     /** Whether this run published the superseding root a landed pull owed, or left it pending. */
     private superseding: Superseding = null
+    /** A lost restore is looked for once per run, so that an answered store cannot be asked about again within it. */
+    private checkedReverted = false
 
     constructor(private readonly session: SyncSession, private readonly input: SyncRunInput, private readonly busy: BusyHandle) {
         this.answer = input.answer ?? null
@@ -578,7 +583,8 @@ class Run {
 
     /**
      * Publishes this PC's data over a pending pull. For a landed one, what the pull wrote is made durable first; an item the
-     * user has deleted since is not published, so only a failed flush stops.
+     * user has deleted since is not published, so only a failed file flush stops. A browser store that cannot be settled does
+     * not: this is the way out when it never can.
      */
     private async keepMineOverPull(
         standing: Standing, pending: PendingSummary, phase: PullFacts['phase'], choice: SyncChoice, decisions: StoreAnswer,
@@ -590,6 +596,10 @@ class Run {
             const refs = keys.filter((_, index) => answers[index] === 'failed')
             if (refs.length > 0) {
                 return stopped('flush-failed', { message: 'A file the pull wrote could not be made durable.', count: refs.length, refs })
+            }
+            const backends = this.deps.sideBackends ?? defaultSideBackends
+            for (const item of browserSidesOf(pending.replacing)) {
+                await settleBrowserSide(backends, item.ref)
             }
         }
         // The begin writes the entries in the same write that consumes the pull, the only other sign of a half-written store.
@@ -606,12 +616,18 @@ class Run {
      * question may come of it: whatever would now be done without one is left to the next Sync.
      */
     private async tables(broken: BrokenSync | null): Promise<SyncResult> {
-        const seen = await this.look()
+        let seen = await this.look()
         if ('kind' in seen) {
             return seen
         }
         if (seen.read.kind === 'damaged') {
             return await this.damagedRecord(seen, broken)
+        }
+        if (!this.checkedReverted) {
+            this.checkedReverted = true
+            if (await findReverted(this.session, this.deps, seen)) {
+                seen = { ...seen, read: await this.readRecord() }
+            }
         }
         let standing = await this.standing(seen)
         if ('kind' in standing) {

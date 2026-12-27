@@ -2282,8 +2282,43 @@ export const PUSH_PASSWORD = new TextEncoder().encode('correct horse')
 const PUSH_FK = Uint8Array.from({ length: 32 }, (_, i) => 0x90 + i)
 export const cheapKdf: Kdf = async (password, salt) => sha256(Uint8Array.from([...password, ...salt]))
 
-class FakeForage {
-    readonly data = new Map<string, unknown>()
+/**
+ * A store's power-cut model: `data` is what the running page reads; `durable` is what is on disk, and `ops` are the writes
+ * made since, in order.
+ */
+class PowerStore<T> {
+    readonly data = new Map<string, T>()
+    private durable = new Map<string, T>()
+    private ops: ((into: Map<string, T>) => void)[] = []
+    /** The key of the last write. */
+    lastKey: string | null = null
+    protected record(key: string | null, op: (into: Map<string, T>) => void): void {
+        this.lastKey = key
+        op(this.data)
+        this.ops.push(op)
+    }
+    settle(): void {
+        this.durable = new Map(this.data)
+        this.ops = []
+    }
+    /** Power is lost: only the first `k` writes since the last settle reached the disk. */
+    cut(k: number): void {
+        const left = new Map(this.durable)
+        this.ops.slice(0, k).forEach(op => op(left))
+        this.data.clear()
+        left.forEach((value, key) => this.data.set(key, value))
+        this.settle()
+    }
+    get pending(): number {
+        return this.ops.length
+    }
+    /** What a cut right now would leave. */
+    get onDisk(): ReadonlyMap<string, T> {
+        return this.durable
+    }
+}
+
+class FakeForage extends PowerStore<unknown> {
     failKeys = false
     /** `clear` rejects: the store itself fails at the restore's clear. */
     failClear = false
@@ -2291,10 +2326,13 @@ class FakeForage {
         if (this.failClear) {
             throw new Error('the store cannot be cleared')
         }
-        this.data.clear()
+        this.record(null, into => into.clear())
     }
     async setItem(key: string, value: unknown): Promise<void> {
-        this.data.set(key, value)
+        this.record(key, into => into.set(key, value))
+    }
+    async removeItem(key: string): Promise<void> {
+        this.record(key, into => into.delete(key))
     }
     async ready(): Promise<void> {}
     async keys(): Promise<string[]> {
@@ -2308,8 +2346,8 @@ class FakeForage {
     }
 }
 
-class FakeStorage {
-    readonly data = new Map<string, string>()
+/** localStorage is one batch: its writes reach the disk in order, across every key. */
+class FakeStorage extends PowerStore<string> {
     get length(): number {
         return this.data.size
     }
@@ -2320,11 +2358,18 @@ class FakeStorage {
         return this.data.get(key) ?? null
     }
     setItem(key: string, value: string): void {
-        this.data.set(key, value)
+        this.record(key, into => into.set(key, value))
     }
     removeItem(key: string): void {
-        this.data.delete(key)
+        this.record(key, into => into.delete(key))
     }
+}
+
+/** How much of the writes since the last settle survives a cut; `only` cuts one store and leaves the others as they are. */
+export interface PowerCut {
+    readonly forage?: number
+    readonly storage?: number
+    readonly only?: ForageStoreConfig | 'storage'
 }
 
 /** The side stores of a page as fakes: forage databases by name, local storage and a vector byte store. */
@@ -2336,6 +2381,9 @@ export interface SideFakes {
     /** The forage databases the code under test opened through the backends. */
     readonly opened: string[]
     forage(config: ForageStoreConfig): FakeForage
+    /** Everything written so far is on disk. */
+    settle(): void
+    cut(cut?: PowerCut): void
 }
 
 export function sideFakes(): SideFakes {
@@ -2362,6 +2410,20 @@ export function sideFakes(): SideFakes {
     } as unknown as ByteStore
     return {
         forages, storage, vectors, forage, opened,
+        settle: () => {
+            forages.forEach(store => store.settle())
+            storage.settle()
+        },
+        cut: ({ forage: forageOps = 0, storage: storageOps = 0, only } = {}) => {
+            if (only === 'storage') {
+                storage.cut(storageOps)
+            } else if (only !== undefined) {
+                forage(only).cut(forageOps)
+            } else {
+                forages.forEach(store => store.cut(forageOps))
+                storage.cut(storageOps)
+            }
+        },
         backends: {
             forage: config => {
                 opened.push(`${config.name}/${config.storeName ?? 'keyvaluepairs'}`)
@@ -2369,6 +2431,9 @@ export function sideFakes(): SideFakes {
             },
             local: () => storage as unknown as Storage,
             vectors: async () => byteStore,
+            flushForage: async config => {
+                forage(config).settle()
+            },
         },
     }
 }

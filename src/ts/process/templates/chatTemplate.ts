@@ -29,6 +29,8 @@ export const applyChatTemplate = (messages:OpenAIChat[], arg:{
     type?: string
     custom?: string
     subject?: RunSubject
+    /** The prompt carries no name of the open character or of the user. */
+    plain?: boolean
 } = {}) => {
     const db = getDatabase()
     const type = arg.type ?? db.instructChatTemplate
@@ -92,11 +94,26 @@ export const applyChatTemplate = (messages:OpenAIChat[], arg:{
         }
     }
 
+    // These two templates raise when the roles do not alternate.
+    if(arg.plain && (type === 'gemma' || type === 'llama2')){
+        const joined: typeof formatedMessages = []
+        for(const message of formatedMessages){
+            const last = joined[joined.length - 1]
+            if(last?.role === message.role){
+                last.content += '\n\n' + message.content
+            }
+            else{
+                joined.push(message)
+            }
+        }
+        formatedMessages = joined
+    }
+
     return template.render({
         "messages": formatedMessages,
         "add_generation_prompt": true,
-        "risu_char": getRequestCharName(arg.subject),
-        "risu_user": getRequestUserName(arg.subject),
+        "risu_char": arg.plain ? 'Assistant' : getRequestCharName(arg.subject),
+        "risu_user": arg.plain ? 'User' : getRequestUserName(arg.subject),
         "eos_token": "",
         "bos_token": "",
     })

@@ -81,6 +81,29 @@ export function getStopStrings(suggesting:boolean=false){
     return [...new Set(stopStrings)]
 }
 
+/**
+ * The stop words of a request that carries no name of the user or the character. Of the forms with a colon only the
+ * upper-case ones are kept, because "user:" or "Input:" is normal text and code and would cut a reply there. Stop words the
+ * user set are used as written, not parsed: an unresolved `{{user}}:` matches nothing and holds no name.
+ */
+export function getPlainStopStrings(){
+    const db = getDatabase()
+    if(db.localStopStrings){
+        return db.localStopStrings.map((v) => v.replace(/\\n/g, "\n")).filter((v) => v !== '')
+    }
+    const stopStrings = ["GPT4 User", "</s>", "<|end", "<|im_end"]
+    for (const user of userStrings){
+        for (const u of [user, user.toUpperCase(), toTitleCase(user)]){
+            if(u === user.toUpperCase()){
+                stopStrings.push(`${u}:`)
+            }
+            stopStrings.push(`<<${u}>>`)
+            stopStrings.push(`### ${u}`)
+        }
+    }
+    return [...new Set(stopStrings)]
+}
+
 export function unstringlizeChat(text:string, formated:OpenAIChat[], char:string = '', subject?:RunSubject){
     let minIndex = -1
 

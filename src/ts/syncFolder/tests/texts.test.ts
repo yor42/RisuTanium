@@ -413,7 +413,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
         const mine = 'This PC\'s copy: replaces the synced one at the next upload.'
         const synced = 'Synced copy: replaces this PC\'s, which is lost.'
         expect(await dialogOf('held-store')).toEqual({
-            title: 'Only part of Iris conversations was synced, and there are changes since.',
+            title: "This PC's copy of Iris conversations differs from the synced copy and may be older or incomplete.",
             lines: [],
             stores: [['Iris conversations', [mine, synced], null]],
             choices: [CANCEL, ['Continue', null, '']],
@@ -1025,7 +1025,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
             .toMatch(/^The rest of the other PC's data is already here\. This PC's versions of these items are uploaded\. /)
         const stores = (await asked('held-store')).ask.stores
         expect(of({ case: 'held-store', stores: [...stores, ...stores.map(store => ({ ...store, id: 'side.plugin-safe' }))] }).title)
-            .toBe('Some data was only partly synced and has changed since.')
+            .toBe("This PC's copies of some data differ from the synced copies and may be older or incomplete.")
         const broken = (code: 'missing' | 'record-full' | 'damaged') =>
             of({ case: 'broken-sync', broken: { snapId: 'a', code, device: null, createdAt: 1, count: 2 } }).title
         expect([broken('missing'), broken('record-full'), broken('damaged')]).toEqual([

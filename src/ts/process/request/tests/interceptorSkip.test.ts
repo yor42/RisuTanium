@@ -3,7 +3,7 @@
  * interceptor, on every Utility format's first request, and a send without a workspace still does.
  *
  * Drives the real `sendUtility`, `requestChatDataMain`, the real OpenAI-compatible, Anthropic and Google (including
- * Vertex) request paths and the real `globalFetch` and `fetchNative` of `globalApi.svelte.ts` (the interceptor
+ * Vertex), NanoGPT, Mistral, Ollama, OpenAI Responses, AWS Bedrock Claude and Cohere request paths and the real `globalFetch` and `fetchNative` of `globalApi.svelte.ts` (the interceptor
  * decision lives there). Mocked: the platform packages, the `fetch` of the page (a fake proxy that records what it is
  * sent), the stores and the collaborators of the request path that these tests do not exercise.
  *
@@ -133,7 +133,10 @@ function installDb(extra: Record<string, unknown>): void {
         cipherChat: false, newOAIHandle: false, useStreaming: false, openAIKey: 'k', claudeAPIKey: 'k',
         google: { accessToken: 'k', projectId: 'proj' }, vertexRegion: 'us-central1', vertexAccessTokenExpires: 4102444800000, vertexAccessToken: 'cached-token',
         vertexClientEmail: 'sa@proj.iam.gserviceaccount.com', vertexPrivateKey: '',
+        nanogptKey: 'k', nanogptRequestModel: 'nano/model', mistralKey: 'k', ollamaApiKey: 'k', ollamaCloudModel: 'cloud-m', ollamaRequestFormat: 15,
+        ollamaModel: 'local-m', ollamaURL: 'http://ollama.test', ollamaThinkingMode: 'default',
         top_k: 1, top_p: 1, frequencyPenalty: 0, PresensePenalty: 0, reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
+        koboldURL: 'http://kobold.test', textgenWebUIBlockingURL: 'http://ooba.test', instructChatTemplate: 'chatml', ooba: { formating: { userPrefix: '', seperator: '' } },
         modelTools: [], customAPIFormat: 0, customProxyRequestModel: 'proxy-m', forceReplaceUrl: 'http://proxy.test/v1/chat/completions',
         jsonSchemaEnabled: false, jsonSchema: '', extractJson: '', useInstructPrompt: false,
         // hasWorkspace is mocked true, so the record it stands for exists too: a missing record reads as locked rules,
@@ -147,8 +150,9 @@ function installDb(extra: Record<string, unknown>): void {
 const realFetch = globalThis.fetch
 
 function installFetch(): void {
-    globalThis.fetch = (vi.fn(async (_proxy: string, init: { body?: unknown, headers?: Record<string, string> }) => {
-        const url = decodeURIComponent(init.headers?.['risu-url'] ?? '')
+    globalThis.fetch = (vi.fn(async (input: string, init: { body?: unknown, headers?: Record<string, string> }) => {
+        const proxied = init.headers?.['risu-url']
+        const url = proxied === undefined ? String(input) : decodeURIComponent(proxied)
         const body = typeof init.body === 'string' ? init.body : init.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : ''
         h.sent.push({ url, body })
         const reply = h.replies.shift() ?? { status: 500, body: {} }
@@ -175,10 +179,19 @@ const FORMATS = [
     { name: 'Anthropic', model: 'claude-3-5-sonnet-latest', interceptor: 'anthropic_http', host: 'api.anthropic.com' },
     { name: 'GoogleCloud', model: 'gemini-2.5-flash', interceptor: 'gemini_base', host: 'generativelanguage.googleapis.com' },
     { name: 'VertexAIGemini', model: 'gemini-2.5-flash-vertex', interceptor: 'gemini_base', host: 'aiplatform.googleapis.com' },
+    { name: 'NanoGPT', model: 'nanogpt', interceptor: 'openai_basic', host: 'nano-gpt.com' },
+    { name: 'Mistral', model: 'mistral-small-latest', interceptor: 'mistral', host: 'api.mistral.ai' },
+    { name: 'Ollama Cloud', model: 'ollama-cloud', interceptor: 'ollama_sdk', host: 'ollama.com' },
+    { name: 'OpenAI Responses', model: 'gpt4o-response-api', interceptor: 'openai_response_api', host: 'api.openai.com/v1/responses' },
+    { name: 'AWS Bedrock Claude', model: 'anthropic.claude-3-5-sonnet-20241022-v2:0', interceptor: 'anthropic_bedrock', host: 'bedrock-runtime.us-east-1.amazonaws.com' },
 ]
 
 async function send(model: string, workspaceId: string | null): Promise<void> {
-    installDb({ taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model }] })
+    // A Bedrock key is one line of three parts; a request without it is not sent.
+    const connections = model.startsWith('anthropic.')
+        ? { connections: [{ id: 'conn-1', name: 'A', provider: 'anthropic', key: 'AKIDTEST:SECRETTEST:us-east-1' }] }
+        : {}
+    installDb({ taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model }], ...connections })
     await utility.newUtilityConversation(async () => true)
     utility.setUtilityWorkspace(workspaceId)
     await utility.sendUtility('p1', 'hello')
@@ -200,6 +213,37 @@ describe('the first request of a Utility send', () => {
             expect(h.seen).toContain(format.interceptor)
         })
     }
+
+    for (const [title, workspaceId] of [['a workspace run', 'ws-1'], ['a run without a workspace', null]] as const) {
+        test(`Cohere names no interceptor: ${title} sends its own body and reaches none`, async () => {
+            await send('cohere-command-r-08-2024', workspaceId)
+
+            const sent = h.sent.filter((request) => request.url.includes('api.cohere.com'))
+            expect(sent).toHaveLength(1)
+            expect(JSON.parse(sent[0].body).message).toBe('hello')
+            expect(h.seen).toEqual([])
+        })
+    }
+
+    for (const [model, host] of [['kobold', 'kobold.test'], ['ooba', 'ooba.test']] as const) {
+        for (const [title, workspaceId] of [['a workspace run', 'ws-1'], ['a run without a workspace', null]] as const) {
+            test(`${model} names no interceptor: ${title} sends its own body and reaches none`, async () => {
+                await send(model, workspaceId)
+
+                const sent = h.sent.filter((request) => request.url.includes(host))
+                expect(sent).toHaveLength(1)
+                expect(JSON.parse(sent[0].body).prompt).toContain('hello')
+                expect(h.seen).toEqual([])
+            })
+        }
+    }
+
+    test('Ollama local is reached through the page\'s fetch and reaches no interceptor', async () => {
+        await send('ollama-hosted', null)
+
+        expect(h.sent.some((request) => request.url.startsWith('http://ollama.test'))).toBe(true)
+        expect(h.seen).toEqual([])
+    })
 
     test('a workspace run reaches no plugin interceptor, Gemini usage metadata included', async () => {
         h.replies.push({ status: 200, body: { candidates: [{ content: { parts: [{ text: 'done' }] } }], usageMetadata: { promptTokenCount: 1 } } })

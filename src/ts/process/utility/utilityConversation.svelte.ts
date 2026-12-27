@@ -15,7 +15,7 @@ import { effectiveProxyFormat, PINNABLE_FORMATS, pinOf, presetConnectionState, t
 import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
-import { pureToolsAllowed } from './pureToolsGate'
+import { isOpenRouterInstruct, pureToolsAllowed, runsWithoutTools } from './pureToolsGate'
 import { ownServerToolsEnabled } from './ownServerToolsPref.svelte'
 import { applyTurnScope, buildTurnScope, streamingPolicy, streamsWithTools } from './turnScope'
 import { assembleRunScope, resolveRunScopeFolders, type RunFolder } from './runScope'
@@ -110,8 +110,8 @@ export { resolveRunFolder, type RunFolder } from './runScope'
 setFolderGrantRunProbe((subject) => folderGrantRunCount(subject) > 0)
 
 /**
- * Why a run holds no assistant folder grants, or null when it may. A plugin model resolves no folder and is offered no tools,
- * so that reason holds whatever the folder state; a workspace with a consented folder (`workspaceFolder`, present or missing)
+ * Why a run holds no assistant folder grants, or null when it may. A tool-free run (a plugin model or a text-only model
+ * type, named `plugin-model`) resolves no folder and is offered no tools, so that reason holds whatever the folder state; a workspace with a consented folder (`workspaceFolder`, present or missing)
  * keeps the folder's own tools instead.
  */
 export function grantsPausedFor(input: { workspaceFolder: boolean, toolFree: boolean }): null | 'workspace' | 'plugin-model' {
@@ -620,6 +620,14 @@ export const UTILITY_FORMATS: readonly number[] = [
     LLMFormat.Anthropic,
     LLMFormat.GoogleCloud,
     LLMFormat.VertexAIGemini,
+    LLMFormat.NanoGPT,
+    LLMFormat.Ollama,
+    LLMFormat.Mistral,
+    LLMFormat.OpenAIResponseAPI,
+    LLMFormat.AWSBedrockClaude,
+    LLMFormat.Cohere,
+    LLMFormat.Kobold,
+    LLMFormat.Ooba,
 ]
 
 // The check lives in a leaf so the built-in Iris seed can ask it without loading the conversation engine.
@@ -629,7 +637,7 @@ export { utilityAvailable }
  * The reason `preset` cannot be sent, or null. The format is judged as the request will judge it: a reverse proxy
  * takes its format from the database setting, not from the model entry.
  */
-export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Database, 'customAPIFormat' | 'useInstructPrompt'>, pin: ConnectionPin | null = null): string | null {
+export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Database, 'customAPIFormat'>, pin: ConnectionPin | null = null): string | null {
     if (preset.model === '') {
         return language.utility.refusalNoModel
     }
@@ -640,9 +648,6 @@ export function utilityRefusal(preset: Pick<TaskPreset, 'model'>, db: Pick<Datab
     const format = preset.model === 'reverse_proxy' ? effectiveProxyFormat(pin, db) : info.format
     if (format === undefined || !UTILITY_FORMATS.includes(format)) {
         return language.utility.refusalFormat
-    }
-    if (preset.model === 'openrouter' && db.useInstructPrompt) {
-        return language.utility.refusalOpenRouterInstruct
     }
     return null
 }
@@ -1372,6 +1377,7 @@ export function requestWithPreset(preset: PresetCopy, rest: PresetRequestRest, s
         connectionPin: preset.connectionPin ?? undefined,
         parameterOverrides: preset.parameterOverrides,
         thinkingOverrides: preset.thinkingOverrides,
+        plainReply: true,
     }
     observe?.(arg)
     return requestChatDataMain(arg, 'model', signal)
@@ -2235,9 +2241,9 @@ async function runSendWith(
             // name. A script is offered only with a workspace, in Utility and in Hybrid alike.
             let serverTools: AdvertisedTool[] = []
             let scriptTools: AdvertisedTool[] = []
-            // A plugin provider receives no tools, so nothing is listed, resolved or registered for it; the workspace's
-            // instructions and context rules still reach the prompt.
-            const toolFree = isPluginModel(preset.model)
+            // A plugin provider and a text-only model type receive no tools, so nothing is listed, resolved or registered for
+            // them; the workspace's instructions and context rules still reach the prompt.
+            const toolFree = runsWithoutTools(preset.model, effectiveProxyFormat(preset.connectionPin, db), db.useInstructPrompt)
             if (workspaceId !== null && !toolFree) {
                 const scripts = await listWorkspaceScriptTools(workspaceId)
                 scriptTools = scripts.tools
@@ -2331,7 +2337,11 @@ async function runSendWith(
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.
             if (toolFree && utilityConversation.runId === run.id && (workspaceId !== null || builtinToolsEnabled() || (assistantId !== null && readsAppDataFor(assistantId)))) {
-                utilityConversation.serverNotices = [{ key: 'plugin-model-no-tools', text: language.pluginModelNoTools }]
+                utilityConversation.serverNotices = [isPluginModel(preset.model)
+                    ? { key: 'plugin-model-no-tools', text: language.pluginModelNoTools }
+                    : isOpenRouterInstruct(preset.model, db.useInstructPrompt)
+                        ? { key: 'openrouter-instruct-no-tools', text: language.openRouterInstructNoTools }
+                        : { key: 'model-type-no-tools', text: language.modelTypeNoTools }]
             }
             if (appDataInput !== null) {
                 registerAppDataRun(toolLoop, appDataInput)
