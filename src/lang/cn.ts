@@ -5022,6 +5022,8 @@ export const languageChinese = {
         "outcomeSkippedPluginRunner": "定时运行已跳过：插件模型暂时无法在服务器运行器上运行",
         "outcomeSkippedOutboxFull": "定时运行已跳过：等待中的回复过多",
         "outcomeSkippedTools": `定时运行已跳过：此设备无法运行工具。请为该运行关闭“使用工具”。`,
+        "outcomeSkippedCap": "定时运行已跳过：对话已达到 Token 上限",
+        "outcomeSkippedTooLong": "定时运行已跳过：对话过长",
         "outcomeFailedNotDelivered": "计划回复未送达",
         "replyDroppedRestore": "因已开始还原，计划回复可能未送达",
         "pauseDroppedRestore": "因已开始还原，定时运行的一个问题已被移除",
@@ -5173,6 +5175,8 @@ export const languageChinese = {
         "lastFailed": (when: string) => `上次：${when} 失败`,
         "lastPaused": (when: string) => `上次：${when} 停下来询问你`,
         "lastSkipped": (when: string) => `上次：${when} 已跳过`,
+        "lastReasonCap": "对话已达到 Token 上限。请调高上限以继续。",
+        "lastReasonTooLong": '对话过长，无法进行定时运行。请打开该对话并选择"立即压缩"。',
         "lastMissed": (when: string) => `上次：${when} 已错过`,
         "lastRunning": (when: string) => `上次：${when} 已开始`,
         "lastDoneByYou": (when: string) => `上次：${when} 由你完成`,
@@ -8478,6 +8482,9 @@ export const languageChinese = {
         },
         "steps": {
             "heading": "本次运行的工具步骤",
+            "savedHeading": (count: number) => `工具步骤（${count}）`,
+            "savedOtherHeading": (count: number) => `其他工具步骤（${count}）`,
+            "savedOmitted": (count: number) => `未保留的步骤：${count}`,
             "outcome": {
                 "ran": "已运行",
                 "denied": "已拒绝",

@@ -5022,6 +5022,8 @@ export const languageVietnamese = {
         "outcomeSkippedPluginRunner": "Đã bỏ qua lượt chạy theo lịch: mô hình plugin chưa thể chạy trên trình chạy của máy chủ",
         "outcomeSkippedOutboxFull": "Đã bỏ qua lượt chạy theo lịch: có quá nhiều phản hồi đang chờ",
         "outcomeSkippedTools": `Đã bỏ qua lượt chạy theo lịch: thiết bị này không thể chạy công cụ. Hãy tắt "Dùng công cụ" cho lượt chạy.`,
+        "outcomeSkippedCap": "Đã bỏ qua lượt chạy theo lịch: cuộc trò chuyện đã đạt giới hạn token",
+        "outcomeSkippedTooLong": "Đã bỏ qua lượt chạy theo lịch: cuộc trò chuyện quá dài",
         "outcomeFailedNotDelivered": "Phản hồi theo lịch chưa được gửi đi",
         "replyDroppedRestore": "Phản hồi theo lịch có thể chưa được gửi đi vì quá trình khôi phục đã bắt đầu",
         "pauseDroppedRestore": "Một câu hỏi từ lượt chạy theo lịch đã bị xóa vì quá trình khôi phục đã bắt đầu",
@@ -5173,6 +5175,8 @@ export const languageVietnamese = {
         "lastFailed": (when: string) => `Lần trước: thất bại ${when}`,
         "lastPaused": (when: string) => `Lần trước: dừng để hỏi bạn ${when}`,
         "lastSkipped": (when: string) => `Lần trước: đã bỏ qua ${when}`,
+        "lastReasonCap": "Cuộc trò chuyện đã đạt giới hạn token. Hãy tăng giới hạn để tiếp tục.",
+        "lastReasonTooLong": 'Cuộc trò chuyện quá dài đối với lượt chạy theo lịch. Hãy mở cuộc trò chuyện và chọn "Nén ngay".',
         "lastMissed": (when: string) => `Lần trước: đã bỏ lỡ ${when}`,
         "lastRunning": (when: string) => `Lần trước: bắt đầu ${when}`,
         "lastDoneByYou": (when: string) => `Lần trước: do bạn hoàn tất ${when}`,
@@ -8477,6 +8481,9 @@ export const languageVietnamese = {
         },
         steps: {
             heading: "Các bước công cụ của lượt chạy này",
+            savedHeading: (count: number) => `Các bước công cụ (${count})`,
+            savedOtherHeading: (count: number) => `Các bước công cụ khác (${count})`,
+            savedOmitted: (count: number) => `Số bước không được giữ lại: ${count}`,
             outcome: {
                 ran: "đã chạy",
                 denied: "bị từ chối",
