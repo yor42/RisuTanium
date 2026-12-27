@@ -53,7 +53,7 @@ import type { SchedAnswer, SchedOutboxPage, SchedOutcomeRow } from 'src/ts/andro
 import type { BaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import type { RunCommitDeps } from 'src/ts/storage/commitWait'
 import type { TokenUsage } from 'src/ts/usage/usageTypes'
-import type { Turn } from '../../conversations/conversationModel'
+import { boundAssistantTurn, turnBytes, type Step, type Turn } from '../../conversations/conversationModel'
 import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { alertToast } from 'src/ts/alert'
@@ -67,6 +67,7 @@ import { outboxAppend, pauseCreate, pauseFinish, setNodeRunnerTransportForTests 
 import { buildPauseEntry, landingHeader, type LandingInput, type PauseEntry } from '../pausedCall'
 import { createScheduleIntake, isNodeTextRule, replayNodeText, type IntakeBlob, type IntakeSeams, type ScheduleIntake } from '../scheduleIntake'
 import { schedRecordKey } from '../scheduleRecordKey'
+import { withSteps, type RunSteps } from '../schedSteps'
 import type { ScheduleRunEvent } from '../scheduleRunEvents'
 
 const SLOT = '2026-12-22T08:00'
@@ -918,5 +919,122 @@ describe('I2 and the checks of `call`: a record with no text is imported only wi
         await intake.start('visible')
         expect(env.turns[1]).toMatchObject({ content: 'pong' })
         expect(env.turns[1]).not.toHaveProperty('steps')
+    })
+})
+
+describe('A5 the steps of a record on the imported turn (T8, the import half of T9)', () => {
+    const LIMIT = 16 * 1024
+    const AT = SLOT_AT + 60_000
+    const rows = (count: number): Step[] => Array.from({ length: count }, (_value, at) => ({ name: `tool${at}`, summary: `notes/${at}.txt`, outcome: 'ran', via: 'grant' }))
+
+    type Header = { needs?: unknown[], blob: Record<string, unknown> }
+
+    /** Imports one record into a real conversation through the page's own import seam, and returns its two turns. */
+    async function imported(line: string, body: string): Promise<Turn[]> {
+        const header = JSON.parse(line) as Header
+        env = freshEnv()
+        env.records = [{ key: KEY, blob: JSON.stringify(header.blob), body, ...(header.needs === undefined ? {} : { needs: header.needs }) }]
+        dbRef.db = {
+            utilityHistoryLimits: { turnBytes: LIMIT },
+            utilityConversations: [{ id: 'c1', record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: 'c1', at: 1 }), mode: 'utility' }, turns: [] }],
+        }
+        const page = nodeIntakeSeams()
+        await createScheduleIntake(nodeSeams({ importPair: page.importPair, saved: page.saved })).start('visible')
+        expect(env.events).toEqual([])
+        return (dbRef.db.utilityConversations as Array<{ turns: Turn[] }>)[0].turns
+    }
+
+    /** A reply line as the runner sends it; `withSteps` adds the steps as the runner does. */
+    const replyOf = (body: string, steps?: RunSteps): string => {
+        const line = JSON.stringify({ v: 1, kind: 'reply', key: KEY, restoreGen: 0, at: SLOT_AT + 1000, bodyBytes: encoder.encode(body).length, blob: JSON.parse(blobText()) })
+        return steps === undefined ? line : withSteps(line, steps)
+    }
+
+    const landedOf = (body: string, steps?: RunSteps): string => {
+        const line = headerOf({ outcome: 'ran', reason: undefined, bodyBytes: encoder.encode(body).length })
+        return steps === undefined ? line : withSteps(line, steps)
+    }
+
+    /** A reply bounded by the runner to the turn limit, as long as the turn `shape` leaves room for. */
+    const bounded = (shape: Partial<Turn> = {}): string =>
+        boundAssistantTurn({ id: `${KEY}/a`, role: 'assistant', content: 'r'.repeat(2 * LIMIT), at: AT, state: 'done', ...shape }, LIMIT).content
+
+    test('T9 a record without steps imports as before, byte for byte', async () => {
+        const turns = await imported(replyOf('pong'), 'pong')
+        expect(JSON.stringify(turns[1])).toBe(JSON.stringify({ id: `${KEY}/a`, role: 'assistant', content: 'pong', at: AT, state: 'done' }))
+        expect(JSON.stringify(turns[0])).toBe(JSON.stringify({ id: `${KEY}/u`, role: 'user', content: 'ping', at: SLOT_AT, sched: { id: 'r1', slot: SLOT } }))
+    })
+
+    test('T9 a paused record without steps imports its asked call without a mark or a count', async () => {
+        const turns = await imported(landedOf('done'), 'done')
+        expect(turns[1]).toStrictEqual({ id: `${KEY}/a`, role: 'assistant', content: 'done', at: AT, state: 'done', steps: [{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'ran' }] })
+    })
+
+    test('the steps and the count of a record are stored on the reply', async () => {
+        const turns = await imported(replyOf('pong', { rows: rows(2), omitted: 3 }), 'pong')
+        expect(turns[1].steps).toEqual(rows(2))
+        expect(turns[1].stepsOmitted).toBe(3)
+        expect(turns[1].content).toBe('pong')
+    })
+
+    test('a count without rows is stored alone', async () => {
+        const turns = await imported(replyOf('pong', { rows: [], omitted: 4 }), 'pong')
+        expect(turns[1].stepsOmitted).toBe(4)
+        expect(turns[1]).not.toHaveProperty('steps')
+    })
+
+    test.each<[string, unknown]>([['text', 'steps'], ['an object with no rows', { omitted: 1 }], ['a negative count', { rows: [], omitted: -1 }]])(
+        'T7 a steps member that is %s never holds the record: the reply arrives without steps', async (_name, member) => {
+            const header = JSON.parse(replyOf('pong')) as Header
+            header.blob.steps = member
+            const turns = await imported(JSON.stringify(header), 'pong')
+            expect(turns[1]).toStrictEqual({ id: `${KEY}/a`, role: 'assistant', content: 'pong', at: AT, state: 'done' })
+            expect(consumed()).toEqual([`consume:${KEY}`])
+        })
+
+    test('a paused record lists its asked call first, marked, then the other steps, at most 100 in all', async () => {
+        const turns = await imported(landedOf('done', { rows: rows(2), omitted: 1 }), 'done')
+        expect(turns[1].steps).toEqual([{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'ran', asked: true }, ...rows(2)])
+        expect(turns[1].stepsOmitted).toBe(1)
+
+        const many = Array.from({ length: 100 }, () => ({ name: 't', summary: '', outcome: 'ran' }))
+        const full = await imported(landedOf('done', { rows: many, omitted: 0 }), 'done')
+        expect(full[1].steps).toHaveLength(100)
+        expect(full[1].steps![0].asked).toBe(true)
+        expect(full[1].stepsOmitted).toBe(1)
+    })
+
+    test('a paused record with a count alone marks its asked call', async () => {
+        const turns = await imported(landedOf('done', { rows: [], omitted: 2 }), 'done')
+        expect(turns[1].steps).toEqual([{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'ran', asked: true }])
+        expect(turns[1].stepsOmitted).toBe(2)
+    })
+
+    test('T8 a reply that fills the turn limit arrives as it would without steps', async () => {
+        const body = bounded()
+        const without = await imported(replyOf(body), body)
+        const turns = await imported(replyOf(body, { rows: rows(60), omitted: 0 }), body)
+        expect(turns[1].content).toBe(body)
+        expect(turns[1]).toStrictEqual(without[1])
+    })
+
+    test('T8 a reply just under the limit keeps its text whole and what fits of the steps', async () => {
+        const body = bounded().slice(0, -400)
+        const without = await imported(replyOf(body), body)
+        const turns = await imported(replyOf(body, { rows: rows(60), omitted: 0 }), body)
+        expect(turns[1].content).toBe(body)
+        expect(turns[1].truncated).toBe(without[1].truncated)
+        expect(turns[1].steps!.length).toBeGreaterThan(0)
+        expect(turns[1].steps!.length + turns[1].stepsOmitted!).toBe(60)
+        expect(turnBytes(turns[1])).toBeLessThanOrEqual(LIMIT)
+    })
+
+    test('T8 a paused reply that fills the turn limit arrives as it would without steps, with no mark', async () => {
+        const body = bounded({ steps: [{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'ran' }] })
+        const without = await imported(landedOf(body), body)
+        const turns = await imported(landedOf(body, { rows: rows(60), omitted: 0 }), body)
+        expect(turns[1].content).toBe(body)
+        expect(turns[1]).toStrictEqual(without[1])
+        expect(turns[1].truncated).toBeUndefined()
     })
 })

@@ -12,7 +12,7 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { RunSubject } from '../../chatOrigin'
 import { readUtilityLimits } from '../conversations/conversationLimits'
-import { readOnlyReason, STEP_SUMMARY_MAX, type Conversation, type RecordPreset, type Step, type Turn } from '../conversations/conversationModel'
+import { readOnlyReason, STEP_SUMMARY_MAX, STEPS_MAX, type Conversation, type RecordPreset, type Step, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, importScheduledPair, type WriteResult } from '../conversations/conversationStore'
 import { addUsageTo, reloadOpenConversation, utilityCannotSave, utilityConversation } from '../utilityConversation.svelte'
 import { utilityRunLive } from '../utilityRuns.svelte'
@@ -25,6 +25,7 @@ import { emitScheduleRunEvent, requestReportDrain, showReport, type ScheduleRunE
 import { scheduleStateSealed } from './scheduleState'
 import { schedRecordKey } from './scheduleRecordKey'
 import { readExternalMember } from './schedExternal'
+import { fitTurnSteps, readStepsMember } from './schedSteps'
 import { clipToolName, TOOL_NAME_MAX } from './schedTools'
 import { attemptVerdict, type ListingState } from './scheduleVerdict'
 
@@ -60,6 +61,9 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  * (`earlier`) and why there is no reply (`call.noReply`). Without a reply it is also offered to the listeners as a failed run,
  * after the save and before the record is consumed.
  *
+ * The `steps` member of a success record is stored on the reply, rebuilt; after the asked calls of a paused run, which are then
+ * marked `asked`. Steps give way to the reply text, and a member that cannot be read never costs the reply.
+ *
  * The intake is the only caller of `ack`.
  */
 
@@ -80,7 +84,7 @@ const CALL_OUTCOMES: readonly PausedCallOutcome[] = ['ran', 'denied', 'refused',
 const CALL_REASON = /^[a-z][a-z0-9-]{0,63}$/
 const REPORT_KIND = 'exception-report'
 
-const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
+export const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
     listing.needs !== null && listing.needs.some((token) => typeof token !== 'string' || !KNOWN_NEEDS.includes(token))
 
 /** `failed`: the stored body says the reply broke off with a server error. */
@@ -202,6 +206,8 @@ export interface IntakeBlob {
     tools?: unknown
     /** The record's `external` member, opaque here (`readExternalMember` rebuilds it). Present only when the blob carries it. */
     external?: unknown
+    /** The record's `steps` member, opaque here (`readStepsMember` rebuilds it). Present only when the blob carries it. */
+    steps?: unknown
     /** The checked `call` of the landing record of a waiting call. Present only when the blob carries one that reads whole. */
     call?: PausedCallMember
     /** The record's `earlier` member and `call.noReply`, unchecked; read only for a record that needs `paused-run`. */
@@ -243,7 +249,7 @@ function readCall(value: unknown): PausedCallMember | null {
 
 type SchedBlob = IntakeBlob
 
-function readBlob(text: string | null): SchedBlob | null {
+export function readBlob(text: string | null): SchedBlob | null {
     if (text === null) {
         return null
     }
@@ -277,6 +283,9 @@ function readBlob(text: string | null): SchedBlob | null {
     if (Object.hasOwn(parsed, 'external')) {
         blob.external = parsed.external
     }
+    if (Object.hasOwn(parsed, 'steps')) {
+        blob.steps = parsed.steps
+    }
     const call = Object.hasOwn(parsed, 'call') ? readCall(parsed.call) : null
     if (call !== null) {
         blob.call = call
@@ -294,7 +303,7 @@ function readBlob(text: string | null): SchedBlob | null {
  * The steps of the record of a run that went on, the earlier calls first, or null when the record does not read whole: no
  * readable call, `earlier` or `noReply` of another shape, or a change that ran with neither a reply nor a reason for none.
  */
-function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
+export function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
     const { call, earlier, noReply } = blob
     if (call === undefined || (noReply !== undefined && (typeof noReply !== 'string' || !CALL_REASON.test(noReply)))
         || (text === '' && call.outcome === 'ran' && noReply === undefined)) {
@@ -315,6 +324,33 @@ function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
     }
     steps.push({ ...call, ...(noReply === undefined ? {} : { noReply }) })
     return steps
+}
+
+/**
+ * The user and assistant turns a success record becomes, under the ids derived from its key: `text` is the reply and `at` the
+ * assistant turn's time. `asked` holds the calls the run asked about (`runStepsOf`, or the call of a landing record); they
+ * stay first and are marked when the record has other steps or a count, within `STEPS_MAX` rows in all.
+ */
+export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: number, asked: Step[] | null = null): { user: Turn, assistant: Turn } {
+    // What went to the picked servers is saved on the reply, rebuilt; one that cannot be read never costs the reply.
+    const summary = blob.external === undefined ? null : readExternalMember(blob.external)
+    const kept = blob.steps === undefined ? null : readStepsMember(blob.steps)
+    let steps: Step[] = kept?.rows ?? []
+    let omitted = kept?.omitted ?? 0
+    if (asked !== null) {
+        const marked = steps.length > 0 || omitted > 0
+        const others = steps.slice(0, STEPS_MAX - asked.length)
+        omitted += steps.length - others.length
+        steps = [...asked.map((step) => (marked ? { ...step, asked: true } : step)), ...others]
+    }
+    const user: Turn = { id: `${key}/u`, role: 'user', content: blob.text ?? '', at: blob.slotAt, sched: { id: blob.id, slot: blob.slot } }
+    const assistant: Turn = {
+        id: `${key}/a`, role: 'assistant', content: text, at, state: 'done',
+        ...(summary === null ? {} : { external: summary }),
+        ...(steps.length === 0 ? {} : { steps }),
+        ...(omitted === 0 ? {} : { stepsOmitted: omitted }),
+    }
+    return { user, assistant }
 }
 
 /** The failure reasons a listener has own words for, or stays silent for; every other end of a run reads as a failure. */
@@ -673,21 +709,14 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             return hold(occurrence, 'parse')
         }
         const deps = seams.commitDeps()
-        // What went to the picked servers is saved on the reply, rebuilt; one that cannot be read never costs the reply.
-        const summary = blob.external === undefined ? null : readExternalMember(blob.external)
         // The synchronous stretch: nothing here awaits, so the checks and the import see one state of the page.
-        const stretch = ((): { reason: string } | { wrote: boolean, before: number } => {
+        const stretch = ((): { reason: string } | { wrote: boolean, before: number, serversUnreadable: boolean } => {
             const decision = blockedBy(blob, root)
             if ('reason' in decision) {
                 return decision
             }
             const before = deps.getMarkCount()
-            const user: Turn = { id: `${successKey}/u`, role: 'user', content: blob.text ?? '', at: occurrence.slotAt, sched: { id: occurrence.id, slot: occurrence.slot } }
-            const assistant: Turn = {
-                id: `${successKey}/a`, role: 'assistant', content: replayed.modelText, at: seams.now(), state: 'done',
-                ...(summary === null ? {} : { external: summary }),
-                ...(steps === null ? {} : { steps }),
-            }
+            const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps)
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset)
             if (written.ok === false && written.reason !== 'exists') {
                 return { reason: written.reason === 'absent' ? 'conversation' : 'full' }
@@ -697,12 +726,12 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             if (written.ok && replayed.usage !== null) {
                 seams.addUsage(decision.conversationId, { modelKey: blob.format ?? 'scheduled', reported: replayed.usage, estimated: null })
             }
-            return { wrote: written.ok, before }
+            return { wrote: written.ok, before, serversUnreadable: blob.external !== undefined && assistant.external === undefined }
         })()
         if ('reason' in stretch) {
             return hold(occurrence, stretch.reason)
         }
-        if (stretch.wrote && blob.external !== undefined && summary === null) {
+        if (stretch.wrote && stretch.serversUnreadable) {
             seams.summaryUnreadable?.()
         }
         // After an `exists` the save request adds a mark of its own, so a commit past `count - 1` covers the earlier write too;
@@ -994,8 +1023,10 @@ export function productionIntakeSeams(): IntakeSeams {
         saved: getSavedConversation,
         busyOn: (conversationId) => utilityRunLive(conversationId)
             || (utilityConversation.conversationId === conversationId && (utilityConversation.preparing || utilityConversation.runId !== null)),
-        importPair: (conversationId, user, assistant, preset) =>
-            importScheduledPair(conversationId, user, assistant, preset, readUtilityLimits(DBState.db).turnBytes),
+        importPair: (conversationId, user, assistant, preset) => {
+            const limit = readUtilityLimits(DBState.db).turnBytes
+            return importScheduledPair(conversationId, user, fitTurnSteps(assistant, limit), preset, limit)
+        },
         reload: reloadOpenConversation,
         addUsage: addUsageTo,
         replay: replayScheduledBody,
