@@ -355,6 +355,26 @@ describe('the unsaved-edits guard (T14)', () => {
         await end.hold.release(false)
         busy.end()
     })
+
+    test('with askUnsaved the guard asks that question instead of the restore\'s confirm, and its no is a decline (guard)', async () => {
+        const page = await openPage()
+        await parkDirty(page)
+        const busy = page.busy.beginBusy('backupLoad')
+        const askUnsaved = vi.fn(async () => false)
+        const result = await page.hold.acquireRestoreHold(busy, { askUnsaved })
+        if (result.kind !== 'held') {
+            throw new Error('expected a hold')
+        }
+        expect(await result.hold.guard.check()).toBe(false)
+        expect(askUnsaved).toHaveBeenCalledTimes(1)
+        askUnsaved.mockResolvedValue(true)
+        expect(await result.hold.guard.check()).toBe(true)
+        expect(await result.hold.guard.check()).toBe(true)
+        expect(askUnsaved).toHaveBeenCalledTimes(2)
+        expect(confirmTexts(page)).toEqual([])
+        await result.hold.release(false)
+        busy.end()
+    })
 })
 
 async function fileOfPage(page: Page): Promise<Uint8Array> {
@@ -445,6 +465,26 @@ describe('the committer that asks the busy guard at the flip (T14)', () => {
         expect(page.hold.isRtbBusyAbort(caught)).toBe(true)
         expect(page.hold.isRtbBusyAbort(new Store2BulkAbortError(new Error('another failure'), null))).toBe(false)
         work.end()
+        busy.end()
+    })
+
+    test.each([
+        ['without quietBusy the refusal shows the backup-load message', undefined, [language.backupLoadWorkInProgress]],
+        ['with quietBusy it refuses the same work and shows nothing', { quietBusy: true }, []],
+    ] as const)('%s (guard)', async (_name, options, shown) => {
+        const page = await openPage()
+        const busy = page.busy.beginBusy('backupLoad')
+        const guarded: Committer = page.hold.rtbGuardedCommitter(page.k.committer, busy, options)
+        const end = page.busy.beginChokePoint('pluginBridge')
+        let caught: unknown = null
+        try {
+            await guarded.commit(await guarded.readCommit(), request(1, () => { throw new Error('the build ran') }))
+        } catch (error) {
+            caught = error
+        }
+        expect(caught).toBeInstanceOf(page.hold.RtbRestoreBusyError)
+        expect(alertErrorTexts(page)).toEqual(shown)
+        end()
         busy.end()
     })
 

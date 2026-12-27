@@ -8,6 +8,15 @@ import { alertStore } from "../stores.svelte";
 import { noteRefusalLineSet, restoreInProgress } from "./restoreInProgress";
 
 /**
+ * Whether work is running that a whole-database replacement must not run beside: chat work, a registered action other
+ * than the caller's own, or a write in flight at a choke point. Shows nothing. An action marked as waiting on a save
+ * dialog does not count.
+ */
+export function workBlocksBackupLoad(own?: BusyHandle): boolean {
+    return isWorkInProgress() || isBusy({ except: own, ignoreDialogWaits: true }) || anyChokePointInFlight()
+}
+
+/**
  * Whether a backup load must not go ahead right now. A load replaces the whole
  * database under whatever is still writing into it, so it is refused while any
  * chat work is in progress, any registered action runs, or any write is in
@@ -23,7 +32,7 @@ import { noteRefusalLineSet, restoreInProgress } from "./restoreInProgress";
  * answer, and the person's own load must not stay blocked by it. The line is set only for an entry that is not marked.
  */
 export function refuseBackupLoadWhileBusy(own?: BusyHandle): boolean {
-    if(!isWorkInProgress() && !isBusy({ except: own, ignoreDialogWaits: true }) && !anyChokePointInFlight()){
+    if(!workBlocksBackupLoad(own)){
         return false
     }
     alertError(language.backupLoadWorkInProgress)

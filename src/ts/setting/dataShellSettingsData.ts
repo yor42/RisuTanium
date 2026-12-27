@@ -13,6 +13,7 @@
 import { get } from 'svelte/store';
 import { cleanUpOfferedFor } from '../storage/cleanUpUnusedFiles';
 import { pageStorageModeStore } from '../storage/pageStorageMode';
+import { syncFolderOffered } from '../syncFolder/offered';
 import { accessibilitySettingsItems } from './accessibilitySettingsData';
 import { advancedSettingsItems } from './advancedSettingsData';
 import { legacyLookup, sectionOfRow, sectionRowIds, settingItemsOf } from './shellSections';
@@ -30,7 +31,7 @@ function cleanUpOffered(): boolean {
     return cleanUpOfferedFor(get(pageStorageModeStore));
 }
 
-/** The six action rows, as search sees them. They have no stored value: each one starts a flow. */
+/** The action rows, as search sees them. They have no stored value: each one starts a flow. */
 export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
     {
         id: 'data.backup',
@@ -49,6 +50,13 @@ export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
         type: 'button',
         labelKey: 'loadInternalBackup',
         keywords: ['restore', 'internal', 'load', 'backup'],
+    },
+    {
+        id: 'data.syncFolder',
+        type: 'button',
+        labelKey: 'settingsShellDataSyncFolder',
+        keywords: ['sync', 'folder', 'computer', 'pc'],
+        condition: syncFolderOffered,
     },
     {
         id: 'data.dataset',
@@ -91,6 +99,13 @@ export const DATA_SHELL_SECTIONS: readonly ShellSection[] = [
             { kind: 'shell', id: 'data.restoreFile', component: 'DataRestoreFileRow' },
             { kind: 'shell', id: 'data.restoreSnapshot', component: 'DataRestoreSnapshotRow' },
         ],
+    },
+    {
+        id: 'data.sync',
+        labelKey: 'settingsShellDataSyncFolder',
+        collapsed: false,
+        when: () => syncFolderOffered(),
+        rows: [{ kind: 'shell', id: 'data.syncFolder', component: 'DataSyncFolderRow', condition: syncFolderOffered }],
     },
     {
         id: 'data.transfer',
