@@ -1,6 +1,6 @@
 # Release notes, RisuTanium 0.1.6, prepared 2026-12-27
 
-Refs #3041. Source: the merges since 0.1.5 (`038304591..160e51bcb`). Two independent checks compared every sentence with the source, and a third read every changed sentence. They found one false sentence and eleven misleading ones; all corrections are in.
+Refs #3041. Source: the merges since 0.1.5 (`038304591..160e51bcb`). Two independent checks compared every sentence with the source, and a third read every changed sentence. They found one false sentence and eleven misleading ones; all corrections are in. The maintainer approved this text on 2026-12-27 (MC-17020); any later change needs a new approval.
 
 ## 1. User notes
 
