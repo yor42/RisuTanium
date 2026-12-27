@@ -13,7 +13,7 @@
 //! once issued, any failure may have created or truncated.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 
 use super::plugin::{adopt_fd, child, AndroidTreeIo};
 use super::tree_io::{KotlinKind, TreeErr, TreeIo, TreeResult, WriteMode};
@@ -58,6 +58,15 @@ impl SafWriteFile {
             Ok(meta) if meta.len() == len => Ok(()),
             _ => Err(TreeErr::Io),
         }
+    }
+
+    /// `set_len`, then the write position goes to the new end, so the next write lands at
+    /// `len` and leaves no hole. It proves the length, not that anything is on the disk.
+    /// After an error neither the length nor the position is known.
+    fn cut(&self, tree_can: bool, len: u64) -> TreeResult<()> {
+        self.set_len(tree_can, len)?;
+        (&self.file).seek(SeekFrom::Start(len)).map_err(|_| TreeErr::Io)?;
+        Ok(())
     }
 
     /// The length `fstat` reports on the write descriptor.
@@ -105,6 +114,12 @@ impl SafWriteFile {
 type Check<'a> = &'a dyn Fn() -> TreeResult<bool>;
 
 impl AndroidTreeIo {
+    /// Cuts `file` to `len` bytes and continues there (`SafWriteFile::cut`); `Unsupported`
+    /// unless the handle is `InPlace` and the tree can set a length.
+    pub(crate) fn cut(&self, file: &SafWriteFile, len: u64) -> TreeResult<()> {
+        file.cut(self.caps.set_len, len)
+    }
+
     /// The answer for a mutating call that gave no usable reply. `unchanged` reads the
     /// state after the call: `Ok(true)` means nothing changed. `None` means no check can
     /// prove it, and the answer is `Unknown`.
@@ -185,6 +200,19 @@ impl AndroidTreeIo {
     }
 
     pub(super) fn write_create_exact(&self, dir: &Vec<String>, name: &str) -> TreeResult<SafWriteFile> {
+        self.create_exact_in(dir, name, WriteMode::Replace)
+    }
+
+    /// `TreeIo::create_exact` with the mode the new, empty file is opened in; only
+    /// `InPlace` can be cut.
+    ///
+    /// - `Ok` means that the provider made a document with exactly this name.
+    /// - `Exists` means that it made one under another name, which was removed. A taken
+    ///   name does that, and so does a provider that adds an extension, so it does not
+    ///   prove that a document with this name exists.
+    /// - `Unknown` means that the document may or may not have been made: a lost, malformed
+    ///   or textless reply is one such case, whatever a later listing shows.
+    pub(crate) fn create_exact_in(&self, dir: &Vec<String>, name: &str, mode: WriteMode) -> TreeResult<SafWriteFile> {
         let (_, doc) = self.uris(&child(dir, name))?;
         let (_, parent_doc) = self.uris(dir)?;
         let reply = self
@@ -206,7 +234,7 @@ impl AndroidTreeIo {
                 Err(_) => TreeErr::Unknown,
             });
         }
-        match self.open_call(&doc, WriteMode::Replace) {
+        match self.open_call(&doc, mode) {
             Ok(file) => Ok(file),
             Err(CallError::Timeout | CallError::Malformed) => Err(TreeErr::Unknown),
             // The document is the empty one this call made: removing it again leaves nothing.

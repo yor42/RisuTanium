@@ -36,7 +36,7 @@ What follows for the engine:
 
 - **Rename exists.** The issue expected a sink without it; on this provider a finished file can be moved and renamed. The engine's rules for half files (random names, a pack counts only with its index and exact size) still carry the safety.
 - **No directory flush.** After a power cut a finished file may be missing. The engine already treats this flush as best effort (`sync_dir_soft`). Not tested: a real power cut.
-- **A missing size must stop the run.** Today `saf_tree/wire.rs` turns a missing size into 0, and the listing drops names that have no text form without a word. The sync sink must refuse both.
+- **A missing size must stop the run.** Today `saf_tree/wire.rs` turns a missing size into 0, and the listing drops names that have no text form without a word. The sync sink must refuse a missing size; a name without a text form is skipped (MC-17321).
 - **An unreadable folder looks empty.** Android's provider lists through `listFilesOrEmpty` (SOURCE, Android 14). The engine has other brakes (missing-root checks, ages of 7 and 8 days), but none was written for this.
 - **A large library:** about 620 packs would list in roughly 2 s if each had its own folder; they share folders, so it may be less. CALCULATED, not measured. A Sync lists several times.
 - **Newer Android is not measured.** It may be slower (ASSUMED).
@@ -109,7 +109,7 @@ For scale: the desktop sink is 677 lines, its tests 1,037. Every PR is Tier 2 an
 ## 8. Risk to data
 
 - **To the PCs, saved keys:** see section 6, item 5. Has to be solved, not accepted.
-- **To the PCs, deletes:** a phone that deletes packs by mistake, because a sync app carries deletes everywhere. If the phone runs no clean-up, no removal of old syncs and no sweep, it deletes no pack and no old sync. Its own temp files are still removed, and a repair still moves damaged files. The PCs keep cleaning up. Cost: with phones only, old packs stay.
+- **To the PCs, deletes:** a phone that deletes packs by mistake, because a sync app carries deletes everywhere. If the phone runs no clean-up, no removal of old syncs and no sweep, it deletes no pack and no old sync. Its own temp files are still removed. (Corrected in #3095: only the clean-up moves damaged files, no repair does, so a phone moves none. By MC-17320 it does delete the old key file after a password change.) The PCs keep cleaning up. Cost: with phones only, old packs stay.
 - **To the phone and the PCs, after a kill:** old browser-side values can return; the #2806 check asks before uploading them, with known limits, and is not tried on a phone.
 - **To the phone:** a pull replaces the phone's data, as on a PC, with the same questions and undo rules.
 - **Desktop:** PR 1 touches shared code. Existing desktop tests must pass unchanged.

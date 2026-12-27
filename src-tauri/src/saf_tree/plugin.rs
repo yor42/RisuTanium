@@ -283,6 +283,41 @@ pub(crate) struct AndroidTreeIo {
     pub(super) caps: Caps,
 }
 
+/// What `AndroidTreeIo::list_strict` saw of a directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StrictListing {
+    /// The rows that have a name, as the provider reported them; a missing size stays
+    /// missing.
+    pub(crate) rows: Vec<DocRow>,
+    /// At least one entry had no text form and is not in `rows`, so the directory holds
+    /// more than `rows` shows.
+    pub(crate) skipped: bool,
+}
+
+/// Descriptors of a host without raw ones: the fake provider registers a `File` and
+/// answers its number. A number that is not held here is not a descriptor.
+#[cfg(all(test, windows))]
+pub(super) mod test_fds {
+    use std::collections::BTreeMap;
+    use std::fs::File;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::Mutex;
+
+    /// Far above the small numbers the scripted replies of other tests answer.
+    static NEXT: AtomicI32 = AtomicI32::new(1 << 24);
+    static FILES: Mutex<BTreeMap<i32, File>> = Mutex::new(BTreeMap::new());
+
+    pub(in crate::saf_tree) fn register(file: File) -> i32 {
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        FILES.lock().unwrap().insert(number, file);
+        number
+    }
+
+    pub(super) fn take(number: i32) -> Option<File> {
+        FILES.lock().unwrap().remove(&number)
+    }
+}
+
 /// Takes ownership of a detached descriptor. It runs on the worker, right after the
 /// blocking call returns.
 pub(super) fn adopt_fd(fd: i32) -> Result<File, CallError> {
@@ -295,6 +330,10 @@ pub(super) fn adopt_fd(fd: i32) -> Result<File, CallError> {
     }
     #[cfg(not(unix))]
     {
+        #[cfg(all(test, windows))]
+        if let Some(file) = test_fds::take(fd) {
+            return Ok(file);
+        }
         let _ = fd;
         Err(CallError::Malformed)
     }
@@ -349,6 +388,49 @@ impl AndroidTreeIo {
                 _ => None,
             })
             .ok_or(TreeErr::NotFound)
+    }
+
+    /// The row of the document `segments` names, asked for by its id; no segments is the
+    /// root. It does not list the parent.
+    ///
+    /// - A row means that something answers to the id. It does not show this spelling: a
+    ///   case-insensitive volume answers a case variant and echoes the request.
+    /// - `NotFound` means that the provider could not stat the id. A file that is not
+    ///   there answers so, and so does one that could not be looked at, so it narrows the
+    ///   doubt about an absence without ending it.
+    /// - `Revoked` means that the grant is gone. Every other failure is no answer at all,
+    ///   and neither is a row without text form (`Io`).
+    pub(crate) fn query_by_id(&self, segments: &[String]) -> TreeResult<DocRow> {
+        let (_, document) = self.uris(segments)?;
+        let reply = self
+            .link
+            .call(wire::VERB_QUERY, wire::args_query(&document), |reply| wire::decode_row(&reply))
+            .map_err(|error| self.fail(error))?;
+        match reply {
+            RowReply::Row(row) => Ok(row),
+            RowReply::Unrepresentable => Err(TreeErr::Io),
+        }
+    }
+
+    /// The children of `dir` as the provider reported them, with what `TreeIo::list` hides:
+    /// a size that is missing, and that a row was left out.
+    ///
+    /// No rows and nothing skipped does not prove that the directory is empty: Android's
+    /// provider lists a directory it cannot read as empty. A non-empty answer is believed.
+    pub(crate) fn list_strict(&self, dir: &[String]) -> TreeResult<StrictListing> {
+        let (tree, document) = self.uris(dir)?;
+        let replies = self
+            .link
+            .call(wire::VERB_LIST, wire::args_list(&tree, &document), |reply| wire::decode_list(&reply))
+            .map_err(|error| self.fail(error))?;
+        let mut listing = StrictListing { rows: Vec::with_capacity(replies.len()), skipped: false };
+        for reply in replies {
+            match reply {
+                RowReply::Row(row) => listing.rows.push(row),
+                RowReply::Unrepresentable => listing.skipped = true,
+            }
+        }
+        Ok(listing)
     }
 }
 
@@ -426,7 +508,12 @@ impl TreeIo for AndroidTreeIo {
                 }
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(all(test, windows))]
+        {
+            use std::os::windows::fs::FileExt;
+            file.seek_read(buf, offset).map_err(|_| TreeErr::Io)
+        }
+        #[cfg(not(any(unix, all(test, windows))))]
         {
             let _ = (file, offset, buf);
             Err(TreeErr::Io)

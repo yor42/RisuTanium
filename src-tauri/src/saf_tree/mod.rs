@@ -59,6 +59,8 @@ mod tests_read;
 #[cfg(test)]
 mod tests_refuse;
 #[cfg(test)]
+mod tests_strict;
+#[cfg(test)]
 mod tests_write;
 
 /// The only authority whose trees are honoured: the device's own storage provider.
