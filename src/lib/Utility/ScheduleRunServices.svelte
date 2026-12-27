@@ -50,8 +50,10 @@
         signInNeeded: boolean
         keyMissing: boolean
         privateBlocked: boolean
-        /** On the desktop app, the address when it is a private one, which needs a permission; else null. */
+        /** On the desktop app, the address when it needs a permission: a private one, or an http host name; else null. */
         lanUrl: string | null
+        /** Whether `lanUrl` is an http host name, which only this server's own permission admits, never the app-wide switch. */
+        plainHttp: boolean
     }
 
     /** The host and port of a stored address, and nothing else of it. */
@@ -71,7 +73,8 @@
     function rowOf(record: McpServerRecord): ServerRow {
         const keyMissing = (record.secrets ?? []).some((slot) => (slot.use === 'header' || slot.use === 'bearer') && !holdsKey(slot.id))
         const refresh = (record.secrets ?? []).find((slot) => slot.use === 'oauth-refresh')
-        const needsLan = desktop && rowRunState(record, { desktop: true, lanAllowed: false, hasKey: () => true }) === 'needsLan'
+        const need = desktop ? rowRunState(record, { desktop: true, lanAllowed: false, confirmed: false, hasKey: () => true }) : 'ok'
+        const plainHttp = need === 'needsConsent'
         return {
             id: record.id,
             hash: defHash(record),
@@ -80,7 +83,8 @@
             signInNeeded: oauthBoundShape(record) && (refresh === undefined || !holdsKey(refresh.id)),
             keyMissing,
             privateBlocked: !desktop && rowRunState(record, { desktop: true, lanAllowed: privateAllowed, hasKey: () => true, onNodePage: true }) === 'needsServerLan',
-            lanUrl: needsLan ? record.http?.url ?? null : null,
+            lanUrl: plainHttp || need === 'needsLan' ? record.http?.url ?? null : null,
+            plainHttp,
         }
     }
 
@@ -90,11 +94,11 @@
         : [])
 
     const lanKey = (id: string, url: string): string => `${id}\n${url}`
-    // Whether each private address is permitted, as the run decides it: the app-wide switch or this server's own permission.
+    // Whether each such address is permitted, as the run decides it: this server's own permission, or for a private address the app-wide switch.
     let lanAnswers = $state<Record<string, boolean>>({})
 
     $effect(() => {
-        const asked = rows.flatMap((row) => row.lanUrl === null ? [] : [{ id: row.id, url: row.lanUrl }])
+        const asked = rows.flatMap((row) => row.lanUrl === null ? [] : [{ id: row.id, url: row.lanUrl, own: row.plainHttp }])
         if (asked.length === 0) {
             return
         }
@@ -102,7 +106,7 @@
         void Promise.all([import('src/ts/network/privateNetworkConsent'), import('src/ts/network/mcpServerNetworkConsent')])
             .then(async ([{ getAllowPrivate }, { hasServerLanConsent }]) => {
                 const everywhere = await getAllowPrivate()
-                const found = await Promise.all(asked.map(async ({ id, url }) => [lanKey(id, url), everywhere || await hasServerLanConsent(id, url)] as const))
+                const found = await Promise.all(asked.map(async ({ id, url, own }) => [lanKey(id, url), (everywhere && !own) || await hasServerLanConsent(id, url)] as const))
                 if (current) {
                     lanAnswers = Object.fromEntries(found)
                 }
@@ -112,7 +116,7 @@
         return () => { current = false }
     })
 
-    // Until the permissions answered, a private address shows no line. The tick is never blocked.
+    // Until the permissions answered, such an address shows no line. The tick is never blocked.
     const lanBlocked = (row: ServerRow): boolean => row.lanUrl !== null && lanAnswers[lanKey(row.id, row.lanUrl)] === false
 
     const pickOf = (id: string): ScheduleServicePick | undefined => picks.find((pick) => pick.id === id)
@@ -182,7 +186,7 @@
                         <span id="{uid}-{index}-key" class="text-sm text-draculared" data-testid="schedule-run-server-key">{language.scheduledRuns.cardExternalKeyMissing}</span>
                     {/if}
                     {#if blocked}
-                        <span id="{uid}-{index}-private" class="text-sm text-draculared" data-testid="schedule-run-server-private">{desktop ? language.scheduledRuns.cardExternalPrivateDesktop : language.scheduledRuns.cardExternalPrivate}</span>
+                        <span id="{uid}-{index}-private" class="text-sm text-draculared" data-testid="schedule-run-server-private">{row.plainHttp ? language.utility.servers.workspace.run.needsConsent : desktop ? language.scheduledRuns.cardExternalPrivateDesktop : language.scheduledRuns.cardExternalPrivate}</span>
                     {/if}
                 </li>
             {/each}

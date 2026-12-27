@@ -1473,6 +1473,21 @@ describe('the desktop app (#3045)', () => {
         expect(privateLines(root)).toEqual(['Refused: '])
     })
 
+    test('an http host name needs its own permission, which the app-wide switch does not replace', async () => {
+        addHttp('one', 'Allowed', { url: 'http://nas:3000/mcp' })
+        addHttp('two', 'Refused', { url: 'http://pc.tailnet.example:3000/mcp' })
+        host('desktop')
+        mocks.getAllowPrivate.mockResolvedValue(true)
+        mocks.hasServerLanConsent.mockImplementation(async (id: string) => id === 'one')
+        const root = await openStored(fields, [pickOf('two')])
+
+        await vi.waitFor(async () => {
+            await settle()
+            expect(privateLines(root)).toEqual(['Allowed: ', `Refused: ${language.utility.servers.workspace.run.needsConsent}`])
+        })
+        expect(serverBox(root, 'Refused').disabled).toBe(false)
+    })
+
     test('no private line shows before the permissions answered', async () => {
         addHttp('two', 'Refused', { url: LAN_URL })
         host('desktop')

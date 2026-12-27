@@ -6,7 +6,7 @@ import type { LoopRun, RunLoop } from './scheduledRun'
 import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type ToolsReport } from './schedTools'
 
 /**
- * The tool loop of a Node scheduled run: what `loopFor` answers for an item marked `tools` whose arm holds the tool authority.
+ * The tool loop of a scheduled run, on the server's runner page and in the desktop app: what `loopFor` answers for an item marked `tools` whose arm holds the tool authority.
  * It holds no static platform import (the runner page loads it, and every page module it needs is loaded when a run starts).
  *
  * The loop is an unattended one: nothing it does asks the person, and each refusal takes the item's policy once and is counted
