@@ -11,13 +11,13 @@ Branch `claude/synccompare`, PR #3068, Tier 2, critical contract. One PR closes 
 - `src/ts/storage/characterOpenFill.ts` holds the fills. `characterFormatUpdate` and the judge both call it, so a new default needs one edit there.
 
 ## For later changes
-- A member added to the shard entry or a chunk counts as a change until someone decides otherwise. `openedOnly.test.ts` has a table over all members and fails when one has no decided treatment.
+- A member added to the shard entry or a chunk counts as a change until someone decides otherwise. `openedOnly.test.ts` has a table over the members of the manifest, the shard, the shard entry and the chat entry, and fails when one has no decided treatment. Chunks have no such table: a new chunk member still counts as a change, but no row asks for a decision.
 - `readFolder` and `localFrames` in `syncDiff.ts` serve the judge too. An object they cannot vouch for must stay null.
 - No format changed: folder, sync record and saved data are as before. `syncFolderOffered()` is untouched.
 - PR 2 of #2587 (draft PR #3061) owns `SyncDid` and the texts. Whoever merges second merges origin/main and has the merged parts checked again.
 
 ## Changed
-`openedOnly.ts` (new), `syncRun.ts`, `syncDiff.ts` (two exports, header), comments in `localState.ts` and `syncCases.ts`, `characterOpenFill.ts` and `defaultSdData.ts` (new), `database.svelte.ts` (re-export), `characters.ts` (lines moved out). Tests: `openedOnly`, `syncRunOpened`, `syncRunFirstOpening`, `characters.openFill`.
+`openedOnly.ts` (new), `syncRun.ts`, `syncDiff.ts` (two exports, header), comments in `localState.ts` and `syncCases.ts`, `characterOpenFill.ts` and `defaultSdData.ts` (new), `database.svelte.ts` (re-export), `characters.ts` (lines moved out). Tests: `openedOnly`, `syncRunOpened`, `syncRunFirstOpening`, `characters.openFill`, and a helper in `syncNativeFake.ts`.
 
 ## Evidence
 - Gate 1 round 1: EDITORIAL on f477d339b. Gate 2 round 1: EDITORIAL on 611d374d9, no behavior finding. Its three comment and label corrections and the rows it proposed are in the commit after that one; the re-check of that commit is named in the PR text.
