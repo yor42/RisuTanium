@@ -175,6 +175,9 @@ const READ_GRANTS_FILE = 'consent/appdata-read-grants.json'
 const READ_ASSISTANT_ID = 'as-read-marker-9d2c41'
 const READ_CHARACTER_ID = 'cha-read-marker-1f6b83'
 const READ_GRANT_BYTES = `{"v":1,"assistants":{"${READ_ASSISTANT_ID}":{"${READ_CHARACTER_ID}":{"at":1700000000000,"epoch":""}}}}`
+const PAUSES_FILE = 'consent/tool-pauses.json'
+const PAUSE_PATH = 'canary-pause-path-6a02'
+const PAUSE_BYTES = `{"v":1,"items":{"pause-canary-key":{"state":"waiting","pause":{"ask":{"args":"{\\"path\\":\\"${PAUSE_PATH}\\"}"}}}}}`
 const SCRIPT_CONFIG = {
     v: 1,
     scripts: {
@@ -190,7 +193,7 @@ const SCRIPT_CONFIG = {
     },
 }
 
-async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean, reads?: boolean } = {}) {
+async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean, reads?: boolean, pauses?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha'])
@@ -240,6 +243,11 @@ async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean,
         expect(await store.has(READ_GRANTS_FILE)).toBe(true)
     }
 
+    if (options.pauses === true) {
+        await store.write(PAUSES_FILE, new TextEncoder().encode(PAUSE_BYTES), 'unconditional')
+        expect(await store.has(PAUSES_FILE)).toBe(true)
+    }
+
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
     resetToolAuditForTests()
     appendAudit({ dec: 'once', src: 'dialog', cap: 'workspace-write', tool: AUDIT_TOOL, url: 'internal:workspace', ws: WORKSPACE_ID })
@@ -274,6 +282,23 @@ async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean,
 }
 
 describe('the saved tool grants are in neither export format', () => {
+    test('the waiting calls of paused runs are in neither export: no entry names their key or holds their path', async () => {
+        const result = await exportsWithAGrant({ pauses: true })
+        const latin1 = new TextDecoder('latin1')
+
+        expect(result.bin.length).toBeGreaterThan(0)
+        for (const entry of result.bin) {
+            expect(entry.name).not.toContain('tool-pauses')
+            for (const marker of ['tool-pauses', PAUSE_PATH, 'pause-canary-key']) {
+                expect(latin1.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+            }
+        }
+        for (const marker of ['tool-pauses', PAUSE_PATH, 'pause-canary-key']) {
+            expect(result.databaseText, marker).not.toContain(marker)
+            expect(latin1.decode(result.rtb), marker).not.toContain(marker)
+        }
+    })
+
     test('a .bin export and an .rtb file name no consent key and hold neither the workspace id nor the tool of the grant', async () => {
         const result = await exportsWithAGrant()
         const latin1 = new TextDecoder('latin1')

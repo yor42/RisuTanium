@@ -43,14 +43,15 @@ const NUMBERED_BACKUP_KEY = /^database\/dbbackup-\d+\.bin$/
  * must be on disk first) and the folder undo journal (`consent/folder-undo/`:
  * its index and blobs must be on disk before the folder write they cover) and the
  * schedule state file (`consent/schedule-state.json`: its emptied arms must be on disk
- * before the restore that follows).
+ * before the restore that follows) and the waiting calls of paused runs (`consent/tool-pauses.json`: a claim must be
+ * on disk before the recorded call is sent).
  * `consent/folder-bindings.json` stays plain. Assets, the main file, `store2-sweep` and every other
  * key keep the plain atomic write.
  */
 export function isDurableKey(key: string): boolean {
     return key.startsWith('blocks/') || key.startsWith('coldstorage/') || NUMBERED_BACKUP_KEY.test(key) || isPreBlocksKey(key)
         || key.startsWith('store2/') || key === 'store2-commit' || key === 'store2-fence'
-        || key.startsWith('consent/folder-undo/') || key === 'consent/schedule-state.json'
+        || key.startsWith('consent/folder-undo/') || key === 'consent/schedule-state.json' || key === 'consent/tool-pauses.json'
 }
 
 /** The key rules of the strictest platform; the same set the command applies. */

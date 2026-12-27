@@ -72,6 +72,14 @@ export function pageReplyId(id: string, slot: string, slotAt: number): string {
     return `${schedRecordKey(id, slot, slotAt, 0)}/a`
 }
 
+/**
+ * The turn id of the message a desktop run that can pause appends, so the message is found again from the waiting call, after a
+ * restart too.
+ */
+export function pageMessageId(id: string, slot: string, slotAt: number): string {
+    return `${schedRecordKey(id, slot, slotAt, 0)}/u`
+}
+
 /** The run id a `pageReplyId` names; null for a turn id of another form. */
 export function runOfPageReply(turnId: string): string | null {
     const key = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/a$/.exec(turnId)

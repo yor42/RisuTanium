@@ -644,6 +644,47 @@ export function continueCapped(id: string, userTurnId: string, assistantTurnId: 
     return { ok: true }
 }
 
+/** Whether `turn` is the user turn a run of this schedule and slot appended. */
+function isScheduledTurn(turn: Turn, scheduled: { id: string, slot: string }): boolean {
+    const mark = turn.sched
+    return turn.role === 'user' && typeof mark === 'object' && mark !== null
+        && Reflect.get(mark, 'id') === scheduled.id && Reflect.get(mark, 'slot') === scheduled.slot
+}
+
+/**
+ * Mutation 16: a paused scheduled run takes its own unanswered message back. It removes exactly the turn `turnId`, and only
+ * when that is a user turn of this schedule and slot with no assistant turn right after it; otherwise it assigns nothing and
+ * answers `absent`. A compaction that ends at the removed turn moves to the turn before it, or goes when there is none, since
+ * a compaction whose end names no stored turn is not used and the whole history would be sent again. Every other turn and
+ * record member stays. A save is requested. A read-only conversation is refused with nothing assigned.
+ */
+export function withdrawScheduledTurn(conversationId: string, turnId: string, scheduled: { id: string, slot: string }): { ok: true } | { ok: false, reason: 'absent' | 'read-only' } {
+    const index = indexOfReadable(conversationId)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    if (readOnlyReason(held) !== null) {
+        return { ok: false, reason: 'read-only' }
+    }
+    const at = held.turns.findIndex(turn => turn.id === turnId)
+    if (at < 0 || !isScheduledTurn(held.turns[at], scheduled) || held.turns[at + 1]?.role === 'assistant') {
+        return { ok: false, reason: 'absent' }
+    }
+    const record: ConversationRecord = { ...held.record }
+    const compaction: unknown = record.compaction
+    if (typeof compaction === 'object' && compaction !== null && Reflect.get(compaction, 'through') === turnId) {
+        if (at === 0) {
+            delete record.compaction
+        } else {
+            record.compaction = { ...compaction, through: held.turns[at - 1].id }
+        }
+    }
+    assign(replaceAt(index, { id: held.id, record, turns: held.turns.filter((_, position) => position !== at) }))
+    requestSaveNow()
+    return { ok: true }
+}
+
 export type BindRefusal = 'absent' | 'read-only' | 'bound'
 
 /**

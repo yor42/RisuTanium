@@ -293,13 +293,16 @@ export async function scheduledReplyControl(assistantId: string, run: string): P
 /** One folder a run of the desktop app changed, as its Undo control shows it. */
 export type ScheduledReplyFolder = { rootKey: string, alias: string | null, control: 'undo' | 'gone' }
 
-/** The run of a scheduled reply the desktop app wrote, from its turn id; null when the turn is not one. */
+/**
+ * The run of a scheduled reply the desktop app wrote, from its turn id; null when the turn is not one. A reply that was landed
+ * after a question has the ids of an imported one, so its run is found from the slot first.
+ */
 export function pageReplyRun(turns: readonly Turn[], turnId: string): string | null {
     const at = turns.findIndex((turn) => turn.id === turnId)
     if (at < 1 || turns[at].role !== 'assistant' || turns[at - 1].role !== 'user' || !isRecord(turns[at - 1].sched)) {
         return null
     }
-    return runOfPageReply(turnId)
+    return scheduledReplyRun(turns, turnId) ?? runOfPageReply(turnId)
 }
 
 /**

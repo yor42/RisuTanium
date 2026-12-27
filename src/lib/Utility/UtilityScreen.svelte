@@ -78,6 +78,7 @@
         type UnsavedNotice,
     } from 'src/ts/process/utility/utilityConversation.svelte'
     import { runSkillCandidates } from 'src/ts/process/utility/library/runSkills'
+    import { LOOSE_SCOPE } from 'src/ts/process/utility/library/looseRun'
     import { matchSkill, parseUtilityLine, skillSuggestValues, splitSkillArg, utilityHelpText, type UtilityLine } from 'src/ts/process/utility/slashUtility'
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { formatUsd } from 'src/ts/usage/usageView'
@@ -492,10 +493,9 @@
         }
     }
 
-    /** The enabled skills of the open conversation's workspace; none without one. */
+    /** The enabled skills of the open conversation: its workspace's, else those ticked for chats without a workspace. */
     function enabledSkills() {
-        const workspaceId = getUtilityWorkspace()
-        return workspaceId === null ? [] : runSkillCandidates(workspaceId)
+        return runSkillCandidates(getUtilityWorkspace() ?? LOOSE_SCOPE)
     }
 
     const slashSources = { skill: () => skillSuggestValues(enabledSkills()) }
@@ -542,7 +542,7 @@
             alertToast(language.utility.slash.skillNeedsName)
             return
         }
-        if (getUtilityWorkspace() === null) {
+        if (getUtilityWorkspace() === null && skills.length === 0) {
             alertToast(language.utility.slash.skillNoWorkspace)
             return
         }

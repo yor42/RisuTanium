@@ -53,7 +53,7 @@
     const alwaysLabel = $derived(
         view.runClass === 'folder-write' ? (grantCard ? language.toolApprovalAllowAlwaysGrantChanges : assistantCard ? language.toolApprovalAllowAlwaysAssistantChanges : language.toolApprovalAllowAlwaysFileChanges)
             : view.runClass === 'folder-delete' ? (grantCard ? language.toolApprovalAllowAlwaysGrantDeletes : language.toolApprovalAllowAlwaysFileDeletes)
-                : language.toolApprovalAllowAlways,
+                : view.noWorkspace === true ? language.toolApprovalAllowAlwaysNoWorkspace : language.toolApprovalAllowAlways,
     )
     const changesNote = $derived(view.changeLimit === undefined ? ''
         : view.changesNote !== undefined ? view.changesNote

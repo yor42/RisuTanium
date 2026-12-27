@@ -1,6 +1,9 @@
 import { DBState } from "../../stores.svelte";
 import { isModuleStub } from "../../storage/moduleStub";
 import { resolveWorkspaceStdio, workspaceStdioCandidates, type WorkspaceStdioCandidate } from "../utility/runServerTools";
+import { LOOSE_SCOPE } from "../utility/library/looseRun";
+import { refreshLooseTools } from "../utility/library/looseTools.svelte";
+import { language } from "src/lang";
 import { isNodeProgramsPage } from "./nodePrograms";
 import { listStdioApprovals, type StdioApprovalRow } from "./stdioApproval";
 import { commandEnvOf, consentViewOf, parseMcpUrl, programDetailLines, quoteForConsent, stdioSpecHash } from "./stdioSpec";
@@ -177,7 +180,11 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
         byOwner.set(row.ownerKey, list);
     }
     const modules = modulesOf();
-    const workspaces = workspacesOf();
+    // The programs of chats without a workspace are listed beside the workspaces', from the user's own list.
+    if (byOwner.has(`${WORKSPACE_OWNER_PREFIX}${LOOSE_SCOPE}`)) {
+        await refreshLooseTools();
+    }
+    const workspaces = [...workspacesOf(), { id: LOOSE_SCOPE, name: language.utility.looseTools.scopeName }];
     const node = isNodeProgramsPage();
     const ranked = [...byOwner].map(([ownerKey, rows], order) => {
         const isWorkspace = ownerKey.startsWith(WORKSPACE_OWNER_PREFIX);

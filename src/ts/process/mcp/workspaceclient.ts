@@ -4,6 +4,7 @@ import type { RunSubject } from "../chatOrigin";
 import type { ToolLoopState } from "../request/toolLoop";
 import { readLibraryList } from "../utility/library/libraryRecord";
 import { resolveRunSkill, runSkillCandidates } from "../utility/library/runSkills";
+import { libraryScopeOf, LOOSE_SCOPE } from "../utility/library/looseRun";
 import { bundledFor } from "../../skills/registry";
 import { DBState } from "../../stores.svelte";
 import { normalizeWorkspacePath } from "../utility/workspace/paths";
@@ -389,7 +390,7 @@ export async function readSkillTool(workspaceId: string, args: unknown): Promise
         if (resolved.error === 'ambiguous') {
             return { error: `More than one enabled skill is named "${name}"; use one of the qualified names.`, code: 'ambiguous', candidates: resolved.candidates };
         }
-        return fail(`No skill "${name}" is enabled for this workspace.`, 'not-found');
+        return fail(`No skill "${name}" is enabled for this ${workspaceId === LOOSE_SCOPE ? 'chat' : 'workspace'}.`, 'not-found');
     }
     const skill = resolved.skill;
     const rawPath = argString(args, 'path') ?? 'SKILL.md';
@@ -465,6 +466,10 @@ export class WorkspaceClient extends MCPClientLike {
 
     async callTool(toolName: string, args: any, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         const workspaceId = ctx?.toolLoop?.workspace?.id;
+        if (!workspaceId && toolName === 'read_skill' && libraryScopeOf(ctx?.toolLoop) === LOOSE_SCOPE) {
+            // A run without a workspace reads the skills of the user's own list, and nothing else of this client.
+            return asContent(await readSkillTool(LOOSE_SCOPE, args));
+        }
         if (!workspaceId) {
             return asContent(fail('No workspace is bound to this run.'));
         }

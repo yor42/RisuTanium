@@ -425,7 +425,7 @@
                                         {#if row.state === 'waiting' && !row.expired}
                                             <span class="contents" data-testid="scheduled-run-answer"><Button className="min-h-11" styled="outlined" onclick={() => { answerPausedQuestion(row.key) }}>{language.scheduledRuns.pauseAnswer}</Button></span>
                                         {/if}
-                                        {#if row.state === 'continuing' && nodeActionsOpen && $pageStorageModeStore.kind !== 'read-only'}
+                                        {#if row.state === 'continuing' && (runner !== 'no-host' || nodeActionsOpen) && $pageStorageModeStore.kind !== 'read-only'}
                                             <span class="contents" data-testid="scheduled-run-question-stop"><Button className="min-h-11" styled="outlined" disabled={busy || stoppedQuestions[row.key] === row.question} onclick={() => { void onStopQuestion(row) }}>{language.utility.stop}</Button></span>
                                         {/if}
                                     </div>

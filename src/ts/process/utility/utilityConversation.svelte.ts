@@ -13,7 +13,7 @@ import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { parameterOverridesOf, thinkingOverridesOf, validateTaskPreset, type TaskPreset, type ThinkingOverrides } from './taskPreset'
 import { effectiveProxyFormat, PINNABLE_FORMATS, pinOf, presetConnectionState, type ConnectionPin } from './presetConnection'
 import type { LLMParameter } from '../request/shared'
-import type { AdvertisedTool } from './advertisedFor'
+import { looseReservedNames, type AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { isOpenRouterInstruct, pureToolsAllowed, runsWithoutTools } from './pureToolsGate'
 import { ownServerToolsEnabled } from './ownServerToolsPref.svelte'
@@ -25,6 +25,8 @@ import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
 import { listWorkspaceScriptTools } from './runScriptTools'
 import { endRunServerClients } from '../mcp/runServerClients'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
+import { LOOSE_SCOPE, markLooseRun } from './library/looseRun'
+import { looseToolsTicked, refreshLooseTools } from './library/looseTools.svelte'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
@@ -89,7 +91,7 @@ import {
     type CapField, type ConversationUsage, type UsageCost,
 } from './conversations/conversationUsage'
 import { resolvePrice } from '../../usage/usageView'
-import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
+import { buildWorkspaceInstructions, librarySkillIndex, type WorkspaceInstructions } from './workspace/instructionSources'
 import { hasWorkspace, listWorkspaces } from './workspace/workspaceModel.svelte'
 import { consentLabelText } from '../mcp/consentLabel'
 import { getWorkspacePolicyView } from './workspace/workspacePolicy'
@@ -178,9 +180,9 @@ async function openRunGrants(subject: GrantSubject, conversationId: string, held
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks. A plugin model provider is accepted but its run is tool-free: no workspace, server, folder, built-in or
  * app-data tool is advertised or registered, and a notice says so when the run would otherwise have had them. V3 body interceptors with the replacer grant
- * still see and can replace the body of an unbound Utility run without a workspace. The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
- * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`). Without a workspace, only the pure
- * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
+ * still see and can replace the body of an unbound Utility run without a workspace while nothing is ticked in the user's list of skills and servers for such chats (`looseTools`). The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
+ * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`), and so do those of a run with something ticked there. Without a workspace, the skills and servers of that list
+ * are advertised beside the pure built-in tools, which are advertised only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
  * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
  * text is read, and is not streamed. The workspace id lives in this state and is never read from a model's output.
@@ -389,9 +391,9 @@ export function getUtilityPinnedSkill(): string | null {
     return utilityPin.skill
 }
 
-/** Pins a skill (by its enabled label) for the next run. Refused without a workspace, which is the only place a skill can be read. */
+/** Pins a skill (by its enabled label) for the next run. Whether it can be read is decided when the run reads it. */
 export function pinUtilitySkill(label: string): boolean {
-    if (utilityConversation.workspaceId === null || label === '') {
+    if (label === '') {
         return false
     }
     utilityPin.skill = label
@@ -1057,7 +1059,7 @@ type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status
 /**
  * Whether the requests of this mode, workspace and binding are guarded from plugin body interceptors the user did not allow:
  * every Hybrid run, every run with a workspace and every run bound to an assistant. An unbound Utility run without a
- * workspace keeps all its interceptors.
+ * workspace keeps all its interceptors here; its caller also guards it once the user ticked skills or servers for such chats.
  */
 export function guardsRequests(mode: UtilityMode, workspaceId: string | null, assistantId: string | null): boolean {
     return mode === 'hybrid' || workspaceId !== null || assistantId !== null
@@ -2209,7 +2211,16 @@ async function runSendWith(
             // gate refuses a call to a tool the run never offered.
             // The library skills come from the workspace config and records only (no asset or skill text is read), so the
             // tool set is still fixed before any text is read.
-            const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
+            // Without a workspace they come from the user's own list for such chats (MC-17310), read again for every send.
+            if (workspaceId === null) {
+                await refreshLooseTools()
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
+                }
+            }
+            const loose = workspaceId === null && looseToolsTicked()
+            const skills = runSkillCandidates(workspaceId ?? LOOSE_SCOPE)
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
             // The reply's round limit is read once, here: a later change of the setting moves the next send, never this run.
             toolLoop.maxRounds = readToolRounds(db)
@@ -2230,13 +2241,13 @@ async function runSendWith(
             // request bound to an assistant: file text, tool arguments, memory and granted files stay away from the others
             // (MC-3378, MC-7886, MC-13550). Registered before instructions, automatic compaction and
             // the main request, so main, follow-ups, Continue and the auto summary all carry it. An unbound Utility run
-            // without a workspace stays unregistered and keeps its interceptors.
-            if (guardsRequests(mode, workspaceId, prepared.assistantId)) {
+            // without a workspace stays unregistered and keeps its interceptors, unless the user ticked skills or servers for it.
+            if (loose || guardsRequests(mode, workspaceId, prepared.assistantId)) {
                 limitInterceptorsFor(run.signal)
             }
             // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
             // close in the `finally` below) and before any workspace text is read, so the tool set is still fixed first. A
-            // run without a workspace lists nothing. Hybrid reaches the same code.
+            // run without a workspace lists nothing here. Hybrid reaches the same code.
             // The approved scripts of the workspace are listed first: a script keeps its name against a server tool of the same
             // name. A script is offered only with a workspace, in Utility and in Hybrid alike.
             let serverTools: AdvertisedTool[] = []
@@ -2251,6 +2262,19 @@ async function runSendWith(
                 serverTools = listing.tools
                 if (utilityConversation.runId === run.id) {
                     utilityConversation.serverNotices = [...scripts.notices, ...listing.notices]
+                }
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
+                }
+            }
+            // Without a workspace, the servers the user ticked for such chats are listed the same way, under their own scope.
+            if (loose && !toolFree) {
+                markLooseRun(toolLoop)
+                const listing = await listWorkspaceServerTools({ mode, workspaceId: LOOSE_SCOPE, toolLoop, reservedNames: looseReservedNames() })
+                serverTools = listing.tools
+                if (utilityConversation.runId === run.id) {
+                    utilityConversation.serverNotices = listing.notices
                 }
                 if (run.signal.aborted) {
                     turn.state = 'stopped'
@@ -2326,7 +2350,7 @@ async function runSendWith(
             // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
             // one this build cannot read; sub-tasks and reminders only where the pure tools are.
             const pureAllowed = pureToolsAllowed(preset.model, builtinToolsEnabled(), ownServerToolsEnabled() ? { proxyFormat: effectiveProxyFormat(preset.connectionPin, db) } : undefined)
-            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed, checklistAllowed: pureAllowed && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
+            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed, checklistAllowed: pureAllowed && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, ...(workspaceId === null ? { loose: { skills, servers: serverTools } } : { skills, scripts: scriptTools, servers: serverTools }), grants: runGrants })
             const delegate = scopeInput.delegate === true
             const scope = buildTurnScope({
                 ...scopeInput,
@@ -2336,7 +2360,7 @@ async function runSendWith(
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
             // assistant that reads app data.
-            if (toolFree && utilityConversation.runId === run.id && (workspaceId !== null || builtinToolsEnabled() || (assistantId !== null && readsAppDataFor(assistantId)))) {
+            if (toolFree && utilityConversation.runId === run.id && (workspaceId !== null || loose || builtinToolsEnabled() || (assistantId !== null && readsAppDataFor(assistantId)))) {
                 utilityConversation.serverNotices = [isPluginModel(preset.model)
                     ? { key: 'plugin-model-no-tools', text: language.pluginModelNoTools }
                     : isOpenRouterInstruct(preset.model, db.useInstructPrompt)
@@ -2475,11 +2499,14 @@ async function runSendWith(
                     utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
                 }
             }
+            else if (!toolFree && skills.length > 0) {
+                instructions = librarySkillIndex(skills, 'chat')
+            }
             // The pinned skill is read now, through the live read_skill gate, and joins this run's instructions only. A skill
             // switched off since the pin is refused here, and the run ends without a request. The text goes into `instructions`
             // before `assemble` is defined, so the size estimate and the compaction check count it.
             if (pinnedSkill !== null) {
-                const skillBlock = workspaceId === null ? null : await readPinnedSkill(workspaceId, pinnedSkill)
+                const skillBlock = await readPinnedSkill(workspaceId ?? LOOSE_SCOPE, pinnedSkill)
                 if (run.signal.aborted) {
                     turn.state = 'stopped'
                     return { status: 'sent', saved: persisted, notice }
@@ -2961,7 +2988,7 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     let ended: 'stored' | 'failed' | 'aborted' | 'refused' | null = null
     try {
         // Only plugins the user allowed see a summary of a conversation that has a workspace, is Hybrid or is bound to an assistant (MC-3378, MC-7886, MC-13550, MC-17220).
-        if (guardsRequests(mode, workspaceId, boundAssistantId)) {
+        if ((workspaceId === null && looseToolsTicked()) || guardsRequests(mode, workspaceId, boundAssistantId)) {
             limitInterceptorsFor(run.signal)
         }
         const current = sendingCompaction()

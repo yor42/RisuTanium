@@ -71,6 +71,8 @@ export interface ToolApprovalView {
     /** The call changes AGENTS.md or SKILL.md, which steer later runs in the workspace. */
     instructionTarget: boolean
     offerAlways: boolean
+    /** Display only. Set when the run has no workspace: "always" then covers all chats without one. */
+    noWorkspace?: boolean
     /** "Allow this server for the rest of this chat" is offered (a third-party server, in the chat on screen). */
     offerServer?: boolean
     /** "Allow this class for this reply" is offered, worded for `runClass`; never offered together with `offerServer`. */

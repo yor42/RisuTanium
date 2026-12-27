@@ -162,14 +162,14 @@ describe('the workspace picker', () => {
 
 const lib = language.utility.library
 
-describe('the need-a-workspace prompt (T20)', () => {
+describe('the new-workspace button (T20)', () => {
     function needButton(root: HTMLElement): HTMLButtonElement | undefined {
         return Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === lib.newWorkspace)
     }
 
     test('(R) with no workspace bound the prompt shows, and one tap creates a workspace and binds it', () => {
         const root = open()
-        expect(root.querySelector('[data-testid="workspace-picker-need"]')?.textContent).toBe(lib.needWorkspace)
+        expect(needButton(root)).toBeDefined()
         const before = listWorkspaces().length
 
         needButton(root)!.click()
@@ -180,14 +180,12 @@ describe('the need-a-workspace prompt (T20)', () => {
         expect(created).toBeDefined()
         expect(getUtilityWorkspace()).toBe(created.id)
         expect(h.setSpy).toHaveBeenLastCalledWith(created.id)
-        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
         expect(needButton(root)).toBeUndefined()
     })
 
     test('(R) the prompt is gone once a workspace is bound', () => {
         const root = open()
         choose(root, 'w1')
-        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
         expect(needButton(root)).toBeUndefined()
     })
 
@@ -196,7 +194,6 @@ describe('the need-a-workspace prompt (T20)', () => {
         await sendUtility('p1', 'go')
         flushSync()
         expect(root.querySelector('[data-testid="workspace-picker-locked"]')).not.toBeNull()
-        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
         expect(needButton(root)).toBeUndefined()
     })
 })

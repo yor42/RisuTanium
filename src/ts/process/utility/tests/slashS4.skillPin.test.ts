@@ -196,8 +196,14 @@ describe('the pin joins one run (T4.2)', () => {
         expect(h.tokenized.some((text) => text.includes('Fix it.'))).toBe(true)
     })
 
-    test('(Gn) without a workspace there is nothing to read from: the pin is refused', () => {
-        expect(pinUtilitySkill('my skill')).toBe(false)
+    test('(Gn) without a workspace a skill that is not in the user\'s own list is not read, whatever the workspaces have on', async () => {
+        pinUtilitySkill('my skill')
+
+        await sendUtility('p1', 'go')
+
+        for (const call of h.request.mock.calls) {
+            expect(JSON.stringify((call[0] as Sent).formated)).not.toContain(BUNDLED_BODY)
+        }
         expect(getUtilityPinnedSkill()).toBeNull()
     })
 

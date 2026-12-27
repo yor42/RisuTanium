@@ -56,6 +56,11 @@ export type PauseEntry = {
      * the run does not go on after the answer.
      */
     run?: unknown
+    /**
+     * The key of the folder the question was asked about. Only the desktop app sets and keeps it: the Node server's entries
+     * have no such member.
+     */
+    folderKey?: string
 }
 
 export type PauseEntryInput = {
@@ -328,6 +333,7 @@ function readStoredEntry(value: unknown): PauseEntry | null {
         ask: { tool, url: 'internal:folder', args, pre, summary, kind, view },
         tools, ...(isExternalMember(external) ? { external } : {}),
         ...(value.run === undefined ? {} : { run: value.run }),
+        ...(typeof value.folderKey === 'string' ? { folderKey: value.folderKey } : {}),
     }
 }
 

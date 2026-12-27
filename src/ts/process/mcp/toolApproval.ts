@@ -25,6 +25,8 @@ export type ToolApprovalRequest = {
         instructionTarget: boolean
         replacement: string | null
         offerAlways: boolean
+        /** Display only. Set when the run has no workspace: "always" then covers all chats without one. */
+        noWorkspace?: boolean
         /** "Allow this server for the rest of this chat" is offered. */
         offerServer?: boolean
         /** "Allow this class for this reply" is offered, naming `runClass` (a bound workspace's file write or delete, a real folder's file changes or deletes, or a workspace server's class). */

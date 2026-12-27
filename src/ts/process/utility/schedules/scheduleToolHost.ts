@@ -60,14 +60,14 @@ export async function fileOperationsAvailable(): Promise<boolean> {
 }
 
 /**
- * Whether a scheduled run of this page can hold a file change and ask: a Node page whose server keeps waiting calls. The
- * transport stays a lazy import, as for `scheduleToolHost`. Any failure answers `false`.
+ * Whether a scheduled run of this page can hold a file change and ask: the desktop app, or a Node page whose server keeps
+ * waiting calls. The transport stays a lazy import, as for `scheduleToolHost`. Any failure answers `false`.
  */
 export async function pauseAvailable(): Promise<boolean> {
     try {
         const store = await import('src/ts/storage/store/appStore')
         if (await store.getAppStoreKind() !== 'node') {
-            return false
+            return await scheduleHostKind() === 'desktop'
         }
         const { schedulePauseCapable } = await import('./nodeRunnerTransport')
         return await schedulePauseCapable()

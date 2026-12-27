@@ -44,7 +44,8 @@ const EDITOR = 'lib/Utility/McpServerEditor.svelte'
 const LIBRARY = 'lib/Utility/McpServerLibrary.svelte'
 const SHEET = 'lib/Utility/McpServerSheet.svelte'
 const WS_SERVERS = 'lib/Utility/WorkspaceServers.svelte'
-const SERVER_PAGES = [EDITOR, LIBRARY, SHEET, WS_SERVERS, 'lib/Utility/mcpServerRows.ts']
+const LOOSE_TOOLS = 'lib/Utility/LooseTools.svelte'
+const SERVER_PAGES = [EDITOR, LIBRARY, SHEET, WS_SERVERS, LOOSE_TOOLS, 'lib/Utility/mcpServerRows.ts']
 
 describe('T51 the MCP record writers are called only by the server pages', () => {
     test.each([
@@ -59,7 +60,7 @@ describe('T51 the MCP record writers are called only by the server pages', () =>
         ['grantServerLanConsent', [EDITOR, MCP, CONSENT]],
         ['recordServerConsent', [EDITOR, CONSENT]],
         ['revokeServerLanConsent', [EDITOR, LIBRARY, MCP, CONSENT]],
-        ['resetWorkspaceStdioDecline', [WS_SERVERS, APPROVAL]],
+        ['resetWorkspaceStdioDecline', [WS_SERVERS, LOOSE_TOOLS, APPROVAL]],
     ])('%s is named only in its page and the file that defines it', (name, files) => {
         expect(filesMatching(new RegExp(`\\b${name}\\b`))).toEqual([...files].sort())
     })

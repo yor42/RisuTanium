@@ -160,6 +160,9 @@ import { callWorkspaceStdio, resetWorkspaceStdioForTests, WORKSPACE_STDIO_IDLE_M
 import { advertisedToolKey, newToolLoop, type ToolLoopState } from '../../request/toolLoop'
 import { enableMcpServer, removeMcpServer } from '../workspace/workspaceConfig'
 import { listWorkspaceServerTools, type ServerListing } from '../runServerTools'
+import { looseReservedNames } from '../advertisedFor'
+import { LOOSE_SCOPE, markLooseRun } from '../library/looseRun'
+import { resetLooseToolsForTests, setLooseServer } from '../library/looseTools.svelte'
 
 const SERVER_LISTING_BUDGET_MS = MCP_LIMIT_DEFAULTS.startSeconds * 1000
 /** A program that has not started since the app opened gets the longer first start, for its start and for its listing. */
@@ -1234,5 +1237,67 @@ describe('the stdio servers of the workspace', () => {
                 cleared.release()
             }
         }
+    })
+})
+
+describe('the servers ticked for chats without a workspace (#3057 L16)', () => {
+    const looseList = () => listWorkspaceServerTools({ mode: 'utility', workspaceId: LOOSE_SCOPE, toolLoop, reservedNames: looseReservedNames() }, seams())
+
+    beforeEach(() => {
+        h.store = createMemoryByteStore()
+        resetLooseToolsForTests()
+        resetWorkspaceStdioForTests()
+        markLooseRun(toolLoop)
+    })
+
+    test('only a ticked server is contacted, and a server may use the names of the workspace file tools but of no offered built-in tool', async () => {
+        rig.handlers.set(ORIGIN_A, server([tool('read_file'), tool('calculate'), tool('read_skill'), tool('delegate_task')]))
+        add('a', 'A', `${ORIGIN_A}/mcp`)
+        add('b', 'B', `${ORIGIN_B}/mcp`)
+        await setLooseServer('a', true)
+
+        const listing = await looseList()
+
+        expect(listing.tools.map((item) => [item.name, item.mcpURL])).toEqual([['read_file', wsUrlOf('a')]])
+        expect(keys(listing)).toEqual(['skippedTools:a'])
+        expect(callsTo(ORIGIN_B)).toEqual([])
+    })
+
+    test('a server changed since its tick is not contacted and gives the notice of the list', async () => {
+        add('a', 'A', `${ORIGIN_A}/mcp`)
+        await setLooseServer('a', true)
+        writeServerRecord('a', { url: `${ORIGIN_C}/mcp` }, 'user-edit', { newRev: () => 'f'.repeat(32), now: () => 2 })
+
+        const listing = await looseList()
+
+        expect(listing.tools).toEqual([])
+        expect(textOf(listing, 'unavailableEntry')).toBe(language.utility.servers.unavailableTick)
+        expect(rig.calls).toEqual([])
+    })
+
+    test('a program asks before its first start, without naming a workspace, and a decline starts nothing', async () => {
+        const added = addServerRecord({ kind: 'stdio', name: 'Prog', command: 'npx', args: ['-y', 'pkg'], env: [] }, { newId: () => 's', newRev: () => 'e'.repeat(32), now: () => 1 })
+        expect(added.ok).toBe(true)
+        await setLooseServer('s', true)
+        h.policy = () => false
+
+        const refused = await looseList()
+
+        expect(refused.tools).toEqual([])
+        expect(sh.children).toEqual([])
+        expect(h.prompts).toHaveLength(1)
+        expect(h.prompts[0]).toContain(language.alerts.mcpStdioConsentNoWorkspace('"Prog"'))
+
+        // The answer is kept for this page; the notice names the remedy, and a yes then starts the program and its call runs.
+        expect(textOf(await looseList(), 'declinedOnPage:s')).toBe(language.utility.servers.declinedTick('Prog'))
+        resetWorkspaceStdioDecline({ workspaceId: LOOSE_SCOPE, entryId: 's' })
+        h.policy = () => true
+        const allowed = await looseList()
+        expect(allowed.tools.map((item) => item.name)).toEqual(['s_tool'])
+        toolLoop.advertised = new Set([advertisedToolKey('s_tool', allowed.tools[0].mcpURL)])
+        expect(await callWorkspaceStdio(allowed.tools[0].mcpURL, 's_tool', {}, toolLoop, { desktop: true, connectionKey })).toMatchObject({ ok: true })
+        const unmarked = newToolLoop(null)
+        unmarked.advertised = toolLoop.advertised
+        expect(await callWorkspaceStdio(allowed.tools[0].mcpURL, 's_tool', {}, unmarked, { desktop: true, connectionKey })).toEqual({ ok: false, why: 'changed' })
     })
 })

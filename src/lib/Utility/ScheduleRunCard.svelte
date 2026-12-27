@@ -158,6 +158,7 @@
     let exceptionChoices = $derived<ExceptionChoice[]>(pauseOffered || storedPause ? [...EXCEPTIONS, 'pause'] : EXCEPTIONS)
     let filesLimits = $derived(fileLimits === null ? ''
         : hostKind === 'desktop' && autoApprove ? language.scheduledRuns.cardFilesAutoApproved
+        : hostKind === 'desktop' && pauseInForce ? language.scheduledRuns.cardFilesLimitsDesktopPause(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
@@ -256,7 +257,7 @@
 
     /** The browser shows its permission question only for a press, so nothing is awaited before the request. */
     function pickedException(value: ExceptionChoice): void {
-        if (value !== 'pause' || permissionAsked || !isSecureContext || isMobile) {
+        if (value !== 'pause' || permissionAsked || (hostKind !== 'desktop' && !isSecureContext) || isMobile) {
             return
         }
         permissionAsked = true
@@ -450,15 +451,15 @@
                 {/each}
             </div>
         </div>
-        {#if hostKind === 'desktop' && tools && onException === 'pause'}
-            <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-unavailable">{language.scheduledRuns.cardPauseUnavailable}</span>
-        {/if}
         {#if tools && pauseOffered && !files}
             <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-files-off">{language.scheduledRuns.cardPauseFilesOff}</span>
         {/if}
         {#if pauseInForce}
             <div class="flex flex-col gap-1" data-testid="schedule-run-pause">
-                <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-note">{goesOn ? language.scheduledRuns.cardPauseNote : language.scheduledRuns.cardPauseNoteNoReply}</span>
+                <!-- With auto-approve on, the desktop app's file changes never stop to ask. -->
+                {#if !(hostKind === 'desktop' && autoApprove)}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-note">{goesOn ? language.scheduledRuns.cardPauseNote : language.scheduledRuns.cardPauseNoteNoReply}</span>
+                {/if}
                 <label class="flex min-w-40 flex-col gap-1">
                     <span class="text-textcolor2">{language.scheduledRuns.cardPauseHours}</span>
                     <select

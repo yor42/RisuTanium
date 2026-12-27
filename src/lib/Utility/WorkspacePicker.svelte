@@ -5,6 +5,9 @@
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import { pickUtilityWorkspace } from './workspacePick'
+    import { refreshLooseTools } from 'src/ts/process/utility/library/looseTools.svelte'
+    import LooseTools from './LooseTools.svelte'
+    import { onMount } from 'svelte'
 
     // The choice is read and written only through the conversation's accessor pair, so this component never knows where
     // the conversation keeps it. Once the conversation has turns or a run is live the accessor refuses a change; the
@@ -14,6 +17,10 @@
     const locked = $derived(isUtilityWorkspaceLocked())
     const boundName = $derived(workspaces.find((workspace) => workspace.id === bound)?.name)
     const gone = $derived(bound !== null && boundName === undefined)
+
+    // The skills and servers of chats without a workspace; read once here so `/skill` knows them before the first send.
+    let toolsOpen = $state(false)
+    onMount(() => { void refreshLooseTools() })
 
     // Shown after a pick whose remembered task preset no longer exists; cleared by the next pick.
     let presetMissing = $state(false)
@@ -53,8 +60,13 @@
         {/key}
     {/if}
     {#if bound === null && !locked}
-        <span class="text-sm text-textcolor2" data-testid="workspace-picker-need">{language.utility.library.needWorkspace}</span>
         <Button className="min-h-11" styled="outlined" onclick={createAndBind}>{language.utility.library.newWorkspace}</Button>
+    {/if}
+    {#if bound === null}
+        <Button className="min-h-11" styled="outlined" ariaPressed={toolsOpen} onclick={() => { toolsOpen = !toolsOpen }}>{language.utility.looseTools.open}</Button>
+        {#if toolsOpen}
+            <LooseTools />
+        {/if}
     {/if}
     {#if presetMissing}
         <p class="w-full text-sm text-draculared" role="status" data-testid="workspace-picker-preset-missing">{language.utility.library.presetMissing}</p>

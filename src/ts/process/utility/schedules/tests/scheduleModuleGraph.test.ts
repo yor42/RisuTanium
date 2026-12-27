@@ -32,7 +32,7 @@ function dynamicImports(name: string): string[] {
 describe('the restore step module graph', () => {
     test('the restore step value-imports the registry and the state module only and loads the Node arm store on demand', () => {
         expect(valueImports('scheduleRestoreClear.ts')).toEqual(['./scheduleClaimRegistry', './scheduleState'])
-        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual(['./remindArmsLocal', 'src/ts/android/remindHost', 'src/ts/android/schedHost'])
+        expect(dynamicImports('scheduleRestoreClear.ts')).toEqual(['./remindArmsLocal', './toolPausesFile', 'src/ts/android/remindHost', 'src/ts/android/schedHost'])
     })
 
     test('the host accessor value-imports the host bridge only and imports nothing on demand', () => {
@@ -89,7 +89,7 @@ describe('the restore step module graph', () => {
     })
 
     test('the restore step reaches neither the runner, its events nor the Utility conversation', () => {
-        const reached = ['scheduleRestoreClear.ts', 'scheduleClaimRegistry.ts', 'scheduleLedger.ts', 'scheduleState.ts']
+        const reached = ['scheduleRestoreClear.ts', 'scheduleClaimRegistry.ts', 'scheduleLedger.ts', 'scheduleState.ts', 'toolPausesFile.ts']
         for (const name of reached) {
             for (const specifier of [...valueImports(name), ...dynamicImports(name)]) {
                 expect(specifier).not.toMatch(/scheduledRun|scheduleRunEvents|scheduleDue|scheduleRunTarget|utilityConversation|utilityRuns/)

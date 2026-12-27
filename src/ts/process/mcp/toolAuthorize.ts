@@ -15,6 +15,7 @@ import type { FolderGrantView } from './folder/folderGrants'
 import { endFolderDeleteCover, folderDeleteAllowanceKey, folderDeleteEligible, folderDeleteSwitchGeneration, readFolderDeleteSwitch } from './folder/folderDeleteSwitch'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
+import { libraryScopeOf } from '../utility/library/looseRun'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { folderFloorRefuses, folderTargetCheck, folderTargetHolds, previewFolderWrite } from './folder/folderGate'
 import { FOLDER_GRANT_ARG, FOLDER_PATH_CLOSED_TEXT, FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_SYNC_FOLDER_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderChangedContent, folderCodeTag, folderGrantAuditOf, folderPlainContent, folderTargetOf, folderToolRightsAllow, folderWriteCodeContent, recordFolderApproval, type FolderBinding, type FolderPreviewStop, type FolderTarget } from './folder/folderApproval'
@@ -404,14 +405,14 @@ function serverChangedRefusal(name: string, cap: string | null): ToolDecision {
     }
 }
 
-/** Whether the run's workspace still offers the `wsmcp:` server of `url`, unchanged since the run began. Synchronous. */
+/** Whether the run's workspace, or the user's list for a run without one, still offers the `wsmcp:` server of `url`, unchanged since the run began. Synchronous. */
 function stillOffered(url: string, toolLoop: ToolLoopState | undefined, isOffered: (workspaceId: string, url: string) => boolean): boolean {
-    const workspace = toolLoop?.workspace
+    const scope = libraryScopeOf(toolLoop)
     const ref = parseWorkspaceServerUrl(url)
-    if(toolLoop === undefined || workspace === undefined || ref === null) {
+    if(toolLoop === undefined || scope === undefined || ref === null) {
         return false
     }
-    return runWorkspaceOf(toolLoop) === workspace.id && isOffered(workspace.id, url) && !serverChangedInRun(toolLoop, ref.id)
+    return runWorkspaceOf(toolLoop) === scope && isOffered(scope, url) && !serverChangedInRun(toolLoop, ref.id)
 }
 
 /** The class a "this reply" answer is worded for, when it is one of the workspace server classes. */
@@ -637,7 +638,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(unattendedRun !== undefined && isWorkspaceServerUrl(url)) {
         return await decideServiceCall(name, args, info, unattendedRun, url, cap)
     }
-    if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
+    // Without a workspace the run's own list of library skills and servers is the scope: it admits `read_skill` and a listed
+    // server's tool, never a workspace file tool or a script.
+    const libraryScope = libraryScopeOf(info.toolLoop)
+    if(url === 'internal:workspace' && !info.toolLoop?.workspace && !(name === 'read_skill' && libraryScope !== undefined)) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
     if(url === 'internal:folder' && folderTarget === null) {
@@ -648,7 +652,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(wsmcp && advertised === undefined) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
     }
-    if(wsmcp && !info.toolLoop?.workspace) {
+    if(wsmcp && libraryScope === undefined) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
     // A script tool exists only in a run that listed it for its workspace, so it is refused before the policy view is read.
@@ -771,7 +775,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     }
     // Bound for the built-in workspace client and for a well-formed workspace server URL (the URLs `mayHoldAlwaysGrant`
     // admits that name a workspace); module and plugin servers stay unbound.
-    const workspaceId = url === 'internal:workspace' || parseWorkspaceServerUrl(url) !== null ? info.toolLoop?.workspace?.id : undefined
+    const workspaceId = url === 'internal:workspace' || parseWorkspaceServerUrl(url) !== null ? libraryScope : undefined
     // A grant covers one tool of this client in the bound workspace, and only a call of the tool's own class that allows
     // "always": an instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
@@ -1151,6 +1155,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             instructionTarget: false,
             replacement: null,
             offerAlways: grantable && toolGrantsOffered(),
+            ...(info.toolLoop?.workspace === undefined ? { noWorkspace: true } : {}),
             ...(offerRun && runClass !== undefined ? { offerRun: true, runClass } : {}),
         }
     } else if(workspaceId !== undefined) {
