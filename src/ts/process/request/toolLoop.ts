@@ -482,6 +482,11 @@ export function capTextFor(loop: ToolLoopState): string {
  */
 export type KeptRounds = { text: string, closed: string }
 
+/** Joins the parts of a reply with one blank line between them. An empty part adds nothing and no part is trimmed. */
+export function joinParts(...parts: string[]): string {
+    return parts.filter((part) => part !== '').join('\n\n')
+}
+
 /**
  * Notes a charged tool round before its first tool runs, so a Stop keeps the round's text also while that tool runs, and
  * returns the function that writes it again with the marks of the calls finished so far. Parts are joined with one blank
@@ -494,10 +499,9 @@ export function keepRound(arg: Pick<RequestDataArgumentExtended, 'keptRounds'>, 
     }
     const before = kept.closed
     const text = roundText ?? ''
-    const join = (...parts: string[]) => parts.filter((part) => part !== '').join('\n\n')
     const write = (marks: string) => {
-        kept.text = join(before, text, marks)
-        kept.closed = join(before, leavesOut ? '' : text, marks)
+        kept.text = joinParts(before, text, marks)
+        kept.closed = joinParts(before, leavesOut ? '' : text, marks)
     }
     write('')
     return write

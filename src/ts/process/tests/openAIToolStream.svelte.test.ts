@@ -14,6 +14,7 @@ import { writable } from 'svelte/store'
 import type { Database } from '../../storage/database.svelte'
 import '../../polyfill'
 import { language } from '../../../lang'
+import { absorbLegacyForTest } from '../../connections/tests/legacyFixture'
 
 //#region module mocks
 
@@ -27,6 +28,8 @@ const h = vi.hoisted(() => ({
     log: [] as string[],
     owner: null as null | { key: string },
     retired: [] as string[],
+    /** With it on, no token count ever settles. */
+    hang: false,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -80,8 +83,8 @@ vi.mock('../../globalApi.svelte', () => ({
 }))
 
 vi.mock('../../tokenizer', () => ({
-    ChatTokenizer: class { constructor(_a: number, _b: string) {} async tokenizeChat() { return 1 } },
-    tokenize: vi.fn(async (s: string) => (s?.length ?? 0)), tokenizeNum: vi.fn(async () => [] as number[]),
+    ChatTokenizer: class { constructor(_a: number, _b: string) {} async tokenizeChat(chat: { content: string }) { return h.hang ? new Promise<number>(() => {}) : chat.content.length } },
+    tokenize: vi.fn(async (s: string) => h.hang ? new Promise<number>(() => {}) : (s?.length ?? 0)), tokenizeNum: vi.fn(async () => [] as number[]),
 }))
 
 vi.mock('../../characters', () => ({ createBlankChar: vi.fn(() => ({ name: '', chaId: '' })), getCharImage: vi.fn() }))
@@ -575,7 +578,7 @@ describe('a failed reply keeps its text', () => {
     })
 
     test.each([
-        ['another host', { customURL: OTHER_HOST }],
+        ['another host without tools', { customURL: OTHER_HOST, tools: [] }],
         ['the option unset', { liveRunStream: false }],
     ])('guard: T22 %s keeps the raw body', async (_name, extra) => {
         answer(rejected)
@@ -599,12 +602,9 @@ describe('a failed reply keeps its text', () => {
         expect(h.bodies).toHaveLength(2)
     })
 
-    test.each([
-        ['without the option', { liveRunStream: false }],
-        ['on another host', { customURL: OTHER_HOST }],
-    ])('guard: T23 %s a refused follow-up alerts and closes', async (_name, extra) => {
+    test('guard: T23 without the option a refused follow-up alerts and closes', async () => {
         answer(toolRound([lookup('a')], 'A'), () => refused('{"error":{"message":"no quota"}}'))
-        const out = await drain(await send(extra))
+        const out = await drain(await send({ liveRunStream: false }))
         expect(out.error).toBeNull()
         expect(h.alerts).toEqual(['Failed to fetch model response after tool execution'])
     })
@@ -731,5 +731,281 @@ describe('text already shown and the round mark', () => {
         }
         const out = await drain(await send(options))
         expect(out.chunks.every((chunk) => chunk[MARK] === undefined)).toBe(true)
+    })
+})
+
+const delta = (value: Record<string, unknown>) => line({ ...base, choices: [{ index: 0, delta: value, finish_reason: null }] })
+/** A call as one whole piece without `index`, as some servers send it. */
+const whole = (id: string | null, args = '{"q":1}') => delta({ tool_calls: [{ ...(id === null ? {} : { id }), type: 'function', function: { name: 'lookup', arguments: args } }] })
+const roundOf = (...pieces: string[]) => role + pieces.join('') + finish('tool_calls') + DONE
+
+const assistantMessage = (index: number) => sent(index).messages.find((message) => message.tool_calls) as unknown as Record<string, unknown>
+const callOf = (id: string | null, args = '{"q":1}') => ({ id, type: 'function', function: { name: 'lookup', arguments: args } })
+
+/** Sets the app database to the route of a request. */
+function route(model: string, extra: Record<string, unknown> = {}) {
+    Object.assign(DBState.db, { aiModel: model, subModel: model, ...extra })
+    absorbLegacyForTest(DBState.db)
+}
+const openRouter = () => route('openrouter', { openrouterKey: 'k', openrouterRequestModel: 'anthropic/claude-sonnet-4' })
+const custom = () => route('reverse_proxy', { forceReplaceUrl: OTHER_HOST, proxyKey: 'k', customProxyRequestModel: 'm', proxyRequestModel: 'm', customAPIFormat: 0 })
+const deepseek = (thinking = 'disabled', flash = 'deepseek-v4-flash') => route(flash, { OaiCompAPIKeys: { deepseek: 'k' }, deepseekThinkingType: thinking })
+
+/** The follow-up to OpenAI's own host after one tool round, byte for byte. */
+const OPENAI_FOLLOW_UP = '{"model":"gpt-4o","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"Half","tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{\\"q\\":1}"}}]},{"role":"tool","content":"tool-out","tool_call_id":"a"}],"max_tokens":100,"stream":true,"temperature":0.8,"frequency_penalty":null,"presence_penalty":null,"tools":[{"type":"function","function":{"name":"lookup","description":"d","parameters":{"type":"object","properties":{"q":{"type":"number"}}}}}],"stream_options":{"include_usage":true}}'
+
+describe('the follow-up sends back what the server sent', () => {
+    const DETAIL = (value: Record<string, unknown>) => delta({ reasoning_details: [{ ...value, index: 0 }] })
+
+    test('reasoning and reasoning_details go back as received, pieces joined and encrypted entries apart', async () => {
+        openRouter()
+        answer(roundOf(
+            delta({ reasoning: 'Thin' }), delta({ reasoning: 'king' }),
+            DETAIL({ type: 'reasoning.text', text: 'The ', format: 'anthropic-claude-v1' }),
+            DETAIL({ type: 'reasoning.text', text: 'The end.' }),
+            DETAIL({ type: 'reasoning.text', signature: 'sig-1' }),
+            DETAIL({ type: 'reasoning.text', text: 'Again' }),
+            DETAIL({ type: 'reasoning.summary', summary: 'Sum ' }),
+            DETAIL({ type: 'reasoning.summary', summary: 'mary' }),
+            DETAIL({ type: 'reasoning.encrypted', data: 'AAA' }),
+            DETAIL({ type: 'reasoning.encrypted', data: 'BBB' }),
+            text('Answer.'), calls([lookup('a')]),
+        ), textRound('Done'))
+        const out = await drain(await send())
+        expect(out.error).toBeNull()
+        expect(assistantMessage(1)).toEqual({
+            role: 'assistant',
+            content: 'Answer.',
+            tool_calls: [callOf('a')],
+            reasoning: 'Thinking',
+            reasoning_details: [
+                { type: 'reasoning.text', text: 'The The end.', format: 'anthropic-claude-v1', signature: 'sig-1', index: 0 },
+                { type: 'reasoning.text', text: 'Again', index: 0 },
+                { type: 'reasoning.summary', summary: 'Sum mary', index: 0 },
+                { type: 'reasoning.encrypted', data: 'AAA', index: 0 },
+                { type: 'reasoning.encrypted', data: 'BBB', index: 0 },
+            ],
+        })
+    })
+
+    test('each call keeps its own extra members, in the call and in the function', async () => {
+        openRouter()
+        const piece = (index: number, id: string, signature: string) => delta({
+            tool_calls: [{ index, id, type: 'function', extra_content: { google: { thought_signature: signature } }, function: { name: 'lookup', arguments: '{"q":1}', thought: signature } }],
+        })
+        answer(roundOf(piece(0, 'a', 's1'), piece(1, 'b', 's2')), textRound('Done'))
+        await drain(await send())
+        expect(assistantCalls(1)).toEqual([
+            { id: 'a', type: 'function', function: { name: 'lookup', arguments: '{"q":1}', thought: 's1' }, extra_content: { google: { thought_signature: 's1' } } },
+            { id: 'b', type: 'function', function: { name: 'lookup', arguments: '{"q":1}', thought: 's2' }, extra_content: { google: { thought_signature: 's2' } } },
+        ])
+    })
+
+    test.each([
+        ['a Custom server with reasoning_content', custom, [delta({ reasoning_content: 'why' }), text('Answer.')], { content: 'Answer.', reasoning_content: 'why' }],
+        ['a Custom server with reasoning', custom, [delta({ reasoning: 'why' }), text('Answer.')], { content: 'Answer.', reasoning: 'why' }],
+        ['thoughts written as <think> in the text', () => deepseek('enabled'), [text('<think>why</think>'), text('Answer.')], { content: '<think>why</think>Answer.' }],
+        ['an empty reasoning member', () => deepseek('enabled'), [delta({ reasoning_content: '' }), text('Answer.')], { content: 'Answer.', reasoning_content: '' }],
+        ['guard: DeepSeek thoughts in reasoning_content', () => deepseek('enabled'), [delta({ reasoning_content: 'why' }), text('Answer.')], { content: 'Answer.', reasoning_content: 'why' }],
+    ] as Array<[string, () => void, string[], Record<string, unknown>]>)('%s goes back as sent', async (_name, setup, pieces, expected) => {
+        setup()
+        answer(roundOf(...pieces, calls([lookup('a')])), textRound('Done'))
+        await drain(await send())
+        expect(assistantMessage(1)).toEqual({ role: 'assistant', tool_calls: [callOf('a')], ...expected })
+    })
+
+    test.each([true, false])('a round that only calls a tool runs it with the DeepSeek flag, live run %s', async (liveRunStream) => {
+        deepseek()
+        answer(roundOf(calls([lookup('a')])), textRound('Done'))
+        const out = await drain(await send({ liveRunStream }))
+        expect(out.error).toBeNull()
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(h.bodies).toHaveLength(2)
+        expect(out.last).toBe('Done')
+    })
+
+    test('guard: the follow-up to OpenAI is the same bytes, live and in a normal chat', async () => {
+        for (const liveRunStream of [true, false]) {
+            h.bodies.length = 0
+            answer(toolRound([lookup('a')], 'Half'), textRound('Done'))
+            await drain(await send({ liveRunStream }))
+            expect(h.bodies[1]).toBe(OPENAI_FOLLOW_UP)
+        }
+    })
+
+    test('a normal chat with a JSON extraction sends the raw text back and runs the tool', async () => {
+        DBState.db.jsonSchemaEnabled = true
+        DBState.db.jsonSchema = 'interface Schema { k: string }'
+        answer(toolRound([lookup('a')], '{"k":"v"}'), textRound('{"k":"done"}'))
+        await drain(await send({ liveRunStream: false, extractJson: 'k' }))
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(assistantMessage(1).content).toBe('{"k":"v"}')
+    })
+})
+
+describe('calls without index', () => {
+    test('two whole calls with ids run as two calls, each with its own answer', async () => {
+        custom()
+        answer(roundOf(whole('a'), whole('b', '{"q":2}')), textRound('Done'))
+        await drain(await send())
+        expect(m.callTool.mock.calls.map((call) => call[1])).toEqual([{ q: 1 }, { q: 2 }])
+        expect(assistantCalls(1)).toEqual([callOf('a'), callOf('b', '{"q":2}')])
+        expect(answers(1).map((message) => message.tool_call_id)).toEqual(['a', 'b'])
+    })
+
+    test.each([['no id', null], ['an empty id', '']] as Array<[string, string | null]>)('two whole calls with %s stay two calls', async (_name, id) => {
+        custom()
+        answer(roundOf(whole(id), whole(id, '{"q":2}')), textRound('Done'))
+        await drain(await send())
+        expect(m.callTool.mock.calls.map((call) => call[1])).toEqual([{ q: 1 }, { q: 2 }])
+        expect(answers(1)).toHaveLength(2)
+    })
+
+    test('a whole call sent twice with its id is one call', async () => {
+        custom()
+        answer(roundOf(whole('a'), whole('a')), textRound('Done'))
+        await drain(await send())
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(m.callTool.mock.calls[0][1]).toEqual({ q: 1 })
+        expect(assistantCalls(1)).toEqual([callOf('a')])
+    })
+
+    test.each([
+        ['the same id and name', delta({ tool_calls: [{ id: 'a', function: { name: 'lookup', arguments: '1}' } }] })],
+        ['no id and no name', delta({ tool_calls: [{ function: { arguments: '1}' } }] })],
+    ])('guard: later pieces with %s join the call', async (_name, later) => {
+        custom()
+        answer(roundOf(delta({ tool_calls: [{ id: 'a', type: 'function', function: { name: 'lookup', arguments: '{"q":' } }] }), later), textRound('Done'))
+        await drain(await send())
+        expect(assistantCalls(1)).toEqual([callOf('a')])
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('a refusal on another server, in a reply that offers tools', () => {
+    test('a refused follow-up fails the reply with the server message, keeps its text and runs the tool once', async () => {
+        custom()
+        answer(toolRound([lookup('a')], 'A'), () => refused('{"error":{"message":"no quota"}}'))
+        const out = await drain(await send())
+        expect(out.error?.message).toBe(httpError('no quota'))
+        expect(out.last).toBe('A')
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(h.alerts).toEqual([])
+    })
+
+    test('a refused first request with tools shows the server message', async () => {
+        custom()
+        answer(() => refused('{"error":{"message":"bad key"}}', 401))
+        expect(await send()).toMatchObject({ type: 'fail', result: httpError('bad key') })
+    })
+})
+
+/** A tool round and a text round whose server reports no usage. */
+const silentToolRound = (list: Call[], said: string) => role + text(said) + calls(list) + finish('tool_calls') + DONE
+const silentTextRound = (said: string) => role + text(said) + finish('stop') + DONE
+/** A prompt of 400 characters, which the tokenizer mock counts as 400 tokens. */
+const LONG_PROMPT = [{ role: 'user', content: 'x'.repeat(400) }]
+type Entry = { reported: unknown, estimated: unknown, firstPrompt?: number }
+
+describe('the estimate of a reply whose server reports no usage', () => {
+    const entries: Entry[] = []
+    const live = (extra: Record<string, unknown> = {}) => send({ formated: LONG_PROMPT.map((chat) => ({ ...chat })), usageSink: (entry: Entry) => { entries.push(entry) }, ...extra })
+    const settled = async (expected: Record<string, unknown>) => {
+        await vi.waitFor(() => expect(entries).toHaveLength(1))
+        await tick()
+        expect(entries).toEqual([expect.objectContaining(expected)])
+    }
+    const estimate = (input: number, output: number) => ({ reported: null, estimated: { input, output }, firstPrompt: 400 })
+    const two = () => [silentToolRound([lookup('a')], 'A'), silentToolRound([lookup('b')], 'B'), silentTextRound('C')]
+    /** Reads on without waiting, so that the reply is pulled while the test holds a tool or a text. */
+    const pump = (reader: ReadableStreamDefaultReader<Chunk>) => {
+        const seen: string[] = []
+        const done = (async () => {
+            for (;;) {
+                const { done, value } = await reader.read()
+                if (done) return
+                seen.push(value['0'])
+            }
+        })().catch(() => {})
+        return { seen, done }
+    }
+
+    beforeEach(() => {
+        entries.length = 0
+        custom()
+        h.hang = false
+    })
+
+    test('the running sum of all requests arrives before each round\'s first tool, without waiting for the tokenizer', async () => {
+        h.hang = true
+        const order: unknown[] = []
+        m.callTool.mockImplementation(async () => { order.push('tool'); return [{ type: 'text', text: 'tool-out' }] })
+        answer(...two())
+        const out = await drain(await live({ usageProgress: (soFar: unknown, estimated?: boolean) => { order.push([soFar, estimated]) } }))
+        expect(out.error).toBeNull()
+        expect(h.bodies).toHaveLength(3)
+        expect(order).toEqual([
+            [{ input: 100, output: 4, cacheRead: 0, cacheWrite: 0 }, true], 'tool',
+            [{ input: 100 + 106, output: 8, cacheRead: 0, cacheWrite: 0 }, true], 'tool',
+        ])
+    }, 10_000)
+
+    test('a finished reply counts every request once', async () => {
+        answer(...two())
+        await drain(await live())
+        await settled(estimate(400 + 422 + 444, 14 + 14 + 1))
+    })
+
+    test('a Stop during a tool counts the finished requests and no open one', async () => {
+        const controller = new AbortController()
+        const tool = gate()
+        m.callTool.mockResolvedValueOnce([{ type: 'text', text: 'tool-out' }]).mockImplementation(async () => { await tool.promise; return [{ type: 'text', text: 'tool-out' }] })
+        answer(...two())
+        const reader = readerOf(await send({ formated: [...LONG_PROMPT], usageSink: (entry: Entry) => { entries.push(entry) } }, controller.signal))
+        const read = pump(reader)
+        await vi.waitFor(() => expect(m.callTool).toHaveBeenCalledTimes(2))
+        await vi.waitFor(() => expect(read.seen.at(-1)).toBe('A\n\nB'))
+        controller.abort()
+        const cancelled = reader.cancel()
+        tool.release()
+        await cancelled
+        await settled(estimate(400 + 422, 14 + 14))
+    })
+
+    test('a Stop in the last text counts its request too', async () => {
+        const next = held(role + text('C'))
+        answer(silentToolRound([lookup('a')], 'A'), () => next.response)
+        const reader = readerOf(await live())
+        const read = pump(reader)
+        await vi.waitFor(() => expect(read.seen.at(-1)).toBe('A\n\nC'))
+        await reader.cancel()
+        await settled(estimate(400 + 422, 14 + 1))
+    })
+
+    test.each([
+        ['a refused follow-up', () => refused('{"error":{"message":"no quota"}}')],
+        ['a server error in the last text', () => sse(role + text('C') + failure)],
+    ])('%s records the finished rounds only', async (_name, reply) => {
+        DBState.db.requestRetrys = 0
+        answer(silentToolRound([lookup('a')], 'A'), reply)
+        const out = await drain(await live())
+        expect(out.error).not.toBeNull()
+        await settled(estimate(400, 14))
+    })
+
+    test('guard: reported usage is recorded alone', async () => {
+        answer(toolRound([lookup('a')], 'A'), textRound('C'))
+        await drain(await live())
+        await settled({ reported: { input: 14, output: 6, cacheRead: 0, cacheWrite: 0 }, estimated: null })
+    })
+
+    test.each([
+        ['a normal chat with a tool round', false, () => answer(silentToolRound([lookup('a')], 'A'), silentTextRound('C')), 6],
+        ['a live reply without tools', true, () => answer(silentTextRound('C')), 1],
+    ] as Array<[string, boolean, () => void, number]>)('guard: %s keeps the first prompt and the visible text', async (_name, liveRunStream, arrange, output) => {
+        arrange()
+        await drain(await live({ liveRunStream }))
+        await settled({ reported: null, estimated: { input: 400, output } })
+        expect(entries[0].firstPrompt).toBeUndefined()
     })
 })
