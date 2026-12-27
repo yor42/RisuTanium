@@ -358,7 +358,8 @@ export type WorkspaceStdioAdmission = 'admitted' | 'declined' | 'declinedEarlier
 
 export type WorkspaceStdioAdmitInput = {
     workspaceId: string;
-    workspaceName: string;
+    /** Null for a run without a workspace. */
+    workspaceName: string | null;
     /** The server record's id, kept with the decline so a later reset can name it. */
     entryId: string;
     serverName: string;

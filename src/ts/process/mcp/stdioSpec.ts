@@ -173,9 +173,11 @@ export function programDetailLines(view: WorkspaceStdioConsentView): string[] {
  * environment entry with its value and each secret entry by name only. It receives no secret value. `host` as in
  * `formatStdioConsent`.
  */
-export function formatWorkspaceStdioConsent(workspaceName: string, serverName: string, spec: WorkspaceStdioConsentView, host = false): string {
+export function formatWorkspaceStdioConsent(workspaceName: string | null, serverName: string, spec: WorkspaceStdioConsentView, host = false): string {
     const lines = [
-        (host ? language.alerts.mcpHostStdioConsent : language.alerts.mcpWorkspaceStdioConsent)(quoteForConsent(serverName), quoteForConsent(workspaceName)),
+        workspaceName === null
+            ? (host ? language.alerts.mcpHostStdioConsentNoWorkspace : language.alerts.mcpStdioConsentNoWorkspace)(quoteForConsent(serverName))
+            : (host ? language.alerts.mcpHostStdioConsent : language.alerts.mcpWorkspaceStdioConsent)(quoteForConsent(serverName), quoteForConsent(workspaceName)),
         '',
         language.alerts.mcpStdioConsentCommand(quoteForConsent(spec.command)),
     ];

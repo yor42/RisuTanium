@@ -13,7 +13,19 @@ const h = vi.hoisted(() => ({
     request: vi.fn(),
     listing: vi.fn(),
     folderChecked: vi.fn(),
+    limited: vi.fn(),
+    store: null as null | import('../../files/tests/memoryByteStore').MemoryByteStore,
 }))
+
+vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('../../request/interceptorSuppression', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../request/interceptorSuppression')>()
+    return { ...actual, limitInterceptorsFor: (signal: AbortSignal) => { h.limited(); actual.limitInterceptorsFor(signal) } }
+})
+vi.mock('../../../skills/registry', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../skills/registry')>()
+    return { ...actual, bundledFor: (audience: Parameters<typeof actual.bundledFor>[0]) => audience === 'workspace' ? [{ name: 'notes', description: 'Takes notes', body: 'NOTE WELL', audience: ['workspace'], hash: 'c'.repeat(64) }] : actual.bundledFor(audience) }
+})
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
@@ -41,6 +53,10 @@ import {
     newUtilityConversation, sendUtility, setUtilityWorkspace, stopUtility, utilityConversation,
 } from '../utilityConversation.svelte'
 import { expectScopedRequests } from './requestScopeCheck'
+import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
+import { LOOSE_SCOPE } from '../library/looseRun'
+import { LOOSE_TOOLS_KEY, refreshLooseTools, resetLooseToolsForTests } from '../library/looseTools.svelte'
+import { compactUtilityNow, pinUtilitySkill } from '../utilityConversation.svelte'
 
 type Sent = {
     formated: Array<{ role: string, content: string }>
@@ -99,6 +115,9 @@ function realisticListing(listing: ServerListing, gate?: Promise<void>) {
 beforeEach(async () => {
     h.request.mockReset()
     h.request.mockResolvedValue({ type: 'success', result: 'done' })
+    h.limited.mockReset()
+    h.store = createMemoryByteStore()
+    resetLooseToolsForTests()
     h.listing.mockReset()
     h.listing.mockImplementation(async () => ({ tools: [], notices: [] }))
     seen = []
@@ -259,5 +278,77 @@ describe('T58 the run\'s clients close on every way the run ends', () => {
 
         expect(h.request).not.toHaveBeenCalled()
         expect(utilityConversation.runId).toBeNull()
+    })
+})
+
+describe('the user\'s own list in a chat without a workspace (#3057 L16)', () => {
+    const tick = (list: { enabledSkills?: unknown[], enabledMcp?: unknown[] }) => h.store!.write(LOOSE_TOOLS_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, ...list })), 'unconditional')
+    const SKILL = { src: 'bundled', id: 'notes', hash: 'c'.repeat(64), at: 1 }
+    const SERVER = { id: 'srv-1', hash: 'a'.repeat(64), at: 1 }
+    const names = () => sent().tools.map((tool) => tool.name)
+
+    test.each(['utility', 'hybrid'] as const)('%s: the ticked skill and server join the built-in tools, no workspace is bound, and plugins the user did not allow are kept out', async (mode) => {
+        await tick({ enabledSkills: [SKILL], enabledMcp: [SERVER] })
+        utilityConversation.mode = mode
+        h.listing.mockImplementation(realisticListing({ tools: [SERVER_TOOL], notices: [{ key: 'unreachable:x', text: 'x' }] }))
+
+        await sendUtility('p1', 'go')
+
+        expect(h.listing.mock.calls[0][0].workspaceId).toBe(LOOSE_SCOPE)
+        expect(names()).toEqual(['current_time', 'calculate', 'roll_dice', 'convert_units', 'update_checklist', 'read_skill', 'srv_tool'])
+        expect(sent().toolLoop?.workspace).toBeUndefined()
+        expect(sent().formated[0].content).toContain('Library skills enabled for this chat.')
+        expect(sent().formated[0].content).toContain('- notes: Takes notes')
+        expect(sent().formated[0].content).not.toContain('NOTE WELL')
+        expect(h.limited).toHaveBeenCalled()
+        expect(utilityConversation.serverNotices.map((notice) => notice.key)).toEqual(['unreachable:x'])
+        expect(transports.every((transport) => transport.closed)).toBe(true)
+    })
+
+    test('with nothing ticked an unbound Utility chat keeps its request plugins', async () => {
+        await sendUtility('p1', 'go')
+        expect(h.limited).not.toHaveBeenCalled()
+        expect(sent().formated[0].content).not.toContain('Library skills')
+    })
+
+    test('a chat with a workspace takes nothing from the list', async () => {
+        await tick({ enabledSkills: [SKILL], enabledMcp: [SERVER] })
+        setUtilityWorkspace('w1')
+        await sendUtility('p1', 'go')
+        expect(h.listing.mock.calls.map((args) => args[0].workspaceId)).toEqual(['w1'])
+        expect(names()).not.toContain('read_skill')
+    })
+
+    test('a model that is offered no tool gets none, and nothing is listed', async () => {
+        await tick({ enabledSkills: [SKILL], enabledMcp: [SERVER] })
+        ;(DBState.db as unknown as { taskPresets: unknown[] }).taskPresets.push({ id: 'pp', name: 'Plug', instructions: 'Plug it.', model: 'custom' })
+        await sendUtility('pp', 'go')
+        expect(h.listing).not.toHaveBeenCalled()
+        expect(sent().tools).toEqual([])
+        expect(sent().formated[0].content).not.toContain('Library skills')
+    })
+
+    test('compacting such a chat keeps out the plugins the user did not allow, once something is ticked', async () => {
+        await sendUtility('p1', 'one')
+        await sendUtility('p1', 'two')
+        await sendUtility('p1', 'three')
+        await refreshLooseTools()
+        expect(await compactUtilityNow('p1')).not.toBe('refused')
+        expect(h.limited).not.toHaveBeenCalled()
+        await sendUtility('p1', 'four')
+        await sendUtility('p1', 'five')
+        await sendUtility('p1', 'six')
+        await tick({ enabledSkills: [SKILL] })
+        await refreshLooseTools()
+        expect(await compactUtilityNow('p1')).not.toBe('refused')
+        expect(h.limited).toHaveBeenCalledTimes(1)
+    })
+
+    test('a skill pinned with /skill is read from the list', async () => {
+        await tick({ enabledSkills: [SKILL] })
+        await refreshLooseTools()
+        expect(pinUtilitySkill('notes')).toBe(true)
+        await sendUtility('p1', 'go')
+        expect(sent().formated[0].content).toContain('NOTE WELL')
     })
 })

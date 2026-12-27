@@ -18,6 +18,7 @@
 import { detach, linkedAbort, raceAbort, type RaceOutcome } from "../abortRace";
 import { advertisedToolKey, dispatchGateOf, type ToolLoopState } from "../request/toolLoop";
 import type { WorkspaceStdioResolution } from "../utility/runServerTools";
+import { libraryScopeOf } from "../utility/library/looseRun";
 import type { MCPClient, MCPTool, RPCToolCallContent } from "./mcplib";
 import { onServerInvalidated, readServerStamp, runWorkspaceOf, type ServerStamp } from "./runServerClients";
 import { admitWorkspaceStdio, onWorkspaceStdioSealed, workspaceStdioSealed } from "./stdioApproval";
@@ -322,7 +323,7 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
     }
     let workspaceId: string;
     if (run.purpose === 'call') {
-        const bound = toolLoop.workspace?.id;
+        const bound = libraryScopeOf(toolLoop);
         if (typeof bound !== 'string' || bound === '' || run.methodName === undefined || toolLoop.advertised?.has(advertisedToolKey(run.methodName, url)) !== true) {
             return fail('changed');
         }

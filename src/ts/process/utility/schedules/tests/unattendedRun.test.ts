@@ -8,6 +8,12 @@ import type { ToolLoopFolder } from '../../../request/toolLoop'
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 const resolved = vi.hoisted(() => ({ folder: null as ToolLoopFolder | null, calls: [] as Array<{ files: boolean, assistantId: string | null }> }))
+const files = vi.hoisted(() => ({ map: new Map<string, Uint8Array>() }))
+vi.mock('../../../../storage/store/appStore', () => ({
+    getAppStore: async () => ({ read: async (key: string) => ({ bytes: files.map.get(key) ?? null, version: null }), write: async (key: string, bytes: Uint8Array) => { files.map.set(key, bytes) } }),
+}))
+vi.mock('../../../../drive/restoreInProgress', () => ({ restoreInProgress: () => false }))
+vi.mock('../../../../storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
 vi.mock('../../runScope', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../runScope')>()),
     resolveRunScopeFolders: async (input: { files: boolean, assistantId: string | null }) => {
@@ -50,6 +56,27 @@ beforeAll(async () => {
 beforeEach(() => {
     resolved.folder = FOLDER
     resolved.calls.length = 0
+})
+
+describe('the user\'s own skills and servers for chats without a workspace (#3057 L16)', () => {
+    test.each(['utility', 'hybrid'] as const)('a scheduled %s run gets none of them, however many are ticked', async (mode) => {
+        const { DBState } = await import('../../../../stores.svelte')
+        const { defHash } = await import('../../../mcp/library/mcpServerHash')
+        const { addServerRecord } = await import('../../../mcp/library/mcpServerModel.svelte')
+        const { libraryScopeOf, LOOSE_SCOPE } = await import('../../library/looseRun')
+        const { setLooseServer, looseToolsTicked } = await import('../../library/looseTools.svelte')
+        const { isServerOffered } = await import('../../runServerTools')
+        expect(addServerRecord({ kind: 'http', name: 'S', url: 'https://mcp.example.invalid/s' }, { newId: () => `s-${mode}`, newRev: () => 'a'.repeat(32), now: () => 1 }).ok).toBe(true)
+        const record = (DBState.db.utilityMcpServers as unknown as Array<Parameters<typeof defHash>[0]>).at(-1)!
+        expect(await setLooseServer(`s-${mode}`, true)).toEqual({ ok: true })
+        expect(looseToolsTicked()).toBe(true)
+        expect(isServerOffered(LOOSE_SCOPE, `wsmcp:http/s-${mode}/${defHash(record)}`)).toBe(true)
+
+        const loop = (await unattendedLoopFor(runWith({ mode }).run))!
+
+        expect(loop.tools!.some((tool) => tool.name === 'read_skill' || tool.mcpURL.startsWith('wsmcp:'))).toBe(false)
+        expect(libraryScopeOf(loop.state)).toBeUndefined()
+    })
 })
 
 describe('the loop of a tool run', () => {

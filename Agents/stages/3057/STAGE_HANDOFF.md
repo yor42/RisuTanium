@@ -73,3 +73,20 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 - 100, 250 and 500 MiB in workspaces of 25 MiB, and 100 MiB in one workspace of 10,000 files, each restored from an `.rtb` and then started 3 of 3 times without losing the app. At 500 MiB the restore took about 2 minutes, a start 33 to 36 s until the page answered, and the page's memory peaked at 1.8 GB.
 - That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
 - Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.
+
+# Part 3b: skills and servers without a workspace (L16)
+
+- Deliverable: the PR of branch `claude/limits8`, "Refs #3057". Row L16 only. The issue stays open until L15 (`claude/limits7`) is done too.
+- Rulings: MC-17310, MC-17311 in `Agents/mc/limits8.md`; that it is built at all: MC-17082. Sizing: `SIZING-L16.md`.
+
+## How it works
+
+- "Skills and servers" beside the workspace choice opens one list for all Utility and Hybrid chats without a workspace (`LooseTools.svelte`). It is `consent/loose-tools.json` on the device (`library/looseTools.svelte.ts`), never in the database, `.bin` or `.rtb`. A file this build cannot read offers nothing and is never overwritten.
+- A tick holds the content hash. A server or own skill changed since, by an edit, a restore or a sync, offers nothing until it is ticked again. That is why a backup cannot tick anything. Bundled skills follow app updates.
+- `LOOSE_SCOPE` (`library/looseRun.ts`) stands where a workspace id stands: server clients, program start and its approval, saved "always" grants. It is never put on `toolLoop.workspace`, so these runs have no workspace file tool, script, deny rule or hook. Keep it that way.
+- `markLooseRun` is the only way a run gets the scope, and only the attended conversation calls it. `loose` is its own input of `assembleRunScope` and `advertisedFor`, so `skills` and `servers` still offer nothing without a workspace.
+- Every question of before is still asked. A chat with something ticked is hidden from request plugins the user did not allow, like a workspace chat.
+
+## For #3046 (scheduled runs)
+
+- A scheduled run gets nothing from this list; `unattendedRun.test.ts` proves it for Utility and Hybrid. A schedule keeps its own ticks. Do not call `markLooseRun` there.
