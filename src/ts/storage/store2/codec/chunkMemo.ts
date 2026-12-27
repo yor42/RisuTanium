@@ -7,13 +7,6 @@ import type { UnitType } from '../format'
 export const CHUNK_MEMO_CHARACTER_CAP = 16 * 1024 * 1024
 export const CHUNK_MEMO_TOTAL_BUDGET = 64 * 1024 * 1024
 
-/**
- * The workspace memo's caps: one workspace holds up to 25 MiB of text in 500 files and all workspaces up to 100 MiB, each
- * charged at two bytes per unit plus the entry, so a full profile fits and past the caps eviction only costs a re-hash.
- */
-export const WORKSPACE_MEMO_BUCKET_CAP = 2 * 25 * 1024 * 1024 + 500 * 96
-export const WORKSPACE_MEMO_TOTAL_BUDGET = 2 * 100 * 1024 * 1024 + 4 * 1024 * 1024
-
 /** What one remembered payload is charged: V8 keeps text at up to two bytes per unit; plus the entry and its string header. */
 export function chunkMemoChargeOf(payload: string): number {
     return 2 * payload.length + 96

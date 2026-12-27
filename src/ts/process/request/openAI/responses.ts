@@ -311,7 +311,7 @@ async function buildResponsesBody(arg:RequestDataArgumentExtended):Promise<Recor
             parameters: simplifySchema(tool.inputSchema),
         })))
     }
-    if(db.modelTools.includes('search')){
+    if(db.modelTools.includes('search') && !arg.plainReply){
         tools.push({ type: 'web_search_preview' })
     }
 
@@ -329,7 +329,9 @@ async function buildResponsesBody(arg:RequestDataArgumentExtended):Promise<Recor
         reasoning_effort: 'reasoning.effort',
         verbosity: 'text.verbosity'
     }, arg.mode, {
-        modelId: arg.modelInfo.id
+        modelId: arg.modelInfo.id,
+        temperature: arg.temperatureOverride,
+        parameterOverrides: arg.parameterOverrides
     })
 
     if(body.tools.length === 0){
@@ -342,7 +344,7 @@ async function buildResponsesBody(arg:RequestDataArgumentExtended):Promise<Recor
     if(arg.aiModel === 'ollama-cloud'){
         delete body.store
     }
-    if(db.jsonSchemaEnabled || arg.schema){
+    if((db.jsonSchemaEnabled || arg.schema) && !arg.noJsonSchema){
         body.text ??= {}
         body.text.format = {
             type: 'json_schema',

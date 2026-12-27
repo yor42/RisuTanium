@@ -428,7 +428,7 @@ describe('a streamed reply with tools', () => {
     })
 
     test('T4 and A-T11 (RR) every listed model the rule lets stream with tools calls its provider\'s own host', async () => {
-        seed({ openrouterKey: 'k', openrouterRequestModel: 'anthropic/claude-sonnet-4', OaiCompAPIKeys: { deepseek: 'k' } })
+        seed({ openrouterKey: 'k', openrouterRequestModel: 'anthropic/claude-sonnet-4', OaiCompAPIKeys: { deepseek: 'k' }, nanogptKey: 'k', nanogptRequestModel: 'nano/model' })
         absorbLegacyForTest(DBState.db)
         const allowed = LLMModels.filter((model) => streamsWithTools({ pin: null, model }))
         expect(allowed.map((model) => model.id)).toContain('gpt4o')
@@ -439,7 +439,7 @@ describe('a streamed reply with tools', () => {
         const hosts: Partial<Record<LLMProvider, RegExp>> = {
             [LLMProvider.OpenAI]: /^api\.openai\.com$/, [LLMProvider.Anthropic]: /^api\.anthropic\.com$/,
             [LLMProvider.GoogleCloud]: /^generativelanguage\.googleapis\.com$/, [LLMProvider.VertexAI]: /^(us-central1-)?aiplatform\.googleapis\.com$/,
-            [LLMProvider.DeepSeek]: /^api\.deepseek\.com$/, [LLMProvider.AsIs]: /^openrouter\.ai$/,
+            [LLMProvider.DeepSeek]: /^api\.deepseek\.com$/, [LLMProvider.AsIs]: /^openrouter\.ai$/, [LLMProvider.NanoGPT]: /^nano-gpt\.com$/,
         }
 
         for (const model of allowed) {
@@ -724,12 +724,12 @@ describe('DeepSeek, OpenRouter, the Custom API and custom models stream with too
         seed({ customModels: [customModel('xcustom:::o', LLMFormat.OpenAICompatible), customModel('xcustom:::a', LLMFormat.Anthropic), customModel('xcustom:::g', LLMFormat.GoogleCloud)] })
     })
 
-    test('every DeepSeek entry, OpenRouter, and the Custom API and custom models in OpenAI format are allowed', () => {
+    test('every DeepSeek entry, OpenRouter, NanoGPT, and the Custom API and custom models in OpenAI format are allowed', () => {
         expect(deepSeekModels().length).toBeGreaterThan(1)
         for (const model of deepSeekModels()) {
             expect(streamsWithTools(route(model.id)), model.id).toBe(true)
         }
-        for (const id of ['openrouter', 'reverse_proxy', 'xcustom:::o']) {
+        for (const id of ['openrouter', 'nanogpt', 'reverse_proxy', 'xcustom:::o']) {
             expect(streamsWithTools(route(id)), id).toBe(true)
         }
         for (const id of ['reverse_proxy', 'xcustom:::o']) {
@@ -741,7 +741,7 @@ describe('DeepSeek, OpenRouter, the Custom API and custom models stream with too
         for (const format of [LLMFormat.Anthropic, LLMFormat.GoogleCloud]) {
             expect(streamsWithTools(route('reverse_proxy', { proxyFormat: format }))).toBe(false)
         }
-        for (const id of ['xcustom:::a', 'xcustom:::g', 'nanogpt', 'an-unresolved-id', LLMModels.find((model) => model.provider === LLMProvider.DeepInfra)!.id]) {
+        for (const id of ['xcustom:::a', 'xcustom:::g', 'an-unresolved-id', LLMModels.find((model) => model.provider === LLMProvider.DeepInfra)!.id]) {
             expect(streamsWithTools(route(id)), id).toBe(false)
         }
         const deepSeek = deepSeekModels()[0]

@@ -5,9 +5,21 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database, UtilityWorkspace } from '../../../storage/database.svelte'
+import type { ByteStore } from '../../../storage/store/contract'
+import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
+import { resetWorkspaceLimitsForTests, setWorkspaceLimit } from '../../utility/workspace/workspaceLimits'
 import { newToolLoop, type ToolLoopState } from '../../request/toolLoop'
 
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} } }))
+
+const h = vi.hoisted(() => ({ store: null as ByteStore | null, gate: null as Promise<void> | null }))
+vi.mock('src/ts/storage/store/appStore', () => ({
+    getAppStore: async () => {
+        await h.gate
+        return h.store
+    },
+}))
+vi.mock('src/ts/platform', () => ({ isMobile: false, isIOS: () => false }))
 
 import { DBState } from '../../../stores.svelte'
 import { listFiles, readText, WORKSPACE_LIMITS } from '../../utility/workspace/workspaceModel.svelte'
@@ -43,6 +55,9 @@ function files(workspaceId = 'ws-a') {
 }
 
 beforeEach(() => {
+    resetWorkspaceLimitsForTests()
+    h.store = createMemoryByteStore()
+    h.gate = null
     seed([
         { id: 'ws-a', name: 'A', createdAt: 1, files: [file('f1', 'notes/a.md', 'alpha\nbeta\ngamma\n'), file('f2', 'SKILL.md', '---\nname: x\n---\nbody')] },
         { id: 'ws-b', name: 'B', createdAt: 1, files: [file('g1', 'secret.md', 'other workspace')] },
@@ -253,5 +268,116 @@ describe('the mutating tools', () => {
     test('a refused overwrite move leaves the destination in place', async () => {
         expect(await call('move_file', { from: 'missing.md', to: 'SKILL.md', overwrite: true })).toMatchObject({ code: 'not-found' })
         expect(readText('ws-a', 'SKILL.md')).toMatchObject({ state: 'ok' })
+    })
+})
+
+describe('files and lists above the old sizes', () => {
+    const MIB = 1024 * 1024
+
+    function counted(count: number, counter: { reads: number }): UtilityWorkspace['files'] {
+        return Array.from({ length: count }, (_, index) => {
+            const path = `f${String(index).padStart(5, '0')}.md`
+            return { id: `f${index}`, get path() { counter.reads++; return path }, text: 'alpha', size: 5, mtime: 1 }
+        })
+    }
+
+    test('R: edit_file shrinks a file above the per-file limit but cannot grow it', async () => {
+        seed([{ id: 'ws-a', name: 'A', createdAt: 1, files: [file('f1', 'big.md', 'x'.repeat(3 * MIB) + 'END', 3 * MIB + 3)] }])
+        expect(await call('edit_file', { path: 'big.md', old_text: 'END', new_text: 'E' })).toMatchObject({ size: 3 * MIB + 1 })
+        expect(await call('edit_file', { path: 'big.md', old_text: 'E', new_text: 'EEE' })).toMatchObject({ code: 'file-too-large' })
+    })
+
+    test('R: list_files gives 500 entries with the total and the next offset, and the offsets cover every file once', async () => {
+        seed([{ id: 'ws-a', name: 'A', createdAt: 1, files: Array.from({ length: 1200 }, (_, index) => file(`f${index}`, `f${index}.md`, '')) }])
+        const seen: string[] = []
+        let offset: number | undefined
+        for (let page = 0; page < 5; page++) {
+            const result = await call('list_files', offset === undefined ? {} : { offset }) as { files: { path: string }[], total?: number, nextOffset?: number }
+            if (page === 0) {
+                expect(result.files).toHaveLength(500)
+                expect(result.total).toBe(1200)
+                expect(result.nextOffset).toBe(501)
+            }
+            seen.push(...result.files.map(entry => entry.path))
+            if (result.nextOffset === undefined) {
+                break
+            }
+            offset = result.nextOffset
+        }
+        expect(seen).toHaveLength(1200)
+        expect(new Set(seen).size).toBe(1200)
+        expect(seen).toEqual([...seen].sort())
+    })
+
+    test('R: search_files reads each file path a bounded number of times', async () => {
+        const counter = { reads: 0 }
+        seed([{ id: 'ws-a', name: 'A', createdAt: 1, files: counted(2000, counter) }])
+        expect(await call('search_files', { query: 'nothing here' })).toEqual({ matches: [], truncated: false })
+        expect(counter.reads).toBeLessThan(20_000)
+    })
+
+    test('G: search keeps denied files out of matches and damaged names, and sorts the rest', async () => {
+        seed([{
+            id: 'ws-a', name: 'A', createdAt: 1, config: { v: 1, denyPaths: ['secret/**'] },
+            files: [
+                file('f1', 'z.md', 'needle z'), file('f2', 'secret/a.md', 'needle secret'), file('f3', 'lost.md', undefined, 4),
+                file('f4', 'secret/lost.md', undefined, 4), file('f5', 'a.md', 'needle a'), file('f6', 'aa/lost.md', undefined, 4),
+            ],
+        } as UtilityWorkspace])
+        expect(await call('search_files', { query: 'needle' })).toEqual({
+            matches: [{ path: 'a.md', line: 1, text: 'needle a' }, { path: 'z.md', line: 1, text: 'needle z' }],
+            truncated: false,
+            damaged: ['aa/lost.md', 'lost.md'],
+        })
+    })
+})
+
+describe('the limits of the writing tools', () => {
+    const MIB = 1024 * 1024
+
+    test('raised limits let write_file and edit_file grow past the starting values, and lowered ones refuse', async () => {
+        expect(await call('write_file', { path: 'two.md', text: 'x'.repeat(2 * MIB) })).toMatchObject({ code: 'file-too-large' })
+        await setWorkspaceLimit('fileMiB', 4)
+        expect(await call('write_file', { path: 'two.md', text: 'x'.repeat(2 * MIB) + 'END' })).toMatchObject({ size: 2 * MIB + 3 })
+        expect(await call('edit_file', { path: 'two.md', old_text: 'END', new_text: 'ENDEND' })).toMatchObject({ size: 2 * MIB + 6 })
+        await setWorkspaceLimit('workspaceFiles', 3)
+        expect(await call('write_file', { path: 'four.md', text: 'x' })).toMatchObject({ code: 'too-many-files' })
+        await setWorkspaceLimit('fileMiB', 1)
+        expect(await call('edit_file', { path: 'two.md', old_text: 'ENDEND', new_text: 'ENDENDEND' })).toMatchObject({ code: 'file-too-large' })
+    })
+
+    /** Holds the store read of the limits open while `during` runs, then lets the call finish. */
+    async function heldCall(name: string, args: unknown, during: () => void, signal?: AbortSignal): Promise<Result> {
+        let release!: () => void
+        h.gate = new Promise<void>(resolve => { release = resolve })
+        const loop = newToolLoop(signal)
+        loop.workspace = { id: 'ws-a' }
+        const running = new WorkspaceClient().callTool(name, args, { toolLoop: loop })
+        during()
+        release()
+        const content = await running
+        h.gate = null
+        const first = content[0]
+        return JSON.parse(first.type === 'text' ? first.text : '') as Result
+    }
+
+    test('arguments changed while the limits are read do not change what is written', async () => {
+        const write = { path: 'held.md', text: 'approved' }
+        await heldCall('write_file', write, () => { write.path = 'other.md'; write.text = 'changed' })
+        expect(readText('ws-a', 'held.md')).toEqual({ state: 'ok', text: 'approved' })
+        expect(readText('ws-a', 'other.md')).toEqual({ state: 'missing' })
+
+        const edit = { path: 'held.md', old_text: 'approved', new_text: 'edited', replace_all: false }
+        await heldCall('edit_file', edit, () => { edit.path = 'notes/a.md'; edit.old_text = 'alpha'; edit.new_text = 'changed' })
+        expect(readText('ws-a', 'held.md')).toEqual({ state: 'ok', text: 'edited' })
+        expect(readText('ws-a', 'notes/a.md')).toEqual({ state: 'ok', text: 'alpha\nbeta\ngamma\n' })
+    })
+
+    test('a run stopped while the limits are read writes nothing', async () => {
+        for (const [name, args] of [['write_file', { path: 'notes/a.md', text: 'new' }], ['edit_file', { path: 'notes/a.md', old_text: 'alpha', new_text: 'new' }]] as const) {
+            const controller = new AbortController()
+            await heldCall(name, args, () => controller.abort(), controller.signal)
+            expect(readText('ws-a', 'notes/a.md')).toEqual({ state: 'ok', text: 'alpha\nbeta\ngamma\n' })
+        }
     })
 })

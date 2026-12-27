@@ -50,7 +50,7 @@ export interface ToolStreamRoute {
 
 /**
  * Whether a reply that offers tools may stream. The Custom API and custom models stream in OpenAI format, pinned or not,
- * as do OpenRouter and DeepSeek's own service. Any other pin or own endpoint means another server, whose loop is unknown.
+ * as do OpenRouter, NanoGPT and DeepSeek's own service. Any other pin or own endpoint means another server, whose loop is unknown.
  */
 export function streamsWithTools({ pin, model, proxyFormat, simplifiedToolUse }: ToolStreamRoute): boolean {
     if (simplifiedToolUse === true) {
@@ -67,6 +67,9 @@ export function streamsWithTools({ pin, model, proxyFormat, simplifiedToolUse }:
     }
     if (model.id === 'openrouter') {
         return model.format === LLMFormat.OpenAICompatible
+    }
+    if (model.id === 'nanogpt') {
+        return model.format === LLMFormat.NanoGPT
     }
     if (isDeepSeekOwnService(model)) {
         return true

@@ -185,6 +185,13 @@ describe('T2: which routes stream a reply that offers tools', () => {
         expect(streamsWithTools({ ...route, simplifiedToolUse: true })).toBe(false)
     })
 
+    test('NanoGPT streams with tools unpinned, and not pinned', () => {
+        const nanogpt: ToolStreamRoute = { pin: null, model: { id: 'nanogpt', provider: LLMProvider.NanoGPT, format: LLMFormat.NanoGPT } }
+        expect(streamsWithTools(nanogpt)).toBe(true)
+        expect(streamsWithTools({ ...nanogpt, pin: {} })).toBe(false)
+        expect(streamsWithTools({ ...nanogpt, simplifiedToolUse: true })).toBe(false)
+    })
+
     test.each<[string, Partial<ToolStreamRoute>]>([
         ['a pin', { pin: {} }],
         ['an own endpoint', { model: { ...anthropic.model, endpoint: 'https://other.test/v1' } }],
