@@ -1,6 +1,7 @@
 import { LLMFormat, LLMProvider } from '../../model/types'
 import type { ToolLoopFolder, ToolLoopGrants, ToolLoopState } from '../request/toolLoop'
 import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+import { isDeepSeekOwnService } from './typedThoughts'
 
 /**
  * What a Utility or Hybrid request is built from: `advertisedFor`'s input (the caller decides `pure`), and an optional
@@ -40,14 +41,37 @@ export interface ToolStreamRoute {
     /** The preset's connection pin; null when it has none. */
     pin: object | null
     /** The model entry the request resolves to. */
-    model: { provider?: LLMProvider, format?: LLMFormat, endpoint?: string }
+    model: { id?: string, provider?: LLMProvider, format?: LLMFormat, endpoint?: string }
+    /** The format a Custom API request of this preset is sent in; read for that model alone. */
+    proxyFormat?: number
     /** The "Simplified tool usage" setting: with it on, text written before a tool call is taken back. */
     simplifiedToolUse?: boolean
 }
 
-/** Whether a reply that offers tools may stream. A pin or an own endpoint means another server, whose loop is unknown. */
-export function streamsWithTools({ pin, model, simplifiedToolUse }: ToolStreamRoute): boolean {
-    if (pin !== null || model.endpoint !== undefined || simplifiedToolUse === true) {
+/**
+ * Whether a reply that offers tools may stream. The Custom API and custom models stream in OpenAI format, pinned or not,
+ * as do OpenRouter and DeepSeek's own service. Any other pin or own endpoint means another server, whose loop is unknown.
+ */
+export function streamsWithTools({ pin, model, proxyFormat, simplifiedToolUse }: ToolStreamRoute): boolean {
+    if (simplifiedToolUse === true) {
+        return false
+    }
+    if (model.id === 'reverse_proxy') {
+        return proxyFormat === LLMFormat.OpenAICompatible
+    }
+    if (model.id?.startsWith('xcustom:::')) {
+        return model.format === LLMFormat.OpenAICompatible
+    }
+    if (pin !== null) {
+        return false
+    }
+    if (model.id === 'openrouter') {
+        return model.format === LLMFormat.OpenAICompatible
+    }
+    if (isDeepSeekOwnService(model)) {
+        return true
+    }
+    if (model.endpoint !== undefined) {
         return false
     }
     return STREAMS_WITH_TOOLS.some((route) => route.provider === model.provider && route.format === model.format)

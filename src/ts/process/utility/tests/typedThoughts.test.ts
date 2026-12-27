@@ -43,12 +43,18 @@ describe('the allow-list (T12)', () => {
         [LLMProvider.VertexAI, LLMFormat.VertexAIGemini],
     ]
 
-    test('over the real model list the allowed set is exactly the four pairs, none with an own endpoint', () => {
+    test('over the real model list the allowed set is the four pairs and DeepSeek\'s own service, the only one with an own endpoint', () => {
         const allowed = models.LLMModels.filter((model) => typedThoughts({ pin: null, model, streamGeminiThoughts: false }))
         expect([...new Set(allowed.map((model) => `${model.provider}/${model.format}`))].sort())
-            .toEqual(PAIRS.map(([provider, format]) => `${provider}/${format}`).sort())
-        expect(allowed.filter((model) => model.endpoint !== undefined)).toEqual([])
-        expect(models.LLMModels.some((model) => model.endpoint !== undefined)).toBe(true)
+            .toEqual([...PAIRS, [LLMProvider.DeepSeek, LLMFormat.OpenAICompatible]].map(([provider, format]) => `${provider}/${format}`).sort())
+        expect(allowed.filter((model) => model.endpoint !== undefined)).toEqual(models.LLMModels.filter((model) => model.provider === LLMProvider.DeepSeek))
+    })
+
+    test('DeepSeek on another endpoint or with a pin is refused', () => {
+        const deepSeek = models.LLMModels.find((model) => model.provider === LLMProvider.DeepSeek)!
+        expect(typedThoughts({ pin: null, model: deepSeek })).toBe(true)
+        expect(typedThoughts({ pin: null, model: { ...deepSeek, endpoint: 'https://server.example.invalid/chat/completions' } })).toBe(false)
+        expect(typedThoughts({ pin: {}, model: deepSeek })).toBe(false)
     })
 
     test('no provider and format outside the four pairs is allowed', () => {
@@ -74,12 +80,11 @@ describe('the allow-list (T12)', () => {
         expect(typedThoughts({ pin: null, model: { provider: LLMProvider.OpenAI } })).toBe(false)
     })
 
-    test('the Custom API, custom, plugin, OpenRouter, DeepSeek and unresolved models are refused', () => {
+    test('guard: the Custom API, custom, plugin, OpenRouter and unresolved models are refused', () => {
         h.db = { customModels: [{ id: 'xcustom:::a', internalId: 'a', name: 'a', format: LLMFormat.Anthropic, flags: [], tokenizer: 0 }] }
         expect(models.getModelInfo('reverse_proxy').id).toBe('reverse_proxy')
         expect(models.getModelInfo('xcustom:::a').format).toBe(LLMFormat.Anthropic)
-        const deepSeek = models.LLMModels.find((model) => model.provider === LLMProvider.DeepSeek)!
-        for (const id of ['reverse_proxy', 'xcustom:::a', 'pluginmodel:::probe', 'pluginmodel:::gone', 'openrouter', deepSeek.id, 'an-unresolved-id']) {
+        for (const id of ['reverse_proxy', 'xcustom:::a', 'pluginmodel:::probe', 'pluginmodel:::gone', 'openrouter', 'an-unresolved-id']) {
             expect(allows(id), id).toBe(false)
         }
     })
@@ -176,6 +181,19 @@ describe('allowed routes speak no thought early (T13, compatibility guard: the r
             expect(spokenEarly(await openAITexts([...content, ...reasoning], size))).not.toContain('SECRET')
         }
         expect(spokenEarly(await openAITexts(content, 7))).toContain('Here is the answer.')
+    })
+
+    test('guard: DeepSeek: reasoning_content and a <think> mark in the text, early and late', async () => {
+        const reasoning = pieces(THOUGHT).map((reasoning_content) => ({ reasoning_content }))
+        const marked = pieces(`<think>${THOUGHT}</think>`).map((value) => ({ content: value }))
+        const content = pieces(ANSWER).map((value) => ({ content: value }))
+        for (const thought of [reasoning, marked]) {
+            for (const size of SIZES) {
+                expect(spokenEarly(await openAITexts([...thought, ...content], size, true))).not.toContain('SECRET')
+                expect(spokenEarly(await openAITexts([...content, ...thought], size, true))).not.toContain('SECRET')
+            }
+        }
+        expect(spokenEarly(await openAITexts([...content, ...marked], 7, true))).toContain('Here is the answer.')
     })
 
     test('Gemini and Vertex with thoughts not streamed: typed thought parts, early and late', async () => {

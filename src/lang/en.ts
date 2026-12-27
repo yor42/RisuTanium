@@ -7108,7 +7108,7 @@ export const languageEnglish = {
         continue: "Continue",
         errorCapped: "The model's tool calls failed {errors} times in a row, so the reply was stopped.",
         builtinTools: "Use built-in tools in chat",
-        builtinToolsHelp: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. Replies arrive all at once, except with OpenAI, Anthropic and Google models used directly when response streaming is on and \"Simplified tool usage\" is off. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
+        builtinToolsHelp: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. When response streaming is on and \"Simplified tool usage\" is off, replies appear as they are written with OpenRouter and with OpenAI, Anthropic, Google and DeepSeek models used directly. Other replies arrive all at once. Not used with the Custom API or custom models. Turn this off if your model doesn't support tools.",
         subTasks: "Allow sub-tasks",
         subTasksHelp: "In conversations without a workspace, the model can hand part of a task to a helper. Requires built-in tools.",
         toolRounds: {
@@ -7679,7 +7679,7 @@ export const languageEnglish = {
             folders: {
                 heading: "Folder access",
                 helpSession: "Session access ends when the app window reloads.",
-                helpStreaming: "Replies in chats with folder access appear at once, except with OpenAI, Anthropic and Google models used directly when response streaming is on and \"Simplified tool usage\" is off.",
+                helpStreaming: "When response streaming is on and \"Simplified tool usage\" is off, replies in chats with folder access appear as they are written with OpenRouter, with OpenAI, Anthropic, Google and DeepSeek models used directly, and with OpenAI-compatible servers set up as Custom API or custom models. Other replies appear at once.",
                 helpChatsOnly: "Folder access works in chats only.",
                 listFailed: "Folder access can't be shown right now.",
                 retry: "Try again",
@@ -7856,7 +7856,7 @@ export const languageEnglish = {
             levelManual: "On demand",
             levelAfterReply: "After each reply",
             levelStreaming: "As the reply is written",
-            levelStreamingHelp: "Reading starts early with OpenAI, Anthropic and Google models used directly, when response streaming is on and the reply has no thoughts. In chats that offer tools, \"Simplified tool usage\" must be off. For Google models, \"Stream Gemini thoughts\" must also be off. Other replies are read when they finish.",
+            levelStreamingHelp: "Reading starts early with OpenAI, Anthropic, Google and DeepSeek models used directly, when response streaming is on and the reply has no thoughts. In chats that offer tools, \"Simplified tool usage\" must be off. For Google models, \"Stream Gemini thoughts\" must also be off. Other replies are read when they finish.",
             levelKept: "Another setting (kept until you change it)",
             quickChat: "Quick Chat",
             quickChatHelp: "Quick Chat never reads more than this assistant allows.",

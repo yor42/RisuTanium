@@ -140,6 +140,8 @@ export interface OpenAIChatExtra {
     thoughts?: string[]
     prefix?: boolean
     reasoning_content?: string
+    reasoning?: string
+    reasoning_details?: unknown[]
     cachePoint?: boolean
     function?: {
         name: string
