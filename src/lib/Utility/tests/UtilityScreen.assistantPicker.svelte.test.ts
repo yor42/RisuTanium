@@ -125,8 +125,9 @@ async function sendLine(root: HTMLElement, text: string): Promise<void> {
     type(root, text)
     buttonWithText(root, language.utility.send).click()
     flushSync()
-    await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+    // The turns first: no run exists yet while the send is being prepared, so an empty run id alone does not mean it ended.
     await vi.waitFor(() => expect(utilityConversation.turns.length).toBeGreaterThanOrEqual(turnsBefore + 2))
+    await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
     flushSync()
 }
 
@@ -249,13 +250,20 @@ describe('T4.16 (D): what the select shows and enables', () => {
 
     test('bound and locked: preset options are disabled; unbound and locked: preset options are enabled and assistants are not', async () => {
         const root = open()
-        await sendLine(root, 'first')
-        // Unbound and locked.
+        // Unbound and locked while the reply is out; a saved chat may take an assistant again once its run has ended.
+        let reply: (value: unknown) => void = () => {}
+        h.request.mockReturnValueOnce(new Promise((resolve) => { reply = resolve }))
+        const sent = sendLine(root, 'first')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(1))
+        flushSync()
         for (const id of ['p1', 'p2', 'p3']) {
             expect(optionOf(root, id).disabled).toBe(false)
         }
         expect(optionOf(root, assistantValue(voiced)).disabled).toBe(true)
         expect(optionOf(root, assistantValue(plain)).disabled).toBe(true)
+        reply({ type: 'success', result: 'reply' })
+        await sent
+        expect(optionOf(root, assistantValue(voiced)).disabled).toBe(false)
 
         // A bound chat is locked the same way once it has turns.
         utilityConversation.assistantId = voiced
