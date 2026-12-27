@@ -58,7 +58,7 @@ Implementation reports (coder hand-backs, not evidence): `S4b-impl-1a.md`, `-1b.
 ## Leftovers (disposition)
 
 1. #2798: re-stage a staged copy found missing after a crash past the commit (MC-15732).
-2. #2806: catch browser-side stores reverted by a power cut right after a pull (MC-15734).
+2. #2806: catch browser-side stores reverted by a power cut right after a pull (MC-15734). Done in PR 3092.
 3. #2855: PC rows D2, D3, D11, incl. W1 timing with `flushOwed` at real scale (MC-15738).
 4. S5 obligations: O-S5-1 a resumed pull carrying `choice` needs an atomic re-begin (r2 drops and begins in two writes); O-S5-2 Keep mine over a landed pending runs W2 over `pending.replacing` first, and any S5 path ending a not-committing pull pending uses `pull_drop` (sets `flushOwed`); the S4a S5 obligations stand (H4a).
 5. S7 obligations: O-S7-1 block editing or reload while a landed hold is kept (`unconfirmed`, `replace-failed`, post-commit `io`); copy for dropped units (MC-15730), unlisted removals (MC-15735), the Keep mine offer and `restart`; the S4a S7 items stand.

@@ -59,7 +59,7 @@ Controls: "Forget this folder", "Check and repair", "Clean up"; the texts of PR 
 
 ## For #2806 (stores reverted by a power cut)
 
-- The window is open for users from this PR on; the limitation is listed below under PR 1.
+- Done in PR 3092: `Agents/stages/2806/STAGE_HANDOFF.md`.
 - The page side is `pageDeps.ts` (what happens after a landed pull) and `pluginStoreGate.ts`. The mixed-state question it wants already has its screen and texts.
 
 ## Evidence
@@ -77,7 +77,7 @@ The list "Known limitations", PR 1, in the plan's "Risks and trade-offs", and:
 - Finishing an interrupted pull can cut off a reply that is still running (`S7-conn-r1.md` F4).
 - Another task's card can cover the card of an upload in the foreground (F5).
 - One store written back and then an unexpected error at the next (F6).
-- A power cut or a forced end within seconds after a pull can bring old browser-side values back, and the next Sync uploads them (MC-15734, #2806).
+- A power cut or a forced end within seconds after a pull can bring old browser-side values back, and the next Sync uploads them (MC-15734). Closed by #2806 (PR 3092); what is left is in `Agents/stages/2806/STAGE_HANDOFF.md`.
 
 ## Known limitations of PR 2
 
