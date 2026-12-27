@@ -101,6 +101,10 @@ describe('calls without index', () => {
         expect(await callsOf(piece('a', 'lookup', '{"q":') + later + DONE)).toEqual([{ id: 'a', name: 'lookup', args: '{"q":1}' }])
     })
 
+    test('two calls of one tool with ids and no arguments are two calls', async () => {
+        expect(await callsOf(piece('a', 'lookup', '') + piece('b', 'lookup', '') + DONE)).toEqual([{ id: 'a', name: 'lookup', args: '' }, { id: 'b', name: 'lookup', args: '' }])
+    })
+
     test('a different name starts a new call while the last arguments are unfinished', async () => {
         const calls = await callsOf(piece(undefined, 'first', '{"a":') + piece(undefined, 'second', '{}') + DONE)
         expect(calls.map((c) => c.name)).toEqual(['first', 'second'])

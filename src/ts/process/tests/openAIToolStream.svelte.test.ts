@@ -821,7 +821,7 @@ describe('the follow-up sends back what the server sent', () => {
         expect(out.error).toBeNull()
         expect(m.callTool).toHaveBeenCalledTimes(1)
         expect(h.bodies).toHaveLength(2)
-        expect(out.last).toBe(liveRunStream ? 'Done' : 'Done')
+        expect(out.last).toBe('Done')
     })
 
     test('guard: the follow-up to OpenAI is the same bytes, live and in a normal chat', async () => {
