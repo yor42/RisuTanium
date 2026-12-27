@@ -1,11 +1,13 @@
 import { language } from '../../../lang'
-import { inTray, onTrayChange } from '../../desktopShell/trayState.svelte'
+import { holdNeedsYou, releaseNeedsYou } from '../../android/needsYouNotice'
+import { inTray, onMinimizedChange, onTrayChange, windowMinimized } from '../../desktopShell/trayState.svelte'
 import { readNotificationStatus, requestNotifications } from '../../gui/notificationPermission'
-import { isDesktopTransport } from '../../storage/tauriByteTransport'
+import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
 
 // The system notice of a parked Utility question on the desktop app and on a secure Node page: silent, one per parked entry,
-// closed when the entry leaves. A run that waits for the person while the window is in the tray posts one as well. Android keeps its own hidden-page notice and a page without a Notification API shows the badge
-// and pill only.
+// closed when the entry leaves. A run or a waiting dialog posts one as well while nobody can see the app; on Android only a
+// dialog does, through the shared needs-you notice, and a run keeps its keep-alive's own. A page without a Notification API
+// shows the badge and pill only.
 
 // Each notice has its own tag: a shared tag would make the host replace the older notice, so one per parked question
 // could not hold and closing one would remove the toast of questions still waiting.
@@ -21,9 +23,17 @@ function post(key: object): void {
         return
     }
     try {
-        const notification = new Notification(language.utility.waitingNoticeTitle, { body: language.utility.waitingNoticeBody, silent: true, tag: `utility-waiting-${posts++}` })
+        // A dialog can belong to a roleplay chat, which is not a run.
+        const dialogOnly = key === unseenKey && waits.run === 0
+        const title = dialogOnly ? language.utilityNeedsYouTitle : language.utility.waitingNoticeTitle
+        const body = dialogOnly ? language.utilityNeedsYouBody : language.utility.waitingNoticeBody
+        const notification = new Notification(title, { body, silent: true, tag: `utility-waiting-${posts++}` })
         notification.onclick = () => {
             window.focus()
+            // A dialog is already on screen; the sheet holds only the questions of runs.
+            if (key === unseenKey && waits.run === 0) {
+                return
+            }
             void import('../../../lib/Utility/hybridEntry').then((entry) => entry.openWaitingQuestions())
         }
         shown.set(key, notification)
@@ -66,48 +76,85 @@ export function openWaitingNotice(key: object): void {
     }
 }
 
-/** The one notice for the runs that wait while the window is in the tray. */
-const trayKey = {}
-let trayWaits = 0
-let stopFollowingTray: (() => void) | null = null
+/** The one notice for all the waits on the person that nobody can see. */
+const unseenKey = {}
+/** The holder of the Android needs-you notice for the waiting dialogs. */
+const dialogOwner = {}
+const waits = { run: 0, dialog: 0 }
+let stopFollowing: (() => void) | null = null
 
-/** Posts nothing while a parked question has its own notice: one question is not announced twice. */
-function openTrayNotice(): void {
-    if (trayWaits === 0 || !inTray() || [...waiting].some((key) => key !== trayKey)) {
+function documentHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+}
+
+function nobodySees(): boolean {
+    return inTray() || windowMinimized() || documentHidden()
+}
+
+/** A parked question's own notice already announces a run's wait, but must not silence a dialog, which it does not describe. */
+function parkedCovers(): boolean {
+    return waits.dialog === 0 && [...waiting].some((key) => key !== unseenKey)
+}
+
+function updateUnseenNotice(): void {
+    if (waits.run + waits.dialog === 0) {
         return
     }
-    openWaitingNotice(trayKey)
+    if (!nobodySees()) {
+        closeWaitingNotice(unseenKey)
+        releaseNeedsYou(dialogOwner)
+        return
+    }
+    if (waits.dialog > 0 && isAndroidTransport()) {
+        holdNeedsYou(dialogOwner)
+    }
+    if (!parkedCovers()) {
+        openWaitingNotice(unseenKey)
+    }
+}
+
+/** Follows everything that changes whether the app can be seen. */
+function followSight(): () => void {
+    const offTray = onTrayChange(updateUnseenNotice)
+    const offMinimized = onMinimizedChange(updateUnseenNotice)
+    const page = typeof document === 'undefined' ? null : document
+    page?.addEventListener('visibilitychange', updateUnseenNotice)
+    return () => {
+        offTray()
+        offMinimized()
+        page?.removeEventListener('visibilitychange', updateUnseenNotice)
+    }
 }
 
 /**
- * Marks one wait of a run on the person. While the window is in the tray the desktop notice stands, once for all open
- * waits; it closes when the window is shown or the last wait ends. The returned function ends the wait and is idempotent.
+ * Marks one wait on the person, of a run or of an open dialog. While nobody can see the app one system notice stands for
+ * all open waits; it closes when the app is seen or the last wait ends. The returned function ends the wait and is
+ * idempotent.
  */
-export function waitInTray(): () => void {
-    trayWaits += 1
-    if (trayWaits === 1) {
-        stopFollowingTray = onTrayChange((hidden) => {
-            if (hidden) {
-                openTrayNotice()
-            }
-            else {
-                closeWaitingNotice(trayKey)
-            }
-        })
+export function waitUnseen(kind: 'run' | 'dialog'): () => void {
+    waits[kind] += 1
+    if (waits.run + waits.dialog === 1) {
+        stopFollowing = followSight()
     }
-    // The question of this wait parks, and posts its own notice, before this runs.
-    queueMicrotask(openTrayNotice)
+    // The question of a run's wait parks, and posts its own notice, before this runs.
+    queueMicrotask(updateUnseenNotice)
     let ended = false
     return () => {
         if (ended) {
             return
         }
         ended = true
-        trayWaits -= 1
-        if (trayWaits === 0) {
-            stopFollowingTray?.()
-            stopFollowingTray = null
-            closeWaitingNotice(trayKey)
+        waits[kind] -= 1
+        if (waits.dialog === 0) {
+            releaseNeedsYou(dialogOwner)
+        }
+        if (waits.run + waits.dialog === 0) {
+            stopFollowing?.()
+            stopFollowing = null
+            closeWaitingNotice(unseenKey)
+        }
+        else if (kind === 'dialog' && parkedCovers()) {
+            closeWaitingNotice(unseenKey)
         }
     }
 }
