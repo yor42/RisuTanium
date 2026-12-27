@@ -41,6 +41,23 @@ export interface NodePauseSeams {
     release: (ticket: { id: string, slot: string, slotAt: number }) => void
 }
 
+/** The hold of a resume, over the claim registry and the page's ticket map. Every host that holds a call uses it. */
+export function createPauseHold(tickets: Map<string, ScheduleClaimTicket>, owner: ScheduleOwner): Pick<NodePauseSeams, 'hold' | 'release'> {
+    return {
+        hold(ticket, abort) {
+            const held: ScheduleClaimTicket = { id: ticket.id, slot: ticket.slot, slotAt: ticket.slotAt, owner }
+            recordGrant(held, true, (cause) => abort(cause))
+            tickets.set(ticketKey(held), held)
+        },
+        release(ticket) {
+            const key = ticketKey(ticket)
+            dropGranted(key)
+            leaveInFlight(key)
+            tickets.delete(key)
+        },
+    }
+}
+
 /**
  * The calls over the server's routes, or null when the server holds no waiting calls (or could not say). `tickets` is the map
  * the page's ticket probe reads, so a hold keeps the page's reload back.
@@ -61,16 +78,6 @@ export async function createNodePauseSeams(tickets: Map<string, ScheduleClaimTic
         proceed: pauseContinue,
         again: pauseAgain,
         chargeDay: chargeScheduleDay,
-        hold(ticket, abort) {
-            const held: ScheduleClaimTicket = { id: ticket.id, slot: ticket.slot, slotAt: ticket.slotAt, owner }
-            recordGrant(held, true, (cause) => abort(cause))
-            tickets.set(ticketKey(held), held)
-        },
-        release(ticket) {
-            const key = ticketKey(ticket)
-            dropGranted(key)
-            leaveInFlight(key)
-            tickets.delete(key)
-        },
+        ...createPauseHold(tickets, owner),
     }
 }

@@ -378,6 +378,17 @@ export const FOLDER_AUTO_CREATE_DEFAULT = 20
 /** The most grants one run opens; it equals the native per-open cap, over which the native side refuses the whole open. */
 export const OPEN_GRANTS_MAX = 32
 
+/** The name a run gives each of `views`, in their order: a repeated alias gets " (2)", " (3)". */
+export function grantAliases<T extends Pick<FolderGrantView, 'name' | 'label'>>(views: readonly T[]): { view: T, alias: string }[] {
+    const taken = new Map<string, number>()
+    return views.map((view) => {
+        const base = grantAlias(view)
+        const seen = (taken.get(base) ?? 0) + 1
+        taken.set(base, seen)
+        return { view, alias: seen === 1 ? base : `${base} (${seen})` }
+    })
+}
+
 /**
  * The entries of an opened run, in the order of `views`. A handle whose grant has no view, or whose view belongs to another
  * subject, is skipped. Rights are narrowed to the known ones. A repeated alias gets " (2)", " (3)".
@@ -385,18 +396,15 @@ export const OPEN_GRANTS_MAX = 32
 export async function grantRunEntries(subject: GrantSubject, handles: readonly FolderRunHandle[], views: readonly FolderGrantView[]): Promise<ToolLoopGrantEntry[]> {
     const { folderRootKey } = await import('./folderUndo')
     const byGrant = new Map(handles.map((handle) => [handle.grant, handle]))
-    const taken = new Map<string, number>()
+    const opened = views.filter((view) => byGrant.has(view.id) && view.subject.kind === subject.kind && view.subject.id === subject.id)
     const entries: ToolLoopGrantEntry[] = []
-    for (const view of views) {
+    for (const { view, alias } of grantAliases(opened)) {
         const handle = byGrant.get(view.id)
-        if (handle === undefined || view.subject.kind !== subject.kind || view.subject.id !== subject.id) {
+        if (handle === undefined) {
             continue
         }
-        const base = grantAlias(view)
-        const seen = (taken.get(base) ?? 0) + 1
-        taken.set(base, seen)
         entries.push({
-            alias: seen === 1 ? base : `${base} (${seen})`,
+            alias,
             grant: view.id,
             handle: handle.handle,
             rights: FOLDER_RIGHTS.filter((right) => handle.rights.includes(right)),

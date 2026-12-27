@@ -355,7 +355,7 @@ export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: 
 }
 
 /** The failure reasons a listener has own words for, or stays silent for; every other end of a run reads as a failure. */
-function failureReasonOf(noReply: unknown): string | undefined {
+export function failureReasonOf(noReply: unknown): string | undefined {
     switch (noReply) {
         case 'rounds': return 'rounds'
         case 'cap-tokens': return 'cap-tokens'

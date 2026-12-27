@@ -14,7 +14,7 @@ import { runIdsOf } from './scheduleList'
 import { createStateFileReportStore, drainStoredReports } from './scheduleReportStore'
 import { emitScheduleRunEvent, requestReportDrain, setReportDrain, showReport, type ScheduleRunnerStatus } from './scheduleRunEvents'
 import { currentRunnerStatus, resetRunnerStatusForTests, setRunnerStatus } from './scheduleRunnerStatus'
-import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
+import type { PauseRunnerSeams, ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
 
 /**
  * The page's scheduled-run start. It reads the state file, never creates it, and loads the runner only when the device switch
@@ -39,8 +39,8 @@ import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
  * The desktop app (the Tauri store off Android) takes the state-file path with tool seams: its runner builds the tool loop of a
- * tool item through `unattendedRun` and reports on the page through `scheduleToolReport`. Android gets neither, whatever its
- * host answers.
+ * tool item through `unattendedRun`, reports on the page through `scheduleToolReport` and holds paused calls through
+ * `desktopPauses`. Android gets none of them, whatever its host answers.
  *
  * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
@@ -67,6 +67,8 @@ let runnerStopped = false
 let switchWatch = false
 /** The seams of the Node runner page (delivery, visibility, notices) or of the desktop app (tools and their report); null elsewhere. */
 let runnerSeams: Partial<ScheduledRunSeams> | null = null
+/** The desktop app's `pagePause`, built when the runner starts, so its modules load with the runner; null elsewhere. */
+let pagePauseOf: (() => Promise<PauseRunnerSeams>) | null = null
 
 /** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
 export function runnerStatus(): ScheduleRunnerStatus {
@@ -157,7 +159,8 @@ export async function startScheduledRunsIfOn(): Promise<boolean> {
     }
     const attempt = (async (): Promise<ScheduledRunner | null> => {
         const { createPageScheduledRunner } = await import('./scheduledRun')
-        const runner = createPageScheduledRunner(port as ScheduleClaimPort, runnerSeams ?? {})
+        const pagePause = pagePauseOf === null ? undefined : await pagePauseOf()
+        const runner = createPageScheduledRunner(port as ScheduleClaimPort, { ...runnerSeams, ...(pagePause === undefined ? {} : { pagePause }) })
         await runner.start()
         return runner
     })()
@@ -553,6 +556,7 @@ async function bootPage(): Promise<void> {
             },
             pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
         }
+        pagePauseOf = async () => (await import('./desktopPauses')).createDesktopPagePause(owner)
         await bootStateFile(owner)
         return
     }
@@ -596,6 +600,7 @@ export function resetScheduledRunBootForTests(): void {
     runnerStopped = false
     switchWatch = false
     runnerSeams = null
+    pagePauseOf = null
     started = null
     port = null
     portKind = null

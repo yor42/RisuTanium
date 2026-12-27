@@ -35,7 +35,7 @@ import {
     continuationNote, continuedCreateNeedsYes, groupRows, isCalledRow, readStoredRun, runFormatGoesOn, type FileRow, type RunRow, type StoredRun,
 } from './runContinuation'
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
-import { exceptionReportHeader, fitHeader, mergeToolsMembers, pageReplyId, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+import { exceptionReportHeader, fitHeader, mergeToolsMembers, pageMessageId, pageReplyId, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, fitExternalMember, mergeExternalMembers, type ExternalMember } from './schedExternal'
 import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './waitingReplies'
 import { addSteps, fitTurnSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
@@ -45,6 +45,7 @@ import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './sc
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
+import type { FolderTarget } from '../../mcp/folder/folderApproval'
 import { notePageRun } from './pageRunMirror.svelte'
 import { emitScheduleRunEvent, reportOutcomes, type ScheduleRunEvent } from './scheduleRunEvents'
 import { runOnExceptionOf, runPauseOf, runToolsOf, type ScheduleOnException } from './scheduleRunRule'
@@ -59,6 +60,7 @@ import {
     type ResumeFacts,
 } from './pausedCall'
 import type { NodePauseSeams } from './nodePauses'
+import type { ShownExternalMember } from './schedExternal'
 import type { RunnerAnswer } from './nodeRunnerTransport'
 import { carriesSecretReference, parsePreviewRequest } from './schedulePrepare'
 import { isPluginModel } from '../../../model/pluginModel'
@@ -90,9 +92,11 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * `notify` policy and, whatever the policy, its picked servers. On the desktop the reply turn holds the servers and steps, and
  * `pageReport` is handed the refused calls and, for a run without a stored reply, the servers.
  *
- * On a runner that can hold a call (`NodeRunnerSeams.pauses`), an entry that says `pause` may end a run at a folder write no
- * saved permission covers: the call is stored on the server as a waiting call (`pausedCall.ts`), the run ends `failed: paused`
- * and it sends neither a reply nor an `exception-report`.
+ * On a runner that can hold a call (`PauseRunnerSeams.pauses`: the Node runner, or the desktop app's `pagePause`), an entry
+ * that says `pause` may end a run at a folder write no saved permission covers: the call is stored as a waiting call
+ * (`pausedCall.ts`), on the server or in the desktop's own store, the run ends `failed: paused` and it sends neither a reply
+ * nor an `exception-report`. On the desktop the run takes its own message back out of the conversation (`takeBack`), and the
+ * message and the reply land together when the question ends (`pauseLanding.ts`).
  *
  * Such a runner also ends waiting calls, before the due slots of a pass. An entry that was denied, expired or whose schedule
  * changed lands without running. An approved one is claimed, runs the recorded call once through the normal gate with no model
@@ -145,6 +149,11 @@ export interface ScheduledRunSeams {
     /** Present only on the Node runner page: the run takes the delivery path of `NodeRunnerSeams` instead of writing the conversation. */
     nodeRunner?: NodeRunnerSeams
     /**
+     * Present only on the desktop app: what a paused run needs there. It is read ahead of `nodeRunner`'s members of the same
+     * names, and a run with it still writes the conversation itself.
+     */
+    pagePause?: PauseRunnerSeams
+    /**
      * Present only on the desktop app: told once per claimed run of an item marked `tools`, before the run settles, what the page
      * has to show. Best effort: a rejection is logged and never changes how the run ends.
      */
@@ -161,7 +170,7 @@ export type PageRunReport = {
     /** The refused calls; null under the `skip` policy or without one. */
     tools: ToolsMember | null
     /** The picked servers; null when none were picked or the stored reply holds them. */
-    external: ExternalMember | null
+    external: ShownExternalMember | null
     /** Whether the run ended with a stored reply. */
     replied: boolean
 }
@@ -213,6 +222,25 @@ export type RunLoop = {
 
 /** The server's answer to one outbox append: the status and the error `code` of its JSON body (null when there is none). */
 export type NodeAppendAnswer = { status: number, code: string | null }
+
+/** The schedule, slot and conversation of a run whose message `takeBack` removes. */
+export type PausedRun = { id: string, slot: string, slotAt: number, conversationId: string }
+
+/** What a host that can hold a call supplies for it. */
+export interface PauseRunnerSeams {
+    /** Whether the outbox is at its caps; null when the host cannot say. */
+    outboxFull: () => Promise<boolean | null>
+    baselineStamp: () => BaselineStamp
+    /** The host's waiting calls, asked for once per run of an entry that says `pause`; null when it holds none. */
+    pauses?: () => Promise<NodePauseSeams | null>
+    /** The replies of a conversation that wait for a page to import them; null without a clear answer. */
+    waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
+    /**
+     * Removes a paused run's own unanswered message; false when it could not, and then no step of that call is taken. Only the
+     * desktop app sets it: the Node runner appends no turn.
+     */
+    takeBack?: (run: PausedRun) => boolean
+}
 
 /**
  * What the Node runner page supplies in place of the conversation writes: nothing it does touches store2. The reply goes to the
@@ -356,8 +384,11 @@ type RunPart = {
     userText: string
     /** Counts the tokens of the last attempt before attempt `n`. */
     note: (n: number, tokens: number) => Promise<NoteAttemptResult>
-    /** Delivers the complete reply of a Node run. */
-    deliver: (node: NodeRunnerSeams, reply: ReplyParts) => Promise<Verdict>
+    /**
+     * Delivers the complete reply of a run that stores no turn itself: every Node part and every continuation. Null is the
+     * page's own first part, which writes the conversation.
+     */
+    deliver: ((reply: ReplyParts) => Promise<Verdict>) | null
     /** The approver of a run that may hold a call; undefined for one that may not. */
     approver: (usageSoFar: () => TokenUsage | null) => Promise<ToolLoopState['approve']>
     /** What the part's tool loop starts with, from the earlier parts; null for a first part. */
@@ -374,7 +405,7 @@ type Waiting = { key: string, claim: string | null, live: LivePause }
 
 /** A claimed call that ran, or a claimed Deny, whose run goes on: what `continueRun` starts from. */
 type Continuation = {
-    node: NodeRunnerSeams
+    node: PauseRunnerSeams
     pauses: NodePauseSeams
     key: string
     live: LivePause
@@ -538,6 +569,8 @@ function schedBlob(item: Item, due: { slot: string, slotAt: number }, stamp: str
 
 export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner {
     const { port } = seams
+    /** The host that can hold a call: the desktop app's seam, else the Node runner's. */
+    const pauseHost = (): PauseRunnerSeams | undefined => seams.pagePause ?? seams.nodeRunner
     const waits = new Map<string, string>()
     const clockSeen = new Set<string>()
     let current: Promise<void> | null = null
@@ -579,7 +612,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     async function retryFinishes(): Promise<void> {
-        const factory = seams.nodeRunner?.pauses
+        const factory = pauseHost()?.pauses
         if (factory === undefined) {
             return
         }
@@ -597,8 +630,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * part of a run that went on (`further`) stores its question as the next one of the same entry.
      */
     function pauseApprover(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, hours: number, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext,
-        run: UtilityRun, copy: PresetCopy, usageSoFar: () => TokenUsage | null, coversUsed: (state: ToolLoopState) => number, further?: Further,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, hours: number, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext,
+        run: UtilityRun, copy: PresetCopy, usageSoFar: () => TokenUsage | null, coversUsed: (state: ToolLoopState) => number,
+        targetOf: (state: ToolLoopState, args: unknown) => FolderTarget | null, further?: Further,
     ): NonNullable<ToolLoopState['approve']> {
         /** The stamp of the latest entry, which a landing record carries should the runner no longer know its own. */
         let entryStamp = ''
@@ -639,7 +673,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 run: stored,
                 steps: further === undefined ? made : addSteps(further.steps, made),
             })
-            return entry === null ? null : { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause: entry }
+            if (entry === null) {
+                return null
+            }
+            // The folder the call acts on; the Node server's folder is no grant, so its entries have no such member.
+            const target = ctx.loop === null ? null : targetOf(ctx.loop.state, ask.call.args)
+            const pause = target?.kind === 'grant' ? { ...entry, folderKey: target.entry.rootKey } : entry
+            return { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause }
         }
         return createPauseApprover({
             posted: () => ctx.pausePosted,
@@ -659,6 +699,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 abortUtilityRun(run.id)
             },
             endStopped: async (body) => {
+                // Ended and closed before the landing: a desktop landing waits for a save, which no unwinding run may hold up.
+                run.end()
+                ctx.loop?.close?.()
                 const stamp = node.baselineStamp()
                 const header = landingHeader({
                     key: body.key, restoreGen: body.restoreGen, at: seams.now(), stamp: stamp.known ? stamp.stamp : entryStamp, entry: body.pause, outcome: 'stopped',
@@ -725,7 +768,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * only of a run that was cut off after its change was made, which the record then counts as dispatched.
      */
     async function endWaiting(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, outcome: PausedCallOutcome, reason?: string, noReply?: NoReply,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, outcome: PausedCallOutcome, reason?: string, noReply?: NoReply,
     ): Promise<void> {
         const full = await pauses.read(waiting.key).then(readFullPause, () => null)
         if (full === null || full.kind !== 'entry' || full.pause === null) {
@@ -775,10 +818,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
 
     /** `continueRun` to its end, then everything the run held is let go. */
     async function goOn(on: Continuation): Promise<void> {
+        // The chat's Stop reaches a continuation of the desktop app, which the screen knows from the note.
+        const release = seams.nodeRunner === undefined ? notePageRun(on.item.conversationId, on.item.id) : null
         try {
             await continueRun(on)
         } finally {
+            release?.()
             on.ctx.services?.close()
+            on.ctx.loop?.close?.()
             on.run.end()
             on.clearMinutes()
             on.keepAlive.finish()
@@ -791,7 +838,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * ended by `continueRun`.
      */
     async function runResume(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
         read: ResumeRead, stamp: string, ctx: RunContext, caps: ScheduleCaps,
     ): Promise<void> {
         const { key, live } = waiting
@@ -852,33 +899,50 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 // No saved permission applies: the recorded call reaches the approver or is refused.
                 authorityCeiling: () => false,
             })
-            if (loop === null || loop.tools?.some((tool) => tool.name === recorded.tool && tool.mcpURL === 'internal:folder') !== true) {
+            if (loop === null) {
                 missing = true
                 facts.unavailable = true
                 return
             }
-            const state = loop.state
-            state.onStep = (step) => { facts.step = step.outcome }
-            const unattended = state.unattended
-            if (unattended !== undefined) {
-                state.unattended = {
-                    ...unattended,
-                    onException: (row) => {
-                        facts.gate = row.reason
-                        unattended.onException(row)
-                    },
-                }
-            }
-            const { callTool } = await import('../../mcp/mcp')
-            const { folderCoversUsed } = await import('../../mcp/folder/folderTier')
+            let coversUsed: ((state: ToolLoopState) => number) | null = null
+            // No folder stays open after the call, whatever way this ends.
             try {
+                if (loop.tools?.some((tool) => tool.name === recorded.tool && tool.mcpURL === 'internal:folder') !== true) {
+                    missing = true
+                    facts.unavailable = true
+                    return
+                }
+                const state = loop.state
+                state.onStep = (step) => { facts.step = step.outcome }
+                const unattended = state.unattended
+                if (unattended !== undefined) {
+                    state.unattended = {
+                        ...unattended,
+                        onException: (row) => {
+                            facts.gate = row.reason
+                            unattended.onException(row)
+                        },
+                    }
+                }
+                const { callTool } = await import('../../mcp/mcp')
+                coversUsed = (await import('../../mcp/folder/folderTier')).folderCoversUsed
+                // A folder that took the asked one's name is another folder: the call is not sent.
+                if (entry.folderKey !== undefined) {
+                    const { folderTargetOf } = await import('../../mcp/folder/folderApproval')
+                    const target = folderTargetOf(state, JSON.parse(recorded.args))
+                    if (target?.kind !== 'grant' || target.entry.rootKey !== entry.folderKey) {
+                        facts.unavailable = true
+                        return
+                    }
+                }
                 await callTool(recorded.tool, JSON.parse(recorded.args), { mcpURL: 'internal:folder', toolLoop: state })
             } finally {
                 facts.dispatched = loop.executedTool()
                 const made = loop.rows?.().filter((row): row is FileRow => row.outcome === 'ran') ?? []
-                if (made.length > 0) {
-                    did.changes = { made, covers: folderCoversUsed(state) }
+                if (made.length > 0 && coversUsed !== null) {
+                    did.changes = { made, covers: coversUsed(loop.state) }
                 }
+                loop.close?.()
             }
         }
 
@@ -959,7 +1023,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * lands the Deny as it is, with why there is no reply unless the schedule itself changed.
      */
     async function runDenied(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, entry: PauseEntry, restoreGen: number, claim: string,
         read: ResumeRead, stamp: string, ctx: RunContext, caps: ScheduleCaps,
     ): Promise<void> {
         const { key, live } = waiting
@@ -1046,6 +1110,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             keepAlive.settled()
             clearMinutes()
             ctx.services?.close()
+            ctx.loop?.close?.()
             await land(noReply, ctx.usage?.() ?? firstUsage, null)
         }
         /** Why no request may follow the change, or null. It also sets the day's tokens left for the request. */
@@ -1078,7 +1143,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 const day = await pauses.chargeDay(ticket, tokens, false, seams.now)
                 return day.ok === false ? day : { ok: true }
             },
-            deliver: async (_node, reply) => {
+            deliver: async (reply) => {
                 if (ctx.cause === 'restore' || scheduleStateSealed()) {
                     return { state: 'failed', reason: 'interrupted', tokens: reply.tokens }
                 }
@@ -1097,7 +1162,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     return undefined
                 }
                 const { folderCoversUsed } = await import('../../mcp/folder/folderTier')
-                return pauseApprover(node, pauses, pause.hours, item, { slot: live.slot, slotAt: live.slotAt }, ctx, run, copy, usageSoFar, folderCoversUsed, {
+                const { folderTargetOf } = await import('../../mcp/folder/folderApproval')
+                return pauseApprover(node, pauses, pause.hours, item, { slot: live.slot, slotAt: live.slotAt }, ctx, run, copy, usageSoFar, folderCoversUsed, folderTargetOf, {
                     claim, asked: stored.asked, tools, external: entry.external ?? null, steps: readStepsMember(entry.blob.steps) ?? NO_STEPS,
                 })
             },
@@ -1200,7 +1266,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * the run from going on, or the outbox is full, it is left for a later pass.
      */
     async function stepDenied(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
         outboxFull: () => Promise<boolean | null>,
     ): Promise<boolean> {
         const { key, live } = waiting
@@ -1241,7 +1307,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * other.
      */
     async function stepWaiting(
-        node: NodeRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
+        node: PauseRunnerSeams, pauses: NodePauseSeams, waiting: Waiting, read: ResumeRead, stamp: string, caps: ScheduleCaps,
         outboxFull: () => Promise<boolean | null>,
     ): Promise<boolean> {
         const { key, live } = waiting
@@ -1295,7 +1361,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * The waiting calls, before the due slots. Each live entry takes one step; at most one is claimed. Kept landing records
      * were tried at the start of the pass and their entries are left alone.
      */
-    async function resumeWaiting(node: NodeRunnerSeams, factory: () => Promise<NodePauseSeams | null>): Promise<void> {
+    async function resumeWaiting(node: PauseRunnerSeams, factory: () => Promise<NodePauseSeams | null>): Promise<void> {
         const stamp = node.baselineStamp()
         if (!stamp.known) {
             return
@@ -1324,6 +1390,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         const waiting: Waiting[] = listing.flatMap((entry) => (entry.live === null || pendingFinishes.has(entry.key) ? [] : [{ key: entry.key, claim: entry.claim, live: entry.live }]))
+            // A run's message still in its conversation is taken out first; a call whose message stays takes no step, so no
+            // request is made while the conversation holds it.
+            .filter(({ live }) => node.takeBack === undefined || node.takeBack(live))
         if (waiting.length === 0) {
             return
         }
@@ -1391,7 +1460,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /** The waiting replies of `conversationId`; null without a clear answer. */
-    async function readWaiting(node: NodeRunnerSeams, conversationId: string): Promise<WaitingReply[] | null> {
+    async function readWaiting(node: PauseRunnerSeams, conversationId: string): Promise<WaitingReply[] | null> {
         if (node.waitingReplies === undefined) {
             return []
         }
@@ -1672,7 +1741,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (run === null) {
                 return miss('busy')
             }
-            const turn: Turn = { id: randomUuid(), role: 'user', content: item.text, at: seams.now(), sched: { id: item.id, slot: due.slot } }
+            // A run that can pause finds this message again from its waiting call.
+            const canPause = seams.pagePause?.pauses !== undefined && item.tools && runPauseOf(item.raw) !== null
+            const id = canPause ? pageMessageId(item.id, due.slot, due.slotAt) : randomUuid()
+            const turn: Turn = { id, role: 'user', content: item.text, at: seams.now(), sched: { id: item.id, slot: due.slot } }
             const appended = appendUserTurn(item.conversationId, turn, recordPresetOf(copy))
             if (appended.ok === false) {
                 run.end()
@@ -1700,12 +1772,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 minutesTimer = null
             }
         }
+        const nodeRunner = seams.nodeRunner
         const part: RunPart = {
             userText: item.text,
             note: (n, tokens) => port.noteAttempt(ticket, n, tokens),
-            deliver: (node, reply) => deliverNode(node, item, due, ctx, caps, copy, reply.text, reply.attempt, reply.tokens, reply.usage, reply.startedAt),
+            deliver: nodeRunner === undefined
+                ? null
+                : (reply) => deliverNode(nodeRunner, item, due, ctx, caps, copy, reply.text, reply.attempt, reply.tokens, reply.usage, reply.startedAt),
             approver: async (usageSoFar) => {
-                const node = seams.nodeRunner
+                const node = pauseHost()
                 const factory = node?.pauses
                 const pause = factory === undefined ? null : runPauseOf(item.raw)
                 if (node === undefined || factory === undefined || pause === null) {
@@ -1716,7 +1791,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     return undefined
                 }
                 const { folderCoversUsed } = await import('../../mcp/folder/folderTier')
-                return pauseApprover(node, pauses, pause.hours, item, due, ctx, run, copy, usageSoFar, folderCoversUsed)
+                const { folderTargetOf } = await import('../../mcp/folder/folderApproval')
+                return pauseApprover(node, pauses, pause.hours, item, due, ctx, run, copy, usageSoFar, folderCoversUsed, folderTargetOf)
             },
             seed: null,
             usage: null,
@@ -1728,6 +1804,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 await ctx.pauseWork
                 if (ctx.cause === 'restore') {
                     verdict = { state: 'failed', reason: 'interrupted', tokens: verdict.tokens }
+                }
+                // The question is stored: its message leaves the conversation until the question ends.
+                if (ctx.cause === 'paused') {
+                    seams.pagePause?.takeBack?.({ id: item.id, slot: due.slot, slotAt: due.slotAt, conversationId: item.conversationId })
                 }
             }
             ctx.services?.close()
@@ -1754,7 +1834,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const db = DBState.db
         const node = seams.nodeRunner
         const startedAt = seams.now()
-        // Node: what the provider reported over every attempt, carried in the record instead of being added to the conversation.
+        // What the provider reported over every attempt, carried in a waiting call's and a record's read rule. The Node record is
+        // all that counts it; the desktop also adds it to the conversation as it arrives, so its landing adds none.
         const reportedEntries: UsageSinkEntry[] = []
         // Settled usage of the run's sub-task requests; only a dispatched call makes one, and a run that dispatched is never retried.
         const childEntries: UsageSinkEntry[] = []
@@ -1768,7 +1849,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
 
         const schedLast = (): boolean => {
-            if (node !== undefined) {
+            if (part.deliver !== null) {
                 // No turn was appended, so there is none to find; the conversation is checked again when the reply is imported.
                 return true
             }
@@ -1822,6 +1903,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             approve = await part.approver(usageSoFar)
             const earlierRows = part.seed?.earlier ?? []
             try {
+                // A further new file needs a yes unless the desktop's auto-approve choice in effect answers in place of it.
+                let ceiling = part.seed !== null
+                if (ceiling && node === undefined) {
+                    const { effectiveAutoApprove } = await import('../../mcp/autoApprove.svelte')
+                    ceiling = await effectiveAutoApprove(`${item.mode}:${item.conversationId}`, item.assistantId) === 'ask'
+                }
                 const loopRun: ContinuedLoopRun = {
                     id: item.id, slot: due.slot, slotAt: due.slotAt, mode: item.mode, conversationId: item.conversationId, assistantId: item.assistantId,
                     tokensLeft: ctx.tokensLeft, policy: item.policy, signal: run.signal, copy,
@@ -1841,11 +1928,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     ...(approve === undefined ? {} : { approve }),
                     // A part that goes on: a further new file under a name of the model's own needs a yes (no saved permission
                     // covers it), judged against what the run made in every part.
-                    ...(part.seed === null ? {} : {
-                        earlier: part.seed.earlier,
+                    ...(part.seed === null ? {} : { earlier: part.seed.earlier }),
+                    ...(ceiling ? {
                         authorityCeiling: ({ change }: Parameters<NonNullable<ToolLoopState['authorityCeiling']>>[0]) =>
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
-                    }),
+                    } : {}),
                 }
                 // A plugin model takes the tool-free loop on the page: no server is opened, and the report says it was not tried.
                 runLoop = node === undefined && isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
@@ -1882,18 +1969,17 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
             const rest = scheduledRequestRest({
-                // On the runner page no turn holds the schedule's message, so the request adds it.
-                formated: promptMessages(copy, withWaiting(saved, sent), seams.nodeRunner === undefined ? null : part.userText),
+                // Where no stored turn holds the schedule's message, the request adds it.
+                formated: promptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
                 usagePurpose: item.mode,
                 usageSink: (entry) => {
                     entries.push(entry)
+                    reportedEntries.push(entry)
                     if (node === undefined) {
                         addUsageTo(item.conversationId, entry)
-                    } else {
-                        reportedEntries.push(entry)
                     }
                 },
                 usageProgress: approve === undefined ? toolRun.usageProgress : (soFar) => {
@@ -2038,14 +2124,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (last.kind !== 'text') {
             return { state: 'failed', reason: last.kind === 'failed' ? last.reason : 'stopped', tokens }
         }
-        if (node !== undefined) {
+        if (part.deliver !== null) {
             // The reply is complete: a Stop or a minutes end from here on no longer undoes it, only the delivery window bounds the rest.
             run.end()
             keepAlive.settled()
             clearMinutes()
             ctx.services?.close()
+            ctx.loop?.close?.()
             ctx.reachedDelivery = true
-            return await part.deliver(node, { text: last.text, attempt: n, tokens, usage: sumReported([...reportedEntries, ...childEntries]), startedAt })
+            return await part.deliver({ text: last.text, attempt: n, tokens, usage: sumReported([...reportedEntries, ...childEntries]), startedAt })
         }
         if (!schedLast()) {
             return { state: 'failed', reason: 'conversation changed', tokens }
@@ -2161,7 +2248,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
 
     /** The page's report of a claimed run of a tools item; does nothing where `pageReport` is not supplied. */
     async function tellPage(item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, verdict: Verdict): Promise<void> {
-        if (seams.pageReport === undefined || seams.nodeRunner !== undefined || !item.tools) {
+        // A run with a waiting call reports nothing here: its landing does.
+        if (seams.pageReport === undefined || seams.nodeRunner !== undefined || !item.tools || ctx.pausePosted) {
             return
         }
         try {
@@ -2273,7 +2361,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return
             }
         }
-        const node = seams.nodeRunner
+        const node = pauseHost()
         if (node?.pauses !== undefined) {
             try {
                 await resumeWaiting(node, node.pauses)

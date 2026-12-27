@@ -122,13 +122,13 @@ describe('routing in the Tauri files store', () => {
         'blocks/head', 'blocks/gen/root', 'blocks/gen/c/6162', 'database/dbbackup-17909517188.bin', 'coldstorage/unit-1',
         'database/database.pre-blocks.bin', 'database/database.pre-blocks-2.bin',
         'store2/u/abc', 'store2-commit', 'store2-fence',
-        'consent/folder-undo/index.json', 'consent/folder-undo/p-x', SCHEDULE_STATE_KEY,
+        'consent/folder-undo/index.json', 'consent/folder-undo/p-x', SCHEDULE_STATE_KEY, 'consent/tool-pauses.json',
     ]
     const PLAIN = [
         'database/database.bin', 'assets/abc123', 'remotes/x', 'database/dbbackup-x.bin',
         'database/dbbackup-1.bin.old', 'database/database.pre-blocks.txt', 'blocksx/y', 'coldstorage_unit.json', 'other/file',
         'store2-sweep', 'store2', 'store2x/y', 'store2-commit/x', 'store2-fence.old',
-        'consent/folder-bindings.json', 'consent/folder-undox',
+        'consent/folder-bindings.json', 'consent/folder-undox', 'consent/tool-pauses.json.old', 'consent/tool-pauses',
     ]
 
     test.each(DURABLE)('%s goes to the durable command and not to the plain file write', async (key) => {
@@ -164,6 +164,11 @@ describe('routing in the Tauri files store', () => {
     test('the schedule state key is a durable key the command accepts', () => {
         expect(isDurableKey(SCHEDULE_STATE_KEY)).toBe(true)
         expect(durableKeyRefusal(SCHEDULE_STATE_KEY)).toBeNull()
+    })
+
+    test('the waiting-call file is a durable key the command accepts', () => {
+        expect(isDurableKey('consent/tool-pauses.json')).toBe(true)
+        expect(durableKeyRefusal('consent/tool-pauses.json')).toBeNull()
     })
 
     test('a durable store write carries the status the command answered into WriteResult.flushed', async () => {

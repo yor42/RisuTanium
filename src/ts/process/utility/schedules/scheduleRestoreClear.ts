@@ -18,6 +18,9 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * reminders again after a restore that stops. Whatever a later feature must also clear on a restore joins here under the same
  * result and one composed `release`, so no caller changes.
  *
+ * The waiting calls of paused runs are dropped right after the state clear, under the same seal; their module is loaded on
+ * demand, and a failed load or a failed clear answers `ok:false` before the later clears.
+ *
  * The state clear seals and queues its step synchronously; the runs in flight are aborted right after, so a settle an abort
  * starts queues behind the clear and meets the seal. The Node clear runs after it and relies on that seal: it holds no seal of
  * its own. `release` lifts the seal at once and then queues the conversion of the claims whose run could not finish
@@ -37,6 +40,10 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         },
         (error: unknown) => ({ ok: false as const, error }),
     )
+    const pausing = import('./toolPausesFile').then(
+        (module) => ({ ok: true as const, clear: module.clearToolPausesForRestore }),
+        (error: unknown) => ({ ok: false as const, error }),
+    )
     const pending = clearScheduleArmsForRestore()
     abortScheduledRunsForRestore()
     const state = await pending
@@ -48,6 +55,11 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
     const release = () => {
         lift()
         void convertStrandedClaims()
+    }
+    const paused = await clearPausedCalls(await pausing)
+    if (paused.ok === false) {
+        release()
+        return { ok: false, detail: paused.detail }
     }
     let node: NodeRemindClear
     const loaded = await loading
@@ -76,6 +88,17 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         return { ok: false, detail: reminded.detail }
     }
     return { ok: true, release }
+}
+
+/** The waiting calls of paused runs; a module that did not load is a failure, so no waiting call outlives a restore unseen. */
+async function clearPausedCalls(
+    loaded: { ok: true, clear: () => Promise<{ ok: true } | { ok: false, detail: string }> } | { ok: false, error: unknown },
+): Promise<{ ok: true } | { ok: false, detail: string }> {
+    if (loaded.ok === false) {
+        console.error('Schedules: Failed to load the waiting-call store:', loaded.error)
+        return { ok: false, detail: loaded.error instanceof Error ? loaded.error.message : String(loaded.error) }
+    }
+    return await loaded.clear()
 }
 
 /** The host's reminders, cleared after the page arms; a host module that did not load is a failure, not an absent channel. */
