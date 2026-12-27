@@ -509,3 +509,70 @@ describe('the units of an opened character', () => {
         expect(await judged({ base, here, lose: packed => { expect(packed.store.delete(oid)).toBe(true) } })).toBe(false)
     })
 })
+
+// ---------------------------------------------------------------- shapes this build does not write
+
+/** Appends a value after the checksum of the Ref `member` holds. */
+const tailed = (held: (tree: Tree) => Json, member: string): Edit => tree => {
+    held(tree)[member] = [...held(tree)[member] as unknown[], 'extra']
+}
+
+describe('what a Ref holds after its checksum counts', () => {
+    test.each(['lore', 'scripts'] as const)('the %s Ref', async member => {
+        expect(await judged({ here: tailed(entryOf, member) })).toBe(false)
+    })
+
+    test.each([['core', entryOf], ['core of a chat', chatOf]] as const)('the %s Ref', async (_which, held) => {
+        expect(await judged({ here: tailed(held, 'core') })).toBe(false)
+    })
+
+    test('a shard Ref', async () => {
+        const shardRef: Edit = tree => {
+            const shards = tree.manifest.shards as unknown[][]
+            shards[at] = [...shards[at], 'extra']
+        }
+        expect(await judged({ here: shardRef })).toBe(false)
+    })
+})
+
+describe('a core or a unit that holds what it may not counts', () => {
+    const lore = (version: number): Edit => set(tree => unitOf(tree, 'lore'), 'f', { globalLore: [{ key: 'k', content: 'c', bookVersion: version }] })
+
+    test('an unknown name in the list of absent members', async () => {
+        const named: Edit = tree => {
+            const core = unitOf(tree, 'core')
+            core.a = [...(core.a ?? []) as string[], 'zz']
+        }
+        expect(await judged({ here: named })).toBe(false)
+    })
+
+    test.each(['chats', 'globalLore', 'customscript', 'triggerscript'] as const)('%s among the core fields', async member => {
+        const held = set(fieldsOf, member, [])
+        // The default filled here makes the core be read.
+        expect(await judged({ base: all(BARE, held), here: all(FILL, held) })).toBe(false)
+    })
+
+    test.each([
+        ['lore', lore(1), lore(2)],
+        [
+            'scripts',
+            set(tree => unitOf(tree, 'scripts'), 'f', { customscript: [] }),
+            set(tree => unitOf(tree, 'scripts'), 'f', { customscript: [], triggerscript: [] }),
+        ],
+    ] as const)('a foreign field in the %s unit', async (what, base, here) => {
+        const foreign: Edit = tree => { (unitOf(tree, what).f as Json).zz = 1 }
+        expect(await judged({ base: all(base, foreign), here: all(here, foreign) })).toBe(false)
+    })
+
+    test('a first message index held in the core that differs', async () => {
+        const held = (value: string): Edit => all(
+            drop(tree => unitOf(tree, 'core'), 'a'), set(entryOf, 'firstMsgIndex', 0), set(fieldsOf, 'firstMsgIndex', value),
+        )
+        expect(await judged({ base: held('a'), here: held('b') })).toBe(false)
+    })
+
+    test('a first message index held in the core beside another one in the entry', async () => {
+        const held: Edit = all(drop(tree => unitOf(tree, 'core'), 'a'), set(entryOf, 'firstMsgIndex', 2), set(fieldsOf, 'firstMsgIndex', 'a'))
+        expect(await judged({ base: all(BARE, held), here: all(FILL, held) })).toBe(false)
+    })
+})

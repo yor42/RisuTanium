@@ -226,7 +226,8 @@ describe('A6: a first opening uploads nothing', () => {
         expect(world.native.record?.base?.snapId).toBe(target)
     })
 
-    test('an archived character that was formatted before (guard)', async () => {
+    // Holds without the first-opening part of the judge, since opening this one fills nothing.
+    test('an archived character that was formatted before', async () => {
         const [a, b] = characters()
         const world = await worldWith([formatted(a), b])
 

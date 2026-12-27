@@ -179,7 +179,7 @@ async function openedCharacter(base: Body, here: Body, read: Sides<Read>): Promi
         if (!Object.hasOwn(now, member)) {
             return null
         }
-        // Only an opening or an import writes the date, and its value is the clock's.
+        // Opening writes the clock's time here, which cannot be computed again, so any date is accepted where the base has none.
         if (member === 'creation_date' && expected.type !== 'group' && (before.creation_date ?? null) === null
             && Number.isFinite(now.creation_date)) {
             continue

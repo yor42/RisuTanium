@@ -11,8 +11,9 @@ import type { LocalRun, PushBuild } from './syncPush'
 /**
  * What the syncs of an ask differ in from this PC (#410 S5), and the characters and chats they hold. Both sides are portable
  * trees, so a unit ref names content by its object id and equal content has equal refs. This PC's tree comes from the build
- * of the run; a sync's and the base's are read from the folder. Everything here is shown only: it enters no fingerprint and
- * a side that cannot be read never keeps a question from being asked.
+ * of the run; a sync's and the base's are read from the folder. The diff is shown only: it enters no fingerprint and a side
+ * that cannot be read never keeps a question from being asked. `readFolder` and `localFrames` also serve the judge of
+ * `openedOnly.ts`, whose answer lets a pull run without a question, so an object they cannot vouch for must stay null.
  */
 
 const CHARACTER_LIMIT = 500

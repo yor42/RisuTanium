@@ -24,8 +24,6 @@ vi.mock('src/ts/globalApi.svelte', () => ({
 }))
 vi.mock('src/ts/storage/database.svelte', () => ({
     getDatabase: vi.fn(), saveImage: vi.fn(), getCharacterByIndex: vi.fn(), setCharacterByIndex: vi.fn(), getCurrentChat: vi.fn(),
-    // The table by value, for a build where the fill reads it from here.
-    defaultSdDataFunc: () => [['always', 'solo, 1girl'], ['negative', ''], ["|character's appearance", ''], ['current situation', ''], ["$character's pose", ''], ["$character's emotion", ''], ['current location', '']],
 }))
 vi.mock('src/ts/util', () => ({
     checkNullish: (value: unknown) => value === null || value === undefined, findCharacterbyId: vi.fn(), findCharacterIndexbyId: vi.fn(),

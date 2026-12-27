@@ -143,7 +143,7 @@ describe('A3, A4: opened and edited', () => {
     })
 })
 
-describe('A7 of the pull: a pull cut at pending, then an opening', () => {
+describe('T5: a pull cut at pending, then an opening', () => {
     test('the pull is dropped and the sync pulled again without a question', async () => {
         const { world, target } = await targetWorld()
         await cutSync(world, CUT_AT.pending)
@@ -276,7 +276,7 @@ describe('A8: a base object the judge cannot use counts as a change (guard)', ()
     })
 })
 
-describe('A9: an edit saved between the judgement and the pull (guard)', () => {
+describe('A9: an edit saved between the judgement and the pull', () => {
     test('the pull stops with saved, nothing is replaced, and the next Sync asks diverged', async () => {
         const { world } = await targetWorld()
         await open(world.a.backend)
