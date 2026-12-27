@@ -50,7 +50,7 @@ vi.mock('./lib/Others/Legal.svelte', stub)
 vi.mock('./lib/Others/CustomSidebarConfig.svelte', stub)
 vi.mock('./ts/process/utility/schedules/scheduleToolReport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./ts/process/utility/schedules/scheduleToolReport')>()),
-    scheduledReplyControl: () => control.mode === 'pending' ? new Promise<never>(() => { }) : Promise.resolve('gone' as const),
+    scheduledReplyFolders: () => control.mode === 'pending' ? new Promise<never>(() => { }) : Promise.resolve([{ rootKey: 'g:synthetic', alias: 'docs', control: 'gone' as const }]),
 }))
 vi.mock('./lib/Utility/folderUndoRun.svelte', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./lib/Utility/folderUndoRun.svelte')>()),
@@ -211,7 +211,7 @@ describe('App mounts the held-runs dialog', () => {
             review.focus()
             review.click()
             await vi.waitFor(() => expect(dialogShown()).toBe(true), { timeout: 30000 })
-            await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="scheduled-reply-undo-gone"]')).toHaveLength(2), { timeout: 5000 })
+            await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="scheduled-folder-undo-gone"]')).toHaveLength(2), { timeout: 5000 })
             closeDialog()
             await vi.waitFor(() => expect(dialogShown()).toBe(false), { timeout: 5000 })
             await tick()

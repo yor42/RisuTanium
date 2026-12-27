@@ -46,5 +46,5 @@ W1 a run in the tray reads and changes a file in an allowed folder. W2 a folder 
 ## Changes after the review
 
 - With auto-approve on, the card says that changes run without asking and without a limit, in place of the limits.
-- The provider's own web search (MC-17053) needs the Responses API format, which Utility and its schedules refuse, so no schedule can reach it. The warning therefore depends on the ticked servers alone. If Utility ever accepts that format, the warning must cover it.
+- The app's web search switch (MC-17053) works only with the Responses API format, which Utility and its schedules refuse, so no schedule can reach it. A search typed in by hand as a request parameter, or a model that searches by itself, is the user's own choice. The warning therefore depends on the ticked servers alone. If Utility ever accepts that format, the warning must cover it.
 - A folder that can't be opened is reported as "the folder isn't available".
