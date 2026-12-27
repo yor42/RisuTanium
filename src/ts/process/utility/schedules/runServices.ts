@@ -302,7 +302,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         const [
             { prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },
             { assertNoSecretRef }, { connectionKey }, { builtInToolNames },
-            { bearerFor },
+            { bearerFor }, { isTauri },
         ] = await Promise.all([
             import('../runServerTools'),
             import('../../mcp/libraryTransport'),
@@ -312,20 +312,36 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             import('../../../connections/keyAccess'),
             import('../advertisedFor'),
             import('../../mcp/library/mcpOAuthStore'),
+            import('../../../platform'),
         ])
         const caps = await nodeLibraryCaps()
         if (stopped()) {
             return []
         }
-        // On the runner's page the server alone judges private addresses.
+        // On the runner's page the server alone judges private addresses. The desktop app has no server to ask: a private
+        // address needs the app-wide switch or this server's own permission, read again on every ask, and a failed read is a no.
         const privateProxy = caps?.privateProxy === true
+        const privateAllowed = async (id: string, url: string): Promise<boolean> => {
+            if (!isTauri) {
+                return privateProxy
+            }
+            try {
+                const [{ getAllowPrivate }, { hasServerLanConsent }] = await Promise.all([
+                    import('../../../network/privateNetworkConsent'),
+                    import('../../../network/mcpServerNetworkConsent'),
+                ])
+                return await getAllowPrivate() || await hasServerLanConsent(id, url)
+            } catch {
+                return false
+            }
+        }
 
         const prepared: Array<{ row: Row, url: string, rawUrl: string, origin: string, slots: TransportSlot[] }> = []
         for (const row of waiting()) {
             if (stopped()) {
                 return []
             }
-            const why = recordReason(row) ?? (row.url === null ? 'bad-address' : caps === null ? 'unreachable' : null)
+            const why = recordReason(row) ?? (row.url === null ? 'bad-address' : !isTauri && caps === null ? 'unreachable' : null)
             if (why !== null) {
                 out(row, why)
                 continue
@@ -335,7 +351,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                 hash: row.hash,
                 stopped,
                 stale: () => row.state !== 'waiting',
-                privateAllowed: async () => privateProxy,
+                privateAllowed: (rawUrl) => privateAllowed(row.id, rawUrl),
                 readKey: seams.connectionKey ?? connectionKey,
             })
             if (stopped()) {
@@ -381,7 +397,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                 // Null for a server without a sign-in. The source renews only while the live address is still this one.
                 const signIn = bearerFor(row.id, entry.rawUrl)
                 const transport = createLibraryTransport(
-                    { origin: entry.origin, slots: entry.slots, allowPrivate: async () => privateProxy, ...(signIn === null ? {} : { bearer: notedBearer(row, signIn) }) },
+                    { origin: entry.origin, slots: entry.slots, allowPrivate: () => privateAllowed(row.id, entry.url), ...(signIn === null ? {} : { bearer: notedBearer(row, signIn) }) },
                     { fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },
                 )
                 // The transport holds its own copy of the values; none stays here.

@@ -76,6 +76,7 @@ vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     fileOperationsAvailable: async () => hostState.tools,
     fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
     libraryServersAvailable: async () => hostState.tools,
+    scheduleHostKind: async () => null,
     libraryPrivateAllowed: async () => false,
 }))
 // The seam keeps its real `lastRunLine`; its engine-facing dependencies load only when a tap reaches them, which this suite never does.
