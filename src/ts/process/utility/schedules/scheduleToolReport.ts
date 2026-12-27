@@ -15,12 +15,14 @@ import type { ScheduleOutcomeReport } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
 import { schedRecordKey } from './scheduleRecordKey'
 import { runToolsOf } from './scheduleRunRule'
+import type { PageRunReport } from './scheduledRun'
 
 /**
  * What a scheduled run's tool calls tell the page. Its readers meet here and none reaches the runner: the record's `tools`
  * member (the denial report of a delivered reply or an `exception-report`), the record's `external` member of a run without a
- * reply, the journal (what a failed run changed, with Undo) and the approval log (the servers of a run that could send no
- * record). It holds no static platform import; the platform and the notification probe load when they are needed.
+ * reply, the desktop runner's own report of a run (`reportPageRun`), the journal (what a failed run changed, with Undo) and
+ * the approval log (the servers of a run that could tell nothing of them). It holds no static platform import; the platform
+ * and the notification probe load when they are needed.
  */
 
 /** The most reasons one denial toast names. */
@@ -101,14 +103,32 @@ function reasonsOf(member: ToolsMember): string[] {
  */
 export async function reportRecord(_key: string, blob: IntakeBlob): Promise<void> {
     const member = readToolsMember(blob.tools)
-    if (member === null || member.policy === 'skip' || member.exceptions.length === 0) {
+    if (member === null) {
         return
     }
-    const name = noticeName(blob.text ?? '')
+    await showRefusals(member, noticeName(blob.text ?? ''), blob.conversationId)
+}
+
+/** The warning toast of a run's refused calls, which has no timer and so waits for the person, and one notification for `notify`. */
+async function showRefusals(member: ToolsMember, name: string, conversationId: string | null): Promise<void> {
+    if (member.policy === 'skip' || member.exceptions.length === 0) {
+        return
+    }
     const sub = language.scheduledRuns.toolsBlockedSub(name, reasonsOf(member))
     postToast({ kind: 'warning', text: language.scheduledRuns.toolsBlocked, sub })
     if (member.policy === 'notify') {
-        await notifyOnce(language.scheduledRuns.toolsBlocked, sub, blob.conversationId)
+        await notifyOnce(language.scheduledRuns.toolsBlocked, sub, conversationId)
+    }
+}
+
+/** What a run on the desktop page has to show: the servers its reply does not hold, then the refused calls. */
+export async function reportPageRun(report: PageRunReport): Promise<void> {
+    if (report.external !== null) {
+        const { holdServices } = await import('./heldRunServices.svelte')
+        holdServices({ run: report.run, name: report.name, summary: report.external })
+    }
+    if (report.tools !== null) {
+        await showRefusals(report.tools, report.name, report.conversationId)
     }
 }
 
@@ -189,16 +209,23 @@ function scheduleName(id: string): string {
 }
 
 /**
- * For a run that could send no record (the runner died, or the reply was not delivered): holds the servers and tools the
- * approval log let through, without results or amounts. Nothing when the log holds none for the run.
+ * For a run that could tell nothing of its servers (the runner or the desktop app died, or the reply was not delivered): holds
+ * the servers and tools the approval log let through, without results or amounts. Nothing when the log holds none for the run,
+ * and nothing on Android or a plain page, which do not read the log.
  */
 export async function reportRunServers(report: ScheduleOutcomeReport): Promise<void> {
     if (report.state !== 'failed' || (report.reason !== 'interrupted' && report.reason !== 'not-delivered')) {
         return
     }
-    const { isNodeServer } = await import('src/ts/platform')
+    const { isNodeServer, isTauri } = await import('src/ts/platform')
     if (!isNodeServer) {
-        return
+        if (!isTauri) {
+            return
+        }
+        const { transportKind } = await import('src/ts/storage/tauriByteTransport')
+        if (transportKind() === 'android') {
+            return
+        }
     }
     const run = schedRunId(report.id, report.slot, report.slotAt)
     const calls = await letThrough(run)

@@ -1,18 +1,40 @@
 /**
- * The seam that says whether this page may offer a scheduled run the use of tools: a Node page whose persistence is a store2 tree
- * and whose schedule commands are open. Every other page (Tauri, Android, a read-only or undecided page, a closed gate) answers
- * `false`, and so does any failure while asking. The answer is asynchronous because the Node backend must stay a lazy import
- * (no schedule module value-imports it). Nothing here checks a provider.
+ * The kind of page that runs schedules for the card: `node` for a Node page, `desktop` for the desktop app, each only with a store2
+ * tree, and null for everything else (Android, a web page, a read-only or undecided page) and for any failure while asking. The card
+ * picks its words by this answer. The store and transport modules stay lazy imports.
+ */
+export async function scheduleHostKind(): Promise<'node' | 'desktop' | null> {
+    try {
+        const store = await import('src/ts/storage/store/appStore')
+        const kind = await store.getAppStoreKind()
+        const { getPageStorageMode } = await import('src/ts/storage/pageStorageMode')
+        if (getPageStorageMode().kind !== 'store2') {
+            return null
+        }
+        if (kind === 'node') {
+            return 'node'
+        }
+        if (kind !== 'tauri') {
+            return null
+        }
+        const { transportKind } = await import('src/ts/storage/tauriByteTransport')
+        return transportKind() === 'android' ? null : 'desktop'
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The seam that says whether this page may offer a scheduled run the use of tools: the desktop app, or a Node page whose schedule
+ * commands are open, in both cases with a store2 tree. Every other page answers `false`, and so does any failure while asking. The
+ * answer is asynchronous because the Node backend must stay a lazy import (no schedule module value-imports it). Nothing here
+ * checks a provider.
  */
 export async function scheduleToolHost(): Promise<boolean> {
     try {
-        const store = await import('src/ts/storage/store/appStore')
-        if (await store.getAppStoreKind() !== 'node') {
-            return false
-        }
-        const { getPageStorageMode } = await import('src/ts/storage/pageStorageMode')
-        if (getPageStorageMode().kind !== 'store2') {
-            return false
+        const kind = await scheduleHostKind()
+        if (kind !== 'node') {
+            return kind === 'desktop'
         }
         return (await import('./scheduleStateNode')).nodeCommandsOpen()
     } catch {
@@ -51,11 +73,14 @@ export async function pauseAvailable(): Promise<boolean> {
 }
 
 /**
- * Whether this page can offer a scheduled run MCP servers: its server has the library route. The network module stays a lazy
- * import, as for `scheduleToolHost`. Any failure answers `false`.
+ * Whether this page can offer a scheduled run MCP servers: the desktop app, or a page whose server has the library route. The
+ * network module stays a lazy import, as for `scheduleToolHost`. Any failure answers `false`.
  */
 export async function libraryServersAvailable(): Promise<boolean> {
     try {
+        if (await scheduleHostKind() === 'desktop') {
+            return true
+        }
         const { nodeLibraryCaps } = await import('../../../network/untrustedFetch')
         return (await nodeLibraryCaps()) !== null
     } catch {

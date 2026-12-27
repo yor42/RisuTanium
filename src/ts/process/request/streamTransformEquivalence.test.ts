@@ -55,6 +55,8 @@ vi.mock('../../model/modelData/modelDataStore', () => ({
 import { LLMFlags, LLMFormat, type LLMModel } from '../../model/types'
 import { saveInlayedSignature } from '../files/inlays'
 import { __testOpenAIChatStream } from './openAI/requests'
+import { openAIParseContextOf } from './openAI/chatBodyParse'
+import { openAIChatStreamTransform } from './openAI/chatStreamTransform'
 import { __testGeminiStream } from './google'
 import { frozenGeminiGetTranStream, frozenInitStreamState, frozenOpenAIGetTranStream } from './tests/frozenStreamTransforms'
 import type { RequestDataArgumentExtended, StreamResponseChunk } from './request'
@@ -152,6 +154,29 @@ const corpus: Corpus[] = [
     { name: 'n2: only empty reads', parts: ['', ''] },
     { name: 'n3: no data lines at all', parts: [': comment\n\n', 'retry: 1000\n\n'], flags: { deepseek: true } },
     { name: 'o: a stream that ends mid-line', parts: [content('one'), 'data: {"choices":[{"inde'] },
+    {
+        name: 'p: reasoning_details, both thought fields and call extras',
+        parts: [
+            chunkEvent({ reasoning: 'think ', reasoning_details: [{ type: 'reasoning.text', text: 'think ', index: 0 }] }),
+            chunkEvent({ reasoning_content: 'more', reasoning_details: [{ type: 'reasoning.text', signature: 'sig', index: 0 }] }),
+            content('answer'),
+            chunkEvent({ tool_calls: [{ index: 0, id: 'call_a', type: 'function', extra_content: { google: { thought_signature: 's' } }, function: { name: 'lookup', arguments: '{}', thought: 't' } }] }),
+            DONE,
+        ],
+    },
+    {
+        name: 'q: calls without index',
+        parts: [
+            chunkEvent({ tool_calls: [{ id: 'call_a', type: 'function', function: { name: 'lookup', arguments: '{"q":1}' } }] }),
+            chunkEvent({ tool_calls: [{ id: 'call_b', type: 'function', function: { name: 'lookup', arguments: '{"q":2}' } }] }),
+            DONE,
+        ],
+    },
+    {
+        name: 'q-deepseek: calls without index and no text with the deepseek flag',
+        parts: [chunkEvent({ tool_calls: [{ type: 'function', function: { name: 'lookup', arguments: '{}' } }] }), DONE],
+        flags: { deepseek: true },
+    },
 ]
 
 function cutAt(body: Uint8Array, points: number[]): Uint8Array[] {
@@ -306,6 +331,16 @@ describe('OpenAI-format stream transform against the frozen reference', () => {
                 const actual = await withBuffer(impl, () => drive(__testOpenAIChatStream.getTranStream, flags, chunks))
                 expect(actual, `${implName}, ${chunkName}`).toEqual(expected)
             }
+        }
+    })
+
+    test.each(corpus.map((c) => [c.name, c] as const))('guard: %s emits the same with the received data collected', async (_name, item) => {
+        const flags = item.flags ?? {}
+        const collecting: Factory = (arg) => openAIChatStreamTransform(openAIParseContextOf(arg, h.db), { received: {} })
+        for (const [chunkName, chunks] of chunkings(item.parts)) {
+            const expected = await drive(__testOpenAIChatStream.getTranStream, flags, chunks)
+            const actual = await drive(collecting, flags, chunks)
+            expect(actual, chunkName).toEqual(expected)
         }
     })
 

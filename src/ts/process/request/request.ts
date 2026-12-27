@@ -94,9 +94,10 @@ interface requestDataArgument{
     noJsonSchema?: boolean
     // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: the
     // OpenAI-compatible, Claude and Gemini tool loops keep the text already shown unchanged and mark their tool rounds,
-    // Claude retries an overload without its notice, taking the unfinished part away, OpenAI's and Gemini's refused
-    // answers are read for their message, and a Gemini reply without any text fails. Never handed to a plugin: the plugin
-    // provider builds its own argument.
+    // Claude retries an overload without its notice, taking the unfinished part away, refused answers of OpenAI's own host,
+    // of an OpenAI-compatible request that offers tools on any host, and of Gemini are read for their message, a Gemini
+    // reply without any text fails, and a reply with tool rounds whose server reports no usage is estimated one request at
+    // a time. Never handed to a plugin: the plugin provider builds its own argument.
     liveRunStream?: boolean
     // One per user turn: shared by every tool round, retry, fallback and nested internal:aiaccess call of the turn.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
@@ -119,9 +120,10 @@ interface requestDataArgument{
     // Set only by a Utility run: receives each settled attempt's reported or estimated usage once, after the ledger write.
     // A sink that throws changes nothing. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     usageSink?: (entry: UsageSinkEntry) => void
-    // Set only by a Utility run: called with the running sum of the attempt's reported usage after each report, so a
-    // tool round can see the spend before the attempt settles. Never cloned and never handed to a plugin.
-    usageProgress?: (soFar: TokenUsage) => void
+    // Set only by a Utility run: called with the running sum of the attempt's reported usage after each report, and, with
+    // `estimated` set, with a rough sum of its requests when a live tool round ends and none was reported, so a tool round
+    // can see the spend before the attempt settles. Never cloned and never handed to a plugin.
+    usageProgress?: (soFar: TokenUsage, estimated?: boolean) => void
     // Set only by the main chat send. Offered to the first attempt of the first fallback model alone, and bound only by an
     // eligible request. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     nativeReplyGrant?: NativeReplyGrant
@@ -320,10 +322,14 @@ function reloadEndedResult():requestDataResponse {
     }
 }
 
-const storedToolCall = /<tool_call>(.*?)<\/tool_call>/gs
+/** Only the shape `encodeToolCall` writes: an id, U+F100 and a name on one line. Other tool call tags are literal text. */
+const storedToolCall = /<tool_call>([^<\n]*\uf100[^<\n]*)<\/tool_call>/g
 
-/** What a stored call did, as plain text: never empty, and holding nothing a provider reads as a marker. */
-async function toolCallAsText(marker:string):Promise<string> {
+/**
+ * What a stored call did, as plain text: never empty, and holding nothing a provider reads as a marker. Null when
+ * `declared` holds the tool's name, taken from the record, or from the marker when the record cannot be read.
+ */
+async function toolCallAsText(marker:string, declared:ReadonlySet<string>):Promise<string|null> {
     let name = marker.split('\uf100')[1] || 'unknown'
     let detail = ''
     try{
@@ -338,23 +344,54 @@ async function toolCallAsText(marker:string):Promise<string> {
     catch(e){
         console.error(e)
     }
+    if(declared.has(name)){
+        return null
+    }
     return `[Tool call: ${name}${detail}]`.replaceAll('<tool_call>', '<tool-call>')
 }
 
 /**
- * For a request that declares no tools: a copy of the messages with each stored tool call written out as text, since a
- * provider refuses or drops a tool block of an undeclared tool. The messages passed in are not changed.
+ * A copy of the messages with each stored call of a tool that is not in `declared` written out as text, since a provider
+ * refuses or drops a tool block of an undeclared tool. The markers of declared tools stay byte for byte, a message with
+ * nothing to write out is returned as the same object, and the messages passed in are not changed.
  */
-async function toolCallsAsText(messages:OpenAIChat[]):Promise<OpenAIChat[]> {
+async function undeclaredToolCallsAsText(messages:OpenAIChat[], declared:ReadonlySet<string>):Promise<OpenAIChat[]> {
     return Promise.all(messages.map(async (message) => {
         const found = [...(message.content?.matchAll(storedToolCall) ?? [])]
-        if(found.length === 0){
+        const texts = await Promise.all(found.map((match) => toolCallAsText(match[1], declared)))
+        if(texts.every((text) => text === null)){
             return message
         }
-        const texts = await Promise.all(found.map((match) => toolCallAsText(match[1])))
         let next = 0
-        return { ...message, content: message.content.replace(storedToolCall, () => texts[next++]) }
+        return { ...message, content: message.content.replace(storedToolCall, (marker) => texts[next++] ?? marker) }
     }))
+}
+
+/** The formats whose request builders put the request's tools in the body. AWSBedrockClaude is decided apart. */
+const formatsSendingTools: ReadonlySet<LLMFormat> = new Set([
+    LLMFormat.OpenAICompatible, LLMFormat.NanoGPT, LLMFormat.NanoGPTResponses, LLMFormat.NanoGPTMessages,
+    LLMFormat.Anthropic, LLMFormat.AnthropicLegacy, LLMFormat.OpenAIResponseAPI, LLMFormat.GoogleCloud,
+    LLMFormat.VertexAIGemini,
+])
+/** The formats `requestOllama` hands a cloud request to; any other is sent in Ollama's own, without tools. */
+const ollamaCloudFormatsSendingTools: ReadonlySet<LLMFormat> = new Set([
+    LLMFormat.OpenAICompatible, LLMFormat.OpenAIResponseAPI, LLMFormat.Anthropic,
+])
+
+/** The names of the tools the outgoing request declares, when it goes out in `format`. */
+function declaredToolNames(aiModel:string, format:LLMFormat, tools:requestDataArgument['tools']):ReadonlySet<string> {
+    let sends:boolean
+    if(aiModel === 'ollama-cloud'){
+        sends = ollamaCloudFormatsSendingTools.has(format)
+    }
+    else if(format === LLMFormat.AWSBedrockClaude){
+        // requestClaude signs and returns its Bedrock body before it adds tools; the reverse proxy skips that branch.
+        sends = aiModel === 'reverse_proxy'
+    }
+    else{
+        sends = formatsSendingTools.has(format)
+    }
+    return new Set(sends ? (tools ?? []).map((tool) => tool.name) : [])
 }
 
 export async function requestChatData(arg:requestDataArgument, model:ModelModeExtended, abortSignal:AbortSignal=null):Promise<requestDataResponse> {
@@ -544,9 +581,6 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 console.error(e)
             }
 
-            const offeredNoTools = tools.length === 0 && !arg.mainSend && !arg.chatTools
-            const sentFormated = offeredNoTools ? await toolCallsAsText(arg.formated) : arg.formated
-
             // A trigger that settled after the Stop leaves no request to send.
             if(abortSignal?.aborted){
                 return {
@@ -570,7 +604,6 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 grantOffered = true
                 da = await requestChatDataMain({
                     ...arg,
-                    formated: sentFormated,
                     staticModel: fallBackModels[fallbackIndex],
                     tools: tools,
                     keyRotation,
@@ -981,10 +1014,15 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     // One value per attempt each: reformater and requestClaude follow them, so they cannot disagree.
     targ.claudeBatched = db.claudeBatching === true && wantsStream
     targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
+    // Ollama Cloud chooses its own request format, and some of those carry tools.
+    const sentFormat = targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format
+    // Awaited only when there is a stored call: a request without one reaches its provider with no added tick.
+    if(targ.formated.some((message) => message.content?.match(storedToolCall))){
+        targ.formated = await undeclaredToolCallsAsText(targ.formated, declaredToolNames(targ.aiModel, sentFormat, targ.tools))
+    }
     targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
 
-    // Ollama Cloud chooses its own request format, and some of those carry tools.
-    await noticeToolsLeftOut(targ, targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format)
+    await noticeToolsLeftOut(targ, sentFormat)
 
     switch(format){
         case LLMFormat.OpenAICompatible:

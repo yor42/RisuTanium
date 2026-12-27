@@ -41,7 +41,7 @@ use tauri::AppHandle;
 
 use super::base::{cleanup_own_temps, held_valid, is_token, BaseFile, BaseState, BaseStore, HeldSides, Over, TableState, LINEAGE_CAP, SUPERSEDES_CAP};
 use super::envelope::{chunk_count, damaged, obj_len, open_pack_chunk, pack_chunk_span, Entry, IdSpec, SALT_LEN, ObjKeys, SealErr, SealSpec, Sealer, KIND_ROOT, OBJ_LEN_CAP, ROOT_PLAIN_CAP, WRITE_CHUNK};
-use super::gc::first_look;
+use super::gc::{adopt_view, first_look};
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::pack::{classify_pair, read_object, AddErr, Cause, Done, FinishErr, PackWriter, Pair, ReadErr, MAX_ENTRIES};
 use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
@@ -1785,11 +1785,8 @@ pub(crate) fn run_verify_with<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: 
         }
     };
     let VerifyOutcome { view, bad, links, ok } = outcome;
-    {
-        let run = lease.session_mut().run_view_mut();
-        run.adopt(view, now_ms());
-        run.replace_bad(bad);
-    }
+    adopt_view(lease, ops, view, now_ms(), Some(&snap));
+    lease.session_mut().run_view_mut().replace_bad(bad);
     match links.filter(|_| ok) {
         Some(links) => with_push(lease, ops, |machine, _| {
             machine.mark_verified(links);

@@ -33,10 +33,12 @@
         picks: ScheduleServicePick[]
         /** Whether the server lets library requests reach private addresses. */
         privateAllowed: boolean
+        /** On the desktop app a private address is judged per server, and `privateAllowed` is not read. */
+        desktop?: boolean
         /** The id of the text that says what a ticked server may do. */
         describedBy: string
     }
-    let { picks = $bindable(), privateAllowed, describedBy }: Props = $props()
+    let { picks = $bindable(), privateAllowed, desktop = false, describedBy }: Props = $props()
 
     const uid = $props.id()
 
@@ -48,6 +50,10 @@
         signInNeeded: boolean
         keyMissing: boolean
         privateBlocked: boolean
+        /** On the desktop app, the address when it needs a permission: a private one, or an http host name; else null. */
+        lanUrl: string | null
+        /** Whether `lanUrl` is an http host name, which only this server's own permission admits, never the app-wide switch. */
+        plainHttp: boolean
     }
 
     /** The host and port of a stored address, and nothing else of it. */
@@ -67,6 +73,8 @@
     function rowOf(record: McpServerRecord): ServerRow {
         const keyMissing = (record.secrets ?? []).some((slot) => (slot.use === 'header' || slot.use === 'bearer') && !holdsKey(slot.id))
         const refresh = (record.secrets ?? []).find((slot) => slot.use === 'oauth-refresh')
+        const need = desktop ? rowRunState(record, { desktop: true, lanAllowed: false, confirmed: false, hasKey: () => true }) : 'ok'
+        const plainHttp = need === 'needsConsent'
         return {
             id: record.id,
             hash: defHash(record),
@@ -74,7 +82,9 @@
             host: escapeBidiControls(hostOf(record.http?.url ?? '')),
             signInNeeded: oauthBoundShape(record) && (refresh === undefined || !holdsKey(refresh.id)),
             keyMissing,
-            privateBlocked: rowRunState(record, { desktop: true, lanAllowed: privateAllowed, hasKey: () => true, onNodePage: true }) === 'needsServerLan',
+            privateBlocked: !desktop && rowRunState(record, { desktop: true, lanAllowed: privateAllowed, hasKey: () => true, onNodePage: true }) === 'needsServerLan',
+            lanUrl: plainHttp || need === 'needsLan' ? record.http?.url ?? null : null,
+            plainHttp,
         }
     }
 
@@ -82,6 +92,32 @@
     const rows = $derived(list.ok
         ? list.entries.flatMap((entry) => entry.read.ok && !entry.shared && entry.read.record.kind === 'http' ? [rowOf(entry.read.record)] : [])
         : [])
+
+    const lanKey = (id: string, url: string): string => `${id}\n${url}`
+    // Whether each such address is permitted, as the run decides it: this server's own permission, or for a private address the app-wide switch.
+    let lanAnswers = $state<Record<string, boolean>>({})
+
+    $effect(() => {
+        const asked = rows.flatMap((row) => row.lanUrl === null ? [] : [{ id: row.id, url: row.lanUrl, own: row.plainHttp }])
+        if (asked.length === 0) {
+            return
+        }
+        let current = true
+        void Promise.all([import('src/ts/network/privateNetworkConsent'), import('src/ts/network/mcpServerNetworkConsent')])
+            .then(async ([{ getAllowPrivate }, { hasServerLanConsent }]) => {
+                const everywhere = await getAllowPrivate()
+                const found = await Promise.all(asked.map(async ({ id, url, own }) => [lanKey(id, url), (everywhere && !own) || await hasServerLanConsent(id, url)] as const))
+                if (current) {
+                    lanAnswers = Object.fromEntries(found)
+                }
+            }).catch((caught) => {
+                console.error('Scheduled runs: The card could not read the local network permissions:', caught)
+            })
+        return () => { current = false }
+    })
+
+    // Until the permissions answered, such an address shows no line. The tick is never blocked.
+    const lanBlocked = (row: ServerRow): boolean => row.lanUrl !== null && lanAnswers[lanKey(row.id, row.lanUrl)] === false
 
     const pickOf = (id: string): ScheduleServicePick | undefined => picks.find((pick) => pick.id === id)
     // A tick counts for one definition; signing in is no part of it.
@@ -110,12 +146,13 @@
             {#each rows as row, index (row.id)}
                 {@const ticked = isTicked(row)}
                 {@const changed = isChanged(row)}
+                {@const blocked = row.privateBlocked || lanBlocked(row)}
                 {@const noteIds = [
                     `${uid}-${index}-host`,
                     row.signInNeeded ? `${uid}-${index}-signin` : '',
                     changed ? `${uid}-${index}-changed` : '',
                     row.keyMissing ? `${uid}-${index}-key` : '',
-                    row.privateBlocked ? `${uid}-${index}-private` : '',
+                    blocked ? `${uid}-${index}-private` : '',
                 ].filter((id) => id !== '').join(' ')}
                 <li class="flex flex-col" data-testid="schedule-run-server">
                     <label class="relative flex min-h-11 cursor-pointer items-center gap-2">
@@ -148,8 +185,8 @@
                     {#if row.keyMissing}
                         <span id="{uid}-{index}-key" class="text-sm text-draculared" data-testid="schedule-run-server-key">{language.scheduledRuns.cardExternalKeyMissing}</span>
                     {/if}
-                    {#if row.privateBlocked}
-                        <span id="{uid}-{index}-private" class="text-sm text-draculared" data-testid="schedule-run-server-private">{language.scheduledRuns.cardExternalPrivate}</span>
+                    {#if blocked}
+                        <span id="{uid}-{index}-private" class="text-sm text-draculared" data-testid="schedule-run-server-private">{row.plainHttp ? language.utility.servers.workspace.run.needsConsent : desktop ? language.scheduledRuns.cardExternalPrivateDesktop : language.scheduledRuns.cardExternalPrivate}</span>
                     {/if}
                 </li>
             {/each}

@@ -398,13 +398,14 @@ describe('the page gate', () => {
         expect(utilityAvailable()).toBe(false)
     })
 
-    test('T4-14 a Node server page may use Utility only with the runner gate open', () => {
+    test('T4-14 a Node server page may use Utility with the runner gate closed or open, on a store2 page only', () => {
         const nodeGlobal = globalThis as typeof globalThis & { __NODE__?: boolean }
         h.desktop = false
         h.android = false
         nodeGlobal.__NODE__ = true
         try {
-            expect(utilityAvailable()).toBe(false)
+            setNodeRunnerGateForTests(false)
+            expect(utilityAvailable()).toBe(true)
             setNodeRunnerGateForTests(true)
             expect(utilityAvailable()).toBe(true)
             setPageStorageMode({ kind: 'unset' })

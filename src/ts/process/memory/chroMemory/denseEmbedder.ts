@@ -4,8 +4,9 @@ import { HypaProcesser, localModels } from '../hypamemory'
 import { DEFAULT_HYPA_MODEL, recipeCacheTag, type HypaModel } from '../embeddingModels'
 import { currentServiceKey } from '../../request/secretKey'
 import type { DenseEmbedder, DenseEmbedderResult } from './dense'
-import { LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, loreDenseFloor } from './loreDense'
+import { LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, loreFloorOf } from './loreDense'
 import { loreHasKey, loreKeySlot } from './loreSettingsGate'
+import { customLoreFloorOf } from './settings'
 
 export { ENGLISH_ONLY_HYPA_MODELS, isEnglishOnlyHypaModel } from './dense'
 export { LORE_REMOTE_DENSE }
@@ -79,9 +80,9 @@ function cutLoreDocument(text: string): string {
 
 /**
  * The embedder lore recall uses: the shared ChroMemory model, hosted models only while `remote` is true. Every refusal
- * (switch off, local model on a phone, no floor row, no key) comes before any processor is built, so no provider call
- * can follow from a refused lore. A hosted model is wrapped: each call first checks that its key is non-empty, and
- * documents are cut to `LORE_REMOTE_DOC_CHARS` code points. A local model embeds the whole text.
+ * (switch off, local model on a phone, no floor, no key) comes before any processor is built, so no provider call
+ * can follow from a refused lore. A hosted model is wrapped: each call first checks that its key is non-empty
+ * (the custom model's key is optional, so it is not checked), and documents are cut to `LORE_REMOTE_DOC_CHARS` code points. A local model embeds the whole text.
  */
 export function loreEmbedder(remote: boolean = LORE_REMOTE_DENSE, make?: () => DenseProcessor): DenseEmbedderResult {
     const db = getDatabase()
@@ -89,20 +90,23 @@ export function loreEmbedder(remote: boolean = LORE_REMOTE_DENSE, make?: () => D
     const local = isLocalHypaModel(model)
     if (!remote && !local) return { embedder: null, reason: 'remote-not-enabled' }
     if (isMobile && local) return { embedder: null, reason: 'local-model-on-phone' }
-    if (loreDenseFloor(model) === null) return { embedder: null, reason: 'no-floor' }
+    if (loreFloorOf(model, customLoreFloorOf(db.ltmSettings)) === null) return { embedder: null, reason: 'no-floor' }
     if (!loreHasKey(model, db)) return { embedder: null, reason: 'no-key' }
     const result = chroMemoryEmbedder(make)
     if (local || result.embedder === null) return result
     const inner = result.embedder
     const slot = loreKeySlot(model)
+    const requireKey = async (): Promise<void> => {
+        if (model !== 'custom') await requireLoreKey(slot)
+    }
     const embedder: DenseEmbedder = {
         modelKey: inner.modelKey,
         embedQuery: async (text) => {
-            await requireLoreKey(slot)
+            await requireKey()
             return inner.embedQuery(text)
         },
         embedDocuments: async (texts) => {
-            await requireLoreKey(slot)
+            await requireKey()
             return inner.embedDocuments(texts.map(cutLoreDocument))
         },
     }

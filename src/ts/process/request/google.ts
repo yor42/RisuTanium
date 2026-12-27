@@ -18,7 +18,7 @@ import { awaitSourceEnd } from './openAI/shared'
 import { notifyBodyInterceptors } from "./bodyInterceptors"
 import { isSecretRef } from "src/ts/secretRef"
 import { limitedField, readKeyField, sendArgKey, sendKeyLine, sendPinnedOr } from "./secretKey"
-import { beginToolRound, capError, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from "./toolLoop"
+import { beginToolRound, capError, endStreamForGate, gateResult, joinParts, keepRound, runAborted, toolBlockGate } from "./toolLoop"
 import { isAndroidTransport } from "src/ts/storage/tauriByteTransport"
 import { parseJsonBody, readBodyText } from "src/ts/network/frozenBody"
 import { parseGoogleUsage } from "../../usage/usageParse"
@@ -949,7 +949,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         }
 
         // Does not include the text response if simplifiedToolUse is enabled
-        const result = (db.simplifiedToolUse ? '' : roundText + '\n\n') + callCodes.join('\n\n')
+        const result = joinParts(db.simplifiedToolUse ? '' : roundText, callCodes.join('\n\n'))
 
         // If the next request fails, only the responses so far are returned
         if(resRec.type === 'fail'){
@@ -961,7 +961,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         } else if(resRec.type === 'success'){
             return {
                 type: 'success',
-                result: result + '\n\n' + resRec.result,
+                result: joinParts(result, resRec.result),
                 finishReason: resRec.finishReason
             }
         }

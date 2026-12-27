@@ -12,7 +12,7 @@ vi.mock('../tokenizer', () => ({
 }))
 
 import { DBState } from '../stores.svelte'
-import { settleRecoveredUsage } from './usageCapture'
+import { beginUsageCapture, settleRecoveredUsage, type UsageCaptureArg } from './usageCapture'
 import { createUsageMeter } from './usageMeter'
 import type { ReplyUsageContext } from '../nativeReply/blob'
 
@@ -72,5 +72,28 @@ describe('settleRecoveredUsage', () => {
     test('it never throws, even with no database', () => {
         ;(DBState as unknown as { db: unknown }).db = undefined
         expect(() => settleRecoveredUsage(context, createUsageMeter(), 'finished', 'x')).not.toThrow()
+    })
+})
+
+describe('the running sum of a live reply', () => {
+    const live = () => {
+        const progress = vi.fn()
+        const arg: UsageCaptureArg = { liveRunStream: true, usageProgress: progress, formated: [{ role: 'user', content: 'abcdefgh' }] }
+        const meter = beginUsageCapture(arg)
+        return { arg, meter, progress }
+    }
+
+    test('it counts four ASCII characters as one token and every other character as one', () => {
+        const { arg, progress } = live()
+        arg.usageMeter!.trail!.noteToolRound('abcd\uD55C\uAE00')
+        expect(progress.mock.calls).toEqual([[{ input: 2, output: 3, cacheRead: 0, cacheWrite: 0 }, true]])
+    })
+
+    test('after a reported usage it says nothing', () => {
+        const { arg, meter, progress } = live()
+        meter.report({ input: 1, output: 1, cacheRead: 0, cacheWrite: 0 })
+        progress.mockClear()
+        arg.usageMeter!.trail!.noteToolRound('abcd')
+        expect(progress).not.toHaveBeenCalled()
     })
 })

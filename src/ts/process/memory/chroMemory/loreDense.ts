@@ -25,7 +25,8 @@ export const LORE_REMOTE_DOC_CHARS = 2000
  * openai3large, voyageContext3) were measured through the provider APIs on the same synthetic set with the same rule
  * (MC-8128 rule); ada's low Korean recall is accepted. voyageContext4 was measured on a newer, easier set
  * (Agents/Tools/lore-floor), where the rule gives 0.25; its row is stricter so that it lets through about as few unrelated
- * entries as voyageContext3 does at its own row (MC-17041). A model with no row, custom included, gets no dense recall.
+ * entries as voyageContext3 does at its own row (MC-17041). A model with no row gets no dense recall;
+ * the custom model takes its floor from the user's own setting (`loreFloorOf`).
  */
 export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     MiniLM: 0.34,
@@ -48,12 +49,20 @@ export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     voyageContext4: 0.30,
 }
 
+/** The threshold the settings page suggests to start from for a custom embedding model, whose scores nobody measured. */
+export const LORE_CUSTOM_FLOOR_START = 0.5
+
 /** The floor of a model key (`<model>|...`), or null when the model has no row; never an infinite floor. */
 export function loreDenseFloor(modelKey: string): number | null {
     const model = modelKey.split('|')[0]
     if (!Object.prototype.hasOwnProperty.call(LORE_DENSE_FLOORS, model)) return null
     const floor = (LORE_DENSE_FLOORS as Record<string, number | undefined>)[model]
     return typeof floor === 'number' && Number.isFinite(floor) ? floor : null
+}
+
+/** The floor a send uses: the user's own for the custom model (null while none is set), else the model's row. */
+export function loreFloorOf(modelKey: string, customFloor: number | null): number | null {
+    return modelKey.split('|')[0] === 'custom' ? customFloor : loreDenseFloor(modelKey)
 }
 
 export interface LoreCosine {

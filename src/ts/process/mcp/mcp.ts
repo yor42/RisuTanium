@@ -4,7 +4,7 @@ import { DBState } from "src/ts/stores.svelte";
 import { getModuleMcpEntries, getModuleMcps } from "../modules";
 import { parseMcpUrl, type StdioSpec } from "./stdioSpec";
 import { admitStdio, type StdioOwner } from "./stdioApproval";
-import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/alert";
+import { alertConfirm, alertError, alertInput, alertNormal, alertToast } from "src/ts/alert";
 import { ALERT_INPUT_CANCEL } from "src/ts/alertCancel";
 import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
@@ -29,6 +29,7 @@ import { mcpResultBytes, noteProgramStarted, programStartMs, readMcpLimits } fro
 import { beginModuleImport, moduleAddressNeedsConsent, moduleConsentId, moduleSend } from "./moduleAddress";
 import { grantServerLanConsent, plainHttpWarning, revokeServerLanConsent } from "../../network/mcpServerNetworkConsent";
 import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
+import { programListed } from "./ownPrograms";
 import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink, type NodeProgramState } from "./nodePrograms";
 import { SCRIPT_URL } from "./toolCapability";
 
@@ -131,10 +132,28 @@ function sweepMCPs(selectionUrls:string[], activityUrls:string[]) {
 function moduleRefusalText(code:string, moduleName:string, command:string):string | null {
     switch(code) {
         case 'not-installed': return language.utility.servers.notInstalled(moduleName, command);
-        case 'not-allowed': return language.utility.servers.notAllowed(moduleName);
         case 'too-many': return language.utility.servers.hostBusy(moduleName);
         default: return null;
     }
+}
+
+/** A module's program that is neither built in nor on the user's list. */
+class UnlistedProgramError extends Error {
+    constructor(readonly command:string, readonly moduleName:string) {
+        super(language.utility.servers.notAllowed(moduleName));
+    }
+}
+
+/** The programs this page has already told the user it skips. */
+const noticedUnlisted = new Set<string>();
+
+/** Says which module's program is skipped, once per page and program, without blocking anything. */
+function noticeUnlisted(refused:UnlistedProgramError) {
+    if(noticedUnlisted.has(refused.command)) {
+        return;
+    }
+    noticedUnlisted.add(refused.command);
+    alertToast(refused.message);
 }
 
 /**
@@ -169,6 +188,9 @@ async function startModuleProgram(mcp:string, spec:StdioSpec, owners:StdioOwner[
         noteProgramStarted(mcp);
         return client;
     } catch (error) {
+        if(error instanceof NodeProgramRefusal && error.code === 'not-allowed') {
+            throw new UnlistedProgramError(spec.command, owners[0].moduleName);
+        }
         const refusal = error instanceof NodeProgramRefusal ? moduleRefusalText(error.code, owners[0].moduleName, spec.command) : null;
         if(refusal !== null) {
             throw new Error(refusal);
@@ -424,10 +446,12 @@ function activityUrlsOf(extraUrls:string[], subject?:RunSubject, extraOwners?:Ma
 /**
  * Starts an activity: stamps the clients it lists, sweeps, then ensures `ensureUrls` (its whole list unless
  * given). Returns the client each ensure returned, in list order, skipping a URL that yielded none. A URL that
- * names a program to start is ensured only after the consent gate admitted it for one of its `owners`. Where
- * this build cannot start programs, its server is asked whether it runs them, only when such a URL is ensured.
+ * names a program to start is ensured only after the consent gate admitted it for one of its `owners`. A program
+ * that is neither built in nor on the user's list is skipped and named once; for a URL in `required` it is an error
+ * instead. The desktop finds that out before any question, a server when it is asked to start. Where this build cannot
+ * start programs, its server is asked whether it runs them, only when such a URL is ensured.
  */
-async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Map<string, StdioOwner[]>, ensureUrls:string[] = urls) {
+async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Map<string, StdioOwner[]>, ensureUrls:string[] = urls, required:ReadonlySet<string> = new Set()) {
     for(const url of urls) {
         stampMCP(url);
     }
@@ -438,21 +462,35 @@ async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Ma
         let admitted = false;
         let host:HostProgram | undefined;
         const parsed = parseMcpUrl(url);
-        if(parsed.kind === 'stdio-spawn') {
-            if(stdioSpawnRefusal() === null) {
-                admitted = await admitStdio(parsed.spec, owners.get(url) ?? [], url);
-            }
-            else {
-                serverState ??= await nodeProgramState();
-                host = { state: serverState, owners: owners.get(url) ?? [] };
-                if(host.state === 'on') {
-                    admitted = await admitStdio(parsed.spec, host.owners, url);
+        try {
+            if(parsed.kind === 'stdio-spawn') {
+                if(stdioSpawnRefusal() === null) {
+                    const urlOwners = owners.get(url) ?? [];
+                    // Read on every activity, so a program taken off the list is not used by a later one.
+                    if(await programListed(parsed.spec.command)) {
+                        admitted = await admitStdio(parsed.spec, urlOwners, url);
+                    }
+                    else if(urlOwners.length > 0) {
+                        throw new UnlistedProgramError(parsed.spec.command, urlOwners[0].moduleName);
+                    }
+                }
+                else {
+                    serverState ??= await nodeProgramState();
+                    host = { state: serverState, owners: owners.get(url) ?? [] };
+                    if(host.state === 'on') {
+                        admitted = await admitStdio(parsed.spec, host.owners, url);
+                    }
                 }
             }
-        }
-        const client = await ensureMCP(url, admitted, host);
-        if(client) {
-            ensured.push([url, client]);
+            const client = await ensureMCP(url, admitted, host);
+            if(client) {
+                ensured.push([url, client]);
+            }
+        } catch (error) {
+            if(!(error instanceof UnlistedProgramError) || required.has(url)) {
+                throw error;
+            }
+            noticeUnlisted(error);
         }
     }
     return ensured;
@@ -486,7 +524,8 @@ export async function getMCPTools(additionalMCPs?:string[], subject?:RunSubject)
 
 export async function getMCPMeta(additionalMCPs?:string[], subject?:RunSubject, extraOwners?:Map<string, StdioOwner[]>) {
     const { urls, selectionUrls, owners } = activityUrlsOf(additionalMCPs ?? [], subject, extraOwners);
-    const ensured = await beginMCPActivity(urls, selectionUrls, owners);
+    // `extraOwners` names the addresses being imported, which must not be skipped.
+    const ensured = await beginMCPActivity(urls, selectionUrls, owners, urls, new Set(extraOwners?.keys()));
     const meta:Record<string, typeof MCPClient.prototype.serverInfo> = {};
     for(const [url, client] of ensured) {
         stampMCP(url);
@@ -837,7 +876,7 @@ async function dispatchToClient(mcpURL:string | undefined, methodName:string, ar
     }
     if(mcpURL) {
         const { urls, selectionUrls, owners } = activityUrlsOf([mcpURL, ...callOnlyMCPUrls], subject);
-        const ensured = await beginMCPActivity(urls, selectionUrls, owners, [mcpURL]);
+        const ensured = await beginMCPActivity(urls, selectionUrls, owners, [mcpURL], new Set([mcpURL]));
         const routed = ensured.find(([url]) => url === mcpURL);
         if(toolLoop?.signal?.aborted === true) {
             return [{ type: 'text', text: stoppedBeforeText(methodName) }]

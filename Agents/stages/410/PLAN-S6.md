@@ -4,6 +4,8 @@ STATUS: PLAN READY
 
 Base: claude/sync6 at 5d45c6e31, no application code changed. Source was read; no build, test or mutant was run. Every test below is **DESIGNED, NOT DEMONSTRATED**. This text stands alone and replaces every earlier version. Paths: sync/ = src/ts/drive/sync/, rs/ = src-tauri/src/sync_folder/, D = Agents/stages/410/DESIGN.md. "A" is this PC, "B" and "C" are others.
 
+E2, E3 and the options (1) and (2) of "Three options are off" are changed by `PLAN-S7-AGES.md`, and with them S6-I14, S6-SKIP and mutant G-A23b.
+
 ## Summary
 
 - **Rust decides every delete and move alone**, from a walk it does itself. The walk scans the bytes of each tree object, so no body the page accepts can be refused.

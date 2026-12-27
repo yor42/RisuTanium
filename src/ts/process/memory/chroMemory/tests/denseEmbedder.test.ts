@@ -286,22 +286,21 @@ describe('T21 the hosted document cut and the request-side key check', () => {
         expect(proc.embedDocuments).toHaveBeenCalledWith([huge])
     })
 
-    test('new rule (r2 E4): a hosted model that has a floor row but no key slot is refused at the request, never sent unkeyed', async () => {
-        // Totality of floor rows and key slots is pinned elsewhere; this is the runtime backstop if a row were added alone.
-        const floors = LORE_DENSE_FLOORS as Record<string, number>
-        floors.custom = 0.5
+    test('the custom model with a threshold sends without a key, because its key is optional, and cuts long entries', async () => {
+        const held = h.db as { ltmSettings?: unknown }
+        held.ltmSettings = { customLoreFloor: 0.5 }
         try {
             h.db.hypaModel = 'custom'
             h.db.hypaCustomSettings = { url: 'http://example.invalid/v1', model: 'm' }
             const proc = fakeProcessor()
             const { embedder } = loreEmbedder(true, () => proc as unknown as DenseProcessor)
             expect(embedder).not.toBeNull()
-            await expect(embedder!.embedQuery('q')).rejects.toBeInstanceOf(LoreKeyMissingError)
-            await expect(embedder!.embedDocuments(['d'])).rejects.toBeInstanceOf(LoreKeyMissingError)
-            expect(proc.getEmbeds).not.toHaveBeenCalled()
-            expect(proc.embedDocuments).not.toHaveBeenCalled()
+            await embedder!.embedQuery('q')
+            await embedder!.embedDocuments(['f'.repeat(5000)])
+            expect(proc.getEmbeds).toHaveBeenCalledTimes(1)
+            expect(proc.embedDocuments).toHaveBeenCalledWith(['f'.repeat(2000)])
         } finally {
-            delete floors.custom
+            delete held.ltmSettings
         }
     })
 

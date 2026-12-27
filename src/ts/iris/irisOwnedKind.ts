@@ -7,21 +7,82 @@ import type { IrisCardTarget } from '../process/utility/conversations/irisCards'
 import type { JsonValue } from '../storage/blockFrame'
 import type { IrisListCardRow, IrisLoreProposal, IrisRegexProposal } from './irisListKind'
 
-/** The only keys of the database a settings card writes. `moduleIntergration` is not among them: it decides which modules are referenced. */
-export const IRIS_SETTINGS_WRITE_KEYS = ['temperature', 'maxResponse', 'theme', 'lineHeight', 'enabledModules'] as const
-export type IrisSettingsWriteKey = (typeof IRIS_SETTINGS_WRITE_KEYS)[number]
-export type IrisScalarSettingKey = Exclude<IrisSettingsWriteKey, 'enabledModules'>
-
 /** The chat themes the Display settings offer; the empty value is the standard theme. */
 export const IRIS_THEME_OPTIONS: readonly string[] = ['', 'waifu', 'mobilechat', 'cardboard', 'customHTML']
 
-/** The tool argument of each scalar setting and the database key it writes. */
-export const IRIS_SETTINGS_ARGS = {
-    temperature: 'temperature',
-    maxResponse: 'maxResponse',
-    theme: 'theme',
-    lineHeight: 'lineHeight',
-} as const satisfies Record<string, IrisScalarSettingKey>
+/** What a setting accepts from a suggestion. A `model` value is an id the app's own model picker offers without a caution, never a plugin's. */
+export type IrisSettingRule =
+    | { kind: 'number', whole: boolean, min: number, max?: number, about: string }
+    | { kind: 'option', options: readonly string[], about: string }
+    | { kind: 'switch', about: string }
+    | { kind: 'model', about: string }
+
+const whole = (min: number, max: number | undefined, about: string): IrisSettingRule => ({ kind: 'number', whole: true, min, ...(max === undefined ? {} : { max }), about })
+const decimal = (min: number, max: number, about: string): IrisSettingRule => ({ kind: 'number', whole: false, min, max, about })
+const option = (options: readonly string[], about: string): IrisSettingRule => ({ kind: 'option', options, about })
+const onOff = (about: string): IrisSettingRule => ({ kind: 'switch', about })
+const model = (about: string): IrisSettingRule => ({ kind: 'model', about })
+
+/**
+ * Every plain setting a settings card writes, by database key (also its tool argument), in apply order, with what it accepts.
+ * No key, server address, plugin, permission, experimental switch, custom CSS or HTML, or switch that asks before a deletion is
+ * named here, and none may be added: a page or card the model read could have suggested the value.
+ */
+export const IRIS_SETTING_RULES = {
+    temperature: whole(0, 200, 'The temperature times 100.'),
+    maxResponse: whole(0, undefined, 'The maximum response length in tokens.'),
+    theme: option(IRIS_THEME_OPTIONS, 'The chat theme.'),
+    lineHeight: decimal(0.5, 3, 'The line height.'),
+    zoomsize: whole(50, 200, 'The chat text size in percent.'),
+    iconsize: whole(50, 200, 'The icon size in percent.'),
+    textAreaSize: whole(-5, 5, 'The input area size, 0 is the default.'),
+    textAreaTextSize: whole(0, 3, 'The input text size, 0 is the default.'),
+    sideBarSize: whole(0, 3, 'The sidebar size, 0 is the default.'),
+    assetWidth: whole(-1, 40, 'The widest an asset image is shown, in rem; -1 is unlimited, 0 hides them.'),
+    animationSpeed: decimal(0, 1, 'The animation time in seconds; 0 is no animation.'),
+    waifuWidth: whole(50, 200, 'The chat width of the waifu theme in percent.'),
+    waifuWidth2: whole(20, 150, 'The character size of the waifu theme in percent.'),
+    font: option(['default', 'timesnewroman'], 'The chat font.'),
+    textTheme: option(['standard', 'highcontrast'], 'The text colors.'),
+    roundIcons: onOff('Round icons.'),
+    textBorder: onOff('Outlined text.'),
+    textScreenRounded: onOff('A rounded text screen.'),
+    sendWithEnter: onOff('The Enter key sends the message.'),
+    swipe: onOff('Swiping regenerates a reply.'),
+    fixedChatTextarea: onOff('The input area stays at the bottom of the chat.'),
+    clickToEdit: onOff('Clicking a message edits it.'),
+    autoScrollToNewMessage: onOff('Scroll to a new message.'),
+    alwaysScrollToNewMessage: onOff('Scroll to a new message from any scroll position.'),
+    newMessageButtonStyle: option(['bottom-center', 'bottom-right', 'bottom-left', 'floating-circle', 'right-center', 'top-bar'], 'The style of the new message button.'),
+    showMemoryLimit: onOff('Show where the memory limit is.'),
+    showFirstMessagePages: onOff('Show the page of the first message.'),
+    hideAllImages: onOff('Hide all images.'),
+    showFolderName: onOff('Show folder names in their icons.'),
+    useChatCopy: onOff('Show a copy button on messages.'),
+    playMessage: onOff('Play a sound when a reply arrives.'),
+    maxContext: whole(0, undefined, 'The maximum context size in tokens.'),
+    frequencyPenalty: whole(0, 200, 'The frequency penalty times 100.'),
+    PresensePenalty: whole(0, 200, 'The presence penalty times 100.'),
+    top_p: decimal(0, 1, 'Top P.'),
+    top_k: whole(0, 100, 'Top K.'),
+    min_p: decimal(0, 1, 'Min P.'),
+    top_a: decimal(0, 1, 'Top A.'),
+    repetition_penalty: decimal(0, 2, 'The repetition penalty.'),
+    reasoningEffort: whole(-1, 4, 'The reasoning effort: -1 minimal or none, 0 low, 1 medium, 2 high, 3 extra high, 4 max. Not every model takes every level.'),
+    verbosity: whole(0, 2, 'The verbosity: 0 low, 1 medium, 2 high.'),
+    loreBookDepth: whole(0, undefined, 'How many messages the lorebook search reads.'),
+    loreBookToken: whole(0, undefined, 'The most tokens lorebook entries take.'),
+    aiModel: model('The id of the main model.'),
+    subModel: model('The id of the auxiliary model.'),
+} as const satisfies Record<string, IrisSettingRule>
+
+export type IrisScalarSettingKey = keyof typeof IRIS_SETTING_RULES
+export const IRIS_SCALAR_SETTING_KEYS = Object.keys(IRIS_SETTING_RULES) as IrisScalarSettingKey[]
+
+/** The only keys of the database a settings card writes. `moduleIntergration` is not among them: it decides which modules are referenced. */
+export const IRIS_SETTINGS_WRITE_KEYS: readonly string[] = [...IRIS_SCALAR_SETTING_KEYS, 'enabledModules']
+
+export type IrisSettingValue = string | number | boolean
 
 export const IRIS_MODULE_IDS_MAX = 20
 
@@ -86,9 +147,10 @@ export type IrisOwnedOwner = Extract<IrisCardTarget, { k: 'settings' | 'persona'
 
 /** What one setting held before: a scalar the database has or lacks. */
 export type IrisBeforeScalar = { had: true, value: string | number } | { had: false }
+export type IrisBeforeSetting = { had: true, value: IrisSettingValue } | { had: false }
 
 export type IrisOwnedChange =
-    | { kind: 'scalar', path: IrisScalarSettingKey, before: IrisBeforeScalar, after: string | number }
+    | { kind: 'scalar', path: IrisScalarSettingKey, before: IrisBeforeSetting, after: IrisSettingValue }
     | { kind: 'module', path: 'enabledModules', id: string, before: boolean, after: boolean }
     | { kind: 'persona', arg: IrisPersonaArg, path: IrisPersonaPath, before: string, after: string }
     /** A text or number field of a module or a preset, written through its Studio field path. */
@@ -111,5 +173,8 @@ export type IrisOwnedProposal = {
     changes: readonly IrisOwnedChange[]
 }
 
-/** What an owned card shows besides its changes, read live at each read: the toggled module's name and Low Level Access flag, in change order. */
+/**
+ * What an owned card shows besides its changes, read live at each read: the toggled module's name and Low Level Access flag, in
+ * change order, then the name of each model a changed model setting held or gets.
+ */
 export type IrisOwnedFact = { id: string, name: string, lowLevel: boolean }

@@ -2324,7 +2324,7 @@ async function runSendWith(
             const scope = buildTurnScope({
                 ...scopeInput,
                 streamingPolicy: (tools) => streamingPolicy(tools)
-                    || streamsWithTools({ pin: preset.connectionPin, model: getModelInfo(preset.model), simplifiedToolUse: db.simplifiedToolUse }),
+                    || streamsWithTools({ pin: preset.connectionPin, model: getModelInfo(preset.model), proxyFormat: effectiveProxyFormat(preset.connectionPin, db), simplifiedToolUse: db.simplifiedToolUse }),
             })
             applyTurnScope(toolLoop, scope)
             // The notice is shown only when the run would otherwise have had tools: a workspace, the built-in switch, or an
@@ -2348,7 +2348,7 @@ async function runSendWith(
                 })
                 registerIrisProposalSink(toolLoop, irisSink.sink)
             }
-            // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
+            // Reported or estimated tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The same for a sub-task's request in flight; it is zeroed when that request's usage lands in the conversation.
             let childReported = 0
@@ -2428,7 +2428,7 @@ async function runSendWith(
                     ? { tokens: firstRound, source: 'reported' }
                     : entry.reported !== null
                         ? { tokens: entry.reported.input + entry.reported.cacheRead + entry.reported.cacheWrite, source: 'reported' }
-                        : entry.estimated !== null ? { tokens: entry.estimated.input, source: 'estimate' } : null
+                        : entry.estimated !== null ? { tokens: entry.firstPrompt ?? entry.estimated.input, source: 'estimate' } : null
                 // A size measured under an earlier compaction no longer describes what the next send carries.
                 if (sent !== null && utilityConversation.conversationId === conversationId && (sendingCompaction()?.through ?? null) === sentThrough) {
                     // A size measured with the pinned skill text does not describe the turns alone: the next send estimates in full.
@@ -2650,9 +2650,12 @@ async function runSendWith(
                 usagePurpose: mode,
                 shownReply: true,
                 usageSink: applyUsage,
-                usageProgress: (soFar) => {
+                usageProgress: (soFar, estimated) => {
                     runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
-                    firstRound ??= soFar.input + soFar.cacheRead + soFar.cacheWrite
+                    // An estimated sum is no reported prompt size.
+                    if (!estimated) {
+                        firstRound ??= soFar.input + soFar.cacheRead + soFar.cacheWrite
+                    }
                 },
             }, run.signal)
             announceStream(result, typed, preset, shown, run.signal)

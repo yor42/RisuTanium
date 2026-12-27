@@ -6,7 +6,7 @@ import { utilityAllowedIn } from '../../ts/process/utility/utilityAvailable'
 export const utilityOpen = writable(false)
 
 /**
- * Whether this page offers Utility: the desktop or Android app, or a Node server page whose server has a paired runner, on a page
+ * Whether this page offers Utility: the desktop or Android app, or a Node server page, on a page
  * whose profile is a writable store2 tree. Callers pass the value of the reactive page-mode store, so the answer follows the
  * mode after mount.
  */

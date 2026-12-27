@@ -27,7 +27,7 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.
 import { DENSE_TOP_K } from '../dense'
 import { isLocalHypaModel } from '../denseEmbedder'
 import { FORK_ONLY_HYPA_MODELS, UPSTREAM_HYPA_MODELS } from '../../embeddingModels'
-import { LORE_DENSE_FLOORS, LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, fuseLore, loreCosineOrder, loreDenseFloor } from '../loreDense'
+import { LORE_DENSE_FLOORS, LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, fuseLore, loreCosineOrder, loreDenseFloor, loreFloorOf } from '../loreDense'
 
 const MC_8128 = {
     MiniLM: 0.34, bgeSmallEn: 0.56, nomic: 0.64, multiMiniLM: 0.47, multiE5Small: 0.83, bgem3: 0.48, bgeM3Ko: 0.42,
@@ -69,6 +69,11 @@ describe('G14 the floor table is the MC-8128 local rows plus the five measured h
         expect(loreDenseFloor('multiE5Small||||r1:d')).toBe(0.83)
         expect(loreDenseFloor('MiniLMGPU|||x')).toBe(0.34)
         expect(loreDenseFloor('bgeM3Ko|||')).toBe(0.42)
+        expect(loreFloorOf('custom|http://x.invalid/v1|m|', null)).toBeNull()
+        expect(loreFloorOf('custom|http://x.invalid/v1|m|', 0.6)).toBe(0.6)
+        // The user's threshold never replaces a measured row or gives an unknown model one.
+        expect(loreFloorOf('openai3small|||', 0.9)).toBe(LORE_DENSE_FLOORS.openai3small)
+        expect(loreFloorOf('unknown-model|||', 0.9)).toBeNull()
         for (const key of ['custom|http://x.invalid/v1|m|', 'unknown-model|||', '']) {
             expect(loreDenseFloor(key), key).toBeNull()
         }

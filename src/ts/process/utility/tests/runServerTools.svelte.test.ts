@@ -15,8 +15,7 @@
 import { writable } from 'svelte/store'
 import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from '../../../storage/database.svelte'
-import type { ByteStore } from '../../../storage/store/contract'
-import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
+import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 
 vi.mock(import('../../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -39,7 +38,7 @@ const h = vi.hoisted(() => ({
     policy: ((_message: string): boolean | null => true) as (message: string) => boolean | null,
     open: [] as Array<(answer: boolean) => void>,
     /** The approvals' byte store, shared by the whole file. */
-    store: null as ByteStore | null,
+    store: null as MemoryByteStore | null,
 }))
 
 /** The fake programs of the stdio servers: each answers like a real MCP server over stdio unless its command is listed silent. */
@@ -81,6 +80,8 @@ ${view.question}`
     }),
 }))
 vi.mock('../../../util', () => ({ sleep: async () => {} }))
+// The native grant of a program that is not built in.
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => {}) }))
 vi.mock('@tauri-apps/plugin-shell', async () => {
     const { createSdkStdin, stdoutEvents } = await import('../../mcp/tests/stdioFraming')
     return {
@@ -905,6 +906,7 @@ describe('the run state the listing needs', () => {
 
 describe('the stdio servers of the workspace', () => {
     const extraRuns: Array<{ ctl: AbortController, loop: ToolLoopState }> = []
+    const listed = new Set<string>()
 
     function addStdio(id: string, name: string, extra: { env?: [string, string][], secret?: boolean } = {}): McpServerRecord {
         const result = addServerRecord(
@@ -917,6 +919,9 @@ describe('the stdio servers of the workspace', () => {
         if (result.ok === false) {
             throw new Error(`fixture refused: ${result.reason}`)
         }
+        // A program outside the built-in names starts only from the device's own list.
+        listed.add(`cmd-${id}`)
+        h.store.files.set('consent/mcp-own-programs.json', new TextEncoder().encode(JSON.stringify({ v: 1, programs: [...listed] })))
         if (extra.secret === true) {
             rig.values.set(`mcp:${id}:API_TOKEN`, `tok-${id}`)
         }
