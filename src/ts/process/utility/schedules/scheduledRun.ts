@@ -37,6 +37,7 @@ import {
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
 import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, mergeExternalMembers, type ExternalMember } from './schedExternal'
+import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './waitingReplies'
 import { addSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
@@ -100,6 +101,10 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * own needs a yes there, whatever saved permission covers it, once the run made one. A Deny in time goes on the same way with
  * no change made, and the claim alone says so. A run that went on is never started twice: an entry met `continuing` at the
  * start of a step lands as cut off.
+ *
+ * No turn of a delivered reply is stored until a page imports it, so before a claim the Node runner reads the replies of the
+ * conversation that still wait on the server (`waitingReplies.ts`) and adds them to the request and to the token count. Without
+ * a clear answer nothing is claimed and the slot, or the answered call, is left for a later pass.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -200,6 +205,11 @@ export interface NodeRunnerSeams {
      * this member `pause` is not read and such an entry runs as `deny`.
      */
     pauses?: () => Promise<NodePauseSeams | null>
+    /**
+     * The replies of a conversation that wait for a page to import them; null without a clear answer. Without this member there
+     * are none.
+     */
+    waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
 }
 
 /** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
@@ -295,6 +305,8 @@ type RunContext = {
     loop: RecordingRunLoop | null
     /** What the provider reported so far, over the earlier parts and this one. */
     usage: (() => TokenUsage | null) | null
+    /** The waiting replies read before the claim. */
+    waiting: WaitingReply[]
 }
 
 type Attempt =
@@ -1020,7 +1032,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return ended
             }
             const saved = getSavedConversation(item.conversationId)
-            const full = saved === undefined ? null : fullReason(saved)
+            const full = saved === undefined ? null : fullReason(saved, ctx.waiting)
             if (full !== null) {
                 return full
             }
@@ -1119,7 +1131,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      * and a restore reach the one context of the step. True when the claim was stored.
      */
     async function underClaim(
-        pauses: NodePauseSeams, waiting: Waiting, restoreGen: number, run: (claim: string, ctx: RunContext) => Promise<void>,
+        pauses: NodePauseSeams, waiting: Waiting, restoreGen: number, replies: WaitingReply[],
+        run: (claim: string, ctx: RunContext) => Promise<void>,
     ): Promise<boolean> {
         const { key, live } = waiting
         const claim = openClaims.get(key) ?? randomUuid()
@@ -1128,7 +1141,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const ctx: RunContext = {
             cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash: live.arm.hash,
             armAt: live.arm.at, tokensLeft: null, attempt: 1, reachedDelivery: false, report: null, steps: null, services: null, pausePosted: false,
-            pauseWork: null, loop: null, usage: null,
+            pauseWork: null, loop: null, usage: null, waiting: replies,
         }
         // Held before the claim is sent, so no reload comes between a stored claim and its answer.
         pauses.hold(ticket, (cause) => {
@@ -1188,7 +1201,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (busyOn(live.conversationId) || await outboxFull() === true) {
             return false
         }
-        return await underClaim(pauses, waiting, restoreGen, (claim, ctx) => runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
+        const replies = await readWaiting(node, live.conversationId)
+        if (replies === null || busyOn(live.conversationId)) {
+            return false
+        }
+        return await underClaim(pauses, waiting, restoreGen, replies, (claim, ctx) => runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
     }
 
     /**
@@ -1236,7 +1253,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return false
         }
         const { pause, restoreGen } = full
-        return await underClaim(pauses, waiting, restoreGen, (claim, ctx) => runResume(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
+        // Read only for a run that can go on after the call: one that ends with it is never held back by this read.
+        const { preset } = check.item
+        const mayGoOn = pauses.goesOn && readStoredRun(pause.run) !== null && preset !== null && runFormatGoesOn(DBState.db, preset)
+        const replies = mayGoOn ? await readWaiting(node, live.conversationId) : []
+        if (replies === null || busyOn(live.conversationId)) {
+            return false
+        }
+        return await underClaim(pauses, waiting, restoreGen, replies, (claim, ctx) => runResume(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
     }
 
     /**
@@ -1321,10 +1345,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     const busyOn = (conversationId: string): boolean => utilityRunLive(conversationId)
         || (utilityConversation.conversationId === conversationId && (utilityConversation.preparing || utilityConversation.runId !== null))
 
-    /** Whether the conversation, as it is now, has reached its token cap or its size bound. Synchronous, so the stretch can repeat it. */
-    function fullReason(saved: Conversation): 'conversation-cap' | 'conversation-full' | null {
+    /**
+     * Whether the conversation, as it is now, has reached its token cap or its size bound. The cap counts the waiting replies
+     * `saved` does not hold: the ids and the usage are read from the one object with no await between, so each reply counts once.
+     * Synchronous, so the stretch can repeat it.
+     */
+    function fullReason(saved: Conversation, replies: readonly WaitingReply[] = []): 'conversation-cap' | 'conversation-full' | null {
         const cap = readCap(saved.record.cap)
-        if (capLimit(cap) !== null && capReached(usedTokens(readUsage(saved.record.usage)), cap)) {
+        if (capLimit(cap) !== null && capReached(usedTokens(readUsage(saved.record.usage)) + waitingTokens(saved, replies), cap)) {
             return 'conversation-cap'
         }
         const limits = readUtilityLimits(DBState.db)
@@ -1332,6 +1360,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return 'conversation-full'
         }
         return null
+    }
+
+    /** The waiting replies of `conversationId`; null without a clear answer. */
+    async function readWaiting(node: NodeRunnerSeams, conversationId: string): Promise<WaitingReply[] | null> {
+        if (node.waitingReplies === undefined) {
+            return []
+        }
+        return await node.waitingReplies(conversationId).catch(() => null)
     }
 
     /** Why this slot must be skipped whatever the lateness, or null. */
@@ -1454,6 +1490,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return false
         }
         let restoreGen = 0
+        let replies: WaitingReply[] = []
         if (nodeRunner !== undefined) {
             const skip = await nodePreClaimSkip(item, nodeRunner, snapshot.caps.replyTokens)
             if (skip !== null) {
@@ -1466,6 +1503,19 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return false
             }
             restoreGen = gen
+            // Read after the generation, so a restore during this read leaves the claim on the older one.
+            const read = await readWaiting(nodeRunner, item.conversationId)
+            if (read === null) {
+                return false
+            }
+            replies = read
+            // The conversation is read again: the proof behind the replies may have brought in what a page imported.
+            const saved = getSavedConversation(item.conversationId)
+            const full = saved === undefined ? null : fullReason(saved, replies)
+            if (full !== null) {
+                await record(item, due, 'skipped', full)
+                return false
+            }
         }
         // The caller obligation of the claim: the item, read just now, is still present, unpaused and what the arm confirmed.
         // A pass that finds otherwise claims nothing and runs again once; a second pass in a row that finds the same waits for the timer.
@@ -1480,6 +1530,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const ctx: RunContext = {
             cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, armAt, tokensLeft: null, attempt: 1,
             reachedDelivery: false, report: null, steps: null, services: null, pausePosted: false, pauseWork: null, loop: null, usage: null,
+            waiting: replies,
         }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
@@ -1562,7 +1613,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (saved === undefined || readOnlyReason(saved) !== null || typeof saved.record.workspaceId === 'string') {
                 return skip('conversation')
             }
-            const full = fullReason(saved)
+            const full = fullReason(saved, ctx.waiting)
             if (full !== null) {
                 return skip(full)
             }
@@ -1793,7 +1844,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
             const rest = scheduledRequestRest({
                 // On the runner page no turn holds the schedule's message, so the request adds it.
-                formated: promptMessages(copy, saved, seams.nodeRunner === undefined ? null : part.userText),
+                formated: promptMessages(copy, withWaiting(saved, sent), seams.nodeRunner === undefined ? null : part.userText),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
@@ -1884,6 +1935,16 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return done({ kind: 'failed', reason: 'empty reply', transient: false })
             }
             return done({ kind: 'text', text })
+        }
+
+        // The waiting replies the request carries, chosen once with this part's own text and reused by every attempt. The run
+        // holds the conversation from here on, so no import changes the saved turns under the choice.
+        let sent: WaitingReply[] = []
+        const held = ctx.waiting.some((reply) => reply.pair !== null) ? getSavedConversation(item.conversationId) : undefined
+        if (held !== undefined) {
+            const window = getModelContextLimit(getModelInfo(copy.model), db)
+            sent = await fitWaiting(held, ctx.waiting, async (candidate) => window !== undefined
+                && shouldAutoCompact(await seams.estimate(promptMessages(copy, candidate, part.userText), copy.connectionPin !== null), window))
         }
 
         // The attempts: at most MAX_ATTEMPTS, the claim, the turn and the run reused by every one.
