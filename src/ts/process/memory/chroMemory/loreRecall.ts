@@ -135,6 +135,8 @@ export interface LoreDenseStatus {
     /** Fused members the lexical list did not hold. */
     denseOnly: number
     floor: number | null
+    /** The best cosine of the send, present for the custom model only: the settings page shows it beside the threshold. */
+    customBest?: number
     queryMs: number
     ms: number
 }
@@ -656,6 +658,7 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
             ...counts,
             denseOnly: fused.reduce((n, m) => n + (lexicalOf.has(m.index) ? 0 : 1), 0),
             queryMs,
+            ...(modelKey.startsWith('custom|') && order.length > 0 ? { customBest: order[0].cosine } : {}),
         })
         return { fused, lexicalOf, denseRankOf, cosineOf }
     }

@@ -205,6 +205,19 @@ export function fitExternalHeader(
     }
 }
 
+/**
+ * The member as a saved turn holds it: within the row and size limits a reader applies, cut in the header's order. Null when
+ * nothing makes it fit.
+ */
+export function fitExternalMember(member: ExternalMember): ExternalMember | null {
+    const rows: ExternalMember = { ...member, servers: [...member.servers] }
+    while (rows.servers.length > EXTERNAL_SERVERS_MAX) {
+        foldRow(rows)
+    }
+    const fitted = fitExternalHeader((_tools, cut) => JSON.stringify(cut), null, rows)
+    return fitted === null ? null : JSON.parse(fitted) as ExternalMember
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

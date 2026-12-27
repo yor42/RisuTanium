@@ -166,6 +166,8 @@ export interface alertData{
     widerLabel?: string
     /** Set on an `ask` prompt that offers to remember the yes: its label. The button answers `always` only when activated; Back still answers `no` and the global Enter `yes`. */
     alwaysLabel?: string
+    /** Set on an `ask` prompt whose No and Yes buttons carry other words; the answers stay `no` and `yes`. */
+    labels?: { yes: string, no: string }
 }
 
 type AlertGenerationInfoStoreData = {
@@ -601,10 +603,10 @@ export async function alertSelectChar(){
  * With `wider`, the prompt also offers a button that resolves `'wider'`, and with `always` one that resolves `'always'`;
  * without them the answer is only ever a boolean.
  */
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:undefined, always?:undefined}):Promise<boolean>
-export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider:{label:string}, always?:undefined}):Promise<boolean|'wider'>
-export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always:{label:string}}):Promise<boolean|'wider'|'always'>
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always?:{label:string}}):Promise<boolean|'wider'|'always'>{
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, labels?:{yes:string, no:string}, stop?:{label:string, onStop:() => void}, wider?:undefined, always?:undefined}):Promise<boolean>
+export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, labels?:{yes:string, no:string}, stop?:{label:string, onStop:() => void}, wider:{label:string}, always?:undefined}):Promise<boolean|'wider'>
+export async function alertConfirm(msg:string, options:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, labels?:{yes:string, no:string}, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always:{label:string}}):Promise<boolean|'wider'|'always'>
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean, labels?:{yes:string, no:string}, stop?:{label:string, onStop:() => void}, wider?:{label:string}, always?:{label:string}}):Promise<boolean|'wider'|'always'>{
 
     const answer = await askPrompt({
         'type': 'ask',
@@ -612,7 +614,8 @@ export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|nul
         ...(options?.ownScheme !== undefined ? { 'ownScheme': options.ownScheme } : {}),
         ...(options?.stop !== undefined ? { 'stopLabel': options.stop.label } : {}),
         ...(options?.wider !== undefined ? { 'widerLabel': options.wider.label } : {}),
-        ...(options?.always !== undefined ? { 'alwaysLabel': options.always.label } : {})
+        ...(options?.always !== undefined ? { 'alwaysLabel': options.always.label } : {}),
+        ...(options?.labels !== undefined ? { 'labels': options.labels } : {})
     }, options)
     if(answer === 'wider' && options?.wider !== undefined){
         return 'wider'

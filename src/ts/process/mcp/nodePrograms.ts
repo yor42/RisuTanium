@@ -10,6 +10,7 @@ import { transportKind } from "src/ts/storage/tauriByteTransport";
 import { detach } from "../abortRace";
 import { isRunnerPage } from "../utility/schedules/runnerPage";
 import type { ShellModule } from "./stdioSpawn";
+import type { AddOwnProgramResult, RemoveOwnProgramResult } from "./ownPrograms";
 
 /** How long a question about approvals, a list, a revoke or a restore clear may take. */
 export const NODE_APPROVAL_LIMIT_MS = 10_000;
@@ -194,6 +195,66 @@ export async function nodeRestoreClear(): Promise<boolean> {
     }
     const removed = fieldsOf(answer.body).removed;
     return typeof removed === 'number' && removed > 0;
+}
+
+/** The server's own program names (the desktop's are in `ownPrograms.ts`). */
+export type NodeOwnList =
+    | { state: 'loaded', programs: string[] }
+    | { state: 'unreadable' }
+    /** The programs are off, or the server is too old to have the routes. */
+    | { state: 'unavailable' };
+
+/** Rejects when the server cannot be asked. */
+export async function nodeListOwnPrograms(): Promise<NodeOwnList> {
+    const answer = await post('own-list', {}, NODE_APPROVAL_LIMIT_MS);
+    if (answer.status === 404) {
+        return { state: 'unavailable' };
+    }
+    const { programs, unreadable } = fieldsOf(answer.body);
+    if (answer.status !== 200 || !Array.isArray(programs) || !programs.every((entry) => typeof entry === 'string')) {
+        throw failureOf('own-list', answer);
+    }
+    return unreadable === true ? { state: 'unreadable' } : { state: 'loaded', programs };
+}
+
+type OwnProgramReason = Extract<AddOwnProgramResult, { ok: false }>['reason'];
+
+const OWN_REASONS: readonly OwnProgramReason[] = [
+    'empty', 'too-long', 'character', 'arguments', 'script', 'path', 'builtin', 'duplicate', 'full', 'unreadable', 'not-saved',
+];
+
+/** `not-saved` for anything that is not one of the server's reasons, a server that cannot be asked included. */
+async function askOwn(route: string, program: string): Promise<{ ok: true, program: string } | { ok: false, reason: OwnProgramReason }> {
+    try {
+        const answer = await post(route, { program }, NODE_APPROVAL_LIMIT_MS);
+        const fields = fieldsOf(answer.body);
+        if (answer.status === 200 && fields.ok === true) {
+            return { ok: true, program: typeof fields.program === 'string' ? fields.program : program };
+        }
+        const reason = OWN_REASONS.find((known) => known === fields.reason);
+        return { ok: false, reason: reason ?? 'not-saved' };
+    } catch {
+        return { ok: false, reason: 'not-saved' };
+    }
+}
+
+/** Whether the server would take `program`, by the rules of its own platform. Saves nothing. Never rejects. */
+export async function nodeCheckOwnProgram(program: string): Promise<AddOwnProgramResult> {
+    return await askOwn('own-check', program);
+}
+
+/** Never rejects. */
+export async function nodeAddOwnProgram(program: string): Promise<AddOwnProgramResult> {
+    return await askOwn('own-add', program);
+}
+
+/** Never rejects. */
+export async function nodeRemoveOwnProgram(program: string): Promise<RemoveOwnProgramResult> {
+    const result = await askOwn('own-remove', program);
+    if (result.ok === true) {
+        return { ok: true };
+    }
+    return { ok: false, reason: result.reason === 'unreadable' ? 'unreadable' : 'not-saved' };
 }
 
 /** The server would not start the program; `code` is its fixed refusal code. */

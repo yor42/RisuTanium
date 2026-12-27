@@ -9,7 +9,7 @@
  */
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { createKeyPair, FAST_RUNNER_POLL, loginAndPair, loginWithKey, type TestKeyPair } from 'src/ts/storage/tests/nodeScheduleKeys'
-import { createNodeProgramLink, nodeApprove, setNodeProgramsSourceForTests } from '../nodePrograms'
+import { createNodeProgramLink, nodeAddOwnProgram, nodeApprove, nodeCheckOwnProgram, nodeListOwnPrograms, nodeRemoveOwnProgram, setNodeProgramsSourceForTests } from '../nodePrograms'
 import { spawnStdioClient } from '../stdioSpawn'
 
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: true }))
@@ -35,7 +35,7 @@ const launch = requireModule(fileURLToPath(new URL('../../../../../server/node/m
 }
 
 const SERVER_PROGRAM = fileURLToPath(new URL('./fixtures/syntheticMcpServer.cjs', import.meta.url))
-const ROUTES = ['approved', 'approve', 'start', 'send', 'follow', 'stop', 'list', 'revoke', 'restore-clear'] as const
+const ROUTES = ['approved', 'approve', 'start', 'send', 'follow', 'stop', 'list', 'revoke', 'restore-clear', 'own-list', 'own-check', 'own-add', 'own-remove'] as const
 
 interface Reply {
     status: number
@@ -133,6 +133,10 @@ describe('L2: the setting', () => {
             ['start', start],
             ['send', { program, follower: 'f', n: 2, message }],
             ['follow', { program, follower: 'f', after: 0, waitMs: 0 }],
+            ['own-list', {}],
+            ['own-check', { program: 'python' }],
+            ['own-add', { program: 'python' }],
+            ['own-remove', { program: 'python' }],
         ] as const) {
             expect((await post(route, body)).status, route).toBe(404)
         }
@@ -192,7 +196,7 @@ describe('L3: signed-in pages only', () => {
         await loginAndPair(fx.baseUrl, fx.saveDir, runner)
     }, 60_000)
 
-    test('no header, a bad token and the runner\'s key are refused on all nine routes before the body is read', async () => {
+    test('no header, a bad token and the runner\'s key are refused on all thirteen routes before the body is read', async () => {
         const stranger = await createKeyPair()
         const callers: [string, () => Promise<string | undefined>, number][] = [
             ['no header', async () => undefined, 400],
@@ -436,4 +440,64 @@ describe('L6: npx with a local package', () => {
         expect((await request(server, 'stop', { program, follower: 'f', now: true })).status).toBe(200)
         await gone(running.pid)
     }, 90_000)
+})
+
+describe('L5: the own programs', () => {
+    let server: NodeServerFixture
+    const OWN_FILE = '__mcp-own-programs.json'
+    const ownFile = () => join(server.saveDir, OWN_FILE)
+
+    beforeAll(async () => {
+        server = await startNodeServer({ env: ON })
+    }, 60_000)
+
+    afterAll(async () => {
+        setNodeProgramsSourceForTests()
+        await server?.stop()
+    })
+
+    test('the page adds, lists and removes; the key routes and the key list never reach the file, and a restore clear keeps it', async () => {
+        setNodeProgramsSourceForTests({ url: `${server.baseUrl}/api/mcp-programs`, authHeader: () => server.authHeader() })
+        const program = process.execPath
+        expect(await nodeCheckOwnProgram(program)).toEqual({ ok: true, program })
+        expect(existsSync(ownFile())).toBe(false)
+        expect(await nodeAddOwnProgram(program)).toEqual({ ok: true, program })
+        expect(await nodeListOwnPrograms()).toEqual({ state: 'loaded', programs: [program] })
+        const bytes = await readFile(ownFile(), 'utf8')
+
+        const headers = async (extra: Record<string, string>) => ({ 'risu-auth': await server.authHeader(), ...extra })
+        const read = await fetch(`${server.baseUrl}/api/read`, { headers: await headers({ 'file-path': OWN_FILE }) })
+        expect(read.status).toBe(400)
+        const write = await fetch(`${server.baseUrl}/api/write`, {
+            method: 'POST', headers: await headers({ 'file-path': OWN_FILE, 'content-type': 'application/octet-stream' }), body: 'x',
+        })
+        expect(write.status).toBe(400)
+        const remove = await fetch(`${server.baseUrl}/api/remove`, { headers: await headers({ 'file-path': OWN_FILE }) })
+        expect(remove.status).toBe(400)
+        const list = await (await fetch(`${server.baseUrl}/api/list`, { headers: await headers({}) })).json() as { content: string[] }
+        expect(list.content.filter((key) => key === '' || key.includes('own-programs'))).toEqual([])
+
+        await request(server, 'restore-clear', {})
+        expect(await readFile(ownFile(), 'utf8')).toBe(bytes)
+        expect(await nodeRemoveOwnProgram(program)).toEqual({ ok: true })
+        expect(await nodeListOwnPrograms()).toEqual({ state: 'loaded', programs: [] })
+        expect(server.output()).not.toContain(program)
+    }, 60_000)
+
+    test('an added program starts after a yes and not after it is removed', async () => {
+        setNodeProgramsSourceForTests({ url: `${server.baseUrl}/api/mcp-programs`, authHeader: () => server.authHeader() })
+        const command = process.execPath
+        const args = [SERVER_PROGRAM]
+        const owner = 'ws:l5'
+        const hash = createHash('sha256').update(JSON.stringify(['risu-mcp-stdio/1', command, args, []])).digest('hex')
+        const start = { page: 'page', follower: 'f', owners: [owner], command, args, env: [] }
+        expect((await request(server, 'approve', { page: 'page', owner, hash, choice: 'remember' })).status).toBe(200)
+        expect((await request(server, 'start', start)).json.code).toBe('not-allowed')
+        expect((await nodeAddOwnProgram(command)).ok).toBe(true)
+        const begun = await request(server, 'start', start)
+        expect(begun.status).toBe(200)
+        expect((await nodeRemoveOwnProgram(command)).ok).toBe(true)
+        expect((await request(server, 'start', { ...start, follower: 'g' })).json.code).toBe('not-allowed')
+        await request(server, 'stop', { program: begun.json.program, follower: 'f', now: true })
+    }, 60_000)
 })

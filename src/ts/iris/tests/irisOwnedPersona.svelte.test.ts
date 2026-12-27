@@ -92,7 +92,7 @@ const decidedOf = (n = 1) => {
     return found !== undefined && found.kind === 'decided' ? { state: found.item.state, outcome: found.item.outcome, target: found.item.target } : null
 }
 
-const ops: OwnedOps = { setModuleGlobal: () => {}, editPersona: editPersona as OwnedOps['editPersona'] }
+const ops: OwnedOps = { setModuleGlobal: () => {}, editPersona: editPersona as OwnedOps['editPersona'], refreshLook: () => {} }
 const deps = (): HybridCardDeps => ({ requestSave: () => {}, now: () => 4242, owned: { load: async () => ops } })
 
 function context(over: Partial<OwnedApplyContext> = {}): OwnedApplyContext & { decisions: string[] } {

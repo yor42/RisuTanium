@@ -8,7 +8,7 @@ import { recordUsage } from './usageLedger'
 import { createUsageMeter } from './usageMeter'
 import { usagePurposeOf } from './usagePurpose'
 import { applyUsageRetention } from './usageRetention'
-import type { TokenUsage, UsageEntry, UsageMeterState, UsageMode, UsagePurpose } from './usageTypes'
+import type { TokenUsage, UsageEntry, UsageMeterState, UsageMode, UsagePurpose, UsageTrail } from './usageTypes'
 
 /**
  * Usage capture of one `requestChatDataMain` attempt. Invariants:
@@ -17,7 +17,8 @@ import type { TokenUsage, UsageEntry, UsageMeterState, UsageMode, UsagePurpose }
  *  - An attempt settles at most once. Reported usage is recorded at once; the estimate for an attempt without
  *    reported usage runs afterwards and is never awaited by the request.
  *  - A failed attempt (a `fail` result, a throw, a stream that errored, or an attempt the provider parser marked
- *    failed) is counted only when it holds reported usage. A user Stop is not a failure and falls back to the estimate.
+ *    failed) is counted only when it holds reported usage or finished tool rounds of a live reply, which are estimated
+ *    without the request that failed. A user Stop is not a failure and falls back to the estimate.
  */
 
 /** What capture reads from the request argument; `RequestDataArgumentExtended` satisfies it. */
@@ -30,7 +31,9 @@ export interface UsageCaptureArg {
     aiModel?: string
     formated?: OpenAIChat[]
     usageSink?: (entry: UsageSinkEntry) => void
-    usageProgress?: (soFar: TokenUsage) => void
+    usageProgress?: (soFar: TokenUsage, estimated?: boolean) => void
+    /** Set by a caller that shows the reply while it streams: its tool rounds are estimated one request at a time. */
+    liveRunStream?: boolean
     /** Set by the entry gate of a pinned request: the fallback estimate counts locally and never calls a global tokenizer. */
     usageLocalOnly?: boolean
     /** Set by the entry gate of a pinned `reverse_proxy` request: the request model its ledger label carries. */
@@ -42,6 +45,8 @@ export interface UsageSinkEntry {
     modelKey: string
     reported: TokenUsage | null
     estimated: { input: number, output: number } | null
+    /** With an estimate of several requests: the size of the first one's prompt. */
+    firstPrompt?: number
 }
 
 type Settlement = 'finished' | 'failed'
@@ -65,8 +70,75 @@ export function beginUsageCapture(arg: UsageCaptureArg): UsageMeterState {
             } catch (error) {}
         }
     }
+    if (arg.liveRunStream) {
+        meter.trail = createUsageTrail(arg, meter)
+    }
     arg.usageMeter = meter
     return meter
+}
+
+/** A count that waits for nothing: four ASCII characters, or one other character, are one token. */
+function roughTokens(text: string): number {
+    let ascii = 0
+    let other = 0
+    for (const char of text) {
+        if (char.charCodeAt(0) < 128) {
+            ascii++
+        }
+        else {
+            other++
+        }
+    }
+    return Math.ceil(ascii / 4) + other
+}
+
+/** The sizes of the requests of a tool loop: each one reads the prompt and everything the earlier ones produced and were answered with. */
+function sumOfRequests(prompt: number, rounds: ReadonlyArray<{ output: number, answers: number }>): { input: number, output: number, carried: number } {
+    let input = 0
+    let output = 0
+    let carried = 0
+    for (const round of rounds) {
+        input += prompt + carried
+        output += round.output
+        carried += round.output + round.answers
+    }
+    return { input, output, carried }
+}
+
+/** The trail of a live attempt. `arg` is read at each call, as the request code still changes it. */
+function createUsageTrail(arg: UsageCaptureArg, meter: UsageMeterState): UsageTrail {
+    const trail: UsageTrail = {
+        rounds: [],
+        open: true,
+        prefixLength: 0,
+        noteToolRound(output: string): void {
+            try {
+                trail.open = false
+                if (meter.reported() !== null) {
+                    return
+                }
+                trail.rounds.push({ output, answers: [] })
+                if (!arg.usageProgress) {
+                    return
+                }
+                let prompt = 0
+                for (const chat of arg.formated ?? []) {
+                    prompt += roughTokens(chat.content)
+                }
+                const sum = sumOfRequests(prompt, trail.rounds.map((round) => ({
+                    output: roughTokens(round.output),
+                    answers: round.answers.reduce((total, answer) => total + roughTokens(answer), 0),
+                })))
+                arg.usageProgress({ input: sum.input, output: sum.output, cacheRead: 0, cacheWrite: 0 }, true)
+            } catch (error) {}
+        },
+        noteFollowUp(answers: readonly string[], prefixLength: number): void {
+            trail.rounds[trail.rounds.length - 1]?.answers.push(...answers)
+            trail.open = true
+            trail.prefixLength = prefixLength
+        },
+    }
+    return trail
 }
 
 /** The ledger's model label: routed entries carry the model they route to. */
@@ -113,10 +185,45 @@ async function estimateTokens(inputEstimate: number | undefined, formated: OpenA
                 }
             }
         }
-        const output = text ? (localOnly ? await localTokenCount(text) : await tokenize(text)) : 0
+        const output = await textTokens(text, localOnly)
         return { input, output }
     } catch (error) {
         return null
+    }
+}
+
+/** The count of one text by the attempt's counter; an empty one reaches no tokenizer. */
+async function textTokens(text: string, localOnly: boolean): Promise<number> {
+    return text ? (localOnly ? await localTokenCount(text) : await tokenize(text)) : 0
+}
+
+/**
+ * The estimate of an attempt with tool rounds: every text is counted once and each request is summed from those counts.
+ * `openText` is the text of the request still open, or null when none is to be counted.
+ */
+async function estimateRounds(attempt: Attempt, rounds: ReadonlyArray<{ output: string, answers: string[] }>, openText: string | null): Promise<{ estimated: { input: number, output: number } | null, firstPrompt?: number }> {
+    try {
+        const prompt = await estimateTokens(attempt.inputEstimate, attempt.formated, '', attempt.localOnly)
+        if (prompt === null) {
+            return { estimated: null }
+        }
+        const counted: Array<{ output: number, answers: number }> = []
+        for (const round of rounds) {
+            let answers = 0
+            for (const answer of round.answers) {
+                answers += await textTokens(answer, attempt.localOnly)
+            }
+            counted.push({ output: await textTokens(round.output, attempt.localOnly), answers })
+        }
+        const sum = sumOfRequests(prompt.input, counted)
+        let { input, output } = sum
+        if (openText !== null) {
+            input += prompt.input + sum.carried
+            output += await textTokens(openText, attempt.localOnly)
+        }
+        return { estimated: { input, output }, firstPrompt: prompt.input }
+    } catch (error) {
+        return { estimated: null }
     }
 }
 
@@ -136,7 +243,7 @@ function snapshotAttempt(arg: UsageCaptureArg, mode: UsageMode) {
 
 type Attempt = ReturnType<typeof snapshotAttempt>
 
-function record(attempt: Attempt, entry: Pick<UsageEntry, 'reported' | 'estimated'>): void {
+function record(attempt: Attempt, entry: Pick<UsageEntry, 'reported' | 'estimated'>, firstPrompt?: number): void {
     try {
         const now = new Date()
         // Pruning first frees room under the key cap; in an unchanged month this is one string compare.
@@ -146,7 +253,7 @@ function record(attempt: Attempt, entry: Pick<UsageEntry, 'reported' | 'estimate
         recordDailyUsage(DBState.db?.statics, { modelKey: attempt.modelKey, purpose: attempt.purpose, ...entry }, now)
     } catch (error) {}
     try {
-        attempt.sink?.({ modelKey: attempt.modelKey, reported: entry.reported, estimated: entry.estimated })
+        attempt.sink?.({ modelKey: attempt.modelKey, reported: entry.reported, estimated: entry.estimated, ...(firstPrompt === undefined ? {} : { firstPrompt }) })
     } catch (error) {}
 }
 
@@ -157,7 +264,18 @@ function finishAttempt(attempt: Attempt, how: Settlement, outputText: string): v
             record(attempt, { reported, estimated: null })
             return
         }
-        if (how === 'failed' || attempt.meter?.failed()) {
+        const failed = how === 'failed' || attempt.meter?.failed() === true
+        const trail = attempt.meter?.trail
+        if (trail && trail.rounds.length > 0) {
+            // Copied now: the loop may still add to the trail after this attempt has settled.
+            const rounds = trail.rounds.map((round) => ({ output: round.output, answers: [...round.answers] }))
+            const openText = !failed && trail.open ? outputText.slice(trail.prefixLength) : null
+            void estimateRounds(attempt, rounds, openText)
+                .then(({ estimated, firstPrompt }) => record(attempt, { reported: null, estimated }, firstPrompt))
+                .catch(() => {})
+            return
+        }
+        if (failed) {
             return
         }
         void estimateTokens(attempt.inputEstimate, attempt.formated, outputText, attempt.localOnly)

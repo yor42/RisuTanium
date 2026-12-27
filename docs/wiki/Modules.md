@@ -291,7 +291,7 @@ The notice has an **Undo** button. Undo removes the presets, persona sets and hi
 
 An MCP module holds only the address of an MCP (Model Context Protocol) server. When the module is active, the app makes the tools of the server available to the model. You cannot edit or export MCP modules, so the Download and Edit buttons are disabled.
 
-The address can name a local program instead (a `stdio:` address). The desktop app, and a Node server page whose server sets `RISU_MCP_PROGRAMS=1`, ask before they first start it; the Android app cannot start programs. See `server/node/readme.md`, "MCP programs".
+The address can name a local program instead (a `stdio:` address). The desktop app, and a Node server page whose server sets `RISU_MCP_PROGRAMS=1`, ask before they first start it; the Android app cannot start programs. A program other than `node`, `npm`, `npx`, `uvx` and `docker` must first be added in Advanced Settings, "Own programs". See `server/node/readme.md`, "MCP programs".
 
 <!-- src/ts/process/modules.ts (getModuleMcpEntries); src/ts/process/mcp/mcp.ts, stdioSpawn.ts, stdioApproval.ts; server/node/mcpPrograms.cjs -->
 

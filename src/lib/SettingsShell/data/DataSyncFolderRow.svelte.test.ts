@@ -16,6 +16,8 @@ const page = vi.hoisted(() => ({
     statusReads: 0,
     errors: [] as unknown[],
     during: null as null | (() => Promise<void>),
+    /** Whether the host's chunk loads. A switch and not a second `doMock` of the same path: the runner resolves the two in parallel, so either could win. */
+    hostLoads: true,
 }))
 
 vi.mock(import('../../../ts/stores.svelte'), () => ({
@@ -24,7 +26,7 @@ vi.mock(import('../../../ts/stores.svelte'), () => ({
 vi.mock('../../../ts/storage/tauriByteTransport', () => ({ isDesktopTransport: () => page.desktop }))
 vi.mock('../../../ts/alert', () => ({ alertError: (error: unknown) => { page.errors.push(error) } }))
 
-function mockChunks(hostLoads: boolean): void {
+function mockChunks(): void {
     vi.doMock('../../../ts/syncFolder/flow.svelte', () => ({
         readFolderStatus: async () => {
             page.statusReads += 1
@@ -44,7 +46,7 @@ function mockChunks(hostLoads: boolean): void {
         loadSyncHost: () => import('../../SyncFolder/SyncHost.svelte'),
     }))
     vi.doMock('../../SyncFolder/SyncHost.svelte', () => {
-        if (!hostLoads) {
+        if (!page.hostLoads) {
             throw new Error('the chunk did not load')
         }
         page.order.push('host')
@@ -97,7 +99,8 @@ beforeEach(() => {
     page.statusReads = 0
     page.during = null
     page.status = status()
-    mockChunks(true)
+    page.hostLoads = true
+    mockChunks()
 })
 
 afterEach(async () => {
@@ -210,8 +213,7 @@ describe('a press', () => {
     })
 
     test('a chunk that cannot load ends in an error alert, with nothing started', async () => {
-        vi.resetModules()
-        mockChunks(false)
+        page.hostLoads = false
         await show()
         main().click()
         await until(() => expect(page.errors).toHaveLength(1))

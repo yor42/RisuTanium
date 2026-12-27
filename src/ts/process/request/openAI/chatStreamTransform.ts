@@ -21,6 +21,194 @@ export interface OpenAIChatStreamIo {
      * ends, and later bytes are ignored. Without this member an error payload is read like any other.
      */
     onServerError?: (message: string) => void
+    /**
+     * Filled with what the server sent, for a follow-up request to send back. It is current whenever an emission is
+     * made, also one that throws. Without it nothing is collected; the emissions are the same either way.
+     */
+    received?: OpenAIChatReceived
+}
+
+/** One tool call as the server sent it. `id` and `name` are null until it sends them. */
+export interface ReceivedToolCall {
+    id: string | null
+    name: string | null
+    args: string
+    /** The members of the call beside `index`, `id`, `type` and `function`. */
+    extras: Record<string, unknown>
+    /** The members of its `function` beside `name` and `arguments`. */
+    functionExtras: Record<string, unknown>
+}
+
+/** What one response sent. A thought member is present only when the server sent it, also when it is empty. */
+export interface OpenAIChatRound {
+    /** The raw text of the first generation. */
+    content: string
+    reasoning_content?: string
+    reasoning?: string
+    reasoning_details?: unknown[]
+    /** Keyed by the call's `index`, or by the next free number for a call sent without one. */
+    calls: Record<string, ReceivedToolCall>
+    /** The key of the call the latest piece went to. */
+    lastCall: string | null
+}
+
+export interface OpenAIChatReceived {
+    round?: OpenAIChatRound
+}
+
+type ToolCallPiece = {
+    index?: number | null
+    id?: string | null
+    function?: ({ name?: string | null, arguments?: string | null } & Record<string, unknown>) | null
+} & Record<string, unknown>
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// Joins a streamed fragment to the text so far; a fragment that repeats all of it replaces it.
+function appendStreamingFragment(current:string, incoming?:string):string {
+    if(!incoming){
+        return current
+    }
+    if(incoming.length > current.length && incoming.startsWith(current)){
+        return incoming
+    }
+    return current + incoming
+}
+
+function isWholeObject(text: string): boolean {
+    if(!text.trimEnd().endsWith('}')){
+        return false
+    }
+    try {
+        return isRecord(JSON.parse(text))
+    } catch (error) {
+        return false
+    }
+}
+
+// The call a piece without `index` belongs to: the call with its id, else for a piece without a name the call of the
+// latest piece, else that call while the name matches and its arguments are unfinished (and the piece has no id or they
+// have begun), else a new one.
+function callKeyWithoutIndex(round: OpenAIChatRound, piece: ToolCallPiece): string {
+    const id = typeof piece.id === 'string' && piece.id !== '' ? piece.id : null
+    const name = piece.function?.name || null
+    if(id !== null){
+        const known = Object.entries(round.calls).find(([, call]) => call.id === id)
+        if(known){
+            return known[0]
+        }
+    }
+    const last = round.lastCall
+    if(last !== null){
+        const call = round.calls[last]
+        if(name === null || (call.name === name && !isWholeObject(call.args) && (id === null || call.args !== ''))){
+            return last
+        }
+    }
+    const used = Object.keys(round.calls).map(Number).filter(Number.isFinite)
+    return String(used.length > 0 ? Math.max(...used) + 1 : 0)
+}
+
+// Keeps every member the server sent beside `known`; the last non-null value wins.
+function keepExtras(into: Record<string, unknown>, from: Record<string, unknown>, known: string[]) {
+    for(const [member, value] of Object.entries(from)){
+        if(!known.includes(member) && value !== null && value !== undefined){
+            into[member] = value
+        }
+    }
+}
+
+function noteToolCall(round: OpenAIChatRound, piece: ToolCallPiece) {
+    const indexed = piece.index !== undefined && piece.index !== null
+    const key = indexed ? String(piece.index) : callKeyWithoutIndex(round, piece)
+    const call = round.calls[key] ??= { id: null, name: null, args: '', extras: {}, functionExtras: {} }
+    if(piece.id){
+        call.id = piece.id
+    }
+    if(piece.function?.name){
+        call.name = piece.function.name
+    }
+    // A call without `index` that is already whole takes no more text, so a repeated piece does no harm.
+    if(piece.function?.arguments && (indexed || !isWholeObject(call.args))){
+        call.args = appendStreamingFragment(call.args, piece.function.arguments)
+    }
+    keepExtras(call.extras, piece, ['index', 'id', 'type', 'function'])
+    if(piece.function){
+        keepExtras(call.functionExtras, piece.function, ['name', 'arguments'])
+    }
+    round.lastCall = key
+}
+
+// Joins a `reasoning_details` piece to the list. Text continues a text entry that has no signature, a summary continues a
+// summary, and every other piece is its own entry. The pieces are joined with plain `+`, so a signature stays valid;
+// `index` says nothing, since every piece may carry 0.
+function noteReasoningDetail(list: unknown[], piece: unknown) {
+    const last = list[list.length - 1]
+    const joined = !isRecord(piece) ? null
+        : piece.type === 'reasoning.text' ? 'text'
+        : piece.type === 'reasoning.summary' ? 'summary'
+        : null
+    if(!isRecord(piece) || joined === null || !isRecord(last) || last.type !== piece.type || (joined === 'text' && last.signature)){
+        list.push(isRecord(piece) ? { ...piece } : piece)
+        return
+    }
+    for(const [member, value] of Object.entries(piece)){
+        const held = last[member]
+        if(member === joined && typeof value === 'string'){
+            last[member] = (typeof held === 'string' ? held : '') + value
+        }
+        else if(value !== null && value !== undefined && (held === undefined || held === null || (member === 'signature' && held === ''))){
+            last[member] = value
+        }
+    }
+}
+
+// Collects what one parsed payload sent. Only the thoughts and text of the first generation are read; a choice that
+// cannot be read is skipped.
+function noteReceived(round: OpenAIChatRound, choices: unknown, multiGen: boolean) {
+    if(!Array.isArray(choices)){
+        return
+    }
+    for(const choice of choices){
+        try {
+            const delta = choice.delta
+            if(!delta){
+                continue
+            }
+            if(!multiGen || choice.index.toString() === '0'){
+                const text = delta.content ?? choice.text
+                if(text){
+                    round.content = appendStreamingFragment(round.content, text)
+                }
+                if(typeof delta.reasoning_content === 'string'){
+                    round.reasoning_content = appendStreamingFragment(round.reasoning_content ?? '', delta.reasoning_content)
+                }
+                if(typeof delta.reasoning === 'string'){
+                    round.reasoning = appendStreamingFragment(round.reasoning ?? '', delta.reasoning)
+                }
+                if(Array.isArray(delta.reasoning_details)){
+                    const details = round.reasoning_details ??= []
+                    for(const piece of delta.reasoning_details){
+                        noteReasoningDetail(details, piece)
+                    }
+                }
+            }
+            for(const piece of delta.tool_calls ?? []){
+                noteToolCall(round, piece)
+            }
+        } catch (error) {}
+    }
+}
+
+// A copy that a later piece cannot change: the entries it writes to are copied, the strings are not.
+function copyRound(round: OpenAIChatRound): OpenAIChatRound {
+    return {
+        ...round,
+        reasoning_details: round.reasoning_details?.map((entry) => isRecord(entry) ? { ...entry } : entry),
+        calls: Object.fromEntries(Object.entries(round.calls).map(([key, call]) => [key, { ...call, extras: { ...call.extras }, functionExtras: { ...call.functionExtras } }])),
+    }
 }
 
 /**
@@ -59,6 +247,8 @@ type OpenAIStreamState = {
     reasoning:string
     // The last non-null usage object seen on a complete line; a later `usage: null` never erases it.
     usage?:object
+    // What the server sent; present only when the caller asked for it.
+    round?:OpenAIChatRound
 }
 
 /**
@@ -73,32 +263,26 @@ export function openAIChatStreamTransform(
     // Only the incomplete last line crosses a read boundary. Each complete line is folded into
     // `committed` once; the incomplete tail is folded into a throwaway copy.
     let carry:Uint8Array = new Uint8Array([])
-    const committed:OpenAIStreamState = {readed: {}, reasoning: ""}
+    const committed:OpenAIStreamState = {readed: {}, reasoning: "", round: io.received ? {content: '', calls: {}, lastCall: null} : undefined}
     let doneSnap:OpenAIStreamState|null = null
     let pendingSnap:OpenAIStreamState|null = null
     let reasoningFromStructured = false
     // Set by the line that carries a server error, when the caller asked to hear of one.
     let serverError:string|null = null
 
-    const appendStreamingFragment = (current:string, incoming?:string) => {
-        if(!incoming){
-            return current
-        }
-        if(incoming.length > current.length && incoming.startsWith(current)){
-            return incoming
-        }
-        return current + incoming
-    }
-
     // The payloads of the unparsed `data:` lines since the last blank line or the last successful parse. A later line is
     // applied as soon as the lines held so far, joined by newline, parse with it, or it parses alone.
     const held:HeldData = {lines: [], size: 0}
 
-    const copyState = (state:OpenAIStreamState):OpenAIStreamState => ({readed: {...state.readed}, reasoning: state.reasoning})
+    const copyState = (state:OpenAIStreamState):OpenAIStreamState => ({readed: {...state.readed}, reasoning: state.reasoning, round: state.round && copyRound(state.round)})
 
     // Emits fresh copies of `state`. It throws exactly where the `[DONE]` and final emissions always
     // threw, before any enqueue.
     const emit = (state:OpenAIStreamState, control:TransformStreamDefaultController<StreamResponseChunk>) => {
+        // Before anything can throw: a round that only calls a tool emits nothing with the DeepSeek flag.
+        if(io.received){
+            io.received.round = state.round
+        }
         const readed = {...state.readed}
         let reasoningContent = state.reasoning
         const JSONreaded:{[key:string]:string} = {}
@@ -282,6 +466,9 @@ export function openAIChatStreamTransform(
                     }
                 }
             } catch (error) {}
+            if(state.round){
+                noteReceived(state.round, parsedChunk?.choices, rule.multiGen)
+            }
             if(io.onServerError){
                 serverError = serverErrorMessage(parsedChunk)
                 if(serverError !== null){

@@ -31,6 +31,7 @@ vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => false, fileOperationsAvailable: async () => false, fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
     libraryServersAvailable: async () => false, libraryPrivateAllowed: async () => false,
+    scheduleHostKind: async () => null,
 }))
 
 import { language } from '../../../lang'

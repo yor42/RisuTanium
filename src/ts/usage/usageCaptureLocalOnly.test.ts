@@ -118,3 +118,18 @@ describe('the ledger label of a pinned proxy', () => {
         expect(usageModelKey('reverse_proxy', { customProxyRequestModel: 'g' }, 'm-b')).toBe('reverse_proxy>m-b')
     })
 })
+
+describe('a local-only reply with tool rounds', () => {
+    test('every request is counted by tik alone', async () => {
+        const { arg, seen } = armed({ usageLocalOnly: true, liveRunStream: true, formated: [{ role: 'user', content: 'abcde' }] })
+        arg.usageMeter!.trail!.noteToolRound('out')
+        arg.usageMeter!.trail!.noteFollowUp(['answer'], 4)
+
+        settleUsage(arg, 'model', { type: 'success', result: 'abc\nlast' })
+
+        await vi.waitFor(() => expect(seen).toHaveLength(1))
+        expect(seen[0]).toMatchObject({ estimated: { input: 9 + (9 + 3 + 6), output: 3 + 4 }, firstPrompt: 9 })
+        expect(tk.chat).not.toHaveBeenCalled()
+        expect(tk.tokenize).not.toHaveBeenCalled()
+    })
+})

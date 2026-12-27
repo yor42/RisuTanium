@@ -9,6 +9,7 @@ import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
+import { isPluginModel } from '../../../model/pluginModel'
 import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
@@ -219,6 +220,8 @@ export type RunArmDerivation = {
     refusal: RunArmRefusal | null
     /** Set with a hash: whether a run on this preset goes on after a person's answer (`runFormatGoesOn`). */
     goesOn?: boolean
+    /** Present with a hash when a plugin answers the preset's model, so a run on it gets no tools. */
+    pluginModel?: true
 }
 
 /**
@@ -254,7 +257,8 @@ export async function runArmHashOf(db: Database, raw: JsonObject): Promise<RunAr
         return { hash: null, ...derived, refusal: { reason: 'no-model' } }
     }
     const goesOn = resolved !== null && resolved.ok && runFormatGoesOn(db, resolved.found)
-    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null, goesOn }
+    const plugin = resolved !== null && resolved.ok && isPluginModel(resolved.copy.model) ? { pluginModel: true as const } : {}
+    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null, goesOn, ...plugin }
 }
 
 function refusalFailure(refusal: RunArmRefusal): RunFailure {
@@ -797,7 +801,7 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 // ---- The preview of the card ----
 
 /** `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, goesOn: boolean } | RunFailure
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, goesOn: boolean, pluginModel?: true } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -823,6 +827,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
         ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined),
         assistantName: assistant === undefined ? null : assistantLabel(assistant),
         goesOn: derived.goesOn === true,
+        ...(derived.pluginModel === true ? { pluginModel: true as const } : {}),
     }
 }
 

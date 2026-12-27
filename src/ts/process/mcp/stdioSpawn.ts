@@ -1,9 +1,11 @@
+import { invoke } from "@tauri-apps/api/core";
 import { v4 } from "uuid";
 import { isTauri } from "src/ts/platform";
 import { isAndroidTransport } from "src/ts/storage/tauriByteTransport";
 import { sleep } from "src/ts/util";
 import { detach, raceAbort } from "../abortRace";
 import { MCPClient, type JsonRPC } from "./mcplib";
+import { isBuiltinProgram } from "./ownPrograms";
 
 /**
  * Why this build cannot start a program for a `stdio:` MCP, or null when it can. Only the desktop app starts
@@ -102,10 +104,15 @@ function loadPluginShell():Promise<ShellModule> {
  * close listener only ends the ping wait. With `opts` it is a workspace
  * server's start: every step after the program started is abandoned when `opts.signal` aborts, the child is killed
  * exactly once (by the first of the abort, a failed step and the client's destroy), and a failure is thrown. A program
- * is pinged once a second until it answers or `startMs` is over.
+ * is pinged once a second until it answers or `startMs` is over. With the desktop's own shell, a program that is not
+ * built in is first granted natively, which refuses one that is not on the user's list.
  */
 export async function spawnStdioClient(clientUrl:string, command:string, args:string[], env:Record<string, string>, opts?:WorkspaceSpawnOptions, startMs = 10_000):Promise<MCPClient> {
     const { Command } = await (opts?.loadShell ?? loadPluginShell)();
+    // Before `beforeCreate`, so no await separates that answer from `Command.create`.
+    if(!opts?.loadShell && !isBuiltinProgram(command)){
+        await invoke('mcp_own_program_allow', { program: command });
+    }
     if(opts && (opts.signal.aborted || opts.beforeCreate() === false)){
         throw new StdioStartCancelled();
     }

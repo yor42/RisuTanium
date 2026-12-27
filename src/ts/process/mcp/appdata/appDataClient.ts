@@ -93,7 +93,7 @@ export const APPDATA_TOOLS: readonly MCPTool[] = [
     },
     {
         name: APPDATA_READ_SETTINGS_TOOL,
-        description: 'Read a few general settings of the app, including the ids of the modules enabled for all chats.',
+        description: 'Read the general settings of the app (its look, how chats behave, reply values, the models), including the ids of the modules enabled for all chats.',
         inputSchema: { type: 'object', properties: {} },
     },
     {
@@ -111,11 +111,19 @@ const SEARCH_COLLECT_MAX = 1000
 const ENTRY_CANDIDATES_MAX = 256
 const ENABLED_MODULES_MAX = 100
 
-/** The values of the eleven plain settings the model may read, besides the enabled module ids; each has the one type below, anything else reads as absent. */
-const SETTING_KEYS: ReadonlyArray<readonly [string, 'string' | 'number']> = [
+/** The plain settings the model may read, besides the enabled module ids; each has the one type below, anything else reads as absent. */
+const SETTING_KEYS: ReadonlyArray<readonly [string, 'string' | 'number' | 'boolean']> = [
     ['language', 'string'], ['theme', 'string'], ['textTheme', 'string'], ['zoomsize', 'number'], ['lineHeight', 'number'],
     ['temperature', 'number'], ['maxContext', 'number'], ['maxResponse', 'number'], ['frequencyPenalty', 'number'],
-    ['PresensePenalty', 'number'], ['top_p', 'number'],
+    ['PresensePenalty', 'number'], ['top_p', 'number'], ['top_k', 'number'], ['min_p', 'number'], ['top_a', 'number'],
+    ['repetition_penalty', 'number'], ['reasoningEffort', 'number'], ['verbosity', 'number'], ['loreBookDepth', 'number'],
+    ['loreBookToken', 'number'], ['aiModel', 'string'], ['subModel', 'string'], ['iconsize', 'number'], ['textAreaSize', 'number'],
+    ['textAreaTextSize', 'number'], ['sideBarSize', 'number'], ['assetWidth', 'number'], ['animationSpeed', 'number'],
+    ['waifuWidth', 'number'], ['waifuWidth2', 'number'], ['font', 'string'], ['newMessageButtonStyle', 'string'],
+    ['roundIcons', 'boolean'], ['textBorder', 'boolean'], ['textScreenRounded', 'boolean'], ['sendWithEnter', 'boolean'],
+    ['swipe', 'boolean'], ['fixedChatTextarea', 'boolean'], ['clickToEdit', 'boolean'], ['autoScrollToNewMessage', 'boolean'],
+    ['alwaysScrollToNewMessage', 'boolean'], ['showMemoryLimit', 'boolean'], ['showFirstMessagePages', 'boolean'],
+    ['hideAllImages', 'boolean'], ['showFolderName', 'boolean'], ['useChatCopy', 'boolean'], ['playMessage', 'boolean'],
 ]
 
 type CallContext = { subject?: RunSubject, toolLoop?: ToolLoopState }
@@ -642,6 +650,8 @@ export class AppDataClient extends MCPClientLike {
             if (type === 'string' && typeof value === 'string') {
                 settings[key] = clipBytes(names(value), CLIP_ID_NAME_BYTES).text
             } else if (type === 'number' && typeof value === 'number' && Number.isFinite(value)) {
+                settings[key] = value
+            } else if (type === 'boolean' && typeof value === 'boolean') {
                 settings[key] = value
             }
         }

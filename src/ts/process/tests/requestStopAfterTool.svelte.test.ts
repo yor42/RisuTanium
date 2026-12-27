@@ -525,14 +525,14 @@ describe('Google, a JSON extraction in a tool round', () => {
 })
 
 describe('OpenAI, a JSON extraction in a tool round without content', () => {
-    test('guard: B-T10: the reply finishes and its tool runs', async () => {
+    test('B-T10: the reply finishes, its tool runs and no blank lines lead it', async () => {
         const openai = PROVIDERS.find((provider) => provider.name === 'OpenAI')!
         install(openai, { jsonSchemaEnabled: true, jsonSchema: 'interface Schema { k: string }' })
         script(() => openai.toolAnswer('', ['c1']), () => openai.textAnswer('{"k":"done"}'))
 
         const result = await ask(null, { extractJson: 'k' })
 
-        expect(result).toMatchObject({ type: 'success', result: `\n\n${mark('c1')}\n\ndone` })
+        expect(result).toMatchObject({ type: 'success', result: `${mark('c1')}\n\ndone` })
         expect(m.callTool).toHaveBeenCalledTimes(1)
     })
 })
@@ -655,14 +655,14 @@ describe('Google, the text of a finished reply with a thought in every round', (
 
     test.each([
         ['on', false, false, `${t('T1', 'A')}\n\n${c1}\n\n${t('T2', 'B')}\n\n${c2}\n\n${t('T3', 'C')}`],
-        ['off', false, false, `${t('T1', 'A')}\n\n\n\n${t('T2', 'B')}\n\n\n\n${t('T3', 'C')}`],
+        ['off', false, false, `${t('T1', 'A')}\n\n${t('T2', 'B')}\n\n${t('T3', 'C')}`],
         ['on', true, false, `${c1}\n\n${c2}\n\n${t('T3', 'C')}`],
-        ['off', true, false, `\n\n\n\n${t('T3', 'C')}`],
+        ['off', true, false, t('T3', 'C')],
         ['on', false, true, `${t('T1', 'A')}\n\n${c1}${t('T2', 'B')}\n\n${c2}\n\n${t('T3', 'C')}`],
         ['off', false, true, `${t('T1', 'A')}\n\n${t('T2', 'B')}\n\n\n\n${t('T3', 'C')}`],
         ['on', true, true, `${c1}${c2}\n\n${t('T3', 'C')}`],
         ['off', true, true, t('T3', 'C')],
-    ] as Array<[string, boolean, boolean, string]>)('guard: S-T3: marks %s, simplified %s, streaming %s', async (marks, simplifiedToolUse, useStreaming, expected) => {
+    ] as Array<[string, boolean, boolean, string]>)('S-T3: marks %s, simplified %s, streaming %s', async (marks, simplifiedToolUse, useStreaming, expected) => {
         install(google, { simplifiedToolUse, useStreaming })
         const answers = useStreaming ? google.stream! : google
         script(() => answers.toolAnswer('A', ['c1'], 'T1'), () => answers.toolAnswer('B', ['c2'], 'T2'), () => answers.textAnswer('C', 'T3'))
@@ -687,9 +687,9 @@ const c2 = mark('c2')
 /** The text of a finished reply of two tool rounds, `A` with call c1 then `B` with call c2, then `C`. */
 const FINISHED: Array<[string, string, boolean, boolean, string]> = [
     ['OpenAI', 'on', false, false, `A\n\n${c1}\n\nB\n\n${c2}\n\nC`],
-    ['OpenAI', 'off', false, false, `A\n\n\n\nB\n\n\n\nC`],
+    ['OpenAI', 'off', false, false, `A\n\nB\n\nC`],
     ['OpenAI', 'on', true, false, `${c1}\n\n${c2}\n\nC`],
-    ['OpenAI', 'off', true, false, `\n\n\n\nC`],
+    ['OpenAI', 'off', true, false, `C`],
     ['OpenAI', 'on', false, true, `A\n\n${c1}B\n\n${c2}\n\nC`],
     ['OpenAI', 'off', false, true, `A\n\nB\n\n\n\nC`],
     ['OpenAI', 'on', true, true, `${c1}${c2}\n\nC`],
@@ -740,7 +740,7 @@ describe.each(STREAMING)('$name streamed, a later round', (provider) => {
 })
 
 describe('the text of a finished reply', () => {
-    test.each(FINISHED)('guard: S-T3: %s, marks %s, simplified %s, streaming %s', async (name, marks, simplifiedToolUse, useStreaming, expected) => {
+    test.each(FINISHED)('S-T3: %s, marks %s, simplified %s, streaming %s', async (name, marks, simplifiedToolUse, useStreaming, expected) => {
         const provider = PROVIDERS.find((row) => row.name === name)!
         install(provider, { simplifiedToolUse, useStreaming })
         const answers = useStreaming ? provider.stream! : provider
@@ -757,5 +757,28 @@ describe('the text of a finished reply', () => {
             expect(result.result).toBe(expected)
         }
         expect(m.callTool).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe.each(PROVIDERS.filter((provider) => provider.name === 'OpenAI' || provider.name === 'Google'))('$name, a reply that arrives whole with empty parts', (provider) => {
+    test('two silent rounds before the answer leave no blank lines', async () => {
+        install(provider)
+        script(() => provider.toolAnswer('', ['c1']), () => provider.toolAnswer('', ['c2']), () => provider.textAnswer('C'))
+
+        const result = await ask(null, { rememberToolUsage: false })
+
+        expect(result.result).toBe('C')
+    })
+
+    test.each([
+        ['text', 'A', 'A'],
+        ['nothing', '', ''],
+    ])('a refused follow-up after a round with %s ends the reply without trailing blank lines', async (_name, said, expected) => {
+        install(provider)
+        script(() => provider.toolAnswer(said, ['c1']), () => provider.refused())
+
+        const result = await ask(null, { rememberToolUsage: false })
+
+        expect(result).toMatchObject({ type: 'success', result: expected })
     })
 })
