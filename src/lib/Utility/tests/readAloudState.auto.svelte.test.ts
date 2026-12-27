@@ -1099,6 +1099,21 @@ describe('the move from Quick Chat to the full chat', () => {
         // The next Quick Chat press is a close, not a leftover move.
         expect(vi.getTimerCount()).toBe(0)
     })
+
+    test('Quick Chat opened again during the gap ends the move, so closing it stops the reading', async () => {
+        const rig = await readingAt('playing')
+        const close = attachQuick(rig.subscription)
+        rig.detach()
+        vi.useFakeTimers()
+        void state.handOverReading()
+        close()
+        quiet.mockClear()
+        const closeAgain = attachQuick(rig.subscription)
+        expect(rig.made[0].stop).not.toHaveBeenCalled()
+        closeAgain()
+        expect(rig.made[0].stop).toHaveBeenCalledTimes(1)
+        expect(quiet).toHaveBeenCalledTimes(1)
+    })
 })
 
 /** The voice binding of a reply, resolved by the real level functions for whichever surface a preparation names. */
