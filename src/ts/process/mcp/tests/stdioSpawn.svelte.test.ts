@@ -43,6 +43,8 @@ const sh = vi.hoisted(() => ({
 vi.mock('../../../globalApi.svelte', () => ({ fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn() }))
 vi.mock('../../../alert', () => ({ alertInput: vi.fn(), alertError: vi.fn(), alertConfirm: vi.fn(async () => true) }))
 vi.mock('../../../util', () => ({ sleep: async () => {} }))
+// The native grant of a program that is not built in.
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => {}) }))
 vi.mock('@tauri-apps/plugin-shell', async () => {
     const { createSdkStdin, lineEvents, stdoutEvents } = await import('./stdioFraming')
     return {

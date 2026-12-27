@@ -1907,7 +1907,7 @@ mcpPrograms.load();
 // Signals and an uncaught exception end in this event too.
 process.on('exit', () => mcpPrograms.stopAll());
 if (MCP_PROGRAMS_ENABLED) {
-    console.log("[MCP programs] On: signed-in pages may start node, npm, npx, uvx and docker with this server's rights. Programs of modules work on every page; programs of the Utility server library need a paired schedule runner.");
+    console.log("[MCP programs] On: signed-in pages may start node, npm, npx, uvx, docker and the programs added in Settings with this server's rights. Programs of modules work on every page; programs of the Utility server library need a paired schedule runner.");
 } else if ((process.env.RISU_MCP_PROGRAMS ?? '') !== '') {
     console.log('[MCP programs] RISU_MCP_PROGRAMS is not 1, so MCP programs stay off.');
 }
@@ -1948,6 +1948,10 @@ mcpProgramsRoute('stop', mcpPrograms.stop);
 mcpProgramsRoute('list', mcpPrograms.list);
 mcpProgramsRoute('revoke', mcpPrograms.revoke);
 mcpProgramsRoute('restore-clear', mcpPrograms.restoreClear);
+mcpProgramsRoute('own-list', mcpPrograms.ownList);
+mcpProgramsRoute('own-check', mcpPrograms.ownCheck);
+mcpProgramsRoute('own-add', mcpPrograms.ownAdd);
+mcpProgramsRoute('own-remove', mcpPrograms.ownRemove);
 app.post('/hub-proxy/*', authenticatedRouteLimiter, hubProxyFunc);
 app.post('/proxy-stream-jobs', authenticatedRouteLimiter, authBeforeBody(checkAuth), authenticatedBodyParsers, asyncRoute(async (req, res) => {
     if (!await checkAuth(req, res)) {

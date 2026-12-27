@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 import { stdioSpecHash } from 'src/ts/process/mcp/stdioSpec'
+import vectors from 'src/ts/process/mcp/tests/ownProgramVectors.json'
 
 const serverDir = process.env.RISU_NODE_SERVER_SCRIPT !== undefined
     ? dirname(process.env.RISU_NODE_SERVER_SCRIPT)
@@ -38,6 +39,10 @@ interface Programs {
     list(): Answer
     revoke(body: object): Answer
     restoreClear(): Answer
+    ownList(): { status: number, body: { programs?: string[], unreadable?: boolean, code?: string } }
+    ownCheck(body: object): { status: number, body: { ok: boolean, program?: string, reason?: string, code?: string } }
+    ownAdd(body: object): { status: number, body: { ok: boolean, program?: string, reason?: string, code?: string } }
+    ownRemove(body: object): { status: number, body: { ok: boolean, reason?: string, code?: string } }
     stopAll(): void
     sweep(): void
 }
@@ -62,7 +67,8 @@ interface Deps {
 
 const launch = requireModule(join(serverDir, 'mcpProgramLaunch.cjs')) as {
     programHash(command: string, args: string[], pairs: Pair[]): string
-    resolveLaunch(command: string, args: string[], options: { platform: string, execPath: string, env: Record<string, string>, fs: object }): { file: string, args: string[] } | 'not-allowed' | 'not-installed'
+    checkOwnProgram(text: string, windows: boolean): { ok: true, program: string } | { ok: false, reason: string }
+    resolveLaunch(command: string, args: string[], options: { platform: string, execPath: string, env: Record<string, string>, fs: object, ownPrograms?: string[] }): { file: string, args: string[] } | 'not-allowed' | 'not-installed'
     childEnv(env: Record<string, string>, pairs: Pair[], options: { platform: string, execPath: string }): Record<string, string>
 }
 const { createMcpPrograms } = requireModule(join(serverDir, 'mcpPrograms.cjs')) as { createMcpPrograms: (deps: Deps) => Programs }
@@ -960,5 +966,180 @@ describe('P18: owners', () => {
     test('a repeated variable name is a bad request', async () => {
         const w = world()
         expect((await w.programs.start(request({ env: [['A', '1'], ['A', '2']] }))).body.code).toBe('bad-request')
+    })
+})
+
+const OWN_FILE = '__mcp-own-programs.json'
+const ownBytes = (dir: string) => nodeFs.readFileSync(join(dir, OWN_FILE), 'utf8')
+const putOwn = (dir: string, text: string) => nodeFs.writeFileSync(join(dir, OWN_FILE), text)
+
+/** An `fs` in which only the named files exist and are executable. */
+function onlyFiles(...files: string[]): object {
+    return {
+        statSync: (file: string) => {
+            if (!files.includes(file)) {
+                throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+            }
+            return { isFile: () => true }
+        },
+        accessSync: () => undefined,
+    }
+}
+
+describe('P19: the rules of an own program', () => {
+    test.each(vectors.map((vector) => [JSON.stringify(vector.input).slice(0, 40), vector] as const))('%s', (_label, vector) => {
+        const input = vector.input.repeat(vector.repeat ?? 1)
+        for (const [windows, expected] of [[true, vector.windows], [false, vector.posix]] as const) {
+            const checked = launch.checkOwnProgram(input, windows)
+            expect(checked.ok === true ? 'ok' : checked.reason, `windows=${windows}`).toBe(expected)
+        }
+    })
+})
+
+describe('P20: what an own program runs', () => {
+    const linux = { platform: 'linux', execPath: '/opt/node/bin/node', env: { PATH: '/usr/bin:/opt/x' } }
+    const win = { platform: 'win32', execPath: 'C:\\node\\node.exe', env: { PATH: 'C:\\tools' } }
+
+    test('a listed bare name is found on the server\'s PATH with exactly the given arguments', () => {
+        const options = { ...linux, fs: onlyFiles('/opt/x/python'), ownPrograms: ['python'] }
+        expect(launch.resolveLaunch('python', ['-m', 'a b'], options)).toEqual({ file: '/opt/x/python', args: ['-m', 'a b'] })
+        const windows = { ...win, fs: onlyFiles('C:\\tools\\python.exe'), ownPrograms: ['python', 'python.exe'] }
+        expect(launch.resolveLaunch('python', ['x'], windows)).toEqual({ file: 'C:\\tools\\python.exe', args: ['x'] })
+        expect(launch.resolveLaunch('python.exe', [], windows)).toEqual({ file: 'C:\\tools\\python.exe', args: [] })
+    })
+
+    test('a listed full path is that file only', () => {
+        const options = { ...linux, fs: onlyFiles('/opt/x/my tool'), ownPrograms: ['/opt/x/my tool', '/opt/y/tool'] }
+        expect(launch.resolveLaunch('/opt/x/my tool', ['1'], options)).toEqual({ file: '/opt/x/my tool', args: ['1'] })
+        expect(launch.resolveLaunch('/opt/y/tool', [], options)).toBe('not-installed')
+        const windows = { ...win, fs: onlyFiles('D:\\my apps\\t.exe'), ownPrograms: ['D:\\my apps\\t.exe'] }
+        expect(launch.resolveLaunch('D:\\my apps\\t.exe', [], windows)).toEqual({ file: 'D:\\my apps\\t.exe', args: [] })
+    })
+
+    test('a name that is not listed exactly is refused, although the file exists', () => {
+        const options = { ...linux, fs: onlyFiles('/opt/x/python', '/opt/x/Python'), ownPrograms: ['Python'] }
+        expect(launch.resolveLaunch('python', [], options)).toBe('not-allowed')
+        expect(launch.resolveLaunch('python', [], { ...linux, fs: onlyFiles('/opt/x/python') })).toBe('not-allowed')
+    })
+
+    test('a listed entry that breaks the rules is refused', () => {
+        const script = { ...win, fs: onlyFiles('C:\\tools\\a.bat', 'C:\\tools\\a.bat.exe'), ownPrograms: ['a.bat', 'C:\\tools\\a.bat'] }
+        expect(launch.resolveLaunch('a.bat', [], script)).toBe('not-allowed')
+        expect(launch.resolveLaunch('C:\\tools\\a.bat', [], script)).toBe('not-allowed')
+    })
+
+    test('a built-in name does not need the list', () => {
+        expect(launch.resolveLaunch('node', ['a'], { ...linux, fs: onlyFiles(), ownPrograms: [] })).toEqual({ file: '/opt/node/bin/node', args: ['a'] })
+    })
+})
+
+describe('P21: the own list', () => {
+    test('add, list and remove keep the entries in the file', () => {
+        const w = world()
+        expect(w.programs.ownList().body).toEqual({ programs: [], unreadable: false })
+        expect(w.programs.ownCheck({ program: ' python ' }).body).toEqual({ ok: true, program: 'python' })
+        expect(nodeFs.existsSync(join(w.dir, OWN_FILE))).toBe(false)
+        expect(w.programs.ownAdd({ program: 'python' }).body).toEqual({ ok: true, program: 'python' })
+        expect(w.programs.ownAdd({ program: 'python' }).body).toEqual({ ok: false, reason: 'duplicate' })
+        expect(w.programs.ownCheck({ program: 'a b' }).body).toEqual({ ok: false, reason: 'arguments' })
+        expect(JSON.parse(ownBytes(w.dir))).toEqual({ v: 1, programs: ['python'] })
+        expect(w.programs.ownRemove({ program: 'python' }).body).toEqual({ ok: true })
+        expect(JSON.parse(ownBytes(w.dir))).toEqual({ v: 1, programs: [] })
+    })
+
+    test('the list is full at 100', () => {
+        const w = world()
+        putOwn(w.dir, JSON.stringify({ v: 1, programs: Array.from({ length: 100 }, (_, i) => `p${i}`) }))
+        expect(w.programs.ownAdd({ program: 'python' }).body).toEqual({ ok: false, reason: 'full' })
+    })
+
+    test.each<[string, string]>([
+        ['not JSON', 'garbage'],
+        ['another version', '{"v":2,"programs":["python"]}'],
+        ['a wrong shape', '{"v":1,"programs":"python"}'],
+    ])('a file that is %s admits nothing and keeps its bytes', async (_label, text) => {
+        const w = world()
+        putOwn(w.dir, text)
+        expect(w.programs.ownList().body).toEqual({ programs: [], unreadable: true })
+        expect(w.programs.ownAdd({ program: 'other' }).body).toEqual({ ok: false, reason: 'unreadable' })
+        expect(w.programs.ownRemove({ program: 'python' }).body).toEqual({ ok: false, reason: 'unreadable' })
+        const start = request({ command: 'python' })
+        yes(w, start)
+        expect((await w.programs.start(start)).body.code).toBe('not-allowed')
+        expect(w.spawned).toEqual([])
+        expect(ownBytes(w.dir)).toBe(text)
+        expect(nodeFs.readdirSync(w.dir).filter((name) => name.startsWith(OWN_FILE))).toEqual([OWN_FILE])
+    })
+
+    test('a read error admits nothing and is read again', () => {
+        let failing = true
+        const fs = {
+            ...nodeFs,
+            readFileSync: ((file: string, ...rest: []) => {
+                if (failing && file.endsWith(OWN_FILE)) {
+                    throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+                }
+                return nodeFs.readFileSync(file, ...rest)
+            }) as typeof nodeFs.readFileSync,
+        }
+        const w = world({ fs })
+        putOwn(w.dir, '{"v":1,"programs":["python"]}')
+        expect(w.programs.ownList().body.unreadable).toBe(true)
+        failing = false
+        expect(w.programs.ownList().body).toEqual({ programs: ['python'], unreadable: false })
+    })
+
+    test('a failed write is reported and keeps the file', () => {
+        const fs = { ...nodeFs, renameSync: () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }) } }
+        const w = world({ fs: fs as unknown as typeof nodeFs })
+        putOwn(w.dir, '{"v":1,"programs":["python"]}')
+        expect(w.programs.ownAdd({ program: 'other' }).body).toEqual({ ok: false, reason: 'not-saved' })
+        expect(w.programs.ownRemove({ program: 'python' }).body).toEqual({ ok: false, reason: 'not-saved' })
+        expect(ownBytes(w.dir)).toBe('{"v":1,"programs":["python"]}')
+        expect(nodeFs.readdirSync(w.dir).filter((name) => name.includes('.tmp-'))).toEqual([])
+    })
+
+    test('a leftover temporary file is removed at load', () => {
+        const w = world()
+        nodeFs.writeFileSync(join(w.dir, `${OWN_FILE}.tmp-0123456789abcdef`), 'x')
+        w.programs.load()
+        expect(nodeFs.readdirSync(w.dir)).toEqual([])
+    })
+
+    test('a restore clear keeps the list', () => {
+        const w = world()
+        w.programs.ownAdd({ program: 'python' })
+        const bytes = ownBytes(w.dir)
+        yes(w, request({ command: 'python' }))
+        expect(w.programs.restoreClear().status).toBe(200)
+        expect(ownBytes(w.dir)).toBe(bytes)
+    })
+
+    test('with the setting off every route is refused and nothing is written', () => {
+        const w = world({ enabled: false })
+        for (const answer of [w.programs.ownList(), w.programs.ownCheck({ program: 'python' }), w.programs.ownAdd({ program: 'python' }), w.programs.ownRemove({ program: 'python' })]) {
+            expect(answer).toEqual({ status: 404, body: { ok: false, code: 'off' } })
+        }
+        expect(nodeFs.readdirSync(w.dir)).toEqual([])
+    })
+
+    test('a removed program does not start again', async () => {
+        const w = world({ fs: { ...nodeFs, statSync: ((file: string) => (file.endsWith('python') ? { isFile: () => true, isDirectory: () => false } : nodeFs.statSync(file))) as typeof nodeFs.statSync, accessSync: () => undefined } })
+        w.programs.ownAdd({ program: 'python' })
+        const start = request({ command: 'python', args: ['-m', 'x'] })
+        yes(w, start)
+        await started(w, start)
+        expect(w.spawned).toMatchObject([{ args: ['-m', 'x'], options: { shell: false } }])
+        w.programs.ownRemove({ program: 'python' })
+        expect((await w.programs.start({ ...start, follower: 'f2' })).body.code).toBe('not-allowed')
+    })
+
+    test('no program name reaches a log line', async () => {
+        const w = world()
+        putOwn(w.dir, '{"v":1,"programs":["SECRET-PROGRAM"')
+        await w.programs.start(request({ command: 'SECRET-PROGRAM' }))
+        w.programs.ownAdd({ program: 'SECRET-PROGRAM' })
+        expect(w.logs.length).toBeGreaterThan(0)
+        expect(w.logs.join('\n')).not.toContain('SECRET-PROGRAM')
     })
 })

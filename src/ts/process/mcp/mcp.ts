@@ -29,6 +29,7 @@ import { mcpResultBytes, noteProgramStarted, programStartMs, readMcpLimits } fro
 import { beginModuleImport, moduleAddressNeedsConsent, moduleConsentId, moduleSend } from "./moduleAddress";
 import { grantServerLanConsent, plainHttpWarning, revokeServerLanConsent } from "../../network/mcpServerNetworkConsent";
 import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
+import { programListed } from "./ownPrograms";
 import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink, type NodeProgramState } from "./nodePrograms";
 import { SCRIPT_URL } from "./toolCapability";
 
@@ -424,7 +425,8 @@ function activityUrlsOf(extraUrls:string[], subject?:RunSubject, extraOwners?:Ma
 /**
  * Starts an activity: stamps the clients it lists, sweeps, then ensures `ensureUrls` (its whole list unless
  * given). Returns the client each ensure returned, in list order, skipping a URL that yielded none. A URL that
- * names a program to start is ensured only after the consent gate admitted it for one of its `owners`. Where
+ * names a program to start is ensured only after the consent gate admitted it for one of its `owners`. On the
+ * desktop, a program that is neither built in nor on the user's list is refused by name before any question. Where
  * this build cannot start programs, its server is asked whether it runs them, only when such a URL is ensured.
  */
 async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Map<string, StdioOwner[]>, ensureUrls:string[] = urls) {
@@ -440,7 +442,14 @@ async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Ma
         const parsed = parseMcpUrl(url);
         if(parsed.kind === 'stdio-spawn') {
             if(stdioSpawnRefusal() === null) {
-                admitted = await admitStdio(parsed.spec, owners.get(url) ?? [], url);
+                const urlOwners = owners.get(url) ?? [];
+                // Read on every activity, so a program taken off the list is not used by a later one.
+                if(await programListed(parsed.spec.command)) {
+                    admitted = await admitStdio(parsed.spec, urlOwners, url);
+                }
+                else if(urlOwners.length > 0) {
+                    throw new Error(language.utility.servers.notAllowed(urlOwners[0].moduleName));
+                }
             }
             else {
                 serverState ??= await nodeProgramState();

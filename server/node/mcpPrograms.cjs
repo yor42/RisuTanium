@@ -14,21 +14,30 @@
 // is kept; the next Remember or restore clear renames it aside. An I/O error
 // admits nothing and the next call reads again.
 //
+// The names the user added besides the built-in ones are in
+// `save/__mcp-own-programs.json`: `{"v":1,"programs":[...]}`. It is read at
+// every use. A file that cannot be read admits nothing and is never written or
+// renamed, and a restore clear does not touch it.
+//
 // The server is the one client of a program. Pages are followers: each sends
 // numbered messages and fetches its own numbered answers. A program is
 // initialized once, and its requests are answered here.
 //
 // No argument, variable, path, message or system error text reaches a log line
-// or an answer. No function the module-load wiring calls throws.
+// or an answer (the own list's answers hold the user's own entries). No function the module-load wiring calls throws.
 'use strict';
 
 const nodeCrypto = require('crypto');
 const path = require('path');
-const { programHash, resolveLaunch, childEnv } = require('./mcpProgramLaunch.cjs');
+const { PROGRAMS, programHash, checkOwnProgram, resolveLaunch, childEnv } = require('./mcpProgramLaunch.cjs');
 
 const FILE_NAME = '__mcp-programs.json';
 const UNREADABLE_NAME = `${FILE_NAME}.unreadable`;
 const TEMP_RE = /^__mcp-programs\.json\.tmp-[0-9a-f]{16}$/;
+const OWN_FILE_NAME = '__mcp-own-programs.json';
+const OWN_TEMP_RE = /^__mcp-own-programs\.json\.tmp-[0-9a-f]{16}$/;
+const OWN_FILE_LIMIT_BYTES = 256 * 1024;
+const OWN_LIST_LIMIT = 100;
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const HASH_RE = /^[0-9a-f]{64}$/;
 const OWNER_RE = /^(ws|mod):[\s\S]+$/;
@@ -169,6 +178,7 @@ function createMcpPrograms(deps) {
         randomBytes = nodeCrypto.randomBytes, goneMs = GONE_MS,
     } = deps;
     const file = path.join(saveDir, FILE_NAME);
+    const ownFile = path.join(saveDir, OWN_FILE_NAME);
     // `state` is null until the file has been read; `unreadable` latches.
     let state = null;
     let unreadable = false;
@@ -241,11 +251,10 @@ function createMcpPrograms(deps) {
         }
     }
 
-    // Temp, fsync, rename; memory changes after the rename. False leaves both.
-    function writeEntries(entries) {
-        const next = { v: 1, entries };
-        const buffer = Buffer.from(JSON.stringify(next), 'utf8');
-        const tmp = path.join(saveDir, `${FILE_NAME}.tmp-${randomBytes(8).toString('hex')}`);
+    // Temp, fsync, rename. False leaves the file as it was.
+    function replaceFile(name, value) {
+        const buffer = Buffer.from(JSON.stringify(value), 'utf8');
+        const tmp = path.join(saveDir, `${name}.tmp-${randomBytes(8).toString('hex')}`);
         let fd = null;
         try {
             fd = fs.openSync(tmp, 'wx', 0o600);
@@ -257,7 +266,7 @@ function createMcpPrograms(deps) {
             const open = fd;
             fd = null;
             fs.closeSync(open);
-            fs.renameSync(tmp, file);
+            fs.renameSync(tmp, path.join(saveDir, name));
         } catch (error) {
             if (fd !== null) {
                 try {
@@ -271,12 +280,133 @@ function createMcpPrograms(deps) {
             } catch {
                 // The temp may never have been created.
             }
-            log(`${FILE_NAME} could not be written (${codeOf(error)}).`);
+            log(`${name} could not be written (${codeOf(error)}).`);
+            return false;
+        }
+        syncDirectory();
+        return true;
+    }
+
+    // Memory changes after the file did.
+    function writeEntries(entries) {
+        const next = { v: 1, entries };
+        if (!replaceFile(FILE_NAME, next)) {
             return false;
         }
         state = next;
-        syncDirectory();
         return true;
+    }
+
+    // The user's own names that follow the rules, or null for a file that cannot
+    // be read now.
+    function readOwnList() {
+        let bytes;
+        try {
+            bytes = fs.readFileSync(ownFile);
+        } catch (error) {
+            if (error?.code === 'ENOENT') {
+                return [];
+            }
+            log(`${OWN_FILE_NAME} could not be read (${codeOf(error)}).`);
+            return null;
+        }
+        let parsed = null;
+        if (bytes.length <= OWN_FILE_LIMIT_BYTES) {
+            try {
+                parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+            } catch {
+                // Handled below.
+            }
+        }
+        if (!isPlainObject(parsed) || parsed.v !== 1 || !Array.isArray(parsed.programs)) {
+            log(`${OWN_FILE_NAME} cannot be read; it is kept as it is and admits nothing.`);
+            return null;
+        }
+        const programs = [];
+        for (const entry of parsed.programs) {
+            if (typeof entry !== 'string' || programs.includes(entry)) {
+                continue;
+            }
+            const checked = checkOwnProgram(entry, platform === 'win32');
+            if (checked.ok && checked.program === entry) {
+                programs.push(entry);
+            }
+        }
+        return programs;
+    }
+
+    // What adding `text` would do: the entry and the list it joins, or the reason
+    // it cannot be added.
+    function judgeOwn(text) {
+        const checked = checkOwnProgram(text, platform === 'win32');
+        if (!checked.ok) {
+            return { reason: checked.reason };
+        }
+        const programs = readOwnList();
+        if (programs === null) {
+            return { reason: 'unreadable' };
+        }
+        if (programs.includes(checked.program)) {
+            return { reason: 'duplicate' };
+        }
+        if (programs.length >= OWN_LIST_LIMIT) {
+            return { reason: 'full' };
+        }
+        return { program: checked.program, programs };
+    }
+
+    function ownList() {
+        if (!enabled) {
+            return refusal('off');
+        }
+        const programs = readOwnList();
+        return ok(programs === null ? { programs: [], unreadable: true } : { programs, unreadable: false });
+    }
+
+    // Judges only: the page asks before its warning and then adds.
+    function ownCheck(body) {
+        if (!enabled) {
+            return refusal('off');
+        }
+        if (!isPlainObject(body) || typeof body.program !== 'string') {
+            return refusal('bad-request');
+        }
+        const judged = judgeOwn(body.program);
+        return ok(judged.reason === undefined ? { ok: true, program: judged.program } : { ok: false, reason: judged.reason });
+    }
+
+    function ownAdd(body) {
+        if (!enabled) {
+            return refusal('off');
+        }
+        if (!isPlainObject(body) || typeof body.program !== 'string') {
+            return refusal('bad-request');
+        }
+        const judged = judgeOwn(body.program);
+        if (judged.reason !== undefined) {
+            return ok({ ok: false, reason: judged.reason });
+        }
+        return ok(replaceFile(OWN_FILE_NAME, { v: 1, programs: [...judged.programs, judged.program] })
+            ? { ok: true, program: judged.program }
+            : { ok: false, reason: 'not-saved' });
+    }
+
+    function ownRemove(body) {
+        if (!enabled) {
+            return refusal('off');
+        }
+        if (!isPlainObject(body) || typeof body.program !== 'string') {
+            return refusal('bad-request');
+        }
+        const programs = readOwnList();
+        if (programs === null) {
+            return ok({ ok: false, reason: 'unreadable' });
+        }
+        if (programs.includes(body.program)
+            && !replaceFile(OWN_FILE_NAME, { v: 1, programs: programs.filter((entry) => entry !== body.program) })) {
+            return ok({ ok: false, reason: 'not-saved' });
+        }
+        return ok();
     }
 
     function setAside() {
@@ -294,7 +424,7 @@ function createMcpPrograms(deps) {
     function load() {
         try {
             for (const name of fs.readdirSync(saveDir)) {
-                if (TEMP_RE.test(name)) {
+                if (TEMP_RE.test(name) || OWN_TEMP_RE.test(name)) {
                     fs.unlinkSync(path.join(saveDir, name));
                 }
             }
@@ -790,7 +920,9 @@ function createMcpPrograms(deps) {
         }
         const args = [...body.args];
         const pairs = body.env.map(([name, value]) => [name, value]);
-        const launch = resolveLaunch(body.command, args, { platform, execPath, env, fs });
+        // Read at every start, so a removed program does not start again.
+        const ownPrograms = PROGRAMS.includes(body.command) ? [] : readOwnList() ?? [];
+        const launch = resolveLaunch(body.command, args, { platform, execPath, env, fs, ownPrograms });
         if (typeof launch === 'string') {
             return refusal(launch);
         }
@@ -947,7 +1079,7 @@ function createMcpPrograms(deps) {
         return ok();
     }
 
-    return { load, approved, approve, start, send, follow, stop, list, revoke, restoreClear, stopAll, sweep };
+    return { load, approved, approve, start, send, follow, stop, list, revoke, restoreClear, ownList, ownCheck, ownAdd, ownRemove, stopAll, sweep };
 }
 
-module.exports = { createMcpPrograms, FILE_NAME };
+module.exports = { createMcpPrograms, FILE_NAME, OWN_FILE_NAME };

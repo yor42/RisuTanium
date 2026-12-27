@@ -1,7 +1,8 @@
 // What the server runs for an MCP program (see mcpPrograms.cjs): the digest a
-// remembered yes is bound to, the file and arguments of each allowed program
-// name and the environment a program gets. Every input is passed in, so both
-// platforms are decided by the arguments alone.
+// remembered yes is bound to, which names may start (the five built-in ones and
+// the user's own list), the file and arguments of each and the environment a
+// program gets. Every input is passed in, so both platforms are decided by the
+// arguments alone.
 'use strict';
 
 const nodeCrypto = require('crypto');
@@ -26,6 +27,65 @@ const WINDOWS_NAMES = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEX
 
 function pathOf(platform) {
     return platform === 'win32' ? path.win32 : path.posix;
+}
+
+const MAX_OWN_LENGTH = 256;
+// Control, bidi and zero-width characters, line separators and lone surrogates,
+// then `"<>|?*`.
+const BAD_CHARACTER = /[\p{Cc}\p{Cs}\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF"<>|?*]/u;
+
+// A path on Windows: `X:\...` or `\\server\share\...`, ending in `.exe`, with no
+// `..` part.
+function windowsPathRefusal(text) {
+    const drive = /^[A-Za-z]:\\/.test(text);
+    const share = /^\\\\(?!\.\\)[^\\/]+\\[^\\/]+\\/.test(text);
+    const parts = text.split(/[\\/]/);
+    if ((!drive && !share) || parts.includes('..')) {
+        return 'path';
+    }
+    const last = parts[parts.length - 1];
+    if (/\.exe$/i.test(last)) {
+        return null;
+    }
+    return last.includes('.') ? 'script' : 'path';
+}
+
+// Whether `text`, trimmed, is one program the user may add: a bare name, or a
+// full path. It never holds arguments. The rules of the page's `checkOwnProgram`.
+function checkOwnProgram(text, windows) {
+    const program = text.trim();
+    const refuse = (reason) => ({ ok: false, reason });
+    if (program === '') {
+        return refuse('empty');
+    }
+    if ([...program].length > MAX_OWN_LENGTH) {
+        return refuse('too-long');
+    }
+    if (BAD_CHARACTER.test(program) || program.startsWith('-') || program.startsWith('$')) {
+        return refuse('character');
+    }
+    if (program === '.' || program === '..') {
+        return refuse('path');
+    }
+    if (program.endsWith('.') || program.endsWith(' ')) {
+        return refuse('character');
+    }
+    if (/[\\/:]/.test(program)) {
+        if (windows) {
+            const reason = windowsPathRefusal(program);
+            return reason === null ? { ok: true, program } : refuse(reason);
+        }
+        const valid = program.startsWith('/') && !program.endsWith('/') && !program.split('/').includes('..');
+        return valid ? { ok: true, program } : refuse('path');
+    }
+    if (/\s/.test(program)) {
+        return refuse('arguments');
+    }
+    // A `.cmd` or `.bat` file would run through the command interpreter.
+    if (windows && program.includes('.') && !/\.exe$/i.test(program)) {
+        return refuse('script');
+    }
+    return PROGRAMS.includes(program) ? refuse('builtin') : { ok: true, program };
 }
 
 // The same text and digest as the page's `stdioSpecHash`; `pairs` are the
@@ -86,11 +146,34 @@ function isExecutable(fs, file) {
     }
 }
 
+// A program of the user's list: a full path is that file only, a bare name is
+// searched in the server's own PATH.
+function resolveOwn(command, args, { platform, env, fs }) {
+    const windows = platform === 'win32';
+    const runs = windows ? isFile : isExecutable;
+    if (/[\\/:]/.test(command)) {
+        return runs(fs, command) ? { file: command, args } : 'not-installed';
+    }
+    const name = windows && !/\.exe$/i.test(command) ? `${command}.exe` : command;
+    for (const folder of pathFolders(env, platform)) {
+        const file = pathOf(platform).join(folder, name);
+        if (runs(fs, file)) {
+            return { file, args };
+        }
+    }
+    return 'not-installed';
+}
+
 // `{ file, args }`, `'not-allowed'` or `'not-installed'`. The name is compared
-// exactly, and only the server's own PATH is searched.
-function resolveLaunch(command, args, { platform, execPath, env, fs }) {
+// exactly, and only the server's own PATH is searched. A name that is not built
+// in starts only when `ownPrograms` holds it and it still follows the rules.
+function resolveLaunch(command, args, { platform, execPath, env, fs, ownPrograms = [] }) {
     if (!PROGRAMS.includes(command)) {
-        return 'not-allowed';
+        const checked = ownPrograms.includes(command) ? checkOwnProgram(command, platform === 'win32') : null;
+        if (checked === null || !checked.ok || checked.program !== command) {
+            return 'not-allowed';
+        }
+        return resolveOwn(command, args, { platform, env, fs });
     }
     if (command === 'node') {
         return { file: execPath, args };
@@ -173,4 +256,4 @@ function childEnv(serverEnv, pairs, { platform, execPath }) {
     return env;
 }
 
-module.exports = { PROGRAMS, programHash, resolveLaunch, childEnv };
+module.exports = { PROGRAMS, programHash, checkOwnProgram, resolveLaunch, childEnv };
