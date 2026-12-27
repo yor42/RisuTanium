@@ -1407,7 +1407,7 @@ describe('the desktop app (#3045)', () => {
         host('desktop')
         const root = await openStored()
 
-        expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNoteDesktop('Ada'))
+        expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNoteDesktop)
         expect(lineOf(root, 'schedule-run-tools-note')).not.toContain('on this server')
         expect(byId(root, 'schedule-run-exceptions')).not.toBeNull()
         expect(byId(root, 'schedule-run-services')).not.toBeNull()

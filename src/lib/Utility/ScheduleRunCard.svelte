@@ -403,7 +403,7 @@
     {#if fullControls}
         <div class="flex flex-col gap-1" data-testid="schedule-run-tools">
             <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsLabel} />
-            <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{hostKind === 'desktop' ? language.scheduledRuns.cardToolsNoteDesktop(assistantName ?? '') : language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
+            <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{hostKind === 'desktop' ? language.scheduledRuns.cardToolsNoteDesktop : language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
             {#if hostKind === 'desktop' && tools && pluginModel}
                 <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-plugin">{language.scheduledRuns.cardToolsPluginModel}</span>
             {/if}
