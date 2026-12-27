@@ -1,6 +1,6 @@
 # Release notes, RisuTanium 0.1.6, prepared 2026-12-27
 
-Refs #3041. Source: the merges since 0.1.5 (`038304591..79674e57a`). The first text was approved on 2026-12-27 (MC-17020). At the freeze two sentences were changed and seven were added; an independent check compared them with the source, and its corrections are in. The approval of this final text is still open.
+Refs #3041. Source: the merges since 0.1.5 (`038304591..79674e57a`). Independent checks compared every sentence with the source: two read the first text, a third its corrections, and a fourth the lines changed at the freeze. All corrections are in. The maintainer approved the first text (MC-17020) and the changed text (MC-17021) on 2026-12-27; any later change needs a new approval.
 
 ## 1. User notes
 
