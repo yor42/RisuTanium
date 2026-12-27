@@ -5,8 +5,8 @@ Block MC-17200..17209. Raised in #3050.
 Kind: product ruling
 
 - Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-27: "Every waiting dialog", recommended). Date: 2026-12-27. Sweep ref: none.
-- Decided: tool approvals, questions from triggers, Lua scripts and plugins, and tool sign-in, API key or program-start questions post one notice while the app cannot be seen. There is never more than one at a time, and it goes when the question is answered or cancelled. Its text is the app's own.
-- Derived in the build: one notice stands for all open dialogs. A parked Hybrid or Utility question keeps its own notice and does not silence a dialog, so these two can stand together.
+- Decided: tool approvals, questions from triggers, Lua scripts and plugins, and tool sign-in, API key or program-start questions post one notice while the app cannot be seen. One notice stands for all open dialogs, and it goes when the question is answered or cancelled. Its text is the app's own.
+- Also decided (second answer via AskUserQuestion, 2026-12-27: "Keep it", recommended): a parked Hybrid or Utility question keeps its own notice and does not silence a dialog, so in that rare case two notices stand, also when the dialog is the one of that same parked question.
 - Rejected: only tool approvals and card scripts.
 - Related: `MC-16973`, `MC-14725`.
 
