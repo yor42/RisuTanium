@@ -322,7 +322,8 @@ function reloadEndedResult():requestDataResponse {
     }
 }
 
-const storedToolCall = /<tool_call>(.*?)<\/tool_call>/gs
+/** Only the shape `encodeToolCall` writes: an id, U+F100 and a name on one line. Other tool call tags are literal text. */
+const storedToolCall = /<tool_call>([^<\n]*\uf100[^<\n]*)<\/tool_call>/g
 
 /**
  * What a stored call did, as plain text: never empty, and holding nothing a provider reads as a marker. Null when

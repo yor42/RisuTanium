@@ -236,6 +236,30 @@ describe('a main send whose history calls an undeclared tool', () => {
     })
 })
 
+describe('literal tool call tags in a message', () => {
+    const literalFormats = [{ name: 'Claude', model: CLAUDE }, { name: 'Cohere', model: 'cohere-command-r' }]
+
+    test.each(literalFormats)('R: $name keeps a multi-line literal block byte for byte', async ({ model }) => {
+        installDb(model)
+        const block = 'The format is:\n<tool_call>\n{"name": "roll_dice"}\n</tool_call>\nThat is all.'
+
+        await send([{ role: 'user', content: 'how?' }, { role: 'assistant', content: block }, { role: 'user', content: 'thanks' }])
+
+        expect(JSON.stringify(sent[0])).toContain(escaped(block))
+        expect(JSON.stringify(sent[0])).not.toContain('[Tool call:')
+    })
+
+    test.each(literalFormats)('R: $name keeps a tag mentioned before a real call, and the text between', async ({ model }) => {
+        installDb(model)
+        const mention = 'I write <tool_call> tags. Watch:\n\n'
+        const marker = await record('call_1', 'roll_dice', 'rolled a four')
+
+        await send(historyWith(mention + marker))
+
+        expect(JSON.stringify(sent[0])).toContain(escaped(`Rolling.\n\n${mention}${asText('roll_dice', 'rolled a four')}\n\nDone.`))
+    })
+})
+
 const rolled = 'rolled a four'
 const claudeMessages = [
     { role: 'user', content: [{ type: 'text', text: 'roll for me' }] },
