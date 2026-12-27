@@ -10,7 +10,7 @@ import { getCurrentCharacter, getCurrentChat, getDatabase, type character } from
 import { tokenizeNum } from "../../tokenizer";
 import { sleep } from "../../util";
 import type { OpenAIChat } from "../index.svelte";
-import { getTools } from "../mcp/mcp";
+import { decodeToolCall, getTools } from "../mcp/mcp";
 import type { MCPTool } from "../mcp/mcplib";
 import { NovelAIBadWordIds, stringlizeNAIChat } from "../models/nai";
 import { OobaParams } from "../prompt";
@@ -317,6 +317,43 @@ function reloadEndedResult():requestDataResponse {
     }
 }
 
+const storedToolCall = /<tool_call>(.*?)<\/tool_call>/gs
+
+/** What a stored call did, as plain text: never empty, and holding nothing a provider reads as a marker. */
+async function toolCallAsText(marker:string):Promise<string> {
+    let name = marker.split('\uf100')[1] || 'unknown'
+    let detail = ''
+    try{
+        const stored = await decodeToolCall(marker)
+        if(stored){
+            name = stored.call.name
+            const given = typeof stored.call.arg === 'string' ? stored.call.arg : JSON.stringify(stored.call.arg)
+            const result = stored.response.map((part) => part.type === 'text' ? part.text : `[${part.type} result]`).join('\n')
+            detail = `\nArguments: ${given}\nResult: ${result}`
+        }
+    }
+    catch(e){
+        console.error(e)
+    }
+    return `[Tool call: ${name}${detail}]`.replaceAll('<tool_call>', '<tool-call>')
+}
+
+/**
+ * For a request that declares no tools: a copy of the messages with each stored tool call written out as text, since a
+ * provider refuses or drops a tool block of an undeclared tool. The messages passed in are not changed.
+ */
+async function toolCallsAsText(messages:OpenAIChat[]):Promise<OpenAIChat[]> {
+    return Promise.all(messages.map(async (message) => {
+        const found = [...(message.content?.matchAll(storedToolCall) ?? [])]
+        if(found.length === 0){
+            return message
+        }
+        const texts = await Promise.all(found.map((match) => toolCallAsText(match[1])))
+        let next = 0
+        return { ...message, content: message.content.replace(storedToolCall, () => texts[next++]) }
+    }))
+}
+
 export async function requestChatData(arg:requestDataArgument, model:ModelModeExtended, abortSignal:AbortSignal=null):Promise<requestDataResponse> {
     // Exit net of the main send: a referenced module whose body never loaded must not be left out of the prompt
     // silently. It reads the same deduplicated list the producers read, so a resident first holder never trips it.
@@ -498,6 +535,9 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 console.error(e)
             }
 
+            const offeredNoTools = tools.length === 0 && !arg.mainSend && !arg.chatTools
+            const sentFormated = offeredNoTools ? await toolCallsAsText(arg.formated) : arg.formated
+
             // A trigger that settled after the Stop leaves no request to send.
             if(abortSignal?.aborted){
                 return {
@@ -521,6 +561,7 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
                 grantOffered = true
                 da = await requestChatDataMain({
                     ...arg,
+                    formated: sentFormated,
                     staticModel: fallBackModels[fallbackIndex],
                     tools: tools,
                     keyRotation,

@@ -1,6 +1,7 @@
 /**
  * Which requests are offered the chat's switched-on tools: with no `tools` of its own, only the main chat send and a
- * caller that sets `chatTools` are. Drives the real `requestChatData`, the real translator and the real `AIAccessClient`
+ * caller that sets `chatTools` are, and a request that declares none sends a history's stored tool calls as text.
+ * Drives the real `requestChatData`, the real translator, the real `AIAccessClient` and the real tool call records
  * over the module mocks of `openAIFinishReason.test.ts` (copied: each suite mocks its own graph). `fetchNative`,
  * `globalFetch` and the tool listing are mocks, so no provider is reached and nothing here says anything about native
  * behaviour.
@@ -17,9 +18,26 @@ const spies = vi.hoisted(() => ({
         name: 'roll_dice', description: 'Rolls dice', inputSchema: { type: 'object', properties: {} }, mcpURL: 'internal:dice',
     }]),
     provider: vi.fn(async (_arg: Record<string, unknown>) => ({ success: true, content: 'translated' })),
+    stores: new Map<string, Map<string, unknown>>(),
+    storageError: null as Error | null,
 }))
 
-vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
+vi.mock('localforage', () => ({
+    default: {
+        createInstance: (options: { name: string }) => {
+            const items = spies.stores.get(options.name) ?? new Map<string, unknown>()
+            spies.stores.set(options.name, items)
+            return {
+                getItem: async (key: string) => {
+                    if (spies.storageError) throw spies.storageError
+                    return items.get(key) ?? null
+                },
+                setItem: async (key: string, value: unknown) => { items.set(key, value); return value },
+                removeItem: async (key: string) => { items.delete(key) },
+            }
+        },
+    },
+}))
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/path', () => ({ basename: vi.fn(async (p: string) => p.split('/').pop()) }))
@@ -66,7 +84,9 @@ vi.mock('../../plugins/plugins.svelte', () => ({
     },
     pluginProcess: vi.fn(),
 }))
-vi.mock('../mcp/mcp', () => ({ getTools: spies.getTools, callTool: vi.fn(), decodeToolCall: vi.fn(), encodeToolCall: vi.fn() }))
+vi.mock('../mcp/mcp', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../mcp/mcp')>()), getTools: spies.getTools, callTool: vi.fn(),
+}))
 vi.mock('../../storage/database.svelte', async () => {
     const stores = await import('../../stores.svelte')
     const state = stores.DBState as unknown as { db: object }
@@ -81,6 +101,9 @@ type Sent = { max_tokens?: number, max_completion_tokens?: number, tools?: unkno
 
 let requestChatData: (arg: Record<string, unknown>, model: string, abortSignal?: AbortSignal | null) => Promise<Result>
 let translate: typeof import('../../translator/translator').translate
+let runTranslator: typeof import('../../translator/translator').runTranslator
+let encodeToolCall: typeof import('../mcp/mcp').encodeToolCall
+let pluginV2: typeof import('../../plugins/plugins.svelte').pluginV2
 let AIAccessClient: typeof import('../mcp/aiaccess').AIAccessClient
 let DBState: { db: Database }
 let fetchNativeMock: typeof FetchNative
@@ -91,7 +114,9 @@ const sent: Sent[] = []
 
 beforeAll(async () => {
     requestChatData = (await import('./request')).requestChatData as never
-    translate = (await import('../../translator/translator')).translate
+    ;({ translate, runTranslator } = await import('../../translator/translator'))
+    encodeToolCall = (await import('../mcp/mcp')).encodeToolCall
+    pluginV2 = (await import('../../plugins/plugins.svelte')).pluginV2
     AIAccessClient = (await import('../mcp/aiaccess')).AIAccessClient
     DBState = (await import('../../stores.svelte')).DBState as unknown as { db: Database }
     const api = await import('../../globalApi.svelte')
@@ -125,6 +150,8 @@ beforeEach(() => {
     spies.getTools.mockClear()
     spies.provider.mockClear()
     resetKeyRings()
+    spies.storageError = null
+    pluginV2.replacerbeforeRequest.clear()
     vi.mocked(globalFetchMock).mockReset().mockImplementation(async (_url: string, arg?: { body?: unknown }) => {
         sent.push(structuredClone(arg?.body) as Sent)
         return { ok: true, status: 200, headers: {}, data: reply } as never
@@ -218,5 +245,108 @@ describe('the run LLM tool', () => {
 
         expect(sent).toHaveLength(1)
         expect(JSON.stringify(sent[0].tools)).toContain('roll_dice')
+    })
+})
+
+/** The marker a tool round leaves in a reply, with its record stored the way the tool loops store it. */
+const storedMarker = () => encodeToolCall({
+    call: { id: 'call_dice_1', name: 'roll_dice', arg: '{"sides":6}' },
+    response: [{ type: 'text', text: 'rolled a four' }],
+})
+
+const toolBlocks = /tool_use|tool_result|tool_calls|tool_call_id|functionCall|functionResponse|<tool_call>/
+
+const historyWith = (marker: string) => [
+    { role: 'user', content: 'roll for me' },
+    { role: 'assistant', content: `Rolling.\n\n${marker}Done.` },
+    { role: 'user', content: 'summarize' },
+]
+
+describe('a history with a stored tool call', () => {
+    test.each(formats)('R: a request on $name that declares no tools sends the call and its result as text', async ({ model }) => {
+        installDb(model)
+        const formated = historyWith(await storedMarker())
+        const seen: string[] = []
+        pluginV2.replacerbeforeRequest.add(async (messages) => { seen.push(messages[1].content); return messages })
+
+        expect(await ask({ formated })).toMatchObject({ type: 'success' })
+
+        const body = JSON.stringify(sent[0])
+        expect(sent[0].tools).toBeUndefined()
+        expect(body).not.toMatch(toolBlocks)
+        for (const part of ['Rolling.', 'roll_dice', 'sides', 'rolled a four', 'Done.']) {
+            expect(body).toContain(part)
+        }
+        expect(seen[0], 'a before-request replacer still sees the marker').toContain('<tool_call>')
+        expect(formated[1].content, 'the caller\'s messages are unchanged').toContain('<tool_call>')
+    })
+
+    test('G: the text is written into a copy, so a retry\'s replacer sees the marker again', async () => {
+        installDb('gpt4o')
+        DBState.db.requestRetrys = 1
+        const seen: string[] = []
+        pluginV2.replacerbeforeRequest.add(async (messages) => { seen.push(messages[1].content); return messages })
+        vi.mocked(globalFetchMock).mockResolvedValueOnce({ ok: false, status: 500, headers: {}, data: 'down' } as never)
+
+        await ask({ formated: historyWith(await storedMarker()) })
+
+        expect(seen).toHaveLength(2)
+        expect(seen[1]).toContain('<tool_call>')
+    })
+
+    test.each(formats)('G: the main send and a chatTools request on $name still send tool blocks', async ({ model }) => {
+        installDb(model)
+        const marker = await storedMarker()
+
+        await ask({ formated: historyWith(marker), mainSend: true })
+        await ask({ formated: historyWith(marker), chatTools: true })
+
+        expect(sent).toHaveLength(2)
+        for (const body of sent) {
+            expect(JSON.stringify(body)).toMatch(/tool_use|tool_calls|functionCall/)
+        }
+    })
+
+    test.each(formats)('R: an unreadable record on $name leaves a text naming the tool', async ({ model }) => {
+        installDb(model)
+        const marker = '<tool_call>never-stored\uf100roll_dice</tool_call>'
+
+        await ask({ formated: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: marker }, { role: 'user', content: 'next' }] })
+        spies.storageError = new Error('storage failed')
+        await ask({ formated: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: marker }, { role: 'user', content: 'next' }] })
+
+        expect(sent).toHaveLength(2)
+        for (const body of sent) {
+            expect(JSON.stringify(body)).toContain('[Tool call: roll_dice]')
+            expect(JSON.stringify(body)).not.toMatch(toolBlocks)
+        }
+    })
+
+    test.each(formats)('R: a translation on $name sends no call, restores the marker and is cached', async ({ name, model }) => {
+        installDb(model)
+        const marker = (await storedMarker()).trim()
+        const text = `Rolled ${marker} on ${name}.`
+        const content = `Rolled <style-data style-index="0"></style-data> on ${name}.`
+        const echoed = {
+            choices: [{ message: { content } }], content: [{ type: 'text', text: content }], candidates: [{ content: { parts: [{ text: content }] } }],
+        }
+        vi.mocked(globalFetchMock).mockImplementation(async (_url: string, arg?: { body?: unknown }) => {
+            sent.push(structuredClone(arg?.body) as Sent)
+            return { ok: true, status: 200, headers: {}, data: echoed } as never
+        })
+        vi.mocked(fetchNativeMock).mockImplementation(async (_url: string, arg?: { body?: unknown }) => {
+            sent.push(JSON.parse(typeof arg?.body === 'string' ? arg.body : new TextDecoder().decode(arg?.body as Uint8Array)) as Sent)
+            return new Response(JSON.stringify(echoed), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        })
+
+        expect(await runTranslator(text, false, 'ko', 'en')).toBe(text)
+        expect(await runTranslator(text, false, 'ko', 'en')).toBe(text)
+
+        expect(sent, 'the second translate is served from the cache').toHaveLength(1)
+        const body = JSON.stringify(sent[0])
+        expect(body).not.toMatch(toolBlocks)
+        expect(body).not.toContain('roll_dice')
+        expect(body).not.toContain('rolled a four')
+        expect(body).toContain('style-data')
     })
 })
