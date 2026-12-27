@@ -92,7 +92,7 @@ describe('scheduleToolHost', () => {
         expect(await scheduleToolHost()).toBe(true)
         expect(await libraryServersAvailable()).toBe(true)
         expect(await libraryPrivateAllowed()).toBe(false)
-        expect(await fileOperationsAvailable()).toBe(false)
+        expect(await fileOperationsAvailable()).toBe(true)
         expect(await pauseAvailable()).toBe(false)
     })
 

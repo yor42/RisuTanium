@@ -10,7 +10,7 @@
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
     import { DBState } from 'src/ts/stores.svelte'
@@ -113,7 +113,12 @@
     let hostKind = $state<'node' | 'desktop' | null>(null)
     /** Whether a plugin answers the preset's model, so a run on it gets no tools. */
     let pluginModel = $state(false)
+    /** Whether the model's provider may search the web in this run. */
+    let webSearch = $state(false)
     let assistantName = $state<string | null>(null)
+    let assistantId = $state<string | null>(null)
+    // The folders a desktop run would use; null until they are listed, and where they cannot be.
+    let folders = $state<{ names: string[], newFiles: number } | null>(null)
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
     let files = $state(authorityStart.files)
@@ -152,8 +157,11 @@
     let pauseInForce = $derived(pauseOffered && tools && files && onException === 'pause')
     let exceptionChoices = $derived<ExceptionChoice[]>(pauseOffered || storedPause ? [...EXCEPTIONS, 'pause'] : EXCEPTIONS)
     let filesLimits = $derived(fileLimits === null ? ''
+        : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
+    // What a file says could leave the PC only while the run also reaches a server or the web (MC-17053).
+    let filesOnline = $derived(hostKind === 'desktop' && tools && files && ((servicesHost && external && picks.length > 0) || webSearch))
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
@@ -176,6 +184,7 @@
                 runsWith = ''
                 limits = ''
                 assistantName = null
+                assistantId = null
                 previewOk = false
                 error = failureText(prepared)
                 return
@@ -183,6 +192,8 @@
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
             assistantName = prepared.assistantName ?? null
+            assistantId = prepared.assistantId ?? null
+            webSearch = prepared.webSearch === true
             goesOn = prepared.goesOn === true
             pluginModel = prepared.pluginModel === true
             previewOk = true
@@ -220,6 +231,23 @@
             }
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the file limits:', caught)
+        })
+        return () => { current = false }
+    })
+
+    $effect(() => {
+        const id = assistantId
+        if (!fullControls || !filesHost || hostKind !== 'desktop' || id === null) {
+            folders = null
+            return
+        }
+        let current = true
+        void fileOperationFolders(id).then((found) => {
+            if (current) {
+                folders = found
+            }
+        }).catch((caught) => {
+            console.error('Scheduled runs: The card could not list the folders:', caught)
         })
         return () => { current = false }
     })
@@ -450,9 +478,15 @@
         {#if filesHost}
             <div class="flex flex-col gap-1" data-testid="schedule-run-files">
                 <CheckInput bind:check={files} name={language.scheduledRuns.cardFilesLabel} disabled={!tools} />
-                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardFilesNote(assistantName ?? '')}</span>
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-files-note">{hostKind === 'desktop' ? language.scheduledRuns.cardFilesNoteDesktop(assistantName ?? '') : language.scheduledRuns.cardFilesNote(assistantName ?? '')}</span>
+                {#if folders !== null}
+                    <span class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="schedule-run-files-folders">{folders.names.length === 0 ? language.scheduledRuns.cardFilesNoFolders(assistantName ?? '') : language.scheduledRuns.cardFilesFolders(folders.names)}</span>
+                {/if}
                 {#if tools && files && filesLimits !== ''}
                     <span class="text-sm text-textcolor2" data-testid="schedule-run-files-limits">{filesLimits}</span>
+                {/if}
+                {#if filesOnline}
+                    <p class="text-sm text-draculared" data-testid="schedule-run-files-online">{language.scheduledRuns.cardFilesOnlineWarning}</p>
                 {/if}
             </div>
         {/if}

@@ -160,7 +160,7 @@ export type UnattendedServices = {
 export type UnattendedPolicy = 'deny' | 'notify' | 'skip'
 
 /** The closed set of reasons an unattended refusal can carry; the record's `exceptions` rows use exactly these. */
-export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused' | 'services-off'
+export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused' | 'services-off' | 'folder-access'
 
 /** One refused call as the run reports it: the tool, its class (null when unclassified), what the record calls the outcome and why. */
 export type UnattendedException = {

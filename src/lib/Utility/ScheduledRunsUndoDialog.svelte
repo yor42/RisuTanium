@@ -1,7 +1,9 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { closeHeldRuns, heldRuns, settleHeldRun } from 'src/ts/process/utility/schedules/heldRunChanges.svelte'
+    import { isNodeServer } from 'src/ts/platform'
     import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
+    import ScheduledRunFoldersUndo from './ScheduledRunFoldersUndo.svelte'
     import ScheduledRunUndoRow from './ScheduledRunUndoRow.svelte'
 
     // The held-runs dialog (MC-15723): each failed scheduled run that changed files, with its own Undo. Closing it keeps the runs
@@ -23,6 +25,7 @@
                     {#if held.name !== ''}
                         <span class="min-w-0 text-sm text-textcolor2 [overflow-wrap:anywhere]">{held.name}</span>
                     {/if}
+                    {#if isNodeServer}
                     <ScheduledRunUndoRow
                         assistantId={held.assistantId}
                         run={held.run}
@@ -31,6 +34,14 @@
                         goneText={text.runUndoGoneSub('')}
                         oncontrol={(control) => { if (control !== 'undo') settleHeldRun(held.run) }}
                     />
+                    {:else}
+                    <ScheduledRunFoldersUndo
+                        assistantId={held.assistantId}
+                        run={held.run}
+                        subject="run"
+                        onfolders={(folders) => { if (!folders.some((folder) => folder.control === 'undo')) settleHeldRun(held.run) }}
+                    />
+                    {/if}
                 </li>
             {/each}
         </ul>

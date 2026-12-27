@@ -2,7 +2,9 @@ import type { PresetRequestRest } from '../../mcp/delegateSink'
 import type { Step } from '../conversations/conversationModel'
 import type { UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
 import type { RunRow } from './runContinuation'
+import type { OpenRunFolders, RunFolders } from './runFolderGrants'
 import type { LoopRun, RunLoop } from './scheduledRun'
+import type { ScheduleArmAuth } from './scheduleState'
 import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type ToolsReport } from './schedTools'
 
 /**
@@ -17,6 +19,9 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
  * A run that may use files and got no folder reports it, unless the server says the assistant's switch is off.
  *
+ * In the desktop app the files authority stands for the assistant's permanently allowed folders instead (`openFolders`, which only
+ * that page passes). They are open until the loop's `close`, which the runner calls on every end.
+ *
  * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; a sub-task's own
  * calls stay with the sub-task.
  *
@@ -30,7 +35,11 @@ type UsageProgress = NonNullable<PresetRequestRest['usageProgress']>
 export type ContinuedLoopRun = LoopRun & { earlier?: readonly RunRow[] }
 
 /** `RunLoop` with the record of a run that may hold a call or goes on: the earlier rows and this part's, calls grouped. */
-export type RecordingRunLoop = RunLoop & { rows?: () => RunRow[] }
+export type RecordingRunLoop = RunLoop & {
+    rows?: () => RunRow[]
+    /** Lets go of what the loop holds open. Safe to call more than once. */
+    close?: () => void
+}
 
 /** What a recording run adds to the unattended seam, the services it must call through and the rows so far. */
 type Recorder = {
@@ -114,12 +123,25 @@ async function recordRun(run: ContinuedLoopRun): Promise<Recorder> {
     }
 }
 
-/** The loop of one run, or null when the arm holds no tool authority (the run is then tool-free). */
-export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<RecordingRunLoop | null> {
+/**
+ * The loop of one run, or null when the arm holds no tool authority (the run is then tool-free). With `openFolders` the files
+ * authority opens the assistant's own folders and the server folder is never looked up; without it no folder of the PC is reached.
+ */
+export async function unattendedLoopFor(run: ContinuedLoopRun, openFolders?: OpenRunFolders): Promise<RecordingRunLoop | null> {
     const auth = await run.readAuth()
     if (auth === null || !auth.tools) {
         return null
     }
+    const held = openFolders !== undefined && auth.files && run.assistantId !== null ? await openFolders(run.assistantId) : null
+    try {
+        return await buildLoop(run, auth, held, openFolders === undefined)
+    } catch (error) {
+        held?.close()
+        throw error
+    }
+}
+
+async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: RunFolders | null, serverFolder: boolean): Promise<RecordingRunLoop> {
     const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }, { readToolRounds }, { DBState }] = await Promise.all([
         import('../../request/toolLoop'),
         import('../turnScope'),
@@ -133,13 +155,13 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
         import('../toolRounds'),
         import('../../../stores.svelte'),
     ])
-    const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files, signal: run.signal })
+    const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files && serverFolder, signal: run.signal })
     const assistantFolder = folders.assistantFolder
     const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
     const scope = buildTurnScope({
         ...assembleRunScope({
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed: pureToolsAllowed(run.copy.model, true), checklistAllowed: false,
-            subTasks: true, canRemind: false, appData: false, propose: false, services: serviceTools,
+            subTasks: true, canRemind: false, appData: false, propose: false, services: serviceTools, grants: held?.grants ?? null,
         }),
         folderDelete: false,
     })
@@ -164,6 +186,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     let childDone = 0
     const rows = new Map<string, ToolExceptionRow>()
     let overflow = 0
+    const refusedAs = run.policy === 'skip' ? 'skipped' : 'denied'
     const stepRows: Step[] = []
     let stepsOmitted = 0
     loop.onStep = (step) => {
@@ -171,6 +194,10 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
             stepRows.push(storedStep(step))
         } else {
             stepsOmitted += 1
+        }
+        // Access that ended during the run refuses the call without a reason of the gate's own set, so it is reported here.
+        if (held !== null && step.outcome === 'refused' && step.reason === 'folder-changed') {
+            loop.unattended?.onException({ tool: step.name, cap: null, outcome: refusedAs, reason: 'folder-access' })
         }
     }
 
@@ -186,22 +213,27 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
         },
         onException: (row: UnattendedException) => {
             const tool = clipToolName(row.tool)
-            const key = JSON.stringify([tool, row.cap, row.outcome, row.reason])
+            // On the PC a call without a folder named one the run does not hold.
+            const reason = held !== null && row.reason === 'workspace-off' ? 'folder-access' : row.reason
+            const key = JSON.stringify([tool, row.cap, row.outcome, reason])
             const have = rows.get(key)
             if (have !== undefined) {
                 have.n += 1
             } else if (rows.size < TOOL_ROWS_MAX) {
-                rows.set(key, { tool, cap: row.cap, outcome: row.outcome, reason: row.reason, n: 1 })
+                rows.set(key, { tool, cap: row.cap, outcome: row.outcome, reason, n: 1 })
             } else {
                 overflow += 1
             }
         },
     }
+    if (held !== null && held.lacking !== null) {
+        loop.unattended.onException({ tool: 'folder', cap: null, outcome: refusedAs, reason: held.lacking === 'none' ? 'folder-access' : 'folder-missing' })
+    }
     if (folders.assistantState !== null && assistantFolder === null) {
         const { readBoundWorkspaceIds } = await import('../../mcp/folder/folderBackendNode')
         const on = await readBoundWorkspaceIds()
         if (on === null || on.some((id) => id === run.assistantId)) {
-            loop.unattended.onException({ tool: 'folder', cap: null, outcome: run.policy === 'skip' ? 'skipped' : 'denied', reason: 'folder-missing' })
+            loop.unattended.onException({ tool: 'folder', cap: null, outcome: refusedAs, reason: 'folder-missing' })
         }
     }
     loop.budget = async () => {
@@ -249,5 +281,5 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     }
     const report = (): ToolsReport => ({ ran: dispatched, policy: run.policy, rows: [...rows.values()].map((row) => ({ ...row })), overflow, undo })
     const steps = () => ({ rows: [...stepRows], omitted: stepsOmitted })
-    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, steps, usageProgress, ...(record === null ? {} : { rows: record.rows }) }
+    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, steps, usageProgress, ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
 }

@@ -12,7 +12,7 @@ import {
     type UndoEffect, type FolderUndoEntry, type FolderUndoIndex, type FolderUndoOffer, type FolderUndoOwner, type FolderUndoPlan, type Observed,
     type PlannedAction, type UndoScope, type FolderUndoLimits,
 } from './folderUndoPlan'
-import type { GrantSubject } from './folderGrants'
+import type { FolderGrantView, GrantSubject } from './folderGrants'
 
 export { FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS }
 
@@ -1002,6 +1002,71 @@ export async function runJournalCounts(ws: string, canon: string, run: string): 
     }
 }
 
+/** What one run changed in one granted folder. `alias` is the folder's name now, null when no live grant of the subject covers it. */
+export type GrantRunFolder = {
+    rootKey: string
+    alias: string | null
+    /** `available`: Undo has something to restore. `gone`: changes remain, but their copies or the grant do not. `reversed`: all undone. */
+    state: 'available' | 'gone' | 'reversed'
+    done: number
+    pending: number
+    olderGone?: true
+}
+
+/**
+ * The folders a grant subject's run changed as far as the journal still knows, in the order of their first change, with the counts
+ * of `runJournalCounts` and the state of `replyUndoState` for each. Empty when the journal holds nothing of the run, null when it
+ * is unusable.
+ */
+export async function grantRunChanges(sub: GrantSubject, run: string): Promise<GrantRunFolder[] | null> {
+    try {
+        const store = await getAppStore()
+        const read = await journalStep(() => readIndex(store))
+        if (read.kind !== 'ok') {
+            return null
+        }
+        const { entries } = read.index
+        const owner: FolderUndoOwner = { kind: 'grant', sub }
+        const own = entries.filter((entry) => entry.op !== 'mark' && entry.undoOf === undefined && ownsEntry(entry, owner) && entry.run === run)
+        if (own.length === 0) {
+            return []
+        }
+        const { grantAlias, listFolderGrants } = await import('./folderGrants')
+        const listed = await listFolderGrants()
+        const names = new Map<string, string>()
+        for (const grant of listed.ok === false ? [] : listed.grants) {
+            if (mayUndo(grant, sub)) {
+                names.set(await folderRootKey(grant.canon), grantAlias(grant))
+            }
+        }
+        const live = liveEffects(entries)
+        const folders: GrantRunFolder[] = []
+        for (const rootKey of new Set(own.map((entry) => entry.rootKey))) {
+            const left = own.filter((entry) => entry.rootKey === rootKey && live.has(entry.id))
+            const alias = names.get(rootKey) ?? null
+            let state: GrantRunFolder['state'] = left.length === 0 ? 'reversed' : 'gone'
+            if (left.length > 0 && alias !== null) {
+                for (const step of replyScope(entries, owner, rootKey, run).steps) {
+                    if (await stepHasCopies(store, step.effects)) {
+                        state = 'available'
+                        break
+                    }
+                }
+            }
+            folders.push({
+                rootKey, alias, state,
+                done: new Set(left.filter((entry) => entry.state === 'done').map((entry) => entry.rel)).size,
+                pending: left.filter((entry) => entry.state === 'pending').length,
+                ...(olderGoneRuns(entries, owner, rootKey).has(run) ? { olderGone: true as const } : {}),
+            })
+        }
+        return folders
+    } catch (error) {
+        console.error(error)
+        return null
+    }
+}
+
 /** `replyUndoAvailable` for a grant's subject and folder; false when no live grant of the subject covers the folder. */
 export async function grantReplyUndoAvailable(sub: GrantSubject, rootKey: string, run: string): Promise<boolean> {
     try {
@@ -1484,6 +1549,11 @@ async function auditRestored(
 
 // ---- availability ----
 
+/** Whether a listed grant is one of the subject's that still opens its folder. */
+function mayUndo(grant: FolderGrantView, subject: GrantSubject): boolean {
+    return grant.subject.kind === subject.kind && grant.subject.id === subject.id && (grant.state === 'ok' || grant.state === 'unchecked')
+}
+
 /**
  * The id of a live grant that can undo `subject`'s entries at `rootKey`: the same subject, state `ok` or `unchecked`, any
  * duration, and a canon whose root key is `rootKey`. Null when there is none or the grant list fails. This lives here because
@@ -1497,8 +1567,7 @@ export async function findFolderUndoGrant(subject: GrantSubject, rootKey: string
             return null
         }
         for (const grant of listed.grants) {
-            if (grant.subject.kind === subject.kind && grant.subject.id === subject.id && (grant.state === 'ok' || grant.state === 'unchecked')
-                && await folderRootKey(grant.canon) === rootKey) {
+            if (mayUndo(grant, subject) && await folderRootKey(grant.canon) === rootKey) {
                 return grant.id
             }
         }

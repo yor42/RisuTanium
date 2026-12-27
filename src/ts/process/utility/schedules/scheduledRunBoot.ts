@@ -547,7 +547,10 @@ async function bootPage(): Promise<void> {
     if (transportKind() !== 'android') {
         // Set before the boot, which starts the runner. Both load when a tool run needs them.
         runnerSeams = {
-            loopFor: async (run) => (await import('./unattendedRun')).unattendedLoopFor(run),
+            loopFor: async (run) => {
+                const [{ unattendedLoopFor }, { openRunFolders }] = await Promise.all([import('./unattendedRun'), import('./runFolderGrants')])
+                return unattendedLoopFor(run, openRunFolders)
+            },
             pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
         }
         await bootStateFile(owner)
