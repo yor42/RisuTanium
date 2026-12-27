@@ -6237,7 +6237,7 @@ export const languageSpanish = {
             lowSpacePull: (size: string, free: string) => `Esta sincronización necesita unos ${size} en este PC. Hay ${free} libres.`,
             lowSpaceUpload: (size: string, free: string) => `Esta sincronización necesita unos ${size} en la unidad de la carpeta de sincronización. Hay ${free} libres.`,
             unsavedTitle: "Algunos cambios de este PC aún no están guardados.",
-            unsavedText: "No se pudieron guardar antes de la sincronización. Si continúas, los datos sincronizados los reemplazan y no se pueden restaurar. Si cancelas, no se reemplaza nada y la próxima sincronización empieza de nuevo.",
+            unsavedText: "No se pudieron guardar antes de la sincronización. Si continúas, los datos sincronizados reemplazan esos cambios, y los cambios no se pueden restaurar. Si cancelas, no se reemplaza nada y la próxima sincronización empieza de nuevo.",
             discard: "Descartar cambios",
             pickFirst: "Primero elige una copia para conservar.",
         },

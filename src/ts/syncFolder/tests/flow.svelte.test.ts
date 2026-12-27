@@ -93,14 +93,18 @@ function rig(options: RigOptions = {}): Rig {
             slots: (world?.native ?? unused) as SyncNative,
             session: (world?.native ?? unused) as SyncSessionNative,
             init: async () => { throw new Error('no set-up here') },
-            deps: async (own: PageSyncOwn) => ({
-                ...(world?.deps ?? {}),
-                flush: own.flush,
-                onLowSpace: own.onLowSpace,
-                finishLanded: own.finishLanded,
-                watch: own.watch,
-                askUnsaved: own.askUnsaved,
-            }) as unknown as PullDeps,
+            deps: async (own: PageSyncOwn) => {
+                // Without it a refused pull also shows the message of a backup load.
+                expect(own.quietBusy).toBe(true)
+                return {
+                    ...(world?.deps ?? {}),
+                    flush: own.flush,
+                    onLowSpace: own.onLowSpace,
+                    finishLanded: own.finishLanded,
+                    watch: own.watch,
+                    askUnsaved: own.askUnsaved,
+                } as unknown as PullDeps
+            },
             run: async input => {
                 passwords.push(input.password)
                 const next = script.shift()

@@ -2,7 +2,8 @@
 /**
  * Who may reach a Sync (T1-CALLERS), over the real source files. Only `src/ts/syncFolder/**` and `src/ts/drive/sync/**` import
  * the entries of a Sync or name a `sync_folder_` command, and the flow and the components of the feature are imported
- * statically only by themselves, so a build that offers no sync folder starts none. A compatibility guard: it passes on the
+ * statically only by themselves. The flow is loaded only by the settings row, which a build that offers no sync folder never
+ * shows, so such a build starts none. A compatibility guard: it passes on the
  * current tree and fails when a forbidden import is added.
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -25,8 +26,11 @@ const ENTRY_NAMES: Readonly<Record<string, readonly string[]>> = {
     'ts/drive/sync/syncKeys': ['initFolder', 'rewrap'],
     'ts/drive/sync/pageDeps': ['syncOnPage'],
 }
+const isFlow = (target: string): boolean => /^ts\/syncFolder\/flow(\.svelte)?$/.test(target)
 /** Loaded with `await import` only, outside their own folders. */
-const isLazyModule = (target: string): boolean => /^ts\/syncFolder\/flow(\.svelte)?$/.test(target) || target.startsWith('lib/SyncFolder/')
+const isLazyModule = (target: string): boolean => isFlow(target) || target.startsWith('lib/SyncFolder/')
+/** The only file outside the feature that loads the flow. */
+const FLOW_LOADER = 'lib/SettingsShell/data/DataSyncFolderRow.svelte'
 
 interface Import {
     readonly specifier: string
@@ -125,6 +129,9 @@ function violationsOf(path: string, text: string): string[] {
         if (!entry.dynamic && isLazyModule(target) && !within(path, LAZY_HOLDERS)) {
             found.push(`statically imports ${target}`)
         }
+        if (entry.dynamic && isFlow(target) && path !== FLOW_LOADER && !within(path, LAZY_HOLDERS)) {
+            found.push(`loads ${target}`)
+        }
     }
     return found
 }
@@ -170,6 +177,7 @@ describe('T1-CALLERS: nothing else reaches a Sync', () => {
         ['the page entry', 'ts/setting/data.ts', "import { syncOnPage } from '../drive/sync/pageDeps'"],
         ['a command', 'ts/setting/data.ts', "void invoke('sync_folder_status')"],
         ['the flow', 'lib/SettingsShell/data/Row.svelte', "<script lang=\"ts\">\n    import { startSync } from '../../../ts/syncFolder/flow.svelte'\n</script>"],
+        ['a shortcut that loads the flow', 'ts/hotkey.ts', "const start = async () => (await import('./syncFolder/flow.svelte')).pressSync()"],
         ['a component', 'App.svelte', "<script lang=\"ts\">\n    import SyncHost from './lib/SyncFolder/SyncHost.svelte'\n</script>"],
     ])('the scan sees %s', (_what, path, text) => {
         expect(violationsOf(path, text)).not.toEqual([])
@@ -178,11 +186,29 @@ describe('T1-CALLERS: nothing else reaches a Sync', () => {
     test.each([
         ['a type import', 'ts/setting/data.ts', "import type { SyncDid } from '../drive/sync/syncRun'\nimport { type SyncResult } from '../drive/sync/syncRun'"],
         ['another name of the keys', 'ts/setting/data.ts', "import { openFolder } from '../drive/sync/syncKeys'"],
-        ['a lazy load of the flow', 'lib/SettingsShell/data/Row.svelte', "<script lang=\"ts\">\n    const load = () => import('src/ts/syncFolder/flow.svelte')\n</script>"],
+        ['a lazy load of a component', 'App.svelte', "<script lang=\"ts\">\n    const load = () => import('./lib/SyncFolder/SyncHost.svelte')\n</script>"],
+        ['the lazy load of the flow by the settings row', FLOW_LOADER, "<script lang=\"ts\">\n    const load = () => import('src/ts/syncFolder/flow.svelte')\n</script>"],
         ['a component that imports the flow', 'lib/SyncFolder/SyncHost.svelte', "<script lang=\"ts\">\n    import { flow } from '../../ts/syncFolder/flow.svelte'\n</script>"],
         ['the sync folder itself', 'ts/syncFolder/flow.svelte.ts', "import { syncRun } from '../drive/sync/syncRun'"],
     ])('the scan allows %s', (_what, path, text) => {
         expect(violationsOf(path, text)).toEqual([])
+    })
+})
+
+describe('the wiring of the flow', () => {
+    // The flow's own tests bring their own ports, so only this sees a port that skips the guard of the page.
+    test.each([
+        'deps: page.syncPageDeps,',
+        'run: page.syncOnPage,',
+        'landed: commit.pageHoldsLandedPull,',
+        'flush: page.savePageQuietly,',
+        'finishLanded: page.keepLandedPage,',
+    ])('the page hands it `%s`', line => {
+        const text = readFileSync(join(SRC, 'ts/syncFolder/flow.svelte.ts'), 'utf8')
+        const ports = text.slice(text.indexOf('async function appPorts()'))
+        expect(ports.split(/\r?\n/).map(row => row.trim())).toContain(line)
+        expect(ports).toContain("const page = await import('../drive/sync/pageDeps')")
+        expect(ports).toContain("const commit = await import('../drive/sync/pullCommit')")
     })
 })
 

@@ -6158,7 +6158,7 @@ export const languageGerman = {
             entryInterrupted: (device: string, time: string) => `die unterbrochene Synchronisierung von ${device} (${time})`,
             entryInterruptedUnnamed: (time: string) => `die unterbrochene Synchronisierung vom ${time}`,
             keepThisData: "Daten dieses PCs behalten",
-            mine: (list: string, count: number) => `Im Ordner ersetzen die Daten dieses PCs: ${list}. Andere PCs übernehmen sie bei ihrer nächsten Synchronisierung. Was nur ${count === 1 ? 'diese Sync-Version enthält' : 'diese Sync-Versionen enthalten'}, geht verloren.`,
+            mine: (list: string, count: number) => `Die Daten dieses PCs ersetzen im Ordner Folgendes: ${list}. Andere PCs übernehmen sie bei ihrer nächsten Synchronisierung. Was nur ${count === 1 ? 'diese Sync-Version enthält' : 'diese Sync-Versionen enthalten'}, geht verloren.`,
             mineNew: "Die Daten dieses PCs werden als neue, vollständige Sync-Version hochgeladen. Andere PCs übernehmen sie bei ihrer nächsten Synchronisierung.",
             half: (device: string) => `Wurde ein Element in dieser Liste nur teilweise ersetzt, wird stattdessen die vollständige Kopie von ${device} davon hochgeladen.`,
             halfUnnamed: "Wurde ein Element in dieser Liste nur teilweise ersetzt, wird stattdessen die vollständige Kopie des anderen PCs davon hochgeladen.",

@@ -14,7 +14,7 @@ import type { SweepReply, SyncGap } from '../syncNative'
 import type { SyncAnswer } from '../syncAsk'
 import {
     askOfResult, bytesOfText, CrashError, CUT_AT, cutPull, cutSync, didOf, editPreset, forgeRoot, LITERAL_BYTES, LITERAL_KEY, mineAnswer,
-    rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, useAnswer,
+    rootOf, runWorld, snapIdOf, stopOfResult, syncedWorld, targetWorld, unknownCommit, useAnswer,
     type PullWorldSpec, type RunWorld,
 } from './syncNativeFake'
 import { MORE_SCENES, SCENES } from './syncScenes'
@@ -641,6 +641,22 @@ describe('T1-LOWSPACE: Cancel at the low-space question takes back what was pend
         expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
         expect(pendingOf(world)).toBeNull()
         expect(world.native.record?.base?.snapId).toBe(world.snapId)
+        roomAgain(world)
+        const done = didOf(await world.sync())
+        expect([done.action, done.resumed, world.native.record?.base?.snapId]).toEqual(['pulled', false, target])
+    })
+
+    test('a resumed pull whose commit had not run: the mark is taken back and the pull goes', async () => {
+        const { world, target } = await targetWorld()
+        await world.sync(undefined, unknownCommit(world))
+        world.native.restart()
+        clearLandedPageForTests()
+        expect(pendingOf(world)).toMatchObject({ kind: 'pull', committing: true })
+        noRoom(world)
+        world.native.log.length = 0
+        expect(await world.sync(undefined, cancel)).toEqual({ kind: 'declined' })
+        expect([logged(world, 'pullUncommit'), logged(world, 'pullDrop')]).toEqual([1, 1])
+        expect(pendingOf(world)).toBeNull()
         roomAgain(world)
         const done = didOf(await world.sync())
         expect([done.action, done.resumed, world.native.record?.base?.snapId]).toEqual(['pulled', false, target])
