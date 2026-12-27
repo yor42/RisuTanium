@@ -1,17 +1,16 @@
 // @vitest-environment happy-dom
 
 /**
- * `sayTTS` (`./tts`) for VOICEVOX on Android with an `http:` server address: the release build's cleartext policy refuses
- * the WebView fetch, which surfaces as `TypeError: Failed to fetch`.
+ * VOICEVOX (`sayTTS` and the speaker list in `./tts`) and the route its requests take. The release build's cleartext policy
+ * refuses an `http:` fetch in the Android WebView.
  *
  * Invariants pinned here:
- *  - a refused VOICEVOX fetch on Android with an http address (the audio query or the synthesis) ends with the one
- *    "TTS Error" alert that names the cause, and the alert carries no "Failed to fetch" text;
- *  - the cause is attached to those two fetches only: the same TypeError from the translation step, or from a non-Android
- *    page, keeps the alert it had before.
+ *  - on Android an `http:` server is asked only through `fetchNative`, for the speakers, the audio query and the synthesis;
+ *  - https on Android, and every address on a desktop or Node page, keep the page's own fetch with the same arguments;
+ *  - a server that cannot be reached ends with one alert that carries the cause.
  *
- * `fetch`, the translator, the alert and `AudioContext` are recording fakes, and the operating-system plugin is a box
- * mock; nothing here touches a network or an audio device.
+ * `fetch`, `fetchNative`, the translator, the alert and `AudioContext` are recording fakes, and the operating-system plugin is
+ * a box mock; nothing here touches a network or an audio device.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -20,7 +19,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const alertErrorMock = vi.hoisted(() => vi.fn())
 const translateVoxMock = vi.hoisted(() => vi.fn(async (text: string): Promise<string> => text))
-const box = vi.hoisted(() => ({ os: 'android' }))
+const fetchNativeMock = vi.hoisted(() => vi.fn())
+const box = vi.hoisted(() => ({ os: 'android', url: 'http://voicevox.test' }))
 
 vi.mock('@tauri-apps/plugin-os', () => ({
     type: () => {
@@ -37,7 +37,7 @@ vi.mock(import('../alert'), () => ({
 
 vi.mock(import('../storage/database.svelte'), () => ({
     getCurrentCharacter: vi.fn(() => null),
-    getDatabase: vi.fn(() => ({ voicevoxUrl: 'http://voicevox.test' })),
+    getDatabase: vi.fn(() => ({ voicevoxUrl: box.url })),
 }) as unknown as typeof import('../storage/database.svelte'))
 
 vi.mock(import('../translator/translator'), () => ({
@@ -46,6 +46,7 @@ vi.mock(import('../translator/translator'), () => ({
 }) as unknown as typeof import('../translator/translator'))
 
 vi.mock(import('../globalApi.svelte'), () => ({
+    fetchNative: fetchNativeMock,
     globalFetch: vi.fn(),
     loadAsset: vi.fn(),
 }) as unknown as typeof import('../globalApi.svelte'))
@@ -62,7 +63,7 @@ vi.mock(import('../util'), () => ({
 
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
-import { sayTTS } from './tts'
+import { getVOICEVOXVoices, sayTTS } from './tts'
 import type { character } from '../storage/database.svelte'
 
 class FakeContext {
@@ -77,19 +78,26 @@ const speaker = { chaId: 'c', type: 'character', ttsSpeech: 'v', ttsMode: 'VOICE
 
 let fetchMock: ReturnType<typeof vi.fn>
 
-const queryReply = () => ({
-    status: 200,
-    headers: { get: () => 'application/json' },
-    arrayBuffer: async () => new ArrayBuffer(8),
-    json: async () => ({ accent_phrases: [] }),
-})
+const replyFor = (url: string) => {
+    const wav = String(url).includes('/synthesis')
+    return {
+        status: 200,
+        headers: new Headers({ 'content-type': wav ? 'audio/wav' : 'application/json' }),
+        arrayBuffer: async () => new ArrayBuffer(8),
+        json: async () => String(url).endsWith('/speakers')
+            ? [{ name: 'Test', styles: [{ name: 'Normal', id: 3 }] }]
+            : { accent_phrases: [] },
+    }
+}
 
 const alertTexts = () => alertErrorMock.mock.calls.map((call) => String(call[0]))
 
 beforeEach(() => {
     box.os = 'android'
+    box.url = 'http://voicevox.test'
+    fetchNativeMock.mockImplementation(async (url: string) => replyFor(url))
     translateVoxMock.mockImplementation(async (text: string) => text)
-    fetchMock = vi.fn(async () => queryReply())
+    fetchMock = vi.fn(async (url: string) => replyFor(url))
     vi.stubGlobal('fetch', fetchMock)
     vi.stubGlobal('AudioContext', FakeContext)
     vi.stubGlobal('speechSynthesis', { cancel: vi.fn() })
@@ -101,48 +109,72 @@ afterEach(() => {
     vi.clearAllMocks()
 })
 
-const causeAlert = fillLang(language.errors.ttsError, { error: language.errors.androidHttpBlocked })
+const failedAlert = fillLang(language.errors.ttsError, { error: 'Error: connection refused' })
 const plainAlert = fillLang(language.errors.ttsError, { error: 'TypeError: Failed to fetch' })
+const urls = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.map((call) => String(call[0]))
 
 describe('VOICEVOX on Android with an http address', () => {
-    test('R4 a refused audio query ends with the alert that names the cause', async () => {
-        fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
+    test('L69 the query and the synthesis go through the native route, with a body on both, and the voice plays', async () => {
+        const decoded = vi.spyOn(FakeContext.prototype, 'decodeAudioData')
+        await sayTTS(speaker, 'Hello')
+
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(urls(fetchNativeMock)).toEqual([
+            'http://voicevox.test/audio_query?text=Hello&speaker=v', 'http://voicevox.test/synthesis?speaker=v',
+        ])
+        const [query, synthesis] = fetchNativeMock.mock.calls.map((call) => call[1])
+        expect(query).toMatchObject({ method: 'POST', body: '', logFetch: false })
+        expect(JSON.parse(synthesis.body)).toMatchObject({ accent_phrases: [], speedScale: expect.any(Number) })
+        expect(decoded).toHaveBeenCalledTimes(1)
+        expect(alertTexts()).toEqual([])
+    })
+
+    test('L69 the speaker list goes through the native route', async () => {
+        const voices = await getVOICEVOXVoices()
+
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(fetchNativeMock.mock.calls).toEqual([['http://voicevox.test/speakers', { method: 'GET', logFetch: false }]])
+        expect(voices[1]).toEqual({ name: 'Test', list: JSON.stringify([{ name: 'Normal', id: '3' }]) })
+    })
+
+    test('a server that cannot be reached ends with one alert that carries the cause', async () => {
+        fetchNativeMock.mockImplementation(async () => { throw new Error('connection refused') })
 
         await sayTTS(speaker, 'Hello')
 
-        expect(alertTexts()).toHaveLength(1)
-        expect(alertTexts()[0]).not.toContain('Failed to fetch')
-        expect(alertTexts()[0]).toBe(causeAlert)
+        expect(alertTexts()).toEqual([failedAlert])
     })
 
-    test('R4b a refused synthesis after a good audio query ends with the same alert', async () => {
-        fetchMock.mockImplementationOnce(async () => queryReply())
-        fetchMock.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    test('G5 a TypeError from the translation step keeps its own alert and no request is made', async () => {
+        translateVoxMock.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
 
         await sayTTS(speaker, 'Hello')
 
-        expect(fetchMock).toHaveBeenCalledTimes(2)
-        expect(alertTexts()).toHaveLength(1)
-        expect(alertTexts()[0]).not.toContain('Failed to fetch')
-        expect(alertTexts()[0]).toBe(causeAlert)
+        expect(alertTexts()).toEqual([plainAlert])
+        expect(fetchNativeMock).not.toHaveBeenCalled()
+    })
+})
+
+describe('VOICEVOX everywhere else keeps the page fetch', () => {
+    test.each([
+        ['windows', 'http://voicevox.test'], ['throw', 'http://voicevox.test'], ['android', 'https://voicevox.test'],
+    ])('on %s with %s', async (os, url) => {
+        box.os = os
+        box.url = url
+        await sayTTS(speaker, 'Hello')
+        await getVOICEVOXVoices()
+
+        expect(fetchNativeMock).not.toHaveBeenCalled()
+        expect(urls(fetchMock)).toEqual([`${url}/audio_query?text=Hello&speaker=v`, `${url}/synthesis?speaker=v`, `${url}/speakers`])
+        expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('body')
     })
 
-    test('G4 the same refusal on a desktop page keeps the alert it had', async () => {
+    test('G4 a refusal on a desktop page keeps the alert it had', async () => {
         box.os = 'windows'
         fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
 
         await sayTTS(speaker, 'Hello')
 
         expect(alertTexts()).toEqual([plainAlert])
-    })
-
-    test('G5 a TypeError from the translation step is not named as the cause and no fetch is made', async () => {
-        translateVoxMock.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
-
-        await sayTTS(speaker, 'Hello')
-
-        expect(alertTexts()).toEqual([plainAlert])
-        expect(alertTexts()[0]).not.toContain(language.errors.androidHttpBlocked)
-        expect(fetchMock).not.toHaveBeenCalled()
     })
 })

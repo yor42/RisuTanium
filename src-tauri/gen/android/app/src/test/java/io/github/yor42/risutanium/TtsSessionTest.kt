@@ -13,7 +13,7 @@ class TtsSessionTest {
     var verdict = TtsVerdict.SPEAK
     var alive = true
     val session = TtsSession(object : TtsProbe {
-      override fun verdict(voice: String?, locale: String?) = this@Rig.verdict
+      override fun verdict(voice: String?, locale: String?, online: Boolean) = this@Rig.verdict
       override fun alive() = this@Rig.alive
       override fun maxInput() = 4000
     })

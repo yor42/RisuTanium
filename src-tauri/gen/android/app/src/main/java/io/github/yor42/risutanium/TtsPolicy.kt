@@ -23,7 +23,8 @@ const val TTS_SETTINGS_ACTION = "com.android.settings.TTS_SETTINGS"
 const val ANDROID_SETTINGS_ACTION = "android.settings.SETTINGS"
 
 // The voice the engine reports. A voice that is not installed has no data on the phone; a network voice
-// would send the reply text off the phone and is never offered (MC-14434).
+// sends the reply text off the phone and speaks only when the user allowed online voices and chose it
+// (MC-17087, replacing MC-14434).
 data class TtsVoice(val name: String, val lang: String, val installed: Boolean, val network: Boolean)
 
 // ENGINE_LOST: the engine no longer answers, which is no statement about any language or voice.
@@ -37,10 +38,18 @@ fun unnamedVoiceNotLocal(voiceName: String?, effective: TtsVoice?): Boolean =
 // `availability` is the engine's answer for the voice's own language (a named voice) or the requested
 // locale; every negative value means no data or no support. No other language is ever substituted. With no
 // voice named, an effective voice that is not proven local counts as missing data: reply text never leaves
-// the phone (MC-14438).
-fun languageVerdict(voiceName: String?, voice: TtsVoice?, availability: Int, unnamedNotLocal: Boolean = false): TtsVerdict {
+// the phone (MC-14438). A named network voice speaks only with `online`; it needs no data on the phone, so
+// the engine itself reports one it cannot reach.
+fun languageVerdict(
+  voiceName: String?,
+  voice: TtsVoice?,
+  availability: Int,
+  unnamedNotLocal: Boolean = false,
+  online: Boolean = false
+): TtsVerdict {
   if (voiceName != null) {
-    if (voice == null || voice.network) return TtsVerdict.VOICE_UNAVAILABLE
+    if (voice == null) return TtsVerdict.VOICE_UNAVAILABLE
+    if (voice.network) return if (online) TtsVerdict.SPEAK else TtsVerdict.VOICE_UNAVAILABLE
     if (!voice.installed) return TtsVerdict.LANGUAGE_UNAVAILABLE
   } else if (unnamedNotLocal) {
     return TtsVerdict.LANGUAGE_UNAVAILABLE

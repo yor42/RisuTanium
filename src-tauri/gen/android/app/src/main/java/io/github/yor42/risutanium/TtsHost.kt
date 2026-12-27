@@ -70,7 +70,7 @@ class TtsHost private constructor() : TtsProbe {
     }
   }
 
-  override fun verdict(voice: String?, locale: String?): TtsVerdict {
+  override fun verdict(voice: String?, locale: String?, online: Boolean): TtsVerdict {
     val engine = tts ?: return TtsVerdict.ENGINE_LOST
     return try {
       val all = engine.voices ?: return TtsVerdict.ENGINE_LOST
@@ -82,7 +82,7 @@ class TtsHost private constructor() : TtsProbe {
         else -> engine.voice?.locale ?: Locale.getDefault()
       }
       val notLocal = unnamedVoiceNotLocal(voice, engine.voice?.let { toVoice(it) })
-      languageVerdict(voice, found?.let { toVoice(it) }, engine.isLanguageAvailable(language), notLocal)
+      languageVerdict(voice, found?.let { toVoice(it) }, engine.isLanguageAvailable(language), notLocal, online)
     } catch (error: Exception) {
       Log.w(TAG, "language check failed: ${error.javaClass.name}")
       TtsVerdict.LANGUAGE_UNAVAILABLE
@@ -278,21 +278,24 @@ class TtsHost private constructor() : TtsProbe {
     val pitch = ttsRate(effect.pitch, systemPercent(Settings.Secure.TTS_DEFAULT_PITCH))
     engine.setSpeechRate(rate)
     engine.setPitch(pitch)
-    // Every chunk re-resolves its voice: one that vanished, or that is not proven local, ends the reading.
+    // Every chunk re-resolves its voice: one that vanished, or a network one the user did not allow, ends the reading.
     // setVoice reports failure only through its result, which the engine may refuse for a voice it lists; the
     // engine then keeps the voice name it already holds, which this path does not re-check.
+    var network = false
     if (effect.voice != null) {
       val named = engine.voices?.firstOrNull { it.name == effect.voice }
-      if (named == null || named.isNetworkConnectionRequired) return refuseSpeak(effect, "voice-unavailable")
+      if (named == null || (named.isNetworkConnectionRequired && !effect.online)) return refuseSpeak(effect, "voice-unavailable")
       engine.setVoice(named)
+      network = named.isNetworkConnectionRequired
     } else {
       selectUnnamedVoice(engine, effect.locale)
       if (unnamedVoiceNotLocal(null, engine.voice?.let { toVoice(it) })) return refuseSpeak(effect, "language-unavailable")
     }
     val params = Bundle()
     params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, effect.volume)
-    // Reply text never leaves the phone: the engine is asked for on-device synthesis only (MC-14438).
-    params.putBoolean(TextToSpeech.Engine.KEY_FEATURE_EMBEDDED_SYNTHESIS, true)
+    // Except for an online voice the user chose, reply text never leaves the phone: the engine is asked for
+    // on-device synthesis only (MC-14438).
+    if (!network) params.putBoolean(TextToSpeech.Engine.KEY_FEATURE_EMBEDDED_SYNTHESIS, true)
     val mode = if (effect.queueFlush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
     if (engine.speak(effect.text, mode, params, effect.utterance) != TextToSpeech.SUCCESS) {
       applyEffects(session.speakRefused(effect.utterance))
