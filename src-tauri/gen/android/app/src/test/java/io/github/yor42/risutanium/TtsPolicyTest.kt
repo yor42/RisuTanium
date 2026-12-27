@@ -22,6 +22,16 @@ class TtsPolicyTest {
     assertEquals(TtsVerdict.VOICE_UNAVAILABLE, languageVerdict("en-a", installed.copy(network = true), 0))
   }
 
+  // MC-17087: an online voice speaks only when the command carries the user's permission; its data is not on the phone.
+  @Test
+  fun aNamedNetworkVoiceSpeaksOnlyWithTheUsersPermission() {
+    val cloud = TtsVoice("en-c", "en-US", installed = false, network = true)
+    assertEquals(TtsVerdict.SPEAK, languageVerdict("en-c", cloud, -1, online = true))
+    assertEquals(TtsVerdict.VOICE_UNAVAILABLE, languageVerdict("en-c", cloud, 0))
+    assertEquals(TtsVerdict.VOICE_UNAVAILABLE, languageVerdict("en-c", null, 0, online = true))
+    assertEquals(TtsVerdict.LANGUAGE_UNAVAILABLE, languageVerdict(null, null, 0, unnamedNotLocal = true, online = true))
+  }
+
   @Test
   fun anUninstalledVoiceOrALanguageWithoutDataIsLanguageUnavailable() {
     assertEquals(TtsVerdict.LANGUAGE_UNAVAILABLE, languageVerdict("en-a", installed.copy(installed = false), 0))

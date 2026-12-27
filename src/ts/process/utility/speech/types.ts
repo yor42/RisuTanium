@@ -49,6 +49,8 @@ export interface VoiceChoice {
     id: string
     label: string
     lang?: string
+    /** Set for a voice whose text goes to the maker of the voice; listed only while the user allows online voices. */
+    online?: true
 }
 
 export type SpeechFailureKind =

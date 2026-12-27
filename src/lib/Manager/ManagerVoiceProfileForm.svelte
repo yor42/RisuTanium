@@ -46,7 +46,10 @@
     let nameInput = $state<HTMLInputElement>()
 
     const kind = $derived(connections.find((entry) => entry.id === connectionId)?.kind ?? null)
-    // The installed device voices, listed once the form shows a device connection; null until the list has answered.
+    const onlineOffered = $derived(api.onlineVoicesOffered())
+    let onlineAllowed = $state(untrack(() => api.onlineVoicesAllowed()))
+    // The device voices, listed once the form shows a device connection and again when online voices are allowed or not;
+    // null until the list has answered.
     let deviceVoices = $state.raw<VoiceChoice[] | null>(null)
     const deviceGroups = $derived(deviceVoices === null ? [] : api.deviceVoiceGroups(deviceVoices))
     const languageNames = (() => {
@@ -68,6 +71,7 @@
 
     $effect(() => {
         if (kind !== 'device') return
+        void onlineAllowed
         let alive = true
         const controller = new AbortController()
         api.listDeviceVoices(controller.signal, { inApp: isTauri, nodePage: isNodeServer }).then(
@@ -93,6 +97,22 @@
     function cancelConfirm(): void {
         pending = null
         ;(connectionSelect ?? nameInput)?.focus()
+    }
+
+    /** Turning online voices on waits for the answer to its warning; turning them off does not. */
+    function toggleOnline(event: Event & { currentTarget: HTMLInputElement }): void {
+        const box = event.currentTarget
+        const apply = (allowed: boolean) => {
+            api.setOnlineVoicesAllowed(allowed)
+            onlineAllowed = allowed
+        }
+        if (!box.checked) {
+            apply(false)
+            return
+        }
+        box.checked = false
+        shared = null
+        pending = { lines: [text.onlineVoicesWarning], run: async () => { apply(true) } }
     }
 
     async function commit(mode: 'all' | 'copy', patch: ProfilePatch): Promise<void> {
@@ -187,12 +207,12 @@
             {#each deviceGroups as group (group.language ?? '')}
                 {#if group.language === null}
                     {#each group.voices as choice (choice.id)}
-                        <option value={choice.id}>{choice.label}</option>
+                        <option value={choice.id}>{choice.online ? text.deviceVoiceOnline(choice.label) : choice.label}</option>
                     {/each}
                 {:else}
                     <optgroup label={languageName(group.language)}>
                         {#each group.voices as choice (choice.id)}
-                            <option value={choice.id}>{text.deviceVoiceOption(choice.label, group.language)}</option>
+                            <option value={choice.id}>{choice.online ? text.deviceVoiceOnline(text.deviceVoiceOption(choice.label, group.language)) : text.deviceVoiceOption(choice.label, group.language)}</option>
                         {/each}
                     </optgroup>
                 {/if}
@@ -203,6 +223,12 @@
         </select>
         {#if deviceVoices !== null && deviceVoices.length === 0}
             <p id="{uid}-voice-none" class="text-sm text-textcolor2" data-testid="manager-voices-prof-voice-none">{text.deviceVoicesNone}</p>
+        {/if}
+        {#if onlineOffered}
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 text-textcolor2">
+                <input type="checkbox" class="risu-focus-ring h-4 w-4" checked={onlineAllowed} disabled={busy} onchange={toggleOnline} data-testid="manager-voices-prof-online" />
+                <span>{text.onlineVoices}</span>
+            </label>
         {/if}
     {:else}
         <input id="{uid}-voice" class={fieldClass} type="text" maxlength="200" bind:value={voice} aria-describedby={kind === 'server' ? undefined : `${uid}-voice-help`} data-testid="manager-voices-prof-voice" data-part="manager-field" />
