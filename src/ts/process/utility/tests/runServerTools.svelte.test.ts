@@ -13,7 +13,7 @@
  * hand in the test, labelled "hand-edited", the way a restored record from another build arrives.
  */
 import { writable } from 'svelte/store'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from '../../../storage/database.svelte'
 import type { ByteStore } from '../../../storage/store/contract'
 import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
@@ -154,7 +154,7 @@ import {
 import type { McpServerRecord } from '../../mcp/library/mcpServerRecord'
 import { beginRunServerClients, endRunServerClients, getRunServerClient, invalidateServerClients } from '../../mcp/runServerClients'
 import { clearWorkspaceStdioApprovalsForRestore, resetWorkspaceStdioDecline } from '../../mcp/stdioApproval'
-import { FIRST_START_SECONDS, MCP_LIMIT_DEFAULTS, resetMcpLimitsForTests } from '../../mcp/mcpLimits'
+import { FIRST_START_SECONDS, MCP_LIMIT_DEFAULTS, resetMcpLimitsForTests, setMcpLimit } from '../../mcp/mcpLimits'
 import { callWorkspaceStdio, resetWorkspaceStdioForTests, WORKSPACE_STDIO_IDLE_MS } from '../../mcp/workspaceStdio'
 import { advertisedToolKey, newToolLoop, type ToolLoopState } from '../../request/toolLoop'
 import { enableMcpServer, removeMcpServer } from '../workspace/workspaceConfig'
@@ -587,6 +587,27 @@ describe('T26 caps and collisions in reference order', () => {
         expect(keys(listing).filter((key) => key.startsWith('skippedTools:'))).toEqual(['skippedTools:srv-a', 'skippedTools:srv-c'])
     })
 
+    test('the user\'s own limits decide how many tools are offered, and the notices name them', async () => {
+        onTestFinished(async () => {
+            await setMcpLimit('toolsPerServer', MCP_LIMIT_DEFAULTS.toolsPerServer)
+            await setMcpLimit('toolsPerReply', MCP_LIMIT_DEFAULTS.toolsPerReply)
+        })
+        await setMcpLimit('toolsPerServer', 3)
+        await setMcpLimit('toolsPerReply', 4)
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        add('srv-b', 'Beta', `${ORIGIN_B}/mcp`)
+        enable('w', 'srv-a')
+        enable('w', 'srv-b')
+        rig.handlers.set(ORIGIN_A, server(['a0', 'a1', 'a2', 'a3'].map(tool)))
+        rig.handlers.set(ORIGIN_B, server(['b0', 'b1'].map(tool)))
+
+        const listing = await list()
+
+        expect(listing.tools.map((offered) => offered.name)).toEqual(['a0', 'a1', 'a2', 'b0'])
+        expect(textOf(listing, 'serverCap:srv-a')).toBe(language.utility.servers.serverCap('Alpha', 1, 3))
+        expect(textOf(listing, 'runCap')).toBe(language.utility.servers.runCap(1, 4))
+    })
+
     test('a name that an earlier server already offered is skipped in the later one', async () => {
         add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
         add('srv-b', 'Beta', `${ORIGIN_B}/mcp`)
@@ -691,6 +712,23 @@ describe('Stop, run end and the budget', () => {
 
         expect(getRunServerClient(toolLoop, wsUrlOf('srv-a'))).toBeNull()
         expect(h.transports.every((transport) => transport.closed)).toBe(true)
+    })
+
+    test('the start time setting decides how long an HTTP server may take, and the notice names it', async () => {
+        onTestFinished(async () => { await setMcpLimit('startSeconds', MCP_LIMIT_DEFAULTS.startSeconds) })
+        await setMcpLimit('startSeconds', 45)
+        vi.useFakeTimers()
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        rig.handlers.set(ORIGIN_A, () => new Promise<Response>(() => {}))
+        const pending = list()
+        await vi.waitFor(() => expect(callsTo(ORIGIN_A)).toHaveLength(1))
+
+        vi.advanceTimersByTime(44_000)
+        expect(h.transports[0].closed).toBe(false)
+        vi.advanceTimersByTime(1_000)
+
+        expect(textOf(await pending, 'timedOut:srv-a')).toBe(language.utility.servers.timedOut('Alpha', 45))
     })
 
     test('T64c the budget closes a pending creation at once, names the server, and no timer outlives the phase', async () => {
@@ -1160,11 +1198,14 @@ describe('the stdio servers of the workspace', () => {
     test('T-DN a run that shared the prompt of the run that asked shows no notice either', async () => {
         addStdio('s1', 'First')
         h.policy = () => null
+        const admit = vi.spyOn(await import('../../mcp/stdioApproval'), 'admitWorkspaceStdio')
+        onTestFinished(() => admit.mockRestore())
         const one = listIn(newRun())
         const two = listIn(newRun())
         await vi.waitFor(() => expect(h.open).toHaveLength(1))
-        // The second run joins the open question a little after the first one asked it.
-        await new Promise((resolve) => setTimeout(resolve, 100))
+        // The second run has joined the open question once both have reached the approval.
+        await vi.waitFor(() => expect(admit).toHaveBeenCalledTimes(2))
+        await new Promise((resolve) => setTimeout(resolve, 20))
 
         h.open[0](false)
         const [a, b] = await Promise.all([one, two])

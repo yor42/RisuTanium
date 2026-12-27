@@ -18,7 +18,7 @@ vi.mock('../../runScope', async (importOriginal) => ({
 
 import { delegateSinkOf } from '../../../mcp/delegateSink'
 import { auditRunId } from '../../../mcp/toolAudit'
-import { unattendedOf } from '../../../request/toolLoop'
+import { roundLimitOf, unattendedOf } from '../../../request/toolLoop'
 import type { UsageSinkEntry } from '../../../../usage/usageCapture'
 import type { PresetCopy } from '../../utilityConversation.svelte'
 import type { LoopRun } from '../scheduledRun'
@@ -98,6 +98,17 @@ describe('the loop of a tool run', () => {
         expect(delegateSinkOf(loop.state)).toBeDefined()
         expect(auditRunId(loop.state)).toBe(schedRunId('r1', '2026-12-19T11:55', 1797681300000))
         expect(loop.state.conversation).toMatchObject({ key: 'utility:c1', mode: 'utility' })
+    })
+
+    test('a run may spend the user\'s own number of tool rounds', async () => {
+        const { DBState } = await import('../../../../stores.svelte')
+        DBState.db.utilityToolRounds = 40
+        try {
+            expect(roundLimitOf((await unattendedLoopFor(runWith().run))!.state)).toBe(40)
+        } finally {
+            delete DBState.db.utilityToolRounds
+        }
+        expect(roundLimitOf((await unattendedLoopFor(runWith().run))!.state)).toBe(25)
     })
 
     test('a sub-task\'s settled usage reaches the run\'s own', async () => {

@@ -203,6 +203,20 @@ describe('a call to a workspace server tool', () => {
         expect(uncapped).toEqual([{ type: 'text', text: 'y'.repeat(70_000) }])
     })
 
+    test('the user\'s own result size decides where a result is cut', async () => {
+        const { MCP_LIMIT_DEFAULTS, resetMcpLimitsForTests, setMcpLimit } = await import('../mcpLimits')
+        await setMcpLimit('resultKiB', 2)
+        try {
+            await store(streamable([{ type: 'text', text: 'x'.repeat(70_000) }]))
+            const cut = textOf(await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop }))
+            expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(2 * 1024)
+            expect(cut.length).toBeGreaterThan(1024)
+        } finally {
+            await setMcpLimit('resultKiB', MCP_LIMIT_DEFAULTS.resultKiB)
+            resetMcpLimitsForTests()
+        }
+    })
+
     test('T54 after an edit or removal the old URL is found nowhere: zero sends, and no client is created in its place', async () => {
         await store(streamable([{ type: 'text', text: 'pong' }]))
         const before = calls.length

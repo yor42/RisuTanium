@@ -1,5 +1,4 @@
 import { hasServerLanConsent } from '../../network/mcpServerNetworkConsent'
-import { libraryNativeFetch, untrustedNativeFetch } from '../../network/untrustedFetch'
 import { isTauri } from '../../platform'
 import { DBState } from '../../stores.svelte'
 import { admitServerUrl } from './library/mcpServerRecord'
@@ -8,7 +7,8 @@ import type { LibrarySend } from './libraryTransport'
 /**
  * The address rule of a module's MCP server. Every request takes the untrusted path, with the network rules of cards and
  * plugins. The one exception is an address the user typed into Import MCP and confirmed: the answer is kept on this device
- * for that module and that origin, so a module that arrives in a file, a card or a restored backup never has it.
+ * for that module and that origin. A module that arrives in a file, a card or a restored backup brings no answer with it; it
+ * reaches the address only when it names the same URL as a confirmed module, or replaces that module under its id.
  */
 
 /** The consent key of a module; a library server's id never holds `:`, so the two never meet. */
@@ -65,6 +65,8 @@ export function moduleSend(mcp: string, address: string): LibrarySend {
     const origin = originOf(address)
     const asks = moduleAddressNeedsConsent(address)
     return async (url, init) => {
+        // Loaded with the first request: the network module starts page listeners, which importing the client list must not do.
+        const { libraryNativeFetch, untrustedNativeFetch } = await import('../../network/untrustedFetch')
         if (isTauri && asks && originOf(url) === origin && await addressConfirmed(mcp, address)) {
             return await libraryNativeFetch(url, {
                 method: init.method,

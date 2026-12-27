@@ -716,11 +716,17 @@ describe('P13: when a program ends by itself', () => {
         expect(w.kills).toEqual([])
     })
 
-    test('ended 2 minutes after the spawn when only pings were answered', async () => {
+    test('ended 11 minutes after the spawn, past the longest wait a page can be set to, when only pings were answered', async () => {
         const w = world()
         const { id, child } = await running(w)
         send(w, id, 'f1', { jsonrpc: '2.0', id: 'i', method: 'initialize' })
-        w.clock.t += 119_000
+        for (let minute = 1; minute <= 10; minute++) {
+            w.clock.t += MINUTE
+            expect(await touch(w, id)).toBe(true)
+            w.programs.sweep()
+        }
+        expect(w.kills).toEqual([])
+        w.clock.t += 59_000
         send(w, id, 'f1', { jsonrpc: '2.0', id: 'p', method: 'ping' })
         child.say({ jsonrpc: '2.0', id: 'p', result: {} })
         w.programs.sweep()

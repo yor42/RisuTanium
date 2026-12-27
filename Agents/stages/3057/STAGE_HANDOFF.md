@@ -17,6 +17,7 @@
 - `admitServerUrl(url, lanAllowed, confirmed)`: the local network permission never replaces `confirmed`, and `confirmed` never admits a private IP address. A public IP address over http stays refused.
 - Consent for a module's server is stored as `module:<module id>` with its origin in `consent/mcp-server-network.json` on the device. Only Import MCP writes it, after the warning. Only then does `moduleSend` use the native path that reaches private addresses, and that path refuses a redirect to another origin. Cards, plugins and all other modules keep the untrusted path.
 - The limits are in `consent/mcp-limits.json` on the device. A file this build cannot read is never overwritten.
+- The Node server ends a program that never answered its first request after 11 minutes (was 2), so the page's own start time decides.
 - No database field and no Rust change.
 
 ## For part 2 (L14, L29)
@@ -25,3 +26,7 @@
 - L14: all workspace text loads at start, so a value must never stop the app from starting.
 - L29: a command that comes with a module, card or restored backup still asks.
 - Start only after the maintainer is asked (MC-3621, MC-3622).
+
+## Review
+
+One independent review of 221b9ef07 (reject with three small findings and two editorial ones, all fixed in one round; nothing on saved data, keys or outsiders). The five changes that broke no test at the review now each fail a test.

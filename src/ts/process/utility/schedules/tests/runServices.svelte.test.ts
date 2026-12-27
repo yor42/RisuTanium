@@ -8,7 +8,7 @@
  * stored key read that can be made to fail.
  */
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from '../../../../storage/database.svelte'
 
 vi.mock(import('../../../../stores.svelte'), () => {
@@ -79,6 +79,7 @@ import { NativeDestinationError } from '../../../../network/untrustedFetch'
 import { openURL } from '../../../../globalApi.svelte'
 import { resetVaultStoreForTest } from '../../../../connections/keyVaultStore.svelte'
 import { writeServerRecord, type OAuthBinding } from '../../../mcp/library/mcpServerModel.svelte'
+import { MCP_LIMIT_DEFAULTS, resetMcpLimitsForTests, setMcpLimit } from '../../../mcp/mcpLimits'
 import { resetOAuthStoreForTests } from '../../../mcp/library/mcpOAuthStore'
 import { createRunServices, SERVICE_CALL_BUDGET_MS, type RunServices, type RunServicesSeams } from '../runServices'
 import type { ScheduleArmAuth } from '../scheduleState'
@@ -405,6 +406,23 @@ describe('T19 each listing reason, with a healthy second server listed', () => {
             ['Good', 'not-needed'], ['Moved', 'changed'], ['Slow', 'timed-out'], ['', 'removed'],
         ])
         expect(callsTo('moved')).toHaveLength(0)
+    })
+
+    test('the user\'s own tool limits decide what a scheduled run is offered', async () => {
+        onTestFinished(async () => {
+            await setMcpLimit('toolsPerServer', MCP_LIMIT_DEFAULTS.toolsPerServer)
+            await setMcpLimit('toolsPerReply', MCP_LIMIT_DEFAULTS.toolsPerReply)
+            resetMcpLimitsForTests()
+        })
+        await setMcpLimit('toolsPerServer', 2)
+        await setMcpLimit('toolsPerReply', 3)
+        addHttp('one', 'Alpha')
+        addHttp('two', 'Beta')
+        wire.handlers.set(originOf('one'), streamable({ tools: ['a0', 'a1', 'a2'].map(tool) }))
+        wire.handlers.set(originOf('two'), streamable({ tools: ['b0', 'b1'].map(tool) }))
+        current = armOf('one', 'two')
+
+        expect(toolNames(await make().open(readAuth))).toEqual(['a0', 'a1', 'b0'])
     })
 
     test('without the server route every server is unreachable and nothing is sent', async () => {
