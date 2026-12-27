@@ -1,0 +1,32 @@
+/*
+  The sync folder dialogs, inside the pattern dialog shell. Colours are the pattern and Nexus variables only; the buttons are
+  `.pattern-button`. A long dialog scrolls as a whole, so nothing here sets a height or clips.
+*/
+[data-part="sync-folder-dialog"] { display: grid; gap: var(--pattern-warn-gap, 0.75rem); padding: var(--pattern-warn-padding, 1rem); min-width: 0; color: var(--nexus-text); font-family: var(--font); overflow-wrap: anywhere; }
+[data-part="sync-folder-dialog"] h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+[data-part="sync-folder-dialog"] p { margin: 0; }
+[data-part="sync-folder-dialog"] ul { margin: 0; padding-inline-start: 1.25rem; }
+[data-part="sync-folder-secondary"] { color: var(--nexus-text-secondary); }
+[data-part="sync-folder-problem"] { font-weight: 600; }
+
+[data-part="sync-folder-dialog"] fieldset { display: grid; gap: 0.25rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+[data-part="sync-folder-dialog"] legend { padding: 0; margin-bottom: 0.25rem; font-weight: 600; }
+[data-part="sync-folder-dialog"] label { display: flex; align-items: center; gap: 0.5rem; min-height: var(--nexus-touch, 2.75rem); }
+[data-part="sync-folder-dialog"] input[type="radio"], [data-part="sync-folder-dialog"] input[type="checkbox"] { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--pattern-fill-confirm); }
+[data-part="sync-folder-dialog"] [data-part="sync-folder-field"] { display: grid; gap: 0.25rem; align-items: stretch; color: var(--nexus-text-secondary); }
+[data-part="sync-folder-field"] > input { min-width: 0; min-height: var(--nexus-touch, 2.75rem); padding: 0 0.75rem; color: var(--nexus-text); background: var(--nexus-surface-flat); border: 1px solid var(--nexus-field-border); border-radius: var(--radius-field); font: inherit; }
+[data-part="sync-folder-field"] > input[aria-invalid="true"] { border-color: var(--pattern-fill-danger, currentColor); }
+[data-part="sync-folder-field"] > input:focus-visible { outline: var(--nexus-focus-ring-width, 2px) solid var(--nexus-ring); outline-offset: var(--nexus-focus-ring-offset, 2px); }
+
+[data-part="sync-folder-choices"] { display: grid; gap: var(--pattern-warn-gap, 0.75rem); }
+[data-part="sync-folder-choice"] { display: grid; gap: 0.25rem; min-width: 0; }
+[data-part="sync-folder-choice"] > .pattern-button { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+[data-part="sync-folder-diff"] { display: grid; gap: 0.25rem; color: var(--nexus-text-secondary); }
+[data-part="sync-folder-diff"] > .pattern-button { justify-self: start; }
+
+[data-part="sync-folder-actions"] { display: flex; flex-wrap: wrap; gap: var(--pattern-warn-gap, 0.75rem); justify-content: flex-end; }
+[data-part="sync-folder-actions"] > .pattern-button { flex: 1 1 var(--pattern-action-basis, 8rem); }
+
+/* The pull screen is a task card that names no steps and whose one step label only feeds the progress bar. */
+[data-part="sync-folder-pull"] [data-part="pattern-task-steps"] { display: none; }
+[data-part="sync-folder-pull"] [data-part="pattern-task-status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -234,9 +234,15 @@ function nextTurn(): Promise<void> {
  * Whether this tab's edits are all saved, asked while the loop cannot commit. The one confirmation is asked when edits
  * are left, and not again unless the tab was marked dirty once more since the person accepted it: an edit made while
  * a long copy ran is a new loss, the same edit is not.
+ * `ask` replaces the restore's question, for a caller with its own text; only `true` accepts.
  */
 export class UnsavedGuard {
     private acceptedAt: number | null = null
+    private readonly ask: () => Promise<boolean>
+
+    constructor(ask: () => Promise<boolean> = () => alertConfirm(language.store2RestoreUnsavedConfirm, { ownScheme: 'saveGuard' })) {
+        this.ask = ask
+    }
 
     async check(): Promise<boolean> {
         await nextTurn()
@@ -246,7 +252,7 @@ export class UnsavedGuard {
         if (this.acceptedAt !== null && getSaveMarkCount() === this.acceptedAt) {
             return true
         }
-        if (!await alertConfirm(language.store2RestoreUnsavedConfirm, { ownScheme: 'saveGuard' })) {
+        if (!await this.ask()) {
             return false
         }
         this.acceptedAt = getSaveMarkCount()
