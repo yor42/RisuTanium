@@ -98,11 +98,13 @@ function loadPluginShell():Promise<ShellModule> {
 
 /**
  * Starts a program and returns its handshaken client. Without `opts` this is the module path: the same stdio framing
- * and notification settling, but no hooks, no close listener, no abort listener, no kill when a step fails and an unbounded handshake. With `opts` it is a workspace
+ * and notification settling, but no hooks, no abort listener, no kill when a step fails and an unbounded handshake; its
+ * close listener only ends the ping wait. With `opts` it is a workspace
  * server's start: every step after the program started is abandoned when `opts.signal` aborts, the child is killed
- * exactly once (by the first of the abort, a failed step and the client's destroy), and a failure is thrown.
+ * exactly once (by the first of the abort, a failed step and the client's destroy), and a failure is thrown. A program
+ * is pinged once a second until it answers or `startMs` is over.
  */
-export async function spawnStdioClient(clientUrl:string, command:string, args:string[], env:Record<string, string>, opts?:WorkspaceSpawnOptions):Promise<MCPClient> {
+export async function spawnStdioClient(clientUrl:string, command:string, args:string[], env:Record<string, string>, opts?:WorkspaceSpawnOptions, startMs = 10_000):Promise<MCPClient> {
     const { Command } = await (opts?.loadShell ?? loadPluginShell)();
     if(opts && (opts.signal.aborted || opts.beforeCreate() === false)){
         throw new StdioStartCancelled();
@@ -112,6 +114,7 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
         env: env
     })
     let gotPong = false;
+    let exited = false;
     let pingIds: string[] = [];
     // Set once `spawn()` returned; a server request that arrives earlier is dropped.
     let started: Awaited<ReturnType<typeof cmd.spawn>> | null = null;
@@ -164,6 +167,9 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
         // the only sign of it.
         const onClose = opts.onClose;
         cmd.on('close', () => detach('MCP: a workspace server close handler failed', onClose));
+    }
+    else{
+        cmd.on('close', () => { exited = true; });
     }
     const child = await cmd.spawn();
     started = child;
@@ -237,7 +243,8 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
 
     try {
         //ping-pong before handshake, ensure MCP is ready
-        for(let i=0;i<10;i++){
+        const pings = Math.ceil(startMs / 1000);
+        for(let i=0;i<pings;i++){
             const pingId = v4();
             pingIds.push(pingId);
             console.log('Sending ping to MCP:', pingId);
@@ -247,7 +254,7 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
                 method: "ping"
             }), 'MCP: a workspace server ping was abandoned')
             await step(() => sleep(1000), 'MCP: a workspace server wait was abandoned')
-            if(gotPong){
+            if(gotPong || exited){
                 break;
             }
         }

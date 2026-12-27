@@ -19,7 +19,7 @@ import { createNote, suppressSource } from '../../../ts/process/utility/assistan
 import { rawHash } from '../../../ts/process/memory/chroMemory/records'
 import { revalidate } from '../../../ts/process/utility/memory/memoryRecall'
 import {
-    changeAnswer, deleteAllNotes, deleteNote, forgetRecalled, resetRecall, setRecall, turnCasualMemoryOff, turnCasualMemoryOn, turnMemoryOff, turnMemoryOn,
+    changeAnswer, deleteAllNotes, deleteNote, forgetRecalled, resetRecall, resetSize, setRecall, setSize, turnCasualMemoryOff, turnCasualMemoryOn, turnMemoryOff, turnMemoryOn,
 } from '../memory/memoryActions'
 import {
     answerRequest, memoryBusy, pendingRequest, registerHost,
@@ -513,6 +513,29 @@ describe('setRecall and resetRecall', () => {
         expect(resetRecall()).toEqual({ ok: true })
         expect(container()).toEqual({ v: 1, keep: 1 })
         expect(resetRecall()).toEqual({ ok: true })
+    })
+})
+
+describe('setSize and resetSize', () => {
+    test('any whole number from the minimum up is stored, other input is refused, and the reset removes only its key', () => {
+        seed({ v: 1, keep: 1 })
+        expect(setSize('recallBlockTokens', '1000000')).toEqual({ ok: true })
+        expect(setSize('recallItemTokens', '16')).toEqual({ ok: true })
+        expect(container()).toEqual({ v: 1, keep: 1, recallBlockTokens: 1_000_000, recallItemTokens: 16 })
+        for (const bad of ['199', '', '-5', '300.5', 'x', '99999999999999999999']) {
+            expect(setSize('recallBlockTokens', bad), bad).toEqual({ ok: false, key: 'recallTooSmall', params: { min: 200 } })
+        }
+        expect(resetSize('recallBlockTokens')).toEqual({ ok: true })
+        expect(container()).toEqual({ v: 1, keep: 1, recallItemTokens: 16 })
+    })
+
+    test('a stored value this build cannot read is kept, and an inert container is refused', () => {
+        seed({ v: 1, recallItemTokens: 'auto' })
+        expect(setSize('recallItemTokens', '500')).toEqual({ ok: false, key: 'recallNewer', params: { def: 384 } })
+        expect(resetSize('recallItemTokens')).toEqual({ ok: false, key: 'recallNewer', params: { def: 384 } })
+        expect(container()).toEqual({ v: 1, recallItemTokens: 'auto' })
+        seed({ v: 2 })
+        expect(setSize('recallItemTokens', '500')).toEqual({ ok: false, key: 'newerContainer' })
     })
 })
 

@@ -5,12 +5,17 @@
     import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from 'src/ts/localDrafts'
     import { isImeComposing } from 'src/ts/ime/compositionGuard'
     import {
+        getUtilityConversationId,
+        getUtilityMode,
+        quietLiveReply,
         restoreUtilitySelection,
         sendUtility,
         stopUtility,
+        subscribeFinalReplies,
         utilityConversation,
         utilitySelection,
     } from 'src/ts/process/utility/utilityConversation.svelte'
+    import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import { findAssistant, resolveAssistantImage } from 'src/ts/process/utility/assistants/assistantModel'
     import { assistantRunStatus } from 'src/ts/process/utility/assistants/assistantStatus'
     import { assistantStatusLabel } from 'src/ts/manager/assistantImageText'
@@ -23,12 +28,15 @@
     import ReplyLine from '../Utility/ReplyLine.svelte'
     import { utilityDraft } from '../Utility/utilityDraft.svelte'
     import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
+    import UtilityReadAloud from '../Utility/UtilityReadAloud.svelte'
+    import UtilityReadingBar from '../Utility/UtilityReadingBar.svelte'
+    import { attachAutoReading, handOverReading, readAloudUi, watchReadingContext } from '../Utility/readAloudState.svelte'
 
     interface Props {
         /** Restores the window and minimizes it. */
         onclose: () => void
         /** Restores the window and shows the full Hybrid screen. */
-        onopenfull: () => void
+        onopenfull: () => void | Promise<void>
     }
 
     const { onclose, onopenfull }: Props = $props()
@@ -58,6 +66,13 @@
     })
     let faceAvailable = $state(true)
     const turns = $derived(utilityConversation.turns.slice(-SHOWN_TURNS))
+    // A reply is named by its place in the whole conversation, as the full screen names it.
+    const firstShown = $derived(utilityConversation.turns.length - turns.length)
+    const conversationId = $derived(getUtilityConversationId())
+    const readingAssistant = $derived(getUtilityMode() === 'hybrid' ? utilityConversation.assistantId : null)
+    const turnKey = (index: number) => `${conversationId}:${utilityConversation.turnMeta[firstShown + index]?.id || firstShown + index}`
+    // The notice under the newest reply sits below its text; one under an earlier reply is left where it is.
+    const lastNotice = $derived(turns.length > 0 && readAloudUi.notice?.turn === turnKey(turns.length - 1) ? readAloudUi.notice : null)
     const running = $derived(utilityConversation.runId !== null)
     const canSend = $derived(
         !running && !utilityConversation.preparing && utilityConversation.readOnly === null && utilityDraft.text.trim() !== '',
@@ -89,10 +104,28 @@
         void turns.length
         void turns[turns.length - 1]?.content
         void lastLine
+        void lastNotice
         if (turnsElement) {
             turnsElement.scrollTop = turnsElement.scrollHeight
         }
     })
+
+    // A reading never moves to another conversation, assistant or mode; leaving the layer ends it unless the full chat takes it.
+    function readingContext(): ReadingContext {
+        return { conversationId: getUtilityConversationId(), assistantId: utilityConversation.assistantId, mode: getUtilityMode() }
+    }
+    $effect(() => { watchReadingContext(readingContext()) })
+    $effect(() => attachAutoReading(subscribeFinalReplies, { surface: 'quick-chat', quiet: quietLiveReply }))
+
+    /** Opens the full chat as a move, so that the layer's end does not stop a reading. Resolves once the full chat shows. */
+    async function moveToFullChat(): Promise<void> {
+        const moved = handOverReading()
+        await Promise.all([moved, onopenfull()])
+    }
+
+    function openFullChat() {
+        void moveToFullChat().catch((error: unknown) => console.error('Quick Chat: the full chat did not open:', error))
+    }
 
     async function send() {
         if (!canSend) {
@@ -106,7 +139,7 @@
         const text = utilityDraft.text
         utilityDraft.text = ''
         notice = ''
-        const result = await sendUtility(utilitySelection.presetId, text)
+        const result = await sendUtility(utilitySelection.presetId, text, { surface: 'quick-chat' })
         // A refused send keeps the typed text, unless something new was typed meanwhile.
         if (result.status === 'refused') {
             if (utilityDraft.text === '') {
@@ -142,7 +175,7 @@
     <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-darkborderc px-3 py-2" data-testid="quick-chat-compact-header">
         <h1 class="min-w-0 grow truncate text-lg font-bold" data-testid="quick-chat-compact-assistant">{assistantName}</h1>
         <AllowanceChip />
-        <Button className="min-h-11" styled="outlined" onclick={onopenfull}>{language.quickChatOpenFull}</Button>
+        <Button className="min-h-11" styled="outlined" onclick={openFullChat}>{language.quickChatOpenFull}</Button>
         <div class="flex shrink-0 items-center gap-2">
             {#if faceKey !== null}
                 <div class="pointer-events-none flex h-16 w-16 items-center justify-center" class:hidden={!faceAvailable} data-part="quick-chat-compact-chibi" data-testid="quick-chat-compact-chibi">
@@ -155,13 +188,23 @@
         </div>
     </div>
     <div class="flex min-h-0 grow flex-col gap-3 overflow-y-auto p-3" data-part="quick-chat-compact-turns" data-testid="quick-chat-compact-turns" bind:this={turnsElement}>
-        {#each turns as turn}
+        {#each turns as turn, index}
             <div class="rounded-md border border-darkborderc bg-darkbg p-3">
                 <div class="mb-1 text-sm text-textcolor2">
                     {turn.role === 'user' ? language.utility.roleYou : language.utility.roleAssistant}
                 </div>
                 <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                 <div class="whitespace-pre-wrap break-words" data-testid="quick-chat-turn-text">{turn.content}</div>
+                {#if readingAssistant !== null && turn.role === 'assistant' && turn.state === 'done' && turn.content.trim() !== ''}
+                    <!-- A notice's settings button would open the manager under this layer, so the full chat is opened first. -->
+                    <UtilityReadAloud
+                        turn={turnKey(index)}
+                        assistantId={readingAssistant}
+                        content={turn.content}
+                        contextNow={readingContext}
+                        beforeSettings={moveToFullChat}
+                    />
+                {/if}
                 {#if turn.state === 'streaming'}
                     <ReplyLine {turn} activity={utilityConversation.activity} />
                 {:else if turn.state === 'stopped'}
@@ -172,6 +215,7 @@
             </div>
         {/each}
     </div>
+    <UtilityReadingBar />
     <div class="flex shrink-0 flex-col gap-2 border-t border-darkborderc p-3">
         {#if notice}
             <div class="text-sm text-textcolor2" role="status" data-testid="quick-chat-compact-notice">{notice}</div>
@@ -182,6 +226,7 @@
             aria-label={language.utility.messagePlaceholder}
             data-part="quick-chat-compact-input"
             data-testid="quick-chat-compact-input"
+            data-reading-return
             bind:this={composerElement}
             bind:value={utilityDraft.text}
             onkeydown={onComposerKey}

@@ -20,7 +20,7 @@ import { SEARCH_LINE_MAX, SEARCH_MATCH_MAX } from "./workspaceclient";
 /** At most this many UTF-8 bytes of file text come back from one `folder_read` call. */
 const READ_MAX_BYTES = 64 * 1024;
 /** One file read, and all files of one read call, are at most this many bytes. */
-const READ_FILE_BYTES = 1024 * 1024;
+const READ_FILE_BYTES = 5 * 1024 * 1024;
 /** The most entries one `folder_list` asks the native side for. */
 const FOLDER_LIST_CAP = 1000;
 /** The walk of one `folder_search`. */
@@ -305,7 +305,7 @@ async function listTool(target: FolderTarget, name: string, args: unknown): Prom
         if (entry.link) {
             shown.link = true;
         }
-        if (entry.large) {
+        if (entry.kind === 'file' && entry.size > READ_FILE_BYTES) {
             shown.large = true;
         }
         if (entry.unaddressable) {
@@ -392,7 +392,7 @@ async function searchTool(target: FolderTarget, name: string, args: unknown): Pr
     const view = folderDenyViewOf(target);
     const floored = walked.files.filter((file: FolderWalkEntry) => !floorRefuses('read', file.rel)).map((file) => ({ ...file, path: file.rel }));
     const candidates = (view === null ? floored : filterDeniedPaths(view, floored))
-        .filter((file) => file.unaddressable !== true && file.large !== true)
+        .filter((file) => file.unaddressable !== true && file.size <= READ_FILE_BYTES)
         .sort(byRel);
     const matches: { path: string, line: number, text: string }[] = [];
     let truncated = walked.truncated;

@@ -67,6 +67,7 @@ import { resetConversationWriter, setConversationHooks } from '../conversations/
 import {
     compactUtilityNow, newUtilityConversation, sendUtility, setUtilityPrompts, setUtilityWorkspace, stopUtility, utilityConversation, utilitySelection,
 } from '../utilityConversation.svelte'
+import { setInTray } from '../../../desktopShell/trayState.svelte'
 import { abortAllUtilityRuns } from '../utilityRuns.svelte'
 
 type Arg = {
@@ -468,5 +469,65 @@ describe('#2560: the owner of a run offers Stop on its approval card', () => {
         await sendUtility('p1', 'hello')
 
         expect(seen).toEqual([{ offered: true, before: false, after: true }])
+    })
+})
+
+describe('T25: the tray never reaches the keep-alive or the save hold', () => {
+    const real = (globalThis as { Notification?: unknown }).Notification
+    afterEach(() => {
+        setInTray(false)
+        Object.defineProperty(globalThis, 'Notification', { configurable: true, writable: true, value: real })
+    })
+
+    /** A run with one user wait, in the tray from `from`; what the keep-alive did. */
+    async function observe(from: 'never' | 'the run' | 'the wait') {
+        h.hold.mockClear()
+        h.notify.mockClear()
+        const seen: boolean[] = []
+        h.request.mockImplementation(async (arg: Arg) => {
+            if (from === 'the run') setInTray(true)
+            const end = arg.toolLoop!.onUserWait!()
+            if (from === 'the wait') setInTray(true)
+            seen.push(hasUtility())
+            end()
+            seen.push(hasUtility())
+            return { type: 'success', result: 'reply' }
+        })
+        await sendUtility('p1', 'hello')
+        const result = { seen, hold: h.hold.mock.calls.length, notify: h.notify.mock.calls.length, left: inFlightKinds() }
+        setInTray(false)
+        takeRunOutcome()
+        return result
+    }
+
+    test('a wait in the tray, or a tray hide during a wait, holds the token and takes no save hold, like a run without the tray', async () => {
+        const visible = await observe('never')
+        expect(visible).toEqual({ seen: [true, true], hold: 0, notify: 0, left: [] })
+        expect(await observe('the run')).toEqual(visible)
+        expect(await observe('the wait')).toEqual(visible)
+    })
+
+    test('a wait in the tray posts the desktop notice through the run', async () => {
+        const posted: string[] = []
+        Object.defineProperty(globalThis, 'Notification', {
+            configurable: true,
+            writable: true,
+            value: class {
+                static permission = 'granted'
+                constructor(title: string) { posted.push(title) }
+                close() {}
+            },
+        })
+        setInTray(true)
+        h.request.mockImplementation(async (arg: Arg) => {
+            const end = arg.toolLoop!.onUserWait!()
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            end()
+            return { type: 'success', result: 'reply' }
+        })
+
+        await sendUtility('p1', 'hello')
+
+        expect(posted).toHaveLength(1)
     })
 })

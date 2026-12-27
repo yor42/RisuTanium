@@ -220,19 +220,19 @@ describe('T23i the character host controls', () => {
         expect(liveChar().loreExt).toEqual({})
     })
 
-    test('a number writes clamped and coalesced, and the display shows the live value after the field is left', async () => {
+    test('a number above the slider range of earlier builds is kept, typing is coalesced, and the display shows the live value after the field is left', async () => {
         await start({ loreSettings: { ...SEEDED } })
         const view = show()
         const depth = view.input('studio-lore-scan-depth')
         typeNumber(depth, '99')
-        expect((liveChar().loreSettings as { scanDepth: number }).scanDepth).toBe(20)
+        expect((liveChar().loreSettings as { scanDepth: number }).scanDepth).toBe(99)
         typeNumber(depth, '12')
         expect(service.view(A).done).toHaveLength(1)
         blur(depth)
         expect(depth.value).toBe('12')
-        typeNumber(depth, '88')
+        typeNumber(depth, '-3')
         blur(depth)
-        expect(depth.value).toBe('20')
+        expect(depth.value).toBe('0')
     })
 
     test('leaving the field closes the step: two same-field edits across a blur are two steps', async () => {

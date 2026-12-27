@@ -1722,6 +1722,7 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                         useStreaming: false,
                         noMultiGen: true,
                         subject: subject ?? undefined,
+                        chatTools: true,
                     }, effect.type === 'runAxLLM' ? 'otherAx' : 'model')
 
                     if(result.type === 'fail' || result.type === 'streaming' || result.type === 'multiline'){
@@ -2194,6 +2195,7 @@ async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerAr
                         useStreaming: effect.streaming ?? false,
                         noMultiGen: true,
                         subject: subject ?? undefined,
+                        chatTools: true,
                     }, effect.model)
                     if(!refreshSubject()){
                         break triggerLoop

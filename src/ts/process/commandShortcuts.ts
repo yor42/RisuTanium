@@ -200,9 +200,9 @@ async function memoryCommand(ctx: ShortcutCtx, arg: string, pipe: string): Promi
         return ctx.fail('slashFailMemoryArg', [arg.trim()])
     }
     // The panels read the chat on screen, so the subject chat must be that one.
-    const { isChatOnScreen } = await import('./chatOnScreen.svelte')
+    const { isChatOnScreenOrInTray } = await import('./chatOnScreen.svelte')
     const resolved = ctx.line.subject.resolve()
-    if (!resolved || !isChatOnScreen(ctx.line.subject.origin)) {
+    if (!resolved || !isChatOnScreenOrInTray(ctx.line.subject.origin)) {
         return ctx.fail('slashFailOffScreen')
     }
     if (!openMemoryPanel(resolved.owner, resolved.chat)) {

@@ -14,6 +14,7 @@
     import { pluginRemovalUndoAction, removePluginEntry } from '../../../ts/setting/pluginRemoval'
     import { DBState, hotReloading } from '../../../ts/stores.svelte'
     import { postToast, postUndoToast } from '../../../ts/toast/toastHost.svelte'
+    import PluginKeepAnswer from '../../Setting/PluginKeepAnswer.svelte'
     import PluginArgsPanel from './PluginArgsPanel.svelte'
 
     /**
@@ -223,6 +224,10 @@
             </button>
         {/if}
     </div>
+
+    {#if !arranging && runnable}
+        <PluginKeepAnswer name={label} script={plugin.script} />
+    {/if}
 
     {#if !arranging}
         <div class="flex flex-wrap items-center gap-1">

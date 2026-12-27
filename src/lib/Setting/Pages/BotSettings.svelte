@@ -49,6 +49,7 @@
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
     import SettingRenderer from "../SettingRenderer.svelte";
+    import OwnServerReasoning from "./Advanced/OwnServerReasoning.svelte";
     import { allBasicParameterItems } from "src/ts/setting/botSettingsParamsData";
     import SeparateParametersSection from "./SeparateParametersSection.svelte";
     import AuxModelSelectors from './Model/AuxModelSelectors.svelte'
@@ -244,6 +245,7 @@
                 </OptionInput>
             {/each}
         </SelectInput>
+        <OwnServerReasoning format={DBState.db.customAPIFormat} value={DBState.db.customApiReasoning} onchange={(next) => { DBState.db.customApiReasoning = next }} />
     {/if}
     {#if modelInfo.provider === LLMProvider.Cohere || subModelInfo.provider === LLMProvider.Cohere}
         <span class="text-textcolor mt-4" id="{uid}-keyCohere">Cohere {language.apiKey}</span>

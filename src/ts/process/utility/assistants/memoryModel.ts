@@ -10,6 +10,8 @@
  * - `legacyChats`: the one profile-wide answer `{v: 1, choice: 'include' | 'exclude', at}` to whether chats without the
  *   marker-era key may be sources.
  * - `recallCount`: how many items a recall may return; an integer 1..32, anything else reads as 8 and is never rewritten.
+ * - `recallBlockTokens`, `recallItemTokens`: how large the recalled block and one item in it may be, in tokens; a safe integer from
+ *   the minimum in `RECALL_SIZES` up, anything else reads as the default there and is never rewritten. There is no maximum.
  * - `casualChats`: the profile-wide switch `{v: 1, on, at}` of the memory shared by chats without an assistant. Absent reads
  *   off; any other shape reads off too, and the writer refuses it and keeps it.
  * - `chatLeftOut`: records `{v: 1, conversationId, rawHash, turnId?, at}`, a message of one chat the user told the memory to
@@ -85,6 +87,8 @@ export interface UtilityMemoryContainer {
     suppressed?: MemorySuppressionRecord[]
     legacyChats?: LegacyChoiceRecord
     recallCount?: number
+    recallBlockTokens?: number
+    recallItemTokens?: number
     casualChats?: CasualChatsRecord
     chatLeftOut?: MemoryLeftOutRecord[]
     [extra: string]: unknown
@@ -97,6 +101,12 @@ export const MAX_CONTAINER_BYTES = 256 * 1024
 export const DEFAULT_RECALL_COUNT = 8
 export const MIN_RECALL_COUNT = 1
 export const MAX_RECALL_COUNT = 32
+/** The recall sizes in tokens. The smallest block still holds its header and one short item. */
+export const RECALL_SIZES = {
+    recallBlockTokens: { min: 200, def: 1024 },
+    recallItemTokens: { min: 16, def: 384 },
+} as const
+export type RecallSize = keyof typeof RECALL_SIZES
 
 export interface MemoryNoteView {
     /** The stored entry itself, whatever it is; a writer finds its entry by object identity in the live list. */
@@ -152,6 +162,8 @@ export type MemoryState =
         choice: LegacyChoiceView
         casual: CasualChatsView
         recallCount: number
+        recallBlockTokens: number
+        recallItemTokens: number
     }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -259,6 +271,15 @@ export function readRecallCount(stored: unknown): number {
         : DEFAULT_RECALL_COUNT
 }
 
+/** Whether a value of any shape is a recall size this build can use. */
+export function isRecallSize(name: RecallSize, value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= RECALL_SIZES[name].min
+}
+
+function readRecallSize(name: RecallSize, stored: unknown): number {
+    return isRecallSize(name, stored) ? stored : RECALL_SIZES[name].def
+}
+
 /** The stored container read leniently: absent, inert (kept untouched) or usable with every entry viewed. */
 export function readMemory(stored: unknown): MemoryState {
     if (stored === undefined) {
@@ -289,6 +310,8 @@ export function readMemory(stored: unknown): MemoryState {
         choice: readChoice(stored),
         casual: readCasual(stored),
         recallCount: readRecallCount(stored.recallCount),
+        recallBlockTokens: readRecallSize('recallBlockTokens', stored.recallBlockTokens),
+        recallItemTokens: readRecallSize('recallItemTokens', stored.recallItemTokens),
     }
 }
 

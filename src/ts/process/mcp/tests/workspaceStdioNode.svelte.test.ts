@@ -246,7 +246,7 @@ function startRun() {
 }
 
 const list = (toolLoop = startRun()) => drive(M.owner.listWorkspaceStdio(urlOf(), {
-    toolLoop, workspaceId: 'w', stamp: M.clients.readServerStamp('srv', 'w'), budgetMs: 20_000,
+    toolLoop, workspaceId: 'w', stamp: M.clients.readServerStamp('srv', 'w'), budgetMs: 120_000,
 }, { connectionKey }))
 
 const listTools = () => drive(M.tools.listWorkspaceServerTools({ mode: 'utility', workspaceId: 'w', toolLoop: startRun() }, { connectionKey }))
@@ -514,13 +514,15 @@ describe('N10: what a stop says', () => {
         expect(stops()).toEqual([false])
     })
 
-    test('no pong after ten pings gives `failed` and only leaves the program', async () => {
+    test('a program that never answers is pinged once a second until the first-start bound, then only left', async () => {
         addStdio()
         server.pong = false
 
-        expect((await list()).kind).toBe('failed')
+        expect((await list()).kind).toBe('timedOut')
 
-        expect(server.of('send').filter((body) => (body.message as { method?: string }).method === 'ping')).toHaveLength(10)
+        const pings = server.of('send').filter((body) => (body.message as { method?: string }).method === 'ping').length
+        expect(pings).toBeGreaterThan(20)
+        expect(pings).toBeLessThanOrEqual(120)
         expect(stops()).toEqual([false])
     })
 

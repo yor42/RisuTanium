@@ -8,6 +8,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database } from '../../../storage/database.svelte'
+import { LLMFormat } from '../../../model/types'
 import '../../../polyfill'
 
 //#region module mocks
@@ -447,6 +448,26 @@ describe('sampler overrides', () => {
         await send('gemini-2.5-flash', { parameterOverrides: { top_k: 0 } })
 
         expect('topK' in (bodyOfCall().generation_config as object)).toBe(false)
+    })
+})
+
+describe('own-server reasoning settings under a pin', () => {
+    const ticked = { reasoningEffort: 2, verbosity: 0, customApiReasoning: ['reasoning_effort', 'verbosity'] }
+
+    test('the pinned format decides: an OpenAI pin sends them although the global format is Anthropic', async () => {
+        installDb({ ...ticked, customAPIFormat: LLMFormat.Anthropic })
+
+        await send('reverse_proxy', { connectionPin: pin({ proxyFormat: LLMFormat.OpenAICompatible }) })
+
+        expect(bodyOfCall().reasoning_effort).toBe('high')
+    })
+
+    test('an Anthropic pin does not get them although the global format is OpenAI', async () => {
+        installDb({ ...ticked, customAPIFormat: LLMFormat.OpenAICompatible })
+
+        await send('reverse_proxy', { connectionPin: pin({ proxyFormat: LLMFormat.Anthropic }) })
+
+        expect(JSON.stringify(bodyOfCall())).not.toMatch(/reasoning_effort|verbosity/)
     })
 })
 

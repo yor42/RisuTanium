@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { type as osType } from '@tauri-apps/plugin-os'
 import { isAndroidPage } from 'src/ts/android/remindHost'
+import { inTray } from 'src/ts/desktopShell/trayState.svelte'
 import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
 import { DBState } from '../../../stores.svelte'
 import { postConversationNotice } from './conversationNotice'
@@ -107,7 +108,7 @@ export function defaultReminderTimerDeps(): ReminderTimerDeps {
         canNotify,
         labels: DEFAULT_REMINDER_LABELS,
         toast: () => { },
-        isVisible: () => typeof document !== 'undefined' && document.visibilityState === 'visible',
+        isVisible: () => typeof document !== 'undefined' && document.visibilityState === 'visible' && !inTray(),
         permission: readNotificationStatus,
         post: postConversationNotice,
         hostNotices: readHostNotices,

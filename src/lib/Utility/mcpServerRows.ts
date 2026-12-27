@@ -99,13 +99,15 @@ export function editChange(stored: McpServerRecord, draft: ServerDraft): EditCha
     return { reason: 'user-edit', change: edit }
 }
 
-export type RowRunState = 'desktopOnly' | 'needsSecret' | 'needsLan' | 'needsServerLan' | 'needsSignIn' | 'signedIn' | 'ok'
+export type RowRunState = 'desktopOnly' | 'needsSecret' | 'needsLan' | 'needsServerLan' | 'needsConsent' | 'needsSignIn' | 'signedIn' | 'ok'
 
 export interface RunStateContext {
     /** Whether programs run for this page: the desktop app, or a Node page whose server has them on. */
     desktop: boolean
     /** Whether the page's LAN permission or this server's own consent covers the stored URL. */
     lanAllowed: boolean
+    /** False once it is known that the user has not confirmed the http host name of the stored URL. Default true. */
+    confirmed?: boolean
     /** Whether the live slot holds a key; a key that is only temporarily unavailable still counts as held. */
     hasKey: (slot: Slot) => boolean
     /** Whether this page reaches servers through its own Node server: a private address then waits for the server's operator, not for a permission on this page. Default false. */
@@ -120,7 +122,7 @@ export function libraryOnNodePage(): boolean {
 /**
  * The state a server row shows. A program server where programs do not run is `desktopOnly`; a slot with no key is `needsSecret`; a
  * private-address http URL without consent is `needsLan`, or `needsServerLan` on a Node page whose server does not allow
- * private addresses. A record with an `oauth` binding is `needsSignIn` while its refresh
+ * private addresses; an http host name the user has not confirmed is `needsConsent`. A record with an `oauth` binding is `needsSignIn` while its refresh
  * slot holds no key and `signedIn` otherwise; a record without one shows neither.
  */
 export function rowRunState(record: McpServerRecord, context: RunStateContext): RowRunState {
@@ -130,6 +132,12 @@ export function rowRunState(record: McpServerRecord, context: RunStateContext): 
     const slots = record.secrets ?? []
     if (userSlotsOf(record).some(slot => !context.hasKey(slot))) {
         return 'needsSecret'
+    }
+    if (record.kind === 'http' && record.http !== undefined && context.confirmed === false) {
+        const admission = admitServerUrl(record.http.url, false)
+        if (admission.ok === false && admission.reason === 'needs-consent') {
+            return 'needsConsent'
+        }
     }
     if (record.kind === 'http' && record.http !== undefined && !context.lanAllowed) {
         const admission = admitServerUrl(record.http.url, false)

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-    beginToolRound, budgetGate, capTextFor, dispatchGateOf, newToolLoop, reportToolStep, rootOf, roundLimitOf, toolBlockGate,
+    beginToolRound, budgetGate, capError, capResult, capTextFor, dispatchGateOf, gateResult, newToolLoop, reportToolStep, rootOf, roundLimitOf, toolBlockGate,
     TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, TOOL_LOOP_MAX_ROUNDS, type ToolLoopState, type ToolStepOutcome,
 } from '../toolLoop'
 
@@ -27,6 +27,14 @@ function spend(state: ToolLoopState): ReturnType<typeof beginToolRound> {
 }
 
 describe('S-T4 the limit of a root', () => {
+    test('the failure of a capped turn names the turn\'s own limit, in every form', () => {
+        const text = capTextFor(rootAt(40))
+        expect(text).toContain('40')
+        expect(capResult(rootAt(40))).toMatchObject({ type: 'fail', result: text })
+        expect(gateResult('cap', rootAt(40))).toMatchObject({ type: 'fail', result: text })
+        expect(capError(rootAt(40)).message).toBe(text)
+    })
+
     test.each([25, 4, 40, 250])('a root at %d rounds goes that many times and then caps', (limit) => {
         const root = rootAt(limit)
         for (let round = 0; round < limit; round++) {

@@ -265,6 +265,7 @@ import { stopAllReplyWork } from 'src/ts/process/chatOrigin'
 import { resetActiveStreamsForTest } from 'src/ts/process/activeStreams'
 import { inFlightKinds, resetInFlightForTest } from 'src/ts/process/inFlightWork'
 import { resetHiddenReplySaveGuardForTest } from 'src/ts/process/hiddenReplySaveGuard'
+import { setInTray } from 'src/ts/desktopShell/trayState.svelte'
 
 //#region fixtures
 
@@ -1189,6 +1190,22 @@ describe('the web Notification (T26, C2)', () => {
         expect(notifications.map((entry) => [entry.title, entry.options?.body, entry.options?.silent])).toEqual([['char-0 replied', 'Evening chat', true]])
         notifications[0].instance.onclick?.()
         expect(focus).toHaveBeenCalledTimes(1)
+    })
+
+    test('new API: a reply that finishes while the window is in the tray marks the open chat and creates one Notification; showing the window clears the mark', async () => {
+        readyWorld()
+        webWithNotificationOptIn()
+        try {
+            expect(await sendThenLeave(() => { setInTray(true) })).toBe(true)
+
+            expect(notifications).toHaveLength(1)
+            expect(firstChat().unseenReply).toBe('reply')
+
+            setInTray(false)
+            await until(() => firstChat().unseenReply === undefined, 'the mark cleared')
+        } finally {
+            setInTray(false)
+        }
     })
 
     test('reproducer (T26): a group of two members that both answer gives one Notification for the unit', async () => {

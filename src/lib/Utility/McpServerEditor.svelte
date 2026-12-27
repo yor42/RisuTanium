@@ -3,13 +3,13 @@
     import { alertConfirm } from 'src/ts/alert'
     import { connectionHasKey, connectionNeedsReentry } from 'src/ts/connections/keyAccess'
     import { getAllowPrivate } from 'src/ts/network/privateNetworkConsent'
-    import { grantServerLanConsent, hasServerLanConsent, revokeServerLanConsent } from 'src/ts/network/mcpServerNetworkConsent'
+    import { grantServerLanConsent, hasServerLanConsent, plainHttpWarning, recordServerConsent, revokeServerLanConsent } from 'src/ts/network/mcpServerNetworkConsent'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
     import { addServerRecord, writeServerRecord, type SlotInput } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
     import { signInServer } from 'src/ts/process/mcp/library/mcpOAuthSignIn'
     import { signOutServer } from 'src/ts/process/mcp/library/mcpOAuthStore'
     import {
-        admitServerUrl, isCodeEnvName, readServerList, REFUSED_HEADER_NAMES, vaultCarriers, type McpServerRecord,
+        admitServerUrl, couldAdmitServerUrl, isCodeEnvName, readServerList, REFUSED_HEADER_NAMES, vaultCarriers, type McpServerRecord,
     } from 'src/ts/process/mcp/library/mcpServerRecord'
     import { stdioSpawnRefusal } from 'src/ts/process/mcp/stdioSpawn'
     import { DBState } from 'src/ts/stores.svelte'
@@ -54,6 +54,7 @@
     let signingIn = $state(false)
     let lanOn = $state(false)
     let lanBusy = $state(false)
+    let saving = false
     let lanSeq = 0
 
     function rawIdOf(raw: unknown): string | null {
@@ -174,19 +175,25 @@
     })
 
     const storedUrl = $derived(stored !== null && stored.kind === 'http' ? stored.http?.url ?? '' : '')
-    const lanApplies = $derived.by((): boolean => {
-        if (storedUrl === '') {
-            return false
-        }
-        const admission = admitServerUrl(storedUrl, false)
-        return admission.ok === false && admission.reason === 'needs-lan'
-    })
-    const lanShown = $derived(lanApplies && !nodePage)
+
+    /** What the user must allow before the server may use `address`: local network access, an http host name, or nothing. */
+    function permissionFor(address: string): 'needs-lan' | 'needs-consent' | null {
+        const admission = admitServerUrl(address, false)
+        return admission.ok === false && (admission.reason === 'needs-lan' || admission.reason === 'needs-consent') ? admission.reason : null
+    }
+
+    /** The warning text of an http host name; undefined keeps the local network question. */
+    function warningFor(address: string): string | undefined {
+        return permissionFor(address) === 'needs-consent' ? plainHttpWarning(address) : undefined
+    }
+
+    const permission = $derived(storedUrl === '' ? null : permissionFor(storedUrl))
+    const lanShown = $derived(permission === 'needs-consent' || (permission === 'needs-lan' && !nodePage))
     const canSignIn = $derived(
         stored !== null
         && stored.kind === 'http'
         && storedUrl !== ''
-        && admitServerUrl(storedUrl, true).ok
+        && couldAdmitServerUrl(storedUrl)
         && !(stored.secrets ?? []).some((slot) => slot.use === 'header' || slot.use === 'bearer'),
     )
     const hasSignIn = $derived(stored !== null && stored.oauth !== undefined)
@@ -247,6 +254,44 @@
             show(inlineError, true)
             return
         }
+        if (kind === 'http' && url !== storedUrl && permissionFor(url) === 'needs-consent') {
+            void saveConfirmed(url)
+            return
+        }
+        commitSave()
+    }
+
+    /** Saves an http host name after its warning; a no saves nothing. The yes is stored for the saved server and this origin. */
+    async function saveConfirmed(address: string) {
+        if (saving) {
+            return
+        }
+        saving = true
+        try {
+            const known = entryId !== null && await hasServerLanConsent(entryId, address)
+            if (!known && !(await alertConfirm(plainHttpWarning(address)))) {
+                return
+            }
+            if (url !== address) {
+                show(refusalTexts.changed, true)
+                return
+            }
+            const id = commitSave()
+            if (id === null || known) {
+                return
+            }
+            const { persisted } = await recordServerConsent(id, address)
+            await refreshLan(id, address)
+            if (!persisted) {
+                show(text.lanNotSaved, false)
+            }
+        } finally {
+            saving = false
+        }
+    }
+
+    /** Writes the draft. The id of the saved server, or null when nothing was written. */
+    function commitSave(): string | null {
         if (entryId === null) {
             const slots: SlotInput[] = slotRows.map((row) => ({ slot: row.slot, use: row.use, ...(row.use === 'header' ? { header: row.header } : {}) }))
             const secretValues: Record<string, string> = {}
@@ -265,31 +310,32 @@
             })
             if (created.ok === false) {
                 show(refusalText(created.reason) ?? text.failed, true)
-                return
+                return null
             }
             resetSecretInputs()
             onclose()
-            return
+            return created.record.id
         }
         const record = storedNow()
         if (record === null) {
             show(refusalTexts['not-found'], true)
-            return
+            return null
         }
         const change = editChange(record, draft)
         if (change === null) {
             show(text.saved, false)
-            return
+            return null
         }
         const result = change.reason === 'rename'
             ? writeServerRecord(record.id, change.change, 'rename')
             : writeServerRecord(record.id, change.change, 'user-edit')
         if (result.ok === false) {
             show(refusalText(result.reason) ?? text.failed, true)
-            return
+            return null
         }
         loadFrom(result.record)
         show(text.saved, false)
+        return result.record.id
     }
 
     async function refreshLan(id: string, forUrl: string) {
@@ -317,7 +363,7 @@
             let granted = true
             let persisted = true
             if (want) {
-                const result = await grantServerLanConsent(start.id, escapeBidiControls(start.name), start.url, alertConfirm)
+                const result = await grantServerLanConsent(start.id, escapeBidiControls(start.name), start.url, alertConfirm, warningFor(start.url))
                 granted = result.granted
                 persisted = result.persisted
             } else {
@@ -353,12 +399,10 @@
         signingIn = true
         notice = ''
         try {
-            const needsLan = (() => {
-                const admission = admitServerUrl(start.url, false)
-                return admission.ok === false && admission.reason === 'needs-lan'
-            })()
-            if (!nodePage && needsLan && !(await getAllowPrivate()) && !(await hasServerLanConsent(start.id, start.url))) {
-                const result = await grantServerLanConsent(start.id, escapeBidiControls(start.name), start.url, alertConfirm)
+            const needs = permissionFor(start.url)
+            const asks = needs === 'needs-consent' || (needs === 'needs-lan' && !nodePage && !(await getAllowPrivate()))
+            if (asks && !(await hasServerLanConsent(start.id, start.url))) {
+                const result = await grantServerLanConsent(start.id, escapeBidiControls(start.name), start.url, alertConfirm, warningFor(start.url))
                 const after = storedHttpNow()
                 if (after === null || after.url !== start.url) {
                     show(refusalTexts.changed, true)
@@ -554,7 +598,7 @@
                                 void toggleLan(box.checked).then(() => { box.checked = lanOn })
                             }}
                         />
-                        <span class="min-w-0 break-words">{text.lan}</span>
+                        <span class="min-w-0 break-words">{permission === 'needs-consent' ? text.plainHttp : text.lan}</span>
                     </label>
                 {/if}
                 <div class="flex flex-wrap gap-2">

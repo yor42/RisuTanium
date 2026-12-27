@@ -114,7 +114,7 @@ describe('S0: the turn scope has one writer', () => {
 /**
  * A-T12 / S-T10 (E3): the sub-task has no limit of its own. The three sub-task modules name neither the shared default limit
  * nor a literal 25, never create a loop and never take a controller; every limit they apply is read from the root through
- * `roundLimitOf` in `toolLoop.ts`. Only the Utility run owner assigns a root's `maxRounds`, and only `applyTurnScope`
+ * `roundLimitOf` in `toolLoop.ts`. Only the Utility run owner, a chat's main send and a scheduled run assign a root's `maxRounds`, and only `applyTurnScope`
  * marks a loop read-only. The guard reads source text, so aliasing evades it; the behaviour tests carry the numbers.
  */
 describe('A-T12: no second limit on a sub-task path', () => {
@@ -151,12 +151,12 @@ describe('A-T12: no second limit on a sub-task path', () => {
         expect(source).not.toMatch(/TOOL_LOOP_MAX_ROUNDS|maxRounds|roundLimitOf/)
     })
 
-    test('only the Utility run owner assigns maxRounds, and only applyTurnScope assigns readOnly', () => {
+    test('only the three run owners assign maxRounds, and only applyTurnScope assigns readOnly', () => {
         const writes = (pattern: RegExp) => productionSources(PROCESS_DIR)
             .filter((path) => pattern.test(stripComments(readFileSync(path, 'utf8'))))
             .map((path) => path.slice(PROCESS_DIR.length + 1).replaceAll('\\', '/'))
 
-        expect(writes(/\.\s*maxRounds\s*=(?!=)/)).toEqual(['utility/utilityConversation.svelte.ts'])
+        expect(writes(/\.\s*maxRounds\s*=(?!=)/)).toEqual(['request/request.ts', 'utility/schedules/unattendedRun.ts', 'utility/utilityConversation.svelte.ts'])
         // The Utility conversation has its own unrelated readOnly reason; only a loop receiver counts here.
         expect(writes(/\b(?:toolLoop|loop|child|state)\s*\.\s*readOnly\s*=(?!=)/)).toEqual(['utility/turnScope.ts'])
     })

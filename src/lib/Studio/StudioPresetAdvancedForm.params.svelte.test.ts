@@ -438,7 +438,7 @@ describe('S4b-T10: a drag is one step and the switch is its own', () => {
         expect(slotBag(2).min_p).toBe(0.5)
     })
 
-    test('typing a number writes it, an entry above the range is clamped and shown back clamped', async () => {
+    test('typing a number writes it, max response takes any size and an emptied field keeps it', async () => {
         await mountPreset(0)
         const input = field('presetMaxResponse')?.querySelector<HTMLInputElement>('input[type="number"]')
         expect(input).toBeTruthy()
@@ -448,15 +448,15 @@ describe('S4b-T10: a drag is one step and the switch is its own', () => {
         flushSync()
         input.dispatchEvent(new Event('change', { bubbles: true }))
         flushSync()
-        expect(dbBag().maxResponse).toBe(2048)
-        expect(input.value).toBe('2048')
+        expect(dbBag().maxResponse).toBe(99999)
+        expect(input.value).toBe('99999')
         input.value = ''
         input.dispatchEvent(new Event('input', { bubbles: true }))
         flushSync()
         input.dispatchEvent(new Event('change', { bubbles: true }))
         flushSync()
-        expect(dbBag().maxResponse).toBe(2048)
-        expect(input.value).toBe('2048')
+        expect(dbBag().maxResponse).toBe(99999)
+        expect(input.value).toBe('99999')
     })
 
     test('the thought tag depth number of the prompt options writes into the container', async () => {

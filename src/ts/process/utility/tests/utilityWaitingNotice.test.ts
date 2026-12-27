@@ -18,6 +18,8 @@ vi.mock('../../../storage/tauriByteTransport', () => ({
 vi.mock('../../../../lib/Utility/hybridEntry', () => ({ openWaitingQuestions: h.open }))
 
 import { PARKING_PROMPTS, parkedCount, resetParkedQuestions } from '../utilityParkedQuestions.svelte'
+import { waitUnseen } from '../utilityWaitingNotice'
+import { setInTray } from '../../../desktopShell/trayState.svelte'
 
 interface Posted {
     title: string
@@ -216,5 +218,62 @@ describe('W-T10 the desktop notice of a parked question', () => {
         await settle()
         expect(posted).toHaveLength(0)
         expect(parkedCount()).toBe(1)
+    })
+})
+
+describe('a run that waits while the window is in the tray', () => {
+    const ends: Array<() => void> = []
+    const wait = () => {
+        const end = waitUnseen('run')
+        ends.push(end)
+        return end
+    }
+    beforeEach(() => { permission = 'granted' })
+    afterEach(() => {
+        for (const end of ends.splice(0)) end()
+        setInTray(false)
+    })
+
+    test('nothing is posted while the window is visible; the notice is posted on the hide and closed when the window is shown', async () => {
+        wait()
+        await settle()
+        expect(posted).toHaveLength(0)
+
+        setInTray(true)
+        expect(posted).toHaveLength(1)
+        setInTray(false)
+        expect(posted[0].closed).toBe(true)
+        setInTray(true)
+        expect(posted.map((notice) => notice.closed)).toEqual([true, false])
+    })
+
+    test('a wait that begins in the tray posts at once and closes when it ends', async () => {
+        setInTray(true)
+        const end = wait()
+        await settle()
+        expect(posted).toHaveLength(1)
+        end()
+        end()
+        expect(posted[0].closed).toBe(true)
+    })
+
+    test('a question that has its own notice is not announced twice', async () => {
+        setInTray(true)
+        wait()
+        void park()
+        await settle()
+        expect(posted).toHaveLength(1)
+    })
+
+    test('two waits: the first ends and one notice still stands', async () => {
+        setInTray(true)
+        const first = wait()
+        const second = wait()
+        await settle()
+        expect(posted).toHaveLength(1)
+        first()
+        expect(posted[0].closed).toBe(false)
+        second()
+        expect(posted[0].closed).toBe(true)
     })
 })

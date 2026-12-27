@@ -40,7 +40,8 @@ const PROGRAM_LIMIT = 16;
 // Without contact from any follower; also the age at which a follower is dropped.
 const GONE_MS = 2 * 60 * 1000;
 const IDLE_MS = 30 * 60 * 1000;
-const START_MS = 2 * 60 * 1000;
+// Longer than the longest start a page can be set to wait for (600 s), so the page's own setting decides.
+const START_MS = 11 * 60 * 1000;
 const ENDED_KEEP_MS = 30 * 1000;
 const SWEEP_MS = 5 * 1000;
 const WAIT_LIMIT_MS = 20 * 1000;

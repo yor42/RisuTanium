@@ -476,7 +476,7 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
     if(calls.length > 0){
         const round = beginToolRound(arg)
         if(round !== 'go'){
-            return gateResult(round)
+            return gateResult(round, arg.toolLoop)
         }
         body.__lastOutput = data.output ?? []
         const assistantText = extractResponsesText(data, arg)
@@ -503,7 +503,7 @@ async function requestHTTPResponsesAPI(requestURL:string, body:any, headers:Reco
         // A Stop that landed during the last attempt, or a spent budget, must not reach the failure below.
         const afterRetries = toolBlockGate(arg)
         if(afterRetries !== 'go'){
-            return gateResult(afterRetries)
+            return gateResult(afterRetries, arg.toolLoop)
         }
 
         if(resRec.type === 'success'){
@@ -593,7 +593,7 @@ function wrapResponsesToolStream(
         let prefix = ''
         let lastValue:StreamResponseChunk = { "0": '' }
 
-        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError(arg.toolLoop)) : endStreamForGate(controller, gate)
 
         while(true){
             const { done, value } = await reader.read()

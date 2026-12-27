@@ -861,7 +861,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
     if(calls.length > 0){
         const round = beginToolRound(arg)
         if(round !== 'go'){
-            return gateResult(round)
+            return gateResult(round, arg.toolLoop)
         }
         const chat = body.contents as GeminiChat[]
 
@@ -887,7 +887,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         for(const call of calls){
             const blockGate = toolBlockGate(arg)
             if(blockGate !== 'go'){
-                return gateResult(blockGate)
+                return gateResult(blockGate, arg.toolLoop)
             }
             const functionName = call.name
             const functionArgs = call.args
@@ -942,7 +942,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
         const afterRetries = toolBlockGate(arg)
         if(afterRetries !== 'go'){
-            return gateResult(afterRetries)
+            return gateResult(afterRetries, arg.toolLoop)
         }
         if(resRec.type === 'fail' && resRec.endsTurn){
             return resRec
@@ -1076,7 +1076,7 @@ function wrapToolStream(
         // An earlier round of this reply wrote text, thoughts included.
         let earlierText = false
 
-        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError(arg.toolLoop)) : endStreamForGate(controller, gate, arg.toolLoop)
 
         const readRefused = async (response:Response) => {
             const bodyReader = response.body?.getReader()

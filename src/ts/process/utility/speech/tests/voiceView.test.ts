@@ -17,7 +17,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 import { resetVoiceEventsForTests } from '../voiceEvents'
 import { getVoiceSnapshot, resetVoiceStoreForTests, setBinding, setDefaultProfile, upsertConnection, upsertProfile } from '../voiceStore'
 import {
-    actionLabel, deviceVoiceGroups, dialogView, failureCopy, levelChoice, readRepliesChoice, sectionView, silentCopy, storeNotice, unusableCopy,
+    actionLabel, deviceVoiceGroups, dialogView, failureCopy, readRepliesChoice, sectionView, silentCopy, storeNotice, unusableCopy,
     type UnusableReason,
 } from '../voiceView'
 import type { SpeechFailureKind } from '../types'
@@ -52,6 +52,7 @@ describe('copy mapping (T-V1)', () => {
         expect(silentCopy('profile-missing', 'repair')).toEqual({ key: 'silentRepair', action: 'repair' })
         expect(silentCopy('voice-off', 'none')).toEqual({ key: 'silentOff', action: null })
         expect(silentCopy('reading-off', 'none')).toEqual({ key: 'silentReadingOff', action: null })
+        expect(silentCopy('surface-denied', 'none')).toEqual({ key: 'silentQuickChatOff', action: null })
         expect(silentCopy('stale-assistant', 'none')).toEqual({ key: 'silentAssistant', action: null })
         const repairs: VoiceRepair[] = ['set-up', 'repair', 'none']
         expect(repairs.map((repair) => silentCopy('no-binding', repair).action)).toEqual(['set-up', 'repair', null])
@@ -120,10 +121,6 @@ describe('copy mapping (T-V1)', () => {
         expect(storeNotice('persisted', true)).toEqual({ place: 'serverOnly', status: null })
         expect(storeNotice('session-only', false).status).toBe('statusSessionOnly')
         expect(storeNotice('unreadable-kept', true).status).toBe('statusUnreadable')
-        expect(levelChoice('off')).toBe('off')
-        expect(levelChoice('manual')).toBe('manual')
-        expect(levelChoice('streaming')).toBe('kept')
-        expect(levelChoice('after-reply')).toBe('kept')
     })
 })
 
@@ -167,11 +164,14 @@ describe('readRepliesChoice (T17)', () => {
         expect(readRepliesChoice('streaming')).toBe('streaming')
     })
 
-    it('the section view shows After reply under Read replies, and Quick Chat keeps it as a level it does not offer', async () => {
+    it('the section view shows each stored level under both selects and says when Quick Chat is above Read replies', async () => {
         await setBinding('a1', { selection: 'profile', profileId: 'pdev', mode: 'after-reply', quickChat: 'after-reply', content: 'conversation' })
         await setBinding('a2', { selection: 'profile', profileId: 'pdev', mode: 'streaming', quickChat: 'streaming', content: 'conversation' })
-        expect(sectionView(getVoiceSnapshot(), 'a1')).toMatchObject({ readReplies: 'after-reply', quickChat: 'kept' })
-        expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ readReplies: 'streaming', quickChat: 'kept' })
+        expect(sectionView(getVoiceSnapshot(), 'a1')).toMatchObject({ readReplies: 'after-reply', quickChat: 'after-reply', quickChatAboveReplies: false })
+        expect(sectionView(getVoiceSnapshot(), 'a2')).toMatchObject({ readReplies: 'streaming', quickChat: 'streaming', quickChatAboveReplies: false })
+        await setBinding('a1', { mode: 'manual' })
+        expect(sectionView(getVoiceSnapshot(), 'a1')).toMatchObject({ readReplies: 'manual', quickChat: 'after-reply', quickChatAboveReplies: true })
+        expect(sectionView(getVoiceSnapshot(), 'nobody').quickChatAboveReplies).toBe(false)
     })
 })
 

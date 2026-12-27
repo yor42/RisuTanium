@@ -4,6 +4,7 @@ import { injectAppStore } from 'src/ts/storage/store/appStore'
 import { readAppInlay } from '../inlayStore'
 import { createMemoryByteStore, type MemoryByteStore } from './memoryByteStore'
 import { getImageType } from 'src/ts/media'
+import { getDatabase, type Database } from 'src/ts/storage/database.svelte'
 import type { InlayAsset } from '../inlays'
 import {
     createInlayFromData,
@@ -114,6 +115,15 @@ function makeImage(w: number, h: number): HTMLImageElement {
             return null
         },
     })
+    return img
+}
+
+/** The same fake image, made from an element so that it also works while `Image` itself is replaced. */
+function makeOnce(w: number, h: number): HTMLImageElement {
+    const img = document.createElement('img')
+    Object.defineProperty(img, 'width', { get: () => w })
+    Object.defineProperty(img, 'height', { get: () => h })
+    Object.defineProperty(img, 'onload', { set(fn: () => void) { fn() } })
     return img
 }
 
@@ -306,6 +316,34 @@ describe('listInlayAssets', () => {
 describe('removeInlayAsset', () => {
     test('does not throw when removing a non-existent id', async () => {
         await expect(removeInlayAsset('nope')).resolves.not.toThrow()
+    })
+})
+
+describe('the size an attached image keeps', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.mocked(getDatabase).mockReset()
+    })
+
+    test.each([
+        [undefined, 1024, 1024],
+        ['1024', 1024, 1024],
+        ['1536', 1536, 1536],
+        ['2048', 2048, 2048],
+        ['4096', 4096, 4096],
+        ['original', 5000, 5000],
+        ['constructor', 1024, 1024],
+        ['8192', 1024, 1024],
+    ])('a 5000 x 5000 image with the setting %s is stored at %i x %i', async (choice, width, height) => {
+        vi.mocked(getDatabase).mockReturnValue({ attachedImageSize: choice } as unknown as Database)
+        vi.stubGlobal('Image', function () { return makeOnce(5000, 5000) })
+
+        const id = await postInlayAsset({ name: 'photo.png', data: new Uint8Array([1, 2, 3, 4]) })
+
+        // Scaling rounds down, so a side may be one pixel short.
+        const kept = await stored(id as string)
+        expect(Math.abs(kept.width! - width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(kept.height! - height)).toBeLessThanOrEqual(1)
     })
 })
 
