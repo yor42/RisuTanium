@@ -137,8 +137,13 @@ interface SendOptions {
 async function sendPreview(formated: OpenAIChat[], options: SendOptions = {}): Promise<Body> {
     for (const key of Object.keys(h.db)) { delete h.db[key] }
     Object.assign(h.db, baseDb(), options.db ?? {})
+    // A stored call goes out as a tool block only when its tool is declared.
+    const tools = [...h.tools.values()].length > 0
+        ? [{ name: 'lookup', description: 'd', inputSchema: { type: 'object', properties: {} }, mcpURL: 'internal:lookup' }]
+        : undefined
     const response = await requestChatDataMain({
         formated, staticModel: options.model ?? 'claude-opus-5', previewBody: true, useStreaming: options.useStreaming ?? false, bias: {}, noMultiGen: true,
+        tools,
     }, 'model')
     expect(response.type).toBe('success')
     return (JSON.parse(String(response.result)) as { body: Body }).body
