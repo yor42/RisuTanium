@@ -12,29 +12,29 @@ The current-state paragraphs and governance follow-ups replaced on 2026-12-27 ar
 
 ## Current state
 
-All statements below were observed on 2026-12-27 between about 09:15 and 09:30 KST, from the worktree `claude/records16` after `git fetch origin main` and `git fetch upstream main`. Each names its source; a fresh read supersedes it.
+All statements below were observed on 2026-12-27: those on the release, `main`, upstream, open pull requests, issues and worktrees at about 20:45 KST from the worktree `claude/rel016-after`, the others between about 09:15 and 09:30 KST from `claude/records16`. Each names its source; a fresh read supersedes it.
 
-- **Latest release: 0.1.5**, published 2026-12-25T14:38:16Z, marked Latest, tag `v0.1.5` = `038304591` (`gh release list`, `git ls-remote`). What it holds and how it was checked is in the [archived paragraphs](Archive/Live-State-history-2026-12-27.md).
+- **Latest release: 0.1.6**, published 2026-12-27T11:27:46Z, marked Latest, tag `v0.1.6` = `85fd31b75` (`gh release list`). Checked before publishing on Windows, a Note 9 and a Node server, and by both update offers afterwards: [ROW-W1-N1](stages/3041/ROW-W1-N1.md), [ROW-A1](stages/3041/ROW-A1.md). The server image `ghcr.io/yor42/risutanium:v0.1.6` is published for amd64 and arm64 and is `latest` (run 52101618254); nobody has started it. 0.1.5 is `038304591`.
 
-- **Next release: 0.1.6**, issue #3041, which records the maintainer's approval to prepare it on 2026-12-27. It lists what is owed before publishing: a real-app check of the new storage of kept replies (#2961), one run with a real Claude key (maintainer), and checks of the draft before it is published.
+- **Release 0.1.6 leftovers** (#3041): the start at sign-in with the tray icon (PRECHECKS section 6, W1 step 5) was never run on a release build and needs the maintainer, as does the update of their own phone. No next release is planned in a ticket.
 
-- **Data format, must be in the 0.1.6 notes:** after #3018, once a chat with kept rerolls and long-term memory is changed, 0.1.3 to 0.1.5 cannot open that data or restore an `.rtb` made from it; they ask for an update and change nothing (MC-16681, MC-16684, PR #3018). The reader (#3011) and the writer (#3018) are both on `main`.
+- **Data format since 0.1.6:** once a chat with kept rerolls and long-term memory is changed, 0.1.3 to 0.1.5 cannot open that data or restore an `.rtb` made from it; they ask for an update and change nothing (MC-16681, MC-16684, PR #3018). The release notes and the wiki say so. The reader (#3011) cannot be reverted any more. All differences to 0.1.5: [DATA-COMPARISON](stages/3041/DATA-COMPARISON.md).
 
-- **On `main` after 0.1.5** (`git log --first-parent 038304591..origin/main`, merged PRs), in short: scheduled runs on a Node server can pause, ask before a folder change and go on (#3003, #3015, #3034) and use MCP sign-ins (#3014); MCP servers that are programs on Node behind an opt-in (#3030); speech servers through the server on Node pages (#3013); early speech and live Hybrid replies with tools on OpenAI and Claude (#2994, #3017, #3036); Claude background tasks with batching (#3027); sync folder retention, clean-up and faster flush (#2993, #3023, #3029); Windows notifications (#3037) and Android reminders with the app closed (#2975); a safe reopen for a chat that ran out of memory (#2970); Hybrid workspaces changed in two tabs merge (#2971); Back closes the open layer (#3004); emotion images for assistants (#3009); folder Undo fixes (#3019, #3028). The items merged before 2026-12-26 00:15 are in the [archived paragraphs](Archive/Live-State-history-2026-12-27.md) and are unreleased too. #3041 says the notes must also name a fixed fault: scheduled runs on a Node server never sent the schedule's own message to the model (0.1.4 and 0.1.5).
+- **On `main` after 0.1.6** (`git log --first-parent 85fd31b75..origin/main`, merged PRs), in short: an auto-approve choice for tool calls per chat or assistant (#3060); Hybrid replies with tools stream on Google, Vertex, DeepSeek, OpenRouter and Custom (#3066, #3081); one speaker for the Hybrid chat and Quick Chat (#3070); scheduled replies keep their tool steps (#3069); many limits lifted or made settings (#3062, #3065, #3078, #3080); a notice in Roleplay chats for a waiting question (#3076); background requests are not offered the tools of the chat (#3073); a stored call of an undeclared tool is sent as text (#3082); sync folder clean-up, repair and names, still hidden (#3061, #3068).
 
-- **Main:** `origin/main` is `160e51bcb`, the merge of #3034; its `CI` push run and a scheduled `CodeQL` run succeeded (`gh run list`).
+- **Main:** `origin/main` is `b33d16e5b`, the merge of #3082. Its `CI` run had not ended; the one of `f0287f345` before it succeeded (`gh run list`).
 
 - **Upstream:** 0 commits ahead (`git rev-list --count origin/main..upstream/main`); `upstream/main` is `d7eba8929`. Dependabot: 0 open alerts.
 
-- **Sessions in flight** (`git worktree list`; tickets from lane A's untracked event log): `syncui` #2587, `speakerown` #2924 and #2580, `schedsteps` #2611 and #2570, `hybgoogle` #3001, `replyclick` #3040, `rel016` and `rel016rows` for #3041, `desktools` for #2603; `voyagefloor` for #2682. `records16` is the change that wrote this page. `styleperf` (#2875) stays parked until about 2027-01-15, with an unpushed local branch to keep (MC-16390, whose entry is only on that branch).
+- **Sessions in flight** (`git worktree list`): `desktoolsa` (draft #3079, #3045), `limits3` and `limits4` (#3057, #3056, #3058), `syncui3` (draft #3074, #2587), `voiceind` (draft #3077, #2925), `rel016` (#3041, this change). `styleperf` (#2875) stays parked until about 2027-01-15, with an unpushed local branch to keep (MC-16390, whose entry is only on that branch).
 
 - **Waiting outside the project:** #2964 and #2911 need a RapidCBS version with the fix asked for in panpka/rapidcbs#43.
 
-- **Sync folder pages** (#2587) are not reachable by users: PR #3039 is a draft, the first of three, and #3041 says they stay hidden in 0.1.6.
+- **Sync folder pages** (#2587) are not reachable by users: 0.1.6 does not show them, checked in the installed app on Windows and Android. Draft #3074 is to show the row in every build.
 
-- **Open pull requests** (`gh pr list`): the drafts #3039 and #3043 (#3041). **Open issues:** 28 (`gh issue list --state open`). Three of them, #3042, #3040 and #2964, had no card on board 1.
+- **Open pull requests** (`gh pr list`): the drafts #3074, #3077 and #3079. **Open issues:** 25 (`gh issue list --state open`).
 
-- **Records:** the fold that wrote this page leaves no file in `Agents/mc/` pending on `main`; running tickets write their files on their own branches.
+- **Records:** `Agents/mc/` on `main` holds entries of merged tickets that wait for the next fold.
 
 - **Temporary limits until 2027-01-03:** `maxImplementationTracks` 14 (MC-14891); lane A stages the next ready ticket after each merge without asking (MC-15077). On YOR-LAPTOP one heavy job runs at a time, from 10 GB free RAM and 20 GB free commit (the maintainer's answer to lane A on 2026-12-26, recorded in its event log), and type checks and full test runs go to GitHub CI. The temporary caps are to be reverted on 2027-01-04 (MC-14892; lane A has a reminder).
 
