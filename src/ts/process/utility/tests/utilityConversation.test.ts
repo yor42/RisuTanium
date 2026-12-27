@@ -1197,6 +1197,19 @@ describe('final reply delivery', () => {
             expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'final'])
         })
 
+        test('T26 (RR) a reply of a Google model that offers tools streams and is announced', async () => {
+            setBuiltinToolsEnabled(true)
+            h.models['gpt4o'] = { ...googleModel(), id: 'gpt4o' }
+            h.request.mockImplementation(async (arg: { useStreaming: boolean }) => arg.useStreaming
+                ? { type: 'streaming', result: streamOf([{ '0': 'One.' }]) }
+                : { type: 'success', result: 'One.' })
+            const events = record()
+
+            await sendUtility('p1', 'go', HYBRID)
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'final'])
+        })
+
         test('an eligible stream is announced once, its text is readable while it is written, and only a final follows', async () => {
             const { reply, seen } = answerHeld()
             const events = record()

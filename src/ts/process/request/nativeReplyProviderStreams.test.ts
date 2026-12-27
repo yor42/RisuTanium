@@ -1270,9 +1270,12 @@ describe('T17: a server error on an owned OpenAI-format stream waits for the sou
     const RESP_ERROR = respEvent('response.output_text.delta', { delta: 'partial' })
         + respEvent('response.failed', { response: { status: 'failed', error: { message: 'Bad thing' } } })
 
+    const GEMINI_ERROR = geminiLine([{ text: 'partial' }], false) + 'data: {"error":{"code":503,"message":"Bad thing","status":"UNAVAILABLE"}}\n\n'
+
     const PROVIDERS = [
         { name: 'chat', body: CHAT_ERROR, model: {} as Record<string, unknown> },
         { name: 'Responses', body: RESP_ERROR, model: { aiModel: RESPONSES_MODEL, subModel: RESPONSES_MODEL } },
+        { name: 'Gemini', body: GEMINI_ERROR, model: { aiModel: GEMINI_MODEL, subModel: GEMINI_MODEL, google: { accessToken: 'gk', projectId: 'proj' } } },
     ]
 
     interface Source {

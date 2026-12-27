@@ -1062,10 +1062,10 @@ describe('T3: a send that offers tools streams only on the listed route', () => 
         expect(await streamingOf('p6')).toBe(true)
     })
 
-    test('guard: a Google model does not', async () => {
+    test('(RR) a Google model on Google\'s own service streams', async () => {
         db().taskPresets.push({ id: 'p9', name: 'Google', instructions: 'I.', model: 'gemini-2.5-flash' })
 
-        expect(await streamingOf('p9')).toBe(false)
+        expect(await streamingOf('p9')).toBe(true)
     })
 
     test('guard: the Custom API does not, also in a workspace that offers tools', async () => {

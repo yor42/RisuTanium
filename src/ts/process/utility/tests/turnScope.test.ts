@@ -160,7 +160,10 @@ describe('T2: which routes stream a reply that offers tools', () => {
 
     const anthropic: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.Anthropic, format: LLMFormat.Anthropic } }
 
-    test('A-T1 (RR) exactly two provider and format pairs are allowed: OpenAI\'s and Anthropic\'s own', () => {
+    const google: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.GoogleCloud, format: LLMFormat.GoogleCloud } }
+    const vertex: ToolStreamRoute = { pin: null, model: { provider: LLMProvider.VertexAI, format: LLMFormat.VertexAIGemini } }
+
+    test('T23 (RR) exactly four provider and format pairs are allowed: OpenAI\'s, Anthropic\'s and Google\'s two own', () => {
         const allowed: string[] = []
         for (const provider of values(LLMProvider)) {
             for (const format of values(LLMFormat)) {
@@ -169,7 +172,17 @@ describe('T2: which routes stream a reply that offers tools', () => {
                 }
             }
         }
-        expect(allowed.sort()).toEqual([`${LLMProvider.OpenAI}:${LLMFormat.OpenAICompatible}`, `${LLMProvider.Anthropic}:${LLMFormat.Anthropic}`].sort())
+        expect(allowed.sort()).toEqual([
+            `${LLMProvider.OpenAI}:${LLMFormat.OpenAICompatible}`, `${LLMProvider.Anthropic}:${LLMFormat.Anthropic}`,
+            `${LLMProvider.GoogleCloud}:${LLMFormat.GoogleCloud}`, `${LLMProvider.VertexAI}:${LLMFormat.VertexAIGemini}`,
+        ].sort())
+    })
+
+    test.each<[string, ToolStreamRoute]>([['Google', google], ['Vertex', vertex]])('T23 (RR) %s is refused with a pin, an own endpoint or Simplified tool usage', (_name, route) => {
+        expect(streamsWithTools(route)).toBe(true)
+        expect(streamsWithTools({ ...route, pin: {} })).toBe(false)
+        expect(streamsWithTools({ ...route, model: { ...route.model, endpoint: 'https://other.test/v1' } })).toBe(false)
+        expect(streamsWithTools({ ...route, simplifiedToolUse: true })).toBe(false)
     })
 
     test.each<[string, Partial<ToolStreamRoute>]>([

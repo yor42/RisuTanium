@@ -12,17 +12,18 @@ import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import { addFetchLog } from "src/ts/globalApi.svelte"
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from './request'
-import { FINISH_REASON_KEY, finishReasonOf } from './finishReason'
+import { FINISH_REASON_KEY, finishReasonOf, TOOL_ROUND_KEY } from './finishReason'
 import { applyAdditionalParameters, applyParameters, requestAdditionalParameters, type LLMParameter } from './shared'
+import { awaitSourceEnd } from './openAI/shared'
 import { notifyBodyInterceptors } from "./bodyInterceptors"
 import { isSecretRef } from "src/ts/secretRef"
 import { limitedField, readKeyField, sendArgKey, sendKeyLine, sendPinnedOr } from "./secretKey"
-import { beginToolRound, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from "./toolLoop"
+import { beginToolRound, capError, endStreamForGate, gateResult, keepRound, runAborted, toolBlockGate } from "./toolLoop"
 import { isAndroidTransport } from "src/ts/storage/tauriByteTransport"
 import { parseJsonBody, readBodyText } from "src/ts/network/frozenBody"
 import { parseGoogleUsage } from "../../usage/usageParse"
 import type { UsageMeter } from "../../usage/usageTypes"
-import { composeGeminiDisplay, extractGeminiContent, geminiReadRuleOf, geminiStreamTransform, initGeminiStreamState, type GeminiReadRule } from "./geminiStreamTransform"
+import { composeGeminiDisplay, extractGeminiContent, geminiErrorMessage, geminiReadRuleOf, geminiStreamTransform, initGeminiStreamState, newGeminiReceived, partsOf, type GeminiReadRule, type GeminiStreamPart } from "./geminiStreamTransform"
 import { bindOwnedStream, endOwnedRead, retireFailedHead, retireOwnedStream } from "src/ts/nativeReply/ownedStream"
 
 type GeminiFunctionCall = {
@@ -52,6 +53,34 @@ interface GeminiPart{
 interface GeminiChat {
     role?: "user"|"model"
     parts:|GeminiPart[]
+}
+
+/** What goes back to the model from a round: its parts as received, or only the calls with "Simplified tool usage". */
+function sentParts(parts: (GeminiPart | GeminiStreamPart)[], simplified: boolean): GeminiPart[] {
+    return (simplified ? parts.filter((part) => part.functionCall) : parts) as GeminiPart[]
+}
+
+/** The one answer of one call: `texts` are the tool's text results, or null for a tool the request does not offer. */
+function callAnswer(call: { id?: string, name: string }, texts: string[] | null): GeminiPart {
+    const parsed = (text: string): unknown => {
+        try {
+            return JSON.parse(text)
+        } catch (error) {
+            return text
+        }
+    }
+    let data: unknown
+    if(texts === null){
+        data = `Tool ${call.name} not found.`
+    }
+    else if(texts.length === 0){
+        data = 'No response from tool.'
+    }
+    else{
+        data = texts.length === 1 ? parsed(texts[0]) : texts.map(parsed)
+    }
+    // An id goes back only when the call came with one.
+    return { functionResponse: { name: call.name, ...(call.id ? { id: call.id } : {}), response: { data } } }
 }
 
 export async function requestGoogleCloudVertex(arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
@@ -664,19 +693,17 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
                 }
             }
 
-            const transtream = geminiStreamTransform(rule, {
-                onUsage: (usage) => arg.usageMeter?.report(usage),
-                // Its a promise, but we don't need to await it here
-                onSignature: ({ id, signature }) => {
-                    saveInlayedSignature(id, signature).catch((error) => console.error('The Gemini signature could not be saved:', error))
-                },
-            })
+            const first = readRound(rule, arg)
 
-            f.body.pipeTo(transtream.writable).catch(() => {})
+            // An owned source is left open by a server error, so that the reply waits for its record to close.
+            const piped = f.body.pipeTo(first.transtream.writable, { preventCancel: Boolean(owned) }).catch(() => {})
+            const endSource = owned
+                ? (cancelled:AbortSignal) => piped.then(() => awaitSourceEnd(f.body, [cancelled, arg.abortSignal]))
+                : undefined
 
             return {
                 type: 'streaming',
-                result: wrapToolStream(transtream.readable, body, headers, url, arg, rule, owned?.owner.key)
+                result: wrapToolStream(first, body, headers, url, arg, rule, owned?.owner.key, endSource)
             }
         } catch (error) {
             if(owned){
@@ -838,27 +865,11 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         }
         const chat = body.contents as GeminiChat[]
 
-        // Add the model response part to the request content (only function calls if simplifiedToolUse is enabled)
-        if(db.simplifiedToolUse){
-            chat.push({
-                role: 'model',
-                parts: calls.map((call) => {
-                    return {
-                        functionCall: {
-                            name: call.name,
-                            args: call.args
-                        }
-                    } as GeminiPart
-                })
-            })
-        }
-        // Add the model response part to the request content (text response and function calls)
-        else{
-            chat.push({
-                role: 'model',
-                parts: parts.filter((p) => !p.thought)
-            })
-        }
+        // Add the model response part to the request content (only the function calls if simplifiedToolUse is enabled)
+        chat.push({
+            role: 'model',
+            parts: sentParts(parts, !!db.simplifiedToolUse)
+        })
         // If the last part is a model response, merge it with the previous model response
         if(chat[chat.length - 2]?.role === 'model') {
             chat[chat.length - 2].parts = chat[chat.length - 2].parts.concat(chat[chat.length - 1].parts)
@@ -886,15 +897,6 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
                 const result = (await callTool(tool.name, functionArgs, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((r) => {
                     return r.type === 'text'
                 })
-                if(result.length === 0){
-                    functionParts.push({
-                        functionResponse: {
-                            name: call.name,
-                            response: 'No response from tool.'
-                        }
-                    })
-                }
-                
                 // Store the encoded tool call history for later use. A call the Stop overtook is not remembered.
                 if(arg.rememberToolUsage && !runAborted(arg)){
                     callCodes.push(await encodeToolCall({
@@ -907,34 +909,10 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
                     }))
                     keepMarks(callCodes.join('\n\n'))
                 }
-                
-                for(let i=0;i<result.length;i++){
-                    let response:any = result[i].text
-                    try {
-                        //try json parse
-                        response = {
-                            data: JSON.parse(response)
-                        }
-                    } catch (error) {
-                        response = {
-                            data: response
-                        }
-                    }
-                    functionParts.push({
-                        functionResponse: {
-                            name: call.name,
-                            response
-                        }
-                    })
-                }
+                functionParts.push(callAnswer(call, result.map((r) => r.text)))
             }
             else{
-                functionParts.push({
-                    functionResponse: {
-                        name: call.name,
-                        response: `Tool ${call.name} not found.`
-                    }
-                })
+                functionParts.push(callAnswer(call, null))
             }
         }
         
@@ -1009,6 +987,22 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
     }
 }
 
+// The read of one round: the transform, what it received behind its emissions, and the server error it met, if any.
+function readRound(rule:GeminiReadRule, arg:RequestDataArgumentExtended){
+    let serverError:string|null = null
+    const received = newGeminiReceived()
+    const transtream = geminiStreamTransform(rule, {
+        onUsage: (usage) => arg.usageMeter?.report(usage),
+        // Its a promise, but we don't need to await it here
+        onSignature: ({ id, signature }) => {
+            saveInlayedSignature(id, signature).catch((error) => console.error('The Gemini signature could not be saved:', error))
+        },
+        onServerError: (message) => { serverError = message },
+        received,
+    })
+    return { transtream, received, serverError: () => serverError }
+}
+
 function getTranStream(args:{
     modelInfo:LLMModel,
     saveSignature:boolean
@@ -1030,259 +1024,333 @@ function getTranStream(args:{
 
 export const __testGeminiStream = { getTranStream }
 
+/**
+ * The streamed reply with its tool loop. Every generation runs in `run`, which `start` does not return, so that `pull`
+ * can wake a waiting failure and `cancel` can end the loop: the consumer's cancel of an unowned reply settles only once
+ * the running tool call has finished, and nothing more starts after it. An owned reply settles at once and leaves its
+ * source open. Only a caller with `liveRunStream` gets a live text layout (text already shown stays, and the round mark)
+ * and a failure for a reply without any text.
+ */
 function wrapToolStream(
-    stream: ReadableStream<StreamResponseChunk>,
+    first:ReturnType<typeof readRound>,
     body:any,
     headers:Record<string,string>,
     url:string,
     arg:RequestDataArgumentExtended,
     // The rule the stream was bound and read with: extraction and thoughts follow it, as a recovered record does.
     rule:GeminiReadRule,
-    ownedKey?:string
+    ownedKey?:string,
+    endFirstSource?: (cancelled:AbortSignal) => Promise<void>
 ):ReadableStream<StreamResponseChunk> {
-    return new ReadableStream<StreamResponseChunk>({
-        async start(controller) {
+    let cancelled = false
+    const cancelling = new AbortController()
+    let reader = first.transtream.readable.getReader()
+    // What a cancel ends: the stream being read, or a refused follow-up's body.
+    let source:{ cancel():Promise<void> } = reader
+    let wake = () => {}
+    let running:Promise<void> = Promise.resolve()
 
-            const db = getDatabase()
-            let reader = stream.getReader()
-            let prefix = ''
-            let lastValue = initGeminiStreamState()
+    const fail = async (controller:ReadableStreamDefaultController<StreamResponseChunk>, error:unknown) => {
+        // An error drops every queued chunk, so it waits until the reader has taken them all.
+        while(!cancelled && (controller.desiredSize ?? 1) <= 0){
+            await new Promise<void>((resolve) => { wake = resolve })
+        }
+        if(!cancelled){
+            controller.error(error)
+        }
+    }
 
-            while(true){
-                let {done, value} = await reader.read()
+    // The blank line that joins `text` to what follows it, if it does not end with one.
+    const sep = (text:string) => text === '' || text.endsWith('\n\n') ? '' : '\n\n'
 
-                value = initGeminiStreamState(value)
+    const run = async (controller:ReadableStreamDefaultController<StreamResponseChunk>) => {
+        const db = getDatabase()
+        let received = first.received
+        let serverError = first.serverError
+        // Only the first round's request is owned.
+        let endSource = endFirstSource
+        let prefix = ''
+        let lastValue:StreamResponseChunk = initGeminiStreamState()
+        // A tool round is running or its next text has not come: chunks carry the round mark. Only a live run sets it.
+        let marked = false
+        // An earlier round of this reply wrote text, thoughts included.
+        let earlierText = false
 
-                value["0"] = extractGeminiContent(value["0"], rule, arg.subject)
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
 
-                let content = value["0"]
-                let thoughts = value["__thoughts"]
-                let lastThought = value["__last_thought"]
-                let signText = value["__sign_text"]
-                let signFunction = value["__sign_function"]
-
-                if(done){
-                    value = initGeminiStreamState(lastValue)
-
-                    content = value["0"]
-                    thoughts = value["__thoughts"]
-                    lastThought = value["__last_thought"]
-
-                    // thoughtSignatures 
-                    signText = value["__sign_text"]
-                    signFunction = value["__sign_function"]
-
-                    const calls = JSON.parse(value["__tool_calls"]) as GeminiFunctionCall[]
-                    if(calls && calls.length > 0){
-                        if(ownedKey !== undefined){
-                            // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
-                            await retireOwnedStream(ownedKey)
-                        }
-                        const round = beginToolRound(arg)
-                        if(round !== 'go'){
-                            return endStreamForGate(controller, round)
-                        }
-                        const chat = body.contents as GeminiChat[]
-
-                        // Add the model response part to the request content (only function calls if simplifiedToolUse is enabled)
-                        if(db.simplifiedToolUse){
-                            chat.push({
-                                role: 'model',
-                                parts: calls.map((call) => {
-                                    return {
-                                        functionCall: {
-                                            name: call.name,
-                                            args: call.args
-                                        }
-                                    } as GeminiPart
-                                })
-                            })
-                        }
-                        // Add the model response part to the request content (text response and function calls)
-                        else{
-                            chat.push({
-                                role: 'model',
-                                parts: [{
-                                    text: content,
-                                    ...(signText ? { thoughtSignature: signText } : {})
-                                } as GeminiPart]
-                                .concat(
-                                    calls.map((call, index) => ({
-                                        functionCall: {
-                                            name: call.name,
-                                            args: call.args
-                                        },
-                                        ...(index === 0 && signFunction ? { thoughtSignature: signFunction } : {})
-                                    } as GeminiPart))
-                                )
-                            })
-                        }
-                        // If the last part is a model response, merge it with the previous model response
-                        if(chat[chat.length - 2]?.role === 'model') {
-                            chat[chat.length - 2].parts = chat[chat.length - 2].parts.concat(chat[chat.length - 1].parts)
-                            chat.pop() 
-                        }
-                        const parts: GeminiPart[] = []
-                        const callCodes: string[] = []
-                        const tools = arg?.tools ?? []
-                        const roundHead = (thoughts + lastThought ? `<Thoughts>\n\n${thoughts + lastThought}\n\n</Thoughts>\n\n` : '')
-                            + (content ? content + '\n\n' : '')
-                        // Handle tool calls
-                        for(const call of calls){
-                            const blockGate = toolBlockGate(arg)
-                            if(blockGate !== 'go'){
-                                return endStreamForGate(controller, blockGate)
-                            }
-                            const functionName = call.name
-                            const functionArgs = call.args
-                            const tool = tools.find((t) => t.name === functionName)
-                            if(tool){
-                                const result = (await callTool(tool.name, functionArgs, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((r) => {
-                                    return r.type === 'text'
-                                })
-                                if(result.length === 0){
-                                    parts.push({
-                                        functionResponse: {
-                                            name: call.name,
-                                            response: 'No response from tool.'
-                                        }
-                                    })
-                                }
-                                // Store the encoded tool call history for later use. This stream has no cancel, so the
-                                // Stop is read from the signal.
-                                if(arg.rememberToolUsage && !runAborted(arg)){
-                                    callCodes.push(await encodeToolCall({
-                                        call: {
-                                            id: call.id,
-                                            name: call.name,
-                                            arg: call.args
-                                        },
-                                        response: result
-                                    }))
-                                    // Sent now, before the next call starts: a Stop drops whatever is sent later. It keeps
-                                    // the round's text, which is on screen, also with simplified tool usage.
-                                    controller.enqueue({"0": prefix + roundHead + callCodes.join('\n\n')})
-                                }
-                                for(let i=0;i<result.length;i++){
-                                    let response:any = result[i].text
-                                    try {
-                                        //try json parse
-                                        response = {
-                                            data: JSON.parse(response)
-                                        }
-                                    } catch (error) {
-                                        response = {
-                                            data: response
-                                        }
-                                    }
-                                    parts.push({
-                                        functionResponse: {
-                                            name: call.name,
-                                            response
-                                        }
-                                    })
-                                }
-                            }
-                            else{
-                                parts.push({
-                                    functionResponse: {
-                                        name: call.name,
-                                        response: `Tool ${call.name} not found.`
-                                    }
-                                })
-                            }
-                        }
-                        // Add the user response part to the request content (function responses)
-                        chat.push({
-                            parts: parts
-                        })
-
-                        body.contents = chat
-                        
-                        headers['Content-Type'] = 'application/json'
-
-                        let resRec
-                        let attempt = 0
-                        let errorFlag = true
-                        
-                        do {
-                            // The first attempt is also the gate before the follow-up request itself.
-                            if(toolBlockGate(arg) !== 'go'){
-                                break
-                            }
-                            attempt++
-                            resRec = await fetchNative(url, {
-                                headers: headers,
-                                body: JSON.stringify(body),
-                                method: 'POST',
-                                chatId: arg.chatId,
-                                signal: arg.abortSignal,
-                                interceptor: 'gemini_tool'
-                            })
-                        
-                            if(resRec.status == 200){
-                                addFetchLog({
-                                    body: body,
-                                    response: "Streaming",
-                                    success: true,
-                                    url: url,
-                                    status: resRec.status,
-                                })
-
-                                errorFlag = false
-                                break
-                            }
-                        } while (attempt <= db.requestRetrys) // Retry up to db.requestRetrys times
-
-                        // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
-                        const afterRetries = toolBlockGate(arg)
-                        if(afterRetries !== 'go'){
-                            return endStreamForGate(controller, afterRetries)
-                        }
-
-                        if(errorFlag){
-                            alertError(`Failed to fetch model response after tool execution`)
-                            return controller.close()
-                        }
-
-                        const transtream = getTranStream({
-                            modelInfo: arg.modelInfo,
-                            saveSignature: arg.saveSignatures ?? false,
-                            usage: arg.usageMeter
-                        })
-                        resRec.body.pipeTo(transtream.writable).catch(() => {})
-
-                        reader = transtream.readable.getReader()
-                        // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
-                        lastValue = initGeminiStreamState()
-
-                        if(db.simplifiedToolUse) {
-                            prefix += callCodes.join('\n\n')
-                        }
-                        else {
-                            prefix += roundHead + callCodes.join('\n\n')
-                        }
-
-                        controller.enqueue({"0": prefix})
-                        
-                        continue
+        const readRefused = async (response:Response) => {
+            const bodyReader = response.body?.getReader()
+            if(!bodyReader){
+                return ''
+            }
+            source = bodyReader
+            const decoder = new TextDecoder()
+            let text = ''
+            try {
+                // A reader loop, not Response.text(): it goes on while the page is hidden and frozen.
+                while(!cancelled){
+                    const { done, value } = await bodyReader.read()
+                    if(done){
+                        break
                     }
-
-                    await notifyBodyInterceptors(() => value, 'meta_gemini_stream', arg.abortSignal)
-                    return controller.close()
+                    text += decoder.decode(value, { stream: true })
                 }
-                
+            } catch (error) {}
+            return text + decoder.decode()
+        }
+
+        while(true){
+            let {done, value} = await reader.read()
+            if(cancelled){
+                return
+            }
+
+            if(!done){
+                value = initGeminiStreamState(value)
+                value["0"] = extractGeminiContent(value["0"], rule, arg.subject)
                 lastValue = value
 
-                const display: StreamResponseChunk = {
-                    "0": composeGeminiDisplay({ content, thoughts, lastThought }, rule.streamThoughts, prefix)
-                }
+                const snapshot = { content: value["0"], thoughts: value["__thoughts"], lastThought: value["__last_thought"] }
+                const text = composeGeminiDisplay(snapshot, rule.streamThoughts, arg.liveRunStream ? '' : prefix)
+                const display: StreamResponseChunk = { "0": arg.liveRunStream ? prefix + text : text }
                 const finishReason = finishReasonOf(value[FINISH_REASON_KEY])
                 if(finishReason !== undefined){
                     display[FINISH_REASON_KEY] = finishReason
                 }
+                if(marked){
+                    if(text === ''){
+                        display[TOOL_ROUND_KEY] = '1'
+                    }
+                    else{
+                        marked = false
+                    }
+                }
                 controller.enqueue(display)
+                continue
             }
+
+            const failure = serverError()
+            if(failure !== null){
+                await endSource?.(cancelling.signal)
+                return fail(controller, new Error(language.errors.httpError + failure))
+            }
+
+            const content = lastValue["0"]
+            const thoughts = lastValue["__thoughts"] + lastValue["__last_thought"]
+            // The text of the round as composed, thoughts included.
+            const roundText = composeGeminiDisplay({ content, thoughts: lastValue["__thoughts"], lastThought: lastValue["__last_thought"] }, false, '')
+            const parts = partsOf(received)
+            const calls = parts.flatMap((part) => part.functionCall ? [part.functionCall] : [])
+            if(calls.length > 0){
+                if(ownedKey !== undefined){
+                    // Round 1's request has ended and its record is not the reply: it is removed before the follow-up.
+                    await retireOwnedStream(ownedKey)
+                    if(cancelled){
+                        return
+                    }
+                }
+                const round = beginToolRound(arg)
+                if(round !== 'go'){
+                    return endForGate(round)
+                }
+                if(roundText !== ''){
+                    earlierText = true
+                }
+                if(arg.liveRunStream){
+                    marked = true
+                    controller.enqueue({"0": prefix + roundText, [TOOL_ROUND_KEY]: '1'})
+                }
+                const chat = body.contents as GeminiChat[]
+
+                // Add the model response part to the request content (only the function calls if simplifiedToolUse is enabled)
+                chat.push({
+                    role: 'model',
+                    parts: sentParts(parts, !!db.simplifiedToolUse)
+                })
+                // If the last part is a model response, merge it with the previous model response
+                if(chat[chat.length - 2]?.role === 'model') {
+                    chat[chat.length - 2].parts = chat[chat.length - 2].parts.concat(chat[chat.length - 1].parts)
+                    chat.pop() 
+                }
+                const answers: GeminiPart[] = []
+                const callCodes: string[] = []
+                const tools = arg?.tools ?? []
+                // The round's text as it stands in front of its marks.
+                const roundHead = arg.liveRunStream
+                    ? roundText + sep(roundText)
+                    : (thoughts ? `<Thoughts>\n\n${thoughts}\n\n</Thoughts>\n\n` : '') + (content ? content + '\n\n' : '')
+                // Handle tool calls
+                for(const call of calls){
+                    if(cancelled){
+                        return
+                    }
+                    const blockGate = toolBlockGate(arg)
+                    if(blockGate !== 'go'){
+                        return endForGate(blockGate)
+                    }
+                    const tool = tools.find((t) => t.name === call.name)
+                    if(!tool){
+                        answers.push(callAnswer(call, null))
+                        continue
+                    }
+                    const result = (await callTool(tool.name, call.args, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((r) => {
+                        return r.type === 'text'
+                    })
+                    if(cancelled){
+                        return
+                    }
+                    answers.push(callAnswer(call, result.map((r) => r.text)))
+                    // Store the encoded tool call history for later use. A call the Stop overtook is not remembered.
+                    if(arg.rememberToolUsage && !runAborted(arg)){
+                        callCodes.push(await encodeToolCall({
+                            call: {
+                                id: call.id,
+                                name: call.name,
+                                arg: call.args
+                            },
+                            response: result
+                        }))
+                        if(cancelled){
+                            return
+                        }
+                        // Sent now, before the next call starts: a Stop drops whatever is sent later. It keeps
+                        // the round's text, which is on screen, also with simplified tool usage.
+                        const soFar = prefix + roundHead + callCodes.join('\n\n')
+                        controller.enqueue(marked ? {"0": soFar, [TOOL_ROUND_KEY]: '1'} : {"0": soFar})
+                    }
+                }
+                if(cancelled){
+                    return
+                }
+                // Add the user response part to the request content (function responses)
+                chat.push({
+                    parts: answers
+                })
+
+                body.contents = chat
+
+                headers['Content-Type'] = 'application/json'
+
+                let resRec: Response
+                let attempt = 0
+                let errorFlag = true
+                let refusal = ''
+
+                do {
+                    if(cancelled){
+                        return
+                    }
+                    // The first attempt is also the gate before the follow-up request itself.
+                    if(toolBlockGate(arg) !== 'go'){
+                        break
+                    }
+                    attempt++
+                    resRec = await fetchNative(url, {
+                        headers: headers,
+                        body: JSON.stringify(body),
+                        method: 'POST',
+                        chatId: arg.chatId,
+                        signal: arg.abortSignal,
+                        interceptor: 'gemini_tool'
+                    })
+                    if(cancelled){
+                        resRec.body?.cancel().catch(() => {})
+                        return
+                    }
+
+                    if(resRec.status == 200){
+                        addFetchLog({
+                            body: body,
+                            response: "Streaming",
+                            success: true,
+                            url: url,
+                            status: resRec.status,
+                        })
+
+                        errorFlag = false
+                        break
+                    }
+                    if(arg.liveRunStream){
+                        refusal = await readRefused(resRec)
+                    }
+                } while (attempt <= db.requestRetrys) // Retry up to db.requestRetrys times
+
+                if(cancelled){
+                    return
+                }
+                // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
+                const afterRetries = toolBlockGate(arg)
+                if(afterRetries !== 'go'){
+                    return endForGate(afterRetries)
+                }
+
+                if(errorFlag){
+                    if(arg.liveRunStream){
+                        let message:string|null = null
+                        try {
+                            message = geminiErrorMessage(JSON.parse(refusal))
+                        } catch (error) {}
+                        return fail(controller, new Error(language.errors.httpError + (message ?? (refusal || `HTTP ${resRec.status}`))))
+                    }
+                    alertError(`Failed to fetch model response after tool execution`)
+                    return controller.close()
+                }
+
+                const next = readRound(rule, arg)
+                resRec.body.pipeTo(next.transtream.writable).catch(() => {})
+
+                reader = next.transtream.readable.getReader()
+                source = reader
+                received = next.received
+                serverError = next.serverError
+                endSource = undefined
+                // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
+                lastValue = initGeminiStreamState()
+
+                const marks = callCodes.join('\n\n')
+                prefix += (db.simplifiedToolUse ? '' : roundHead) + marks + (arg.liveRunStream ? sep(marks) : '')
+
+                controller.enqueue(marked ? {"0": prefix, [TOOL_ROUND_KEY]: '1'} : {"0": prefix})
+
+                continue
+            }
+
+            if(arg.liveRunStream && roundText === '' && !runAborted(arg)){
+                const { promptFeedback, finishReason, finishMessage } = received.ending
+                // Google's normal end after earlier text is a finished reply; every other empty end is a failure.
+                if(!(earlierText && finishReason === 'STOP')){
+                    const response = JSON.stringify({ promptFeedback, finishReason, finishMessage })
+                    return fail(controller, new Error(fillLang(language.errors.googleEmptyResponse, { response })))
+                }
+                // The same text once more, without the round mark, so the line below it goes away before the hook.
+                controller.enqueue({"0": prefix, [FINISH_REASON_KEY]: finishReason})
+            }
+
+            await notifyBodyInterceptors(() => lastValue, 'meta_gemini_stream', arg.abortSignal)
+            if(cancelled){
+                return
+            }
+            return controller.close()
+        }
+    }
+
+    return new ReadableStream<StreamResponseChunk>({
+        start(controller) {
+            // Not returned: the stream must be able to call `pull` while the loop runs.
+            running = run(controller).catch((error) => fail(controller, error))
+        },
+        pull() {
+            wake()
+        },
+        cancel() {
+            cancelled = true
+            cancelling.abort()
+            wake()
+            if(ownedKey !== undefined){
+                return
+            }
+            source.cancel().catch(() => {})
+            return running
         }
     })
 }
