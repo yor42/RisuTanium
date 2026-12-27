@@ -71,4 +71,5 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 
 - `WORKSPACE_PHONE_MAX_MIB` is the highest workspace size and total on a phone or tablet. It is 500, the largest size tried on a Note 9 (Android 10, 6 GB RAM, 2026-12-27, release build of 9d2bd5700). Change the wiki table with it.
 - 100, 250 and 500 MiB in workspaces of 25 MiB, and 100 MiB in one workspace of 10,000 files, each restored from an `.rtb` and then started 3 of 3 times without losing the app. At 500 MiB the restore took about 2 minutes, a start 33 to 36 s until the page answered, and the page's memory peaked at 1.8 GB.
+- That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
 - Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.
