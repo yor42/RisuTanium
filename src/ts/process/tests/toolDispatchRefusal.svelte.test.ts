@@ -406,7 +406,7 @@ describe('a tool the request did not advertise is refused before it is routed', 
         install(['mU'], [mod('mU', 'Mod U', U)])
         h.script.push(reply(toolUse('toolu_1', 'risu-list-characters')), reply(text('done')))
 
-        const result = await requestChatData({ formated: prompt(), bias: {}, useStreaming: false, noMultiGen: true }, 'model')
+        const result = await requestChatData({ formated: prompt(), bias: {}, useStreaming: false, noMultiGen: true, chatTools: true }, 'model')
 
         expect(result.type).toBe('success')
         expect(f.risuaccessBuilt, 'the internal:risuai client was constructed for a refused name').toBe(0)
@@ -556,7 +556,7 @@ describe('what is advertised, or has no tools, is unchanged', () => {
         install(['mU'], [mod('mU', 'Mod U', U)])
         h.script.push(reply(toolUse('toolu_1', 'tool')), reply(text('done')))
 
-        const result = await requestChatData({ formated: prompt(), bias: {}, useStreaming: false, noMultiGen: true }, 'model')
+        const result = await requestChatData({ formated: prompt(), bias: {}, useStreaming: false, noMultiGen: true, chatTools: true }, 'model')
 
         expect(result.type).toBe('success')
         expect(f.calls).toEqual([`${U}#tool`])

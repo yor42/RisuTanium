@@ -6,7 +6,7 @@
 import { flushSync } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { DESKTOP_WINDOW_HIDDEN_EVENT, followTray, type TrayBridge } from './desktopShellNative'
-import { inTray, onTrayChange, setInTray } from './trayState.svelte'
+import { inTray, onTrayChange, setInTray, setWindowMinimized, windowMinimized } from './trayState.svelte'
 
 function deferred<T>(): { promise: Promise<T>, resolve: (value: T) => void, reject: (error: Error) => void } {
     let resolve: (value: T) => void = () => {}
@@ -31,6 +31,8 @@ interface Rig {
     visible: ReturnType<typeof deferred<boolean>>
     minimized: ReturnType<typeof deferred<boolean>>
     emit: (payload: unknown) => void
+    /** A resize or focus change of the window. */
+    change: () => void
 }
 
 function rig(): Rig {
@@ -39,13 +41,18 @@ function rig(): Rig {
     const visible = deferred<boolean>()
     const minimized = deferred<boolean>()
     let handler: ((event: { payload: unknown }) => void) | null = null
+    let changed: (() => void) | null = null
     return {
         log,
         listening,
         visible,
         minimized,
         emit: (payload) => handler!({ payload }),
+        change: () => changed!(),
         bridge: {
+            onWindowChange: async (callback) => {
+                changed = callback
+            },
             listen: (event, callback) => {
                 log.push(`listen ${event}`)
                 handler = callback
@@ -71,7 +78,82 @@ async function answer(value: Rig, visible: boolean, minimized: boolean): Promise
 
 afterEach(() => {
     setInTray(false)
+    setWindowMinimized(false)
     vi.restoreAllMocks()
+})
+
+describe('followTray and a minimized window', () => {
+    test.each([
+        ['minimized', true],
+        ['not minimized', false],
+    ])('reads a %s window at the start', async (_name, minimized) => {
+        const value = rig()
+        value.listening.resolve()
+        const done = followTray(value.bridge)
+        await answer(value, true, minimized)
+        await done
+        expect(windowMinimized()).toBe(minimized)
+    })
+
+    test('asks again at each window change, and the tray fact stays as it was', async () => {
+        const value = rig()
+        value.listening.resolve()
+        let minimized = false
+        value.bridge.isMinimized = async () => minimized
+        const done = followTray(value.bridge)
+        value.visible.resolve(true)
+        await done
+
+        minimized = true
+        value.change()
+        await flushMicrotasks()
+        expect(windowMinimized()).toBe(true)
+        expect(inTray()).toBe(false)
+
+        minimized = false
+        value.change()
+        await flushMicrotasks()
+        expect(windowMinimized()).toBe(false)
+    })
+
+    test('only the latest question counts when the answers arrive out of order', async () => {
+        const value = rig()
+        value.listening.resolve()
+        const answers: Array<ReturnType<typeof deferred<boolean>>> = []
+        value.bridge.isMinimized = () => {
+            const next = deferred<boolean>()
+            answers.push(next)
+            return next.promise
+        }
+        const done = followTray(value.bridge)
+        await flushMicrotasks()
+        value.change()
+        answers[1].resolve(true)
+        await flushMicrotasks()
+        answers[0].resolve(false)
+        value.visible.resolve(true)
+        await done
+        expect(windowMinimized()).toBe(true)
+
+        value.change()
+        value.change()
+        answers[3].resolve(false)
+        await flushMicrotasks()
+        answers[2].resolve(true)
+        await flushMicrotasks()
+        expect(windowMinimized()).toBe(false)
+    })
+
+    test('a failed window-change registration leaves the tray followed', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        const value = rig()
+        value.listening.resolve()
+        value.bridge.onWindowChange = () => Promise.reject(new Error('no events'))
+        const done = followTray(value.bridge)
+        await answer(value, false, false)
+        await done
+        expect(inTray()).toBe(true)
+    })
 })
 
 describe('followTray', () => {

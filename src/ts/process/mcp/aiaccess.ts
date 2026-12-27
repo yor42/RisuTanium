@@ -68,6 +68,7 @@ export class AIAccessClient extends MCPClientLike {
                 })),
                 bias: {},
                 subject: ctx?.subject,
+                chatTools: true,
                 // The turn's state, not a new one: the nested model spends the outer turn's budget and stops with it.
                 toolLoop: ctx?.toolLoop
             }, model === 'lite' ? 'otherAx' : 'model', ctx?.toolLoop?.signal ?? null)

@@ -94,6 +94,7 @@ import { flushSync } from "svelte";
 import { flushPageBeforeLeaving } from "./process/saveOnHide";
 import { confirmQuit, followTray, pageDesktopQuitDeps, registerDesktopQuit, registerTrayNavigation } from "./desktopShell/desktopShellNative";
 import { startTrayMenuSync } from "./desktopShell/trayMenu.svelte";
+import { installDialogWaitNotice } from "./dialogWaitNotice";
 import { navigateFromTray, pageTrayNavigationDeps } from "./desktopShell/trayNavigation";
 import { runQuitHandshake } from "./desktopShell/quitHandshake";
 import { fillLang } from "./../lang/fill";
@@ -131,6 +132,12 @@ export async function loadData() {
         // The workspace step (order 50) of an assistant delete comes first, in its own guard; it does nothing off a Node page.
         try {
             registerNodeWorkspaceDeleteStep()
+        } catch (error) {
+            console.error(error)
+        }
+        // Before any dialog of the boot can be asked, so one that waits on an unseen app announces itself on every platform.
+        try {
+            installDialogWaitNotice()
         } catch (error) {
             console.error(error)
         }
