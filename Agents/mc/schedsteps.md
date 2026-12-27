@@ -24,3 +24,40 @@ Kind: product ruling
 
 - Ruling: "All saved replies": "A closed line such as "Tool steps (5)" under every saved reply that has steps, scheduled or not. You open it to see the list. Older replies that already stored steps show them too."
 - Rejected: scheduled replies only, for good or with a later ticket for the others.
+
+MC-16983 to MC-16986 answer the open points of the grilling step (`Agents/stages/2611/GRILL.md`), asked before Gate 1.
+
+### MC-16983 — #2570: when waiting replies make the request too long, the oldest waiting ones are left out, 2026-12-27
+
+Kind: product ruling
+
+- Context given with the question: the runner cannot shorten a conversation. Once a page has brought the replies into the chat, runs are skipped as too long until the user sends a message there or presses Compact now, as today.
+- Ruling: "Leave out oldest waiting": "The run gets the saved conversation and the newest waiting replies. The oldest waiting ones are missing from this request only; they still enter the chat later. The run gets no hint about the gap."
+- Rejected: leaving out the oldest messages of the whole conversation; skipping the run.
+
+### MC-16984 — #2570: the tokens of waiting replies count toward the conversation's token limit, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Yes, count them": "The limit also holds while you are away. A schedule can then stop earlier than today. It goes on after you open a page and raise the limit."
+- Rejected: counting them only after a page has imported them.
+
+### MC-16985 — #2570: a run skipped for length or for the token limit says why, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Say why": "One short reason for each case, so you know whether to raise the limit or compact the conversation. Other skipped runs already give such a reason."
+- Rejected: its own ticket; never.
+
+### MC-16986 — #2611: the side chat panel and the quick chat window show no tool step line, 2026-12-27
+
+Kind: product ruling
+
+- Ruling: "Main chat screen only": "The small views stay as they are, for good. The same conversation shows its steps when you open it on the main screen."
+- Effect: narrows MC-16982 to the main chat screen.
+- Rejected: its own ticket; both views in this ticket.
+
+### Derived by the session, no ruling
+
+- On a reply of a run that asked first, the closed line reads "Other tool steps (n)", because the asked calls stand above it.
+- The line for steps that were only counted says "Steps not kept", which is also true when no step is listed. A reply with a count and no steps shows the line.
