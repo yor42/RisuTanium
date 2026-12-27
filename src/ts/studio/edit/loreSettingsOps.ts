@@ -13,10 +13,8 @@ export type LoreFlag = 'recursiveScanning' | 'fullWordMatching' | 'fullWordAscii
 export type LoreNumber = 'scanDepth' | 'tokenBudget'
 export type LoreSettingsBuilder = (id: string, live: LiveReader) => ObjBuildResult
 
-export const LORE_NUMBER_RANGE: Readonly<Record<LoreNumber, { min: number; max: number }>> = {
-    scanDepth: { min: 0, max: 20 },
-    tokenBudget: { min: 0, max: 4096 },
-}
+// The smallest value of both numbers. Neither has a largest one: how much lore a send may carry is the user's choice.
+export const LORE_NUMBER_MIN = 0
 
 // The card-extension keys the export reads (`risu_fullWordAsciiBoundary`, `risu_cjkWordStart`).
 export const LORE_EXT_KEY = {
@@ -40,12 +38,11 @@ function isBoundaryFlag(flag: LoreFlag): flag is keyof typeof LORE_EXT_KEY {
     return flag === 'fullWordAsciiBoundary' || flag === 'cjkWordStart'
 }
 
-// A typed value, rounded to a whole number and held inside the field's range. Anything that is not a finite number
+// A typed value, rounded to a whole number and never below the minimum. Anything that is not a finite number
 // (an emptied input) has no value to write.
-export function clampLoreNumber(field: LoreNumber, raw: number | null): number | null {
+export function clampLoreNumber(raw: number | null): number | null {
     if (typeof raw !== 'number' || !Number.isFinite(raw)) return null
-    const range = LORE_NUMBER_RANGE[field]
-    return Math.min(range.max, Math.max(range.min, Math.round(raw)))
+    return Math.max(LORE_NUMBER_MIN, Math.round(raw))
 }
 
 // On: the character follows the app's settings, so `loreSettings` is absent. Off: it is seeded with the app's values and
@@ -88,7 +85,7 @@ export function buildLoreFlag(flag: LoreFlag, on: boolean): LoreSettingsBuilder 
 // Typing coalesces per field: two fields never share a step.
 export function buildLoreNumber(field: LoreNumber, raw: number | null): LoreSettingsBuilder {
     return (_id, live) => {
-        const value = clampLoreNumber(field, raw)
+        const value = clampLoreNumber(raw)
         if (value === null) return UNCHANGED
         const settings = readProp(live, 'loreSettings')
         if (settings === null || !settings.had) return REFUSED

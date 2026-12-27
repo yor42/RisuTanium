@@ -3,7 +3,7 @@ import { findAssistant, isAssistantDeleting } from '../../../ts/process/utility/
 import type { AssistantRefusal } from '../../../ts/process/utility/assistants/assistantStore'
 import type { EnableRefusal } from '../../../ts/process/utility/assistants/memoryEnable'
 import {
-    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, readMemory,
+    DEFAULT_RECALL_COUNT, MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, RECALL_SIZES, readMemory, type RecallSize,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import type { MemoryRefusal } from '../../../ts/process/utility/assistants/memoryStore'
 
@@ -32,6 +32,7 @@ export type RefusalKey =
     | 'noteTooLong'
     | 'recallNewer'
     | 'recallInvalid'
+    | 'recallTooSmall'
     | 'legacyNotAsked'
 
 export type RefusalOperation =
@@ -45,6 +46,7 @@ export type RefusalOperation =
     | 'clear-notes'
     | 'use-again'
     | 'set-recall'
+    | 'set-recall-size'
     | 'enable-casual'
     | 'set-casual'
     | 'forget'
@@ -58,6 +60,8 @@ export type CapKind = 'length' | 'notes' | 'size' | 'entries'
 export interface RefusalContext {
     assistantId?: string
     cap?: CapKind
+    /** The recall size a `set-recall-size` was about. */
+    size?: RecallSize
     /** What a `forget` was about: a recalled note or a recalled turn. */
     item?: 'note' | 'turn'
 }
@@ -76,7 +80,7 @@ function only(key: RefusalKey, params?: Record<string, number>): RefusalKeyResul
 const FAILED: RefusalKeyResult = { key: 'refusal.failed' }
 
 function limitKey(operation: RefusalOperation, cap: CapKind | undefined): RefusalKeyResult {
-    if (operation === 'enable' || operation === 'enable-casual' || operation === 'set-recall') {
+    if (operation === 'enable' || operation === 'enable-casual' || operation === 'set-recall' || operation === 'set-recall-size') {
         return only('refusal.fullSize', { kb: MAX_CONTAINER_BYTES / 1024 })
     }
     if (operation === 'forget') {
@@ -148,6 +152,9 @@ export function refusalKey(operation: RefusalOperation, reason: RefusalReason, c
         case 'limit':
             return limitKey(operation, ctx.cap)
         case 'unreadable':
+            if (operation === 'set-recall-size' && ctx.size !== undefined) {
+                return only('recallNewer', { def: RECALL_SIZES[ctx.size].def })
+            }
             return unreadableKey(operation, ctx.item)
         case 'absent':
             return absentKey(operation, ctx.assistantId, ctx.item)

@@ -39,7 +39,7 @@ export const SETTINGS_TOOL: MCPTool = {
         type: 'object',
         properties: {
             temperature: { type: 'integer', description: 'The temperature times 100, 0 to 200.' },
-            maxResponse: { type: 'integer', description: 'The maximum response length in tokens, 0 to 2048.' },
+            maxResponse: { type: 'integer', description: 'The maximum response length in tokens, 0 or more.' },
             theme: { type: 'string', description: THEME_DESCRIPTION },
             lineHeight: { type: 'number', description: 'The line height, 0.5 to 3.' },
             enableModules: { type: 'array', items: { type: 'string' }, description: `Ids of modules (from app_list) to turn on for all chats, at most ${IRIS_MODULE_IDS_MAX}.` },
@@ -116,7 +116,7 @@ export const PRESET_TOOL: MCPTool = {
             name: { type: 'string', description: `The new name, on one line of at most ${IRIS_PERSONA_NAME_MAX} characters.` },
             temperature: { type: 'number', description: 'The temperature times 100, 0 to 200.' },
             maxContext: { type: 'number', description: 'The maximum context size in tokens, at least 0.' },
-            maxResponse: { type: 'number', description: 'The maximum response length in tokens, 0 to 2048.' },
+            maxResponse: { type: 'number', description: 'The maximum response length in tokens, 0 or more.' },
             frequencyPenalty: { type: 'number', description: 'The frequency penalty, 0 to 200.' },
             PresensePenalty: { type: 'number', description: 'The presence penalty, 0 to 200.' },
             top_p: { type: 'number', description: 'Top P, 0 to 1.' },

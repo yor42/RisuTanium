@@ -26,7 +26,7 @@ import {
 import { resetDenseIndexerForTests, scheduleDenseIndexing } from './denseIndexer'
 import { HEADER, SHADOW_COUNT_CAP, VARYING_COUNT_CAP, packUnits, type PackLine, type PackResult } from './pack'
 import { FIRST_MESSAGE_ID, firstRecordOf, priorUserRefs, recordOf, recordTextOf, type FirstMessageSource, type MessageRecord, type SendCapture } from './records'
-import { readLtmSettings } from './settings'
+import { queryWaitMsOf, readLtmSettings } from './settings'
 import { chroMemoryDiscarded, chroMemoryTrace } from './traceStore'
 import { UNIT_CHARS, splitRecord, type Piece } from './units'
 import { loadVectors, persistWithOutcome, requestDeleteFolder, requestPersist, resetVectorPersistForTests, trackVectorSource, type PersistOutcome } from './vectorPersist'
@@ -136,6 +136,8 @@ export interface ShadowInput {
     dense?: DenseEmbedderResult
     /** Hybrid retrieval was asked for but the send is a shadow: it stays lexical and the trace says so. */
     hybridShadow?: boolean
+    /** How long the send waits for the query's vector; defaults to `QUERY_TIMEOUT_MS`. */
+    queryWaitMs?: number
     /** Where this chat's vectors persist: the owner's chaId and the chat's id; absent when either is empty, and nothing persists. */
     persist?: { chaId: string, chatId: string }
 }
@@ -562,6 +564,7 @@ async function fuseWithDense(
     s: ShadowSlot,
     lex: { order: IndexedUnit[], scored: number },
     queryText: string,
+    queryWaitMs: number,
     deps: ShadowDeps,
     trace: ChroMemoryTrace,
 ): Promise<Fused | null> {
@@ -597,7 +600,7 @@ async function fuseWithDense(
         let query: Float32Array
         const queryAt = safeNow(deps)
         try {
-            query = await raceTimeout((async () => embedder.embedQuery(queryInput(queryText)))(), QUERY_TIMEOUT_MS)
+            query = await raceTimeout((async () => embedder.embedQuery(queryInput(queryText)))(), queryWaitMs)
         } catch (e) {
             status.queryMs = Math.max(0, safeNow(deps) - queryAt)
             status.reason = pauseDenseAfter(e)
@@ -666,7 +669,7 @@ async function shadowOver(input: ShadowInput, deps: ShadowDeps, trace: ChroMemor
     trace.timings.rank = lap()
     let fused: Fused | null = null
     if (input.dense) {
-        fused = await fuseWithDense(input.dense, s, lex, queryText, deps, trace)
+        fused = await fuseWithDense(input.dense, s, lex, queryText, input.queryWaitMs ?? QUERY_TIMEOUT_MS, deps, trace)
         if (fused) order = fused.order
         lap()
     }
@@ -854,6 +857,7 @@ export async function runChroMemorySafely(args: ShadowSendArgs, deps: ShadowDeps
                 inject: args.inject ? { ...args.inject, maxContextTokens: args.maxContextTokens } : undefined,
                 dense,
                 hybridShadow: hybrid && !args.inject ? true : undefined,
+                queryWaitMs: queryWaitMsOf(args.ltmSettings),
                 persist: persistTargetOf(args.ownerId, args.chatId),
             },
             deps,

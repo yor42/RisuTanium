@@ -297,4 +297,27 @@ describe('model effects over a request chunk that fails to load', () => {
         expect(retried['$two']).toBe('reply')
         expect(h.alerts).toHaveLength(2)
     })
+
+    test('runLLM, runAxLLM and v2RunLLM ask for the chat\'s tools', async () => {
+        const requestChatData = vi.fn(async (_arg: { chatTools?: boolean }, _mode: string) => ({ type: 'success' as const, result: 'reply' }))
+        h.loader = createChunkLoader(async () => ({ requestChatData }))
+        const trigger = {
+            comment: 't', type: 'manual', conditions: [], lowLevelAccess: true,
+            effect: [
+                { type: 'runLLM', value: 'prompt', inputVar: 'one' },
+                { type: 'runAxLLM', value: 'prompt', inputVar: 'two' },
+                effect('v2RunLLM', { value: 'prompt', valueType: 'value', model: 'submodel', outputVar: 'three' }),
+            ],
+        } as unknown as triggerscript
+        installDb([makeCharacter('char-a', [trigger])])
+        const chat = DBState.db.characters[0].chats[0]
+        const handle = beginWork(DBState.db.characters[0], chat)
+        try {
+            await runTrigger(DBState.db.characters[0], 'manual', { chat, manualName: 't', origin: handle!.origin } as never)
+        } finally { handle!.end() }
+
+        expect(requestChatData.mock.calls.map(([arg, mode]) => [mode, arg.chatTools])).toEqual([
+            ['model', true], ['otherAx', true], ['submodel', true],
+        ])
+    })
 })

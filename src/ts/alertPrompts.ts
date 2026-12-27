@@ -68,6 +68,13 @@ let noticeCurrent: alertData | null = null
 let noticeEntry: alertData | null = null
 let drainWaiters: Array<() => void> = []
 
+/** The prompts asked through `askPrompt` and not yet settled, shown or queued. A headless ask is not counted. */
+let unsettled = 0
+const unsettledStore = writable(0)
+
+/** How many prompts are waiting on a person, shown or queued. */
+export const unsettledPrompts: Readable<number> = { subscribe: unsettledStore.subscribe }
+
 const idleStore = writable(true)
 
 /**
@@ -361,10 +368,16 @@ export function askPrompt(data: alertData, options?: AskPromptOptions): Promise<
             return
         }
         const onAbort = () => withdrawPrompt(prompt)
+        let counted = true
         const resolve = (answer: string) => {
             signal?.removeEventListener('abort', onAbort)
             settle(answer)
+            if (counted) {
+                counted = false
+                unsettledStore.set(--unsettled)
+            }
         }
+        unsettledStore.set(++unsettled)
         const prompt: WaitingPrompt = { data, resolve, guardUntil: 0, stillWanted: options?.stillWanted }
         signal?.addEventListener('abort', onAbort, { once: true })
         if (current === null && !isPromptType(get(alertStore).type)) {
@@ -485,5 +498,7 @@ export function resetAlertPromptsForTests(): void {
     noticeCurrent = null
     noticeEntry = null
     drainWaiters = []
+    unsettled = 0
+    unsettledStore.set(0)
     idleStore.set(true)
 }

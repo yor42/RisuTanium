@@ -18,7 +18,7 @@ vi.mock('../../../storage/tauriByteTransport', () => ({
 vi.mock('../../../../lib/Utility/hybridEntry', () => ({ openWaitingQuestions: h.open }))
 
 import { PARKING_PROMPTS, parkedCount, resetParkedQuestions } from '../utilityParkedQuestions.svelte'
-import { waitInTray } from '../utilityWaitingNotice'
+import { waitUnseen } from '../utilityWaitingNotice'
 import { setInTray } from '../../../desktopShell/trayState.svelte'
 
 interface Posted {
@@ -224,7 +224,7 @@ describe('W-T10 the desktop notice of a parked question', () => {
 describe('a run that waits while the window is in the tray', () => {
     const ends: Array<() => void> = []
     const wait = () => {
-        const end = waitInTray()
+        const end = waitUnseen('run')
         ends.push(end)
         return end
     }

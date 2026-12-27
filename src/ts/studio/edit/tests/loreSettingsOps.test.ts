@@ -210,18 +210,18 @@ describe('T23e coalescing', () => {
 
 describe('T23f clamp and round', () => {
     test.each([
-        ['scanDepth', 99, 20],
-        ['scanDepth', -5, 0],
-        ['tokenBudget', 5000, 4096],
-        ['tokenBudget', 7.6, 8],
-        ['scanDepth', 4.4, 4],
-    ] as const)('%s %d becomes %d', (field, raw, expected) => {
-        expect(clampLoreNumber(field, raw)).toBe(expected)
+        [99, 99],
+        [-5, 0],
+        [200000, 200000],
+        [7.6, 8],
+        [4.4, 4],
+    ] as const)('%d becomes %d', (raw, expected) => {
+        expect(clampLoreNumber(raw)).toBe(expected)
     })
 
     test('a non-finite value has nothing to write: no step, no mark', async () => {
-        expect(clampLoreNumber('scanDepth', Number.NaN)).toBeNull()
-        expect(clampLoreNumber('scanDepth', null)).toBeNull()
+        expect(clampLoreNumber(Number.NaN)).toBeNull()
+        expect(clampLoreNumber(null)).toBeNull()
         await start({ loreSettings: { ...SEEDED } })
         expect(service.objEdit(A, buildLoreNumber('scanDepth', Number.NaN))).toEqual({ ok: true, unchanged: true })
         expect(service.objEdit(A, buildLoreNumber('scanDepth', null))).toEqual({ ok: true, unchanged: true })
@@ -229,10 +229,14 @@ describe('T23f clamp and round', () => {
         expect(steps()).toBe(0)
     })
 
-    test('an out-of-range write lands clamped on the live character', async () => {
+    test('a large value lands as typed on the live character and a negative one lands at 0', async () => {
         await start({ loreSettings: { ...SEEDED } })
         service.objEdit(A, buildLoreNumber('scanDepth', 99))
-        expect(settings()?.scanDepth).toBe(20)
+        service.objEdit(A, buildLoreNumber('tokenBudget', 200000))
+        expect(settings()?.scanDepth).toBe(99)
+        expect(settings()?.tokenBudget).toBe(200000)
+        service.objEdit(A, buildLoreNumber('scanDepth', -5))
+        expect(settings()?.scanDepth).toBe(0)
     })
 })
 

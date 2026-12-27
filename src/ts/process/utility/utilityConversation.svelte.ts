@@ -16,6 +16,7 @@ import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
+import { ownServerToolsEnabled } from './ownServerToolsPref.svelte'
 import { applyTurnScope, buildTurnScope, streamingPolicy, streamsWithTools } from './turnScope'
 import { assembleRunScope, resolveRunScopeFolders, type RunFolder } from './runScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
@@ -36,9 +37,9 @@ import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, typ
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, utilityRunUnwinding, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
 import { noteUtilityReplyEnd } from './utilityReplyEnd'
-import { waitInTray } from './utilityWaitingNotice'
+import { waitUnseen } from './utilityWaitingNotice'
 import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
-import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
+import { holdNeedsYou, releaseNeedsYou } from '../../android/needsYouNotice'
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
 import { beginInFlight } from '../inFlightWork'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
@@ -51,7 +52,7 @@ import { conversationTitle } from './conversations/conversationTitle'
 import { recordTargetOf } from './conversations/sideChat'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
 import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
-import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
+import { recallMemory, renderMemoryBlock, revalidate, storedRecallLimits, type RecalledItem } from './memory/memoryRecall'
 import { itemCrossesPlace, ownerReadsMemory, type MemoryReader } from './memory/memorySources'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
@@ -1657,16 +1658,15 @@ export function newToolFreeLoop(signal: AbortSignal): ToolLoopState {
     return loop
 }
 
-/** The key of the needs-you notice: one per page, since a run that can ask the person something is an attended run and at most one of those is live. */
-const NEEDS_YOU_KEY = 'utility:needs-you'
-
 const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
 /**
  * A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications.
- * A wait also posts the desktop notice while the window is in the tray; the handle's other parts never see the tray.
+ * A wait also posts the system notice while nobody can see the app; the handle's other parts never see the tray or
+ * whether the window is minimized.
  */
 export function createPageRunKeepAlive(): RunKeepAlive {
+    const needsYouOwner = {}
     const keepAlive = createRunKeepAlive({
         begin: () => beginInFlight('utility'),
         isHidden: pageHidden,
@@ -1678,16 +1678,16 @@ export function createPageRunKeepAlive(): RunKeepAlive {
             return () => document.removeEventListener('visibilitychange', callback)
         },
         holdSave: holdHiddenReplySave,
-        notifyNeedsYou: () => notifyReply(NEEDS_YOU_KEY, language.utilityNeedsYouTitle, language.utilityNeedsYouBody, false),
-        cancelNeedsYou: () => cancelReplyNotification(NEEDS_YOU_KEY),
+        notifyNeedsYou: () => holdNeedsYou(needsYouOwner),
+        cancelNeedsYou: () => releaseNeedsYou(needsYouOwner),
     })
     return {
         ...keepAlive,
         wait: () => {
             const endKeepAlive = keepAlive.wait()
-            const endTray = waitInTray()
+            const endNotice = waitUnseen('run')
             return () => {
-                endTray()
+                endNotice()
                 endKeepAlive()
             }
         },
@@ -2318,7 +2318,8 @@ async function runSendWith(
             const propose = appDataInput !== null && persisted
             // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
             // one this build cannot read; sub-tasks and reminders only where the pure tools are.
-            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()), checklistAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
+            const pureAllowed = pureToolsAllowed(preset.model, builtinToolsEnabled(), ownServerToolsEnabled() ? { proxyFormat: effectiveProxyFormat(preset.connectionPin, db) } : undefined)
+            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed, checklistAllowed: pureAllowed && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
             const delegate = scopeInput.delegate === true
             const scope = buildTurnScope({
                 ...scopeInput,
@@ -2589,7 +2590,7 @@ async function runSendWith(
                         reader: memoryReader,
                         askingConversationId: conversationId,
                         query: { newest: text, earlier },
-                        limits: DEFAULT_RECALL_LIMITS,
+                        limits: storedRecallLimits(),
                         countTokens: (block) => estimate([{ role: 'system', content: block }]),
                     })
                     memoryItems = recalled.items
