@@ -47,7 +47,7 @@ The 0.1.5 run needed 9 attempts, because the macOS jobs got no runner. Use "Re-r
 - APK signer SHA-256 `c8619986a8e1d0a782c35d7d5104bb9354b7d68064949d8ef2afc4b623ecb2e0`, the signer of every earlier release.
 - APK permissions: the same list as the published 0.1.5 APK (`aapt2 dump permissions` on both).
 - The versions in the uploaded `Cargo.lock` files equal the tracked lock.
-- The page scripts inside the APK hold no `sync_folder_` text (sync folder not reachable). If the scripts are packed into the native library and cannot be read, search a production build of the same commit instead.
+- The page scripts inside the APK hold no `sync_folder_` text (sync folder not reachable). The scripts are normally packed into the native library; then search the page scripts of a production build of the same commit instead. Do not search the library itself: the native command names match.
 - SHA-256 of the APK and of the x64 installer equal the files tested in section 6.
 
 ## 6. Install over 0.1.5 (MC-350), before publishing
@@ -56,7 +56,7 @@ Synthetic data only. Publishing waits for A1, W1 and N1. N1 counts this time, be
 
 Published 0.1.5 files to start from: `RisuTanium_0.1.5_android-universal.apk` sha256 `b85d16fc926f1fc87529c750bce9f3030ecc5a65f1cf6be389776c6c97ddb6b2`, `RisuTanium_0.1.5_x64-setup.exe` sha256 `cd1c1cc4d900d3e973ae2182ceba775212ce129903d357cbe61cfdc41ccef47d`.
 
-**Common profile:** a synthetic library with one chat that has HypaV3 memory and several kept rerolls and one with HypaV2, a Hybrid conversation, a workspace with a file, an assistant with a note and "Read app data" on, a schedule, a reminder more than 2 hours ahead, a module with an icon, and one stored connection key that points at a mock server.
+**Common profile:** a synthetic library with one chat that has HypaV3 memory and several kept rerolls and one with HypaV2, a Hybrid conversation, a workspace with a file, an assistant with a note and "Read app data" on, a schedule, a reminder more than 2 hours ahead, an imported CharX module with an icon (0.1.5 cannot set one), and one stored connection key that points at a mock server.
 
 **A1, Note 9: the published 0.1.5 APK, then the draft APK over it.**
 1. On 0.1.5, set up the profile, note the counts, export a `.bin` and an `.rtb`, and leave the app.
@@ -71,22 +71,22 @@ Expected: the install is accepted, no recovery or empty first-run screen, everyt
 **W1, Windows: the published 0.1.5 installer, then the draft installer over it.**
 1. Install 0.1.5 with the profile, turn the tray icon on, open a chat, and close the app.
 2. Run the draft installer over it, and start the app. Compare as in A1.
-3. Let a reminder fall due with the window minimized. Click the Windows notification.
+3. Set a reminder a few minutes ahead and let it fall due with the window minimized. Click the Windows notification.
 4. Reroll in a memory chat, edit a message, close the window at once, and start again. Export a `.bin` and an `.rtb`.
 5. Turn on the start at sign-in, sign out of Windows and in again. This needs the maintainer, because it ends every running program.
 
 Expected: the same data and settings, a real Windows notification with the RisuTanium name that opens the conversation, and after sign-in the app is in the tray without a window. Steps 3 and 5 were never run on a release build. Step 5 does not hold the release.
 
-**N1, Node server on a PC: a 0.1.5 server, then a production build of 0.1.6 on the same save folder.**
+**N1, Node server on a PC: a 0.1.5 server, then a production build of 0.1.6 on the same save folder.** Hybrid, Utility and workspaces open on a server page only with a paired schedule runner. Pair one, or use the stand-in for `/api/caps` of `Agents/stages/2955/ROW-W1-N1.md` and say so in the record.
 1. Run the 0.1.5 server with the profile, and open tabs A and B.
 2. Replace the server with 0.1.6. Reload only B.
 3. In B, reroll in a memory chat. In A, which still runs 0.1.5, edit another chat.
 4. Reload A. Change the same workspace file in both tabs, and one more file in only one of them.
-5. Set `RISU_MCP_PROGRAMS` to nothing and check that the server log and the library say that programs are off.
+5. Restart the server with `RISU_MCP_PROGRAMS=0`. The log says that MCP programs stay off, and the server library says that program servers are hidden. (With an empty value the log says nothing.)
 
 Expected: at step 3, A stops with a message and overwrites nothing. At step 4 only the file that both changed is asked about. After a reload both tabs show the same data.
 
-**Going back:** 0.1.3 to 0.1.5 refuse the data once a chat with kept replies and memory was changed (`DATA-COMPARISON.md` section 1). Android refuses an older version over a newer one, and uninstalling deletes the data. The way back is a backup made with 0.1.5, or a `.bin` made with 0.1.6.
+**Going back:** 0.1.3 to 0.1.5 refuse the data once a chat with kept replies and memory was changed (`DATA-COMPARISON.md` section 1). Android refuses an older version over a newer one, and uninstalling deletes the data. The way back is a backup made with 0.1.5, or a `.bin` made with 0.1.6, which leaves out more than Utility and Hybrid data (same section).
 
 ## 7. After publishing
 
