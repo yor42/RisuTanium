@@ -26,6 +26,7 @@
     import AllowanceChip from '../Utility/AllowanceChip.svelte'
     import AssistantImage from '../Utility/AssistantImage.svelte'
     import ReplyLine from '../Utility/ReplyLine.svelte'
+    import SpeakingMark from '../Utility/SpeakingMark.svelte'
     import { utilityDraft } from '../Utility/utilityDraft.svelte'
     import { holdUtilityQuestions } from '../Utility/utilityQuestions.svelte'
     import UtilityReadAloud from '../Utility/UtilityReadAloud.svelte'
@@ -174,12 +175,18 @@
 >
     <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-darkborderc px-3 py-2" data-testid="quick-chat-compact-header">
         <h1 class="min-w-0 grow truncate text-lg font-bold" data-testid="quick-chat-compact-assistant">{assistantName}</h1>
+        {#if faceKey === null || !faceAvailable}
+            <SpeakingMark assistantId={readingAssistant} />
+        {/if}
         <AllowanceChip />
         <Button className="min-h-11" styled="outlined" onclick={openFullChat}>{language.quickChatOpenFull}</Button>
         <div class="flex shrink-0 items-center gap-2">
             {#if faceKey !== null}
-                <div class="pointer-events-none flex h-16 w-16 items-center justify-center" class:hidden={!faceAvailable} data-part="quick-chat-compact-chibi" data-testid="quick-chat-compact-chibi">
+                <div class="pointer-events-none relative flex h-16 w-16 items-center justify-center" class:hidden={!faceAvailable} data-part="quick-chat-compact-chibi" data-testid="quick-chat-compact-chibi">
                     <AssistantImage imageKey={faceKey} mode="live" tier={2} fade size={64} alt={assistantStatusLabel(runStatus)} bind:available={faceAvailable} />
+                    {#if faceAvailable}
+                        <SpeakingMark assistantId={readingAssistant} overlay />
+                    {/if}
                 </div>
             {/if}
             <button class="flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-textcolor risu-focus-ring" aria-label={language.quickChatClose} data-testid="quick-chat-compact-close" onclick={onclose}>

@@ -6,6 +6,7 @@ import type {
     VoiceSilentReason, VoiceSurface, VoiceTrigger,
 } from './voiceTypes'
 import { VOICE_LEVELS } from './voiceTypes'
+import { styleInstructions } from './voiceStyles'
 
 /**
  * Which voice, if any, speaks for one assistant: a pure function of a snapshot of the voice file and an assistant lookup.
@@ -168,6 +169,7 @@ function resolveChecked(input: ResolveInput): VoiceResolution {
             return silent('muted')
         }
     }
+    const style = styleInstructions(binding)
     return {
         kind: 'speak',
         assistantId,
@@ -178,6 +180,7 @@ function resolveChecked(input: ResolveInput): VoiceResolution {
         adapter: resolved.connection.adapter,
         effective,
         content: binding.content,
+        ...(style === null ? {} : { style }),
     }
 }
 

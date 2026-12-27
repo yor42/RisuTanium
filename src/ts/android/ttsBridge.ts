@@ -24,6 +24,7 @@ class ShimUtterance implements NativeUtterance {
     lang = ''
     pitchValue: number | null = null
     rateValue: number | null = null
+    onstart: (() => void) | null = null
     onend: (() => void) | null = null
     onerror: ((event: { error?: string }) => void) | null = null
 
@@ -213,7 +214,13 @@ function onEvent(event: TtsHostEvent | null): void {
     if (current === null || current.id !== event.id) {
         return
     }
-    if (event.type === 'done') {
+    if (event.type === 'start') {
+        try {
+            current.utterance.onstart?.()
+        } catch {
+            // see endCurrent
+        }
+    } else if (event.type === 'done') {
         const ended = current
         current = null
         try {

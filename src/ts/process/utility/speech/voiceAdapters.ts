@@ -96,6 +96,7 @@ export function profileRate(profile: VoiceProfile): number | null {
 /** What the adapter of an id can honour, known without building one. An unknown id has no features. */
 export function adapterFeatures(adapterId: string): ReadonlySet<SpeechFeature> {
     if (adapterId === DEVICE_SPEECH_ADAPTER) return new Set<SpeechFeature>(['rate', 'pitch', 'locale'])
+    if (adapterId === SPEECH_SERVER_ADAPTER) return new Set<SpeechFeature>(['style'])
     return new Set<SpeechFeature>()
 }
 
@@ -120,12 +121,16 @@ export function installedVoicesOnly(env: BuildEnv): boolean {
     return env.nodePage && !env.inApp
 }
 
-/** The options a request may carry: the profile's rate and language, each only when the adapter supports it. */
-export function requestOptions(profile: VoiceProfile, caps: SpeechCapabilities): SpeechOptions {
+/**
+ * The options a request may carry: the profile's rate and language and the binding's speaking style, each only when the
+ * adapter supports it.
+ */
+export function requestOptions(profile: VoiceProfile, caps: SpeechCapabilities, style?: string): SpeechOptions {
     const options: SpeechOptions = {}
     const rate = profileRate(profile)
     if (rate !== null && caps.features.has('rate')) options.rate = rate
     if (typeof profile.language === 'string' && profile.language !== '' && caps.features.has('locale')) options.locale = profile.language
+    if (style !== undefined && caps.features.has('style')) options.style = style
     return options
 }
 

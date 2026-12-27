@@ -9,7 +9,7 @@
  * Node-safe at load: it imports types, the abort helper and the clip registry, and never the legacy speech module.
  */
 import { linkedAbort } from '../../abortRace'
-import { beginClip, releaseClip, startClip } from '../../ttsPlayback'
+import { beginClip, releaseClip, startClip, watchAudible } from '../../ttsPlayback'
 import { failure } from './clipPolicy'
 import type { NativeSpeechHandle, SpeechAdapter, SpeechClipOutput, SpeechFailure, SpeechOutput, SpeechRequest } from './types'
 
@@ -34,6 +34,8 @@ export interface ManualReading {
     readonly context: ReadingContext
     readonly phase: 'preparing' | 'playing' | 'ended'
     readonly end: ReadingEnd | null
+    /** Whether its voice can be heard now; the listeners hear of each change while it plays. */
+    readonly audible: boolean
     /** Settles once, with how the reading ended; never rejects. */
     readonly ended: Promise<ReadingEnd>
 }
@@ -43,6 +45,7 @@ export type ManualReadingListener = (reading: ManualReading) => void
 interface Reading extends ManualReading {
     phase: ManualReading['phase']
     end: ReadingEnd | null
+    audible: boolean
     controller: AbortController
     release: (() => void) | null
     native: NativeSpeechHandle | null
@@ -83,6 +86,7 @@ function endReading(reading: Reading, end: ReadingEnd): boolean {
     if (reading.end !== null) return false
     reading.end = end
     reading.phase = 'ended'
+    reading.audible = false
     if (current === reading) current = null
     reading.controller.abort()
     reading.release?.()
@@ -97,7 +101,7 @@ function endOfFailure(reason: SpeechFailure): ReadingEnd {
 }
 
 type OwnedClip =
-    | { ok: true, ended: Promise<void>, release: () => void }
+    | { ok: true, context: AudioContext, ended: Promise<void>, release: () => void }
     | { ok: false, failure: SpeechFailure }
 
 /**
@@ -160,7 +164,7 @@ async function playOwnedClip(clip: SpeechClipOutput, signal: AbortSignal): Promi
             finishClip()
         }, durationMs + CLIP_END_SLACK_MS)
         if (context.state === 'closed') finishClip()
-        return { ok: true, ended, release }
+        return { ok: true, context, ended, release }
     } catch {
         release()
         finishClip()
@@ -193,7 +197,11 @@ async function run(reading: Reading, adapter: SpeechAdapter, request: SpeechRequ
         reading.native = output.handle
         reading.phase = 'playing'
         notify(reading)
-        const played = await output.handle.play()
+        const played = await output.handle.play(() => {
+            if (reading.end !== null || reading.audible) return
+            reading.audible = true
+            notify(reading)
+        })
         if (reading.end !== null) return
         endReading(reading, played.ok ? { kind: 'done' } : endOfFailure(played.failure))
         return
@@ -213,8 +221,17 @@ async function run(reading: Reading, adapter: SpeechAdapter, request: SpeechRequ
     }
     reading.release = owned.release
     reading.phase = 'playing'
+    // A context that already runs is part of the one notice below; a later change has its own.
+    let announced = false
+    const unwatch = watchAudible(owned.context, (audible) => {
+        if (reading.end !== null) return
+        reading.audible = audible
+        if (announced) notify(reading)
+    })
+    announced = true
     notify(reading)
     await owned.ended
+    unwatch()
     if (reading.end !== null) return
     endReading(reading, output.era.aborted ? { kind: 'stopped' } : { kind: 'done' })
 }
@@ -231,6 +248,7 @@ export function startManualReading(adapter: SpeechAdapter, request: SpeechReques
         context: { ...context },
         phase: 'preparing',
         end: null,
+        audible: false,
         ended,
         controller: new AbortController(),
         release: null,
@@ -273,6 +291,7 @@ export function resetManualReaderForTests(): void {
     if (reading !== null && reading.end === null) {
         reading.end = { kind: 'stopped' }
         reading.phase = 'ended'
+        reading.audible = false
         reading.controller.abort()
         reading.release?.()
         reading.settle(reading.end)
