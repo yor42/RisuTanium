@@ -2,7 +2,7 @@
  * The app-data client: read tools over the characters, modules, presets and personas of the user's app, and one that moves the run's target. The
  * client lists no tools itself (`getToolList` is empty); a run offers the read tools only through the `appData` flag of
  * `advertisedFor`. A call reads only through the run's registration (`registerAppDataRun`): a loop
- * with none, or one that does not skip plugin interceptors, or a call with no loop (the Playground), or one whose run
+ * with none, or one whose requests are not guarded from plugin interceptors, or a call with no loop (the Playground), or one whose run
  * was revoked, is refused before any argument is read. A private character's content, its chat and its attached modules
  * are read only after the user confirmed that character in the run. The remembered permissions are read afresh before each
  * call. Every character, module and preset field reaches the model through `partText`, which takes only an
@@ -204,7 +204,7 @@ export class AppDataClient extends MCPClientLike {
 
     private async handle(toolName: string, args: unknown, ctx?: CallContext): Promise<RPCToolCallContent[]> {
         const loop = ctx?.toolLoop
-        // Steps 1 and 2: a registered run that also skips plugin interceptors; nothing else is read first.
+        // Steps 1 and 2: a registered run whose requests are also guarded from plugins the user did not allow; nothing else is read first.
         if (!isAppDataRun(loop) || !interceptorsSuppressed(loop.signal)) {
             return refusal(UNAVAILABLE)
         }

@@ -2,16 +2,17 @@
  * The shared body-interceptor loop: the chaining entry point (`globalFetch`, `fetchNative`) and the non-chaining
  * one (the Gemini event callbacks), their order, their error handling and their behaviour on an aborted signal.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-    store: [] as Array<{ id: string, callback: (body: unknown, type: string) => Promise<unknown> }>,
+    store: [] as Array<{ id: string, scriptHash?: string, callback: (body: unknown, type: string) => Promise<unknown> }>,
 }))
 
 vi.mock('../../../stores.svelte', () => ({ bodyIntercepterStore: h.store }))
 
 import { notifyBodyInterceptors, runBodyInterceptors } from '../bodyInterceptors'
-import { suppressInterceptorsFor } from '../interceptorSuppression'
+import { interceptorsSuppressed, limitInterceptorsFor, suppressInterceptorsFor } from '../interceptorSuppression'
+import { setMayEditGuardedRequests } from '../../../plugins/apiV3/pluginRequestEdits.svelte'
 
 beforeEach(() => {
     h.store.length = 0
@@ -104,6 +105,69 @@ describe('notifyBodyInterceptors (non-chaining)', () => {
 
         expect(await notifyBodyInterceptors(() => 1, 'meta', controller.signal)).toEqual({ settled: false })
         expect(callback).not.toHaveBeenCalled()
+    })
+})
+
+describe('a signal limited through limitInterceptorsFor', () => {
+    function limited(): AbortSignal {
+        const controller = new AbortController()
+        limitInterceptorsFor(controller.signal)
+        return controller.signal
+    }
+    const naming = (name: string) => vi.fn(async (body: unknown) => `${body}+${name}`)
+
+    afterEach(() => {
+        setMayEditGuardedRequests('yes', false)
+    })
+
+    test('with nothing allowed it calls none, through either entry point, and counts as suppressed', async () => {
+        const callback = naming('a')
+        h.store.push({ id: 'a', scriptHash: 'yes', callback })
+        const signal = limited()
+
+        expect(await runBodyInterceptors('start', 'k', signal)).toEqual({ settled: true, value: 'start' })
+        await notifyBodyInterceptors(() => 1, 'meta', signal)
+        expect(callback).not.toHaveBeenCalled()
+        expect(interceptorsSuppressed(signal)).toBe(true)
+    })
+
+    test('it calls only the allowed plugin, through either entry point, and still counts as suppressed', async () => {
+        setMayEditGuardedRequests('yes', true)
+        const [yes, no, unknown] = [naming('yes'), naming('no'), naming('unknown')]
+        h.store.push({ id: 'n', scriptHash: 'no', callback: no }, { id: 'u', callback: unknown }, { id: 'y', scriptHash: 'yes', callback: yes })
+        const signal = limited()
+
+        expect(await runBodyInterceptors('start', 'k', signal)).toEqual({ settled: true, value: 'start+yes' })
+        await notifyBodyInterceptors(() => 1, 'meta', signal)
+        expect(yes).toHaveBeenCalledTimes(2)
+        expect(no).not.toHaveBeenCalled()
+        expect(unknown).not.toHaveBeenCalled()
+        expect(interceptorsSuppressed(signal)).toBe(true)
+    })
+
+    test('turning it off in the middle of a request holds for the next interceptor', async () => {
+        setMayEditGuardedRequests('yes', true)
+        const second = naming('second')
+        h.store.push({ id: 'a', scriptHash: 'yes', callback: async () => { setMayEditGuardedRequests('yes', false); return 'first' } }, { id: 'b', scriptHash: 'yes', callback: second })
+
+        expect(await runBodyInterceptors('start', 'k', limited())).toEqual({ settled: true, value: 'first' })
+        expect(second).not.toHaveBeenCalled()
+    })
+
+    test.each(['closed first', 'limited first'])('a closed signal stays closed to an allowed plugin (%s)', async (order) => {
+        setMayEditGuardedRequests('yes', true)
+        const callback = naming('a')
+        h.store.push({ id: 'a', scriptHash: 'yes', callback })
+        const { signal } = new AbortController()
+        for (const mark of order === 'closed first' ? [suppressInterceptorsFor, limitInterceptorsFor] : [limitInterceptorsFor, suppressInterceptorsFor]) mark(signal)
+
+        expect(await runBodyInterceptors('start', 'k', signal)).toEqual({ settled: true, value: 'start' })
+        expect(callback).not.toHaveBeenCalled()
+    })
+
+    test('an unmarked signal calls every interceptor, allowed or not', async () => {
+        h.store.push({ id: 'n', scriptHash: 'no', callback: naming('no') }, { id: 'u', callback: naming('unknown') })
+        expect(await runBodyInterceptors('start', 'k', new AbortController().signal)).toEqual({ settled: true, value: 'start+no+unknown' })
     })
 })
 

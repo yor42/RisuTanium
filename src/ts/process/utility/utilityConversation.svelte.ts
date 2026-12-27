@@ -28,7 +28,7 @@ import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
-import { suppressInterceptorsFor } from '../request/interceptorSuppression'
+import { limitInterceptorsFor } from '../request/interceptorSuppression'
 import { TOOL_ROUND_KEY } from '../request/finishReason'
 import { raceAbort } from '../abortRace'
 import { fillLang } from 'src/lang/fill'
@@ -178,7 +178,8 @@ async function openRunGrants(subject: GrantSubject, conversationId: string, held
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks. A plugin model provider is accepted but its run is tool-free: no workspace, server, folder, built-in or
  * app-data tool is advertised or registered, and a notice says so when the run would otherwise have had them. V3 body interceptors with the replacer grant
- * still see and can replace the body of an unbound Utility run without a workspace, but never of a run with a workspace, of a run bound to an assistant or of a Hybrid run. Without a workspace, only the pure
+ * still see and can replace the body of an unbound Utility run without a workspace. The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
+ * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`). Without a workspace, only the pure
  * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
  * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
@@ -1049,11 +1050,11 @@ interface CompactionInput {
 type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status: 'failed' } | { status: 'aborted' }
 
 /**
- * Whether a run of this mode, workspace and binding registers for plugin body interceptor suppression: every Hybrid run,
- * every run with a workspace and every run bound to an assistant. An unbound Utility run without a workspace keeps its
- * interceptors.
+ * Whether the requests of this mode, workspace and binding are guarded from plugin body interceptors the user did not allow:
+ * every Hybrid run, every run with a workspace and every run bound to an assistant. An unbound Utility run without a
+ * workspace keeps all its interceptors.
  */
-export function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null, assistantId: string | null): boolean {
+export function guardsRequests(mode: UtilityMode, workspaceId: string | null, assistantId: string | null): boolean {
     return mode === 'hybrid' || workspaceId !== null || assistantId !== null
 }
 
@@ -2219,13 +2220,13 @@ async function runSendWith(
                 reminderSink = createReminderSink(newId)
                 registerReminderSink(toolLoop, reminderSink)
             }
-            // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
-            // away from plugins), any Hybrid request or any request bound to an assistant, whose memory and granted files
-            // stay away from plugins (MC-3378, MC-7886, MC-13550). Registered before instructions, automatic compaction and
+            // Only plugins the user allowed (MC-17220) see a request that offers workspace tools, any Hybrid request or any
+            // request bound to an assistant: file text, tool arguments, memory and granted files stay away from the others
+            // (MC-3378, MC-7886, MC-13550). Registered before instructions, automatic compaction and
             // the main request, so main, follow-ups, Continue and the auto summary all carry it. An unbound Utility run
             // without a workspace stays unregistered and keeps its interceptors.
-            if (suppressesInterceptors(mode, workspaceId, prepared.assistantId)) {
-                suppressInterceptorsFor(run.signal)
+            if (guardsRequests(mode, workspaceId, prepared.assistantId)) {
+                limitInterceptorsFor(run.signal)
             }
             // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
             // close in the `finally` below) and before any workspace text is read, so the tool set is still fixed first. A
@@ -2949,9 +2950,9 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     keepAlive.start()
     let ended: 'stored' | 'failed' | 'aborted' | 'refused' | null = null
     try {
-        // Plugin body interceptors never see a summary of a conversation that has a workspace, is Hybrid or is bound to an assistant (MC-3378, MC-7886, MC-13550).
-        if (suppressesInterceptors(mode, workspaceId, boundAssistantId)) {
-            suppressInterceptorsFor(run.signal)
+        // Only plugins the user allowed see a summary of a conversation that has a workspace, is Hybrid or is bound to an assistant (MC-3378, MC-7886, MC-13550, MC-17220).
+        if (guardsRequests(mode, workspaceId, boundAssistantId)) {
+            limitInterceptorsFor(run.signal)
         }
         const current = sendingCompaction()
         const turns = utilityConversation.turns.slice(target.coveredFrom, target.coveredTo + 1).map(labelledTurn).filter(carriesSummaryText)

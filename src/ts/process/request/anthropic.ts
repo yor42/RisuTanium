@@ -791,8 +791,8 @@ async function requestClaudeBatch(replacerURL:string, headers:{[key:string]:stri
                     "headers": headers,
                     logFetch: false
                 }
-                // The cancel carries no signal so that it outlives the Stop; a suppressed run's
-                // cancel must still reach no interceptor, so it is sent without the kind.
+                // The cancel carries no signal so that it outlives the Stop; a guarded run's
+                // cancel must still reach no interceptor, an allowed plugin's included, so it is sent without the kind.
                 await fetchNative(replacerURL + `/batches/${id}/cancel`, interceptorsSuppressed(abortSignal)
                     ? cancelInit
                     : { ...cancelInit, "interceptor": 'anthropic_batching_cancel' })
