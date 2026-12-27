@@ -184,12 +184,17 @@ describe('T12 classic Lore Plus picks input and status line', () => {
         expect(lineOf(target)).toBe(`As of your last message: ${language.loreStatusNoKey}`)
     })
 
-    test('regression reproducer (T13): the custom model says it is unsupported, names no provider and ignores a trace', async () => {
+    test('regression reproducer (T13): the custom model with no threshold says so, names no provider and ignores a trace; with one it names its server', async () => {
         install(owner(), { hypaModel: 'custom' })
         chroLoreTrace.set(traceFor('c0:c0-chat-0', 'ready', null))
         const target = await show()
         expect(lineOf(target)).toBe(language.loreStatusCustomModel)
         expect(providerOf(target)).toBeNull()
+        install(owner(), { hypaModel: 'custom', hypaCustomSettings: { url: 'http://10.0.0.5:8080/v1', key: '', model: 'm' }, ltmSettings: { customLoreFloor: 0.5 } })
+        chroLoreTrace.set(null)
+        const set = await show()
+        expect(lineOf(set)).toBe(language.loreStatusNoSend)
+        expect(providerOf(set)).toContain('10.0.0.5:8080')
     })
 
     test('guard (T14): with Lore Plus or the experimental switch off, or a local model, no provider line is shown', async () => {

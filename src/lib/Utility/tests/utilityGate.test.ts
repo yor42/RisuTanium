@@ -46,9 +46,8 @@ describe('utilityVisible', () => {
             resetNodeRunnerGateForTests()
         })
 
-        test('is visible on a store2 page only while the runner gate is open', () => {
-            expect(utilityVisible(store2)).toBe(false)
-            setNodeRunnerGateForTests(true)
+        test.each([false, true])('is visible on a store2 page whether or not the server has a paired runner (gate open: %s)', (open) => {
+            setNodeRunnerGateForTests(open)
             expect(utilityVisible(store2)).toBe(true)
             expect(utilityVisible(other)).toBe(false)
         })

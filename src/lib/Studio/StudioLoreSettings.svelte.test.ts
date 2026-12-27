@@ -393,7 +393,7 @@ describe('T23m Lore Plus entries per message and the status line', () => {
         expect(view.part('studio-lore-plus-privacy')).toBeNull()
     })
 
-    test('T17 regression reproducer: the custom model says it is unsupported and shows no privacy line', async () => {
+    test('T17 regression reproducer: the custom model with no threshold says so and shows no privacy line', async () => {
         await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'custom' })
         const view = show()
         expect(lineOf(view)).toBe(language.loreStatusCustomModel)

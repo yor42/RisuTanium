@@ -36,20 +36,20 @@ async function pages(tool: string, args: Record<string, unknown>, ctx: ReturnTyp
     return all
 }
 
-describe('T-SET1 the settings are an allow-list of twelve typed values', () => {
-    test('only the twelve named values are returned, whatever else the database holds', async () => {
+describe('T-SET1 the settings are an allow-list of typed values', () => {
+    test('only the named values are returned, whatever else the database holds', async () => {
         const a = makeCharacter({ name: 'Alice' })
         const unrelated = Object.fromEntries(Array.from({ length: 25 }, (_, at) => [`unit${at}`, `value-${at}`]))
         install([a], {
             ...unrelated, language: 'en', theme: CONNECTION_KEY, textTheme: 'plain', zoomsize: 5, lineHeight: 1.5, temperature: 80,
             maxContext: 4000, maxResponse: 300, frequencyPenalty: 70, PresensePenalty: 71, top_p: 1,
-            openAIKey: 'sk-unit-0123456789abcdefKEY9',
+            openAIKey: 'sk-unit-0123456789abcdefKEY9', swipe: false, aiModel: 'gpt-unit', top_k: 'x', askRemoval: true, customCSS: 'x',
         })
         const out = await client.callTool('app_read_settings', {}, startRun(a))
         const result = resultOf(out)
         expect(Object.keys(result).sort()).toEqual(['next', 'settings'])
         expect(Object.keys(result.settings as object).sort()).toEqual([
-            'PresensePenalty', 'enabledModules', 'frequencyPenalty', 'language', 'lineHeight', 'maxContext', 'maxResponse', 'temperature', 'textTheme', 'theme', 'top_p', 'zoomsize',
+            'PresensePenalty', 'aiModel', 'enabledModules', 'frequencyPenalty', 'language', 'lineHeight', 'maxContext', 'maxResponse', 'swipe', 'temperature', 'textTheme', 'theme', 'top_p', 'zoomsize',
         ])
         expect(textOf(out)).not.toContain('unit0')
         expect(textOf(out)).not.toContain('openAIKey')

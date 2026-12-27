@@ -78,13 +78,13 @@ describe('T4-4a the gate holder', () => {
     })
 })
 
-describe('T4-4b the four surfaces read the one gate', () => {
+describe('T4-4b the schedule surfaces read the one gate, Utility does not', () => {
     async function surfaces(): Promise<boolean[]> {
         return [utilityAvailable(), utilityVisible(getPageStorageMode()), await runsSupported(), nodeCommandsOpen()]
     }
 
-    test('all four are open with the gate open on a Node store2 page, all closed with it closed', async () => {
-        expect(await surfaces()).toEqual([false, false, false, false])
+    test('on a Node store2 page Utility is open either way, and the schedule surfaces only with the gate open', async () => {
+        expect(await surfaces()).toEqual([true, true, false, false])
         setNodeRunnerGateForTests(true)
         expect(await surfaces()).toEqual([true, true, true, true])
     })

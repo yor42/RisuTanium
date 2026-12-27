@@ -13,6 +13,7 @@
     import { loreProviderNotice, loreStatusOf, loreStatusText, ownerLoreTrace } from "src/ts/process/memory/chroMemory/loreStatus";
     import { LORE_REMOTE_DENSE } from "src/ts/process/memory/chroMemory/loreDense";
     import { loreHasKey } from "src/ts/process/memory/chroMemory/loreSettingsGate";
+    import { customLoreFloorOf } from "src/ts/process/memory/chroMemory/settings";
     import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
     import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
     import { isMobile } from "src/ts/platform";
@@ -39,6 +40,8 @@
         mobile: isMobile,
         remoteEnabled: LORE_REMOTE_DENSE,
         hasKey: loreHasKey(DBState.db.hypaModel || DEFAULT_HYPA_MODEL, DBState.db),
+        customFloor: customLoreFloorOf(DBState.db.ltmSettings),
+        customUrl: DBState.db.hypaCustomSettings?.url,
     })
     const loreStatus = $derived(loreStatusText(loreStatusOf({
         ...loreDenseSettings,

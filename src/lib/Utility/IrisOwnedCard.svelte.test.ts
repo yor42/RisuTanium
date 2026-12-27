@@ -61,6 +61,21 @@ describe('the owned card', () => {
         expect(flagged.textContent).toContain(fillLang(language.iris.settingsModuleLowLevelOn, { name: 'Mod <i>M</i>' }))
     })
 
+    test('a switch reads On and Off, a model by its name, and only a model change shows the provider note', () => {
+        const note = '[data-part="utility-iris-card-owned-model-note"]'
+        const change = (path: string, before: string | boolean, after: string | boolean): OwnedRead => ({
+            ...readOf(false), facts: [], proposal: { ...settings, changes: [{ kind: 'scalar', path, before: { had: true, value: before }, after }] } as IrisOwnedProposal,
+        })
+        const on = show(change('swipe', false, true)).target
+        expect(on.textContent).toContain(`${language.iris.proposalBefore}: ${language.iris.listOff}`)
+        expect(on.textContent).toContain(`${language.iris.proposalAfter}: ${language.iris.listOn}`)
+        expect(on.querySelector(note)).toBeNull()
+        const changed = show({ ...change('aiModel', 'old-id', 'new-id'), facts: [{ id: 'new-id', name: 'New <b>model</b>', lowLevel: false }] }).target
+        expect(changed.textContent).toContain(`${language.iris.proposalBefore}: old-id`)
+        expect(changed.textContent).toContain(`${language.iris.proposalAfter}: New <b>model</b>`)
+        expect(changed.querySelector(note)?.textContent).toBe(language.iris.settingsModelNote)
+    })
+
     test('the buttons call back, and are disabled while a run is live or another apply is in flight', () => {
         const { target, calls } = show(readOf(false))
         ;(target.querySelector('[data-part="utility-iris-card-apply"]') as HTMLButtonElement).click()

@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
         useExperimental: true,
         characters: [{ chaId: 'owner', lorePlus: true }] as Array<{ chaId: string, lorePlus: boolean }>,
         connections: [] as Array<Record<string, unknown>>,
+        ltmSettings: undefined as unknown,
     },
     fetch: vi.fn(),
     /** When set, the key seam answers this instead of the stored value. */
@@ -47,7 +48,8 @@ import { pickHashRand } from 'src/ts/util'
 import { resetInFlightForTest } from '../../../inFlightWork'
 import { DENSE_IDLE_MS, currentDensePause, resetDensePauseForTests } from '../dense'
 import { loreEmbedder, resetDenseEmbedderForTests } from '../denseEmbedder'
-import { loreDenseFloor } from '../loreDense'
+import { loreFloorOf } from '../loreDense'
+import { customLoreFloorOf } from '../settings'
 import { createLoreIndexStore } from '../loreIndex'
 import { createLoreRecallStep, type LoreRecallEntry, type LoreRecallView } from '../loreRecall'
 import { loreFillOwnerOn } from '../loreSettingsGate'
@@ -101,7 +103,7 @@ async function send(): Promise<void> {
         query: QUERY,
         ownerKey: 'owner',
         chatKey: 'owner:chat',
-        deps: { store, hash: (c) => pickHashRand(5555, c), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: fill, denseFloor: loreDenseFloor },
+        deps: { store, hash: (c) => pickHashRand(5555, c), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: fill, denseFloor: (modelKey) => loreFloorOf(modelKey, customLoreFloorOf(h.db.ltmSettings)) },
     }).run(view)
 }
 
@@ -128,6 +130,7 @@ beforeEach(() => {
     h.db.hypaModel = 'openai3small'
     h.db.hypaCustomSettings = undefined
     h.db.useExperimental = true
+    h.db.ltmSettings = undefined
     h.db.characters = [{ chaId: 'owner', lorePlus: true }]
     h.db.connections = []
     h.fetch.mockReset()
@@ -181,6 +184,30 @@ describe('T18 the hosted lore path end to end', () => {
             expect(loreKeys(), model).toEqual([])
             expect(dense(), model).toMatchObject({ state: 'off', reason: 'no-floor' })
         }
+    })
+
+    test('the custom model with a threshold sends to its own server only, with no key, and places by the threshold; the trace holds the best score', async () => {
+        h.db.hypaModel = 'custom'
+        h.db.hypaCustomSettings = { url: 'http://example.invalid/v1', model: 'm' }
+        h.db.ltmSettings = { customLoreFloor: 0.5 }
+        await send()
+        await idle()
+        await send()
+        expect(h.fetch.mock.calls.length).toBeGreaterThan(1)
+        for (const [url, args] of h.fetch.mock.calls as Array<[string, { headers: Record<string, string> }]>) {
+            expect(url).toBe('http://example.invalid/v1/embeddings')
+            expect(args.headers.Authorization).toBeUndefined()
+        }
+        for (const key of loreKeys()) expect(key.startsWith(folderOf('custom|http://example.invalid/v1|m|')), key).toBe(true)
+        const status = dense() as { state: string, floor: number, denseOnly: number, customBest: number }
+        expect(status).toMatchObject({ state: 'ready', floor: 0.5, denseOnly: 1 })
+        expect(status.customBest).toBeGreaterThan(0.5)
+
+        // A threshold above the best score lets nothing in by meaning, and the score still shows.
+        h.db.ltmSettings = { customLoreFloor: 1 }
+        const best = status.customBest
+        await send()
+        if (best < 1) expect(dense()).toMatchObject({ floor: 1, denseOnly: 0, customBest: best })
     })
 
     test('guard (T18c; on the base only the trace reason differs, remote-not-enabled, so the mutants prove it): a hosted model with an absent, cleared or blank key makes no request, sets no pause and writes no lore key; the trace says no key', async () => {

@@ -31,7 +31,7 @@ The longer-term vision has three modes:
 - **Hybrid:** An assistant with a persona; useful when you want both a task done and a personality attached to it. or have your waifu crunching with you. Live2D or Holographic display not included.
 - **Utility:** A task-oriented assistant with specialized modules, because apparently an AI chat frontend wasn't a large enough project.
 
-**All three can be used today in the desktop and Android apps, but Hybrid and Utility are young.** On a self-hosted Node server those two appear only with a paired [schedule runner](server/node/readme.md#schedule-runner-supervisor); in Docker, use [the runner compose file](server/node/readme.md#docker-runner), not the default image. Assistants with their own memory and scheduled messages came with 0.1.4. The feature list below describes the Risu-derived part; see the [wiki](docs/wiki/Home.md) for [Utility mode](docs/wiki/Utility-Mode.md) and the rest before assuming that something works.
+**All three can be used today in the desktop and Android apps, but Hybrid and Utility are young.** On a self-hosted Node server only their scheduled runs need a paired [schedule runner](server/node/readme.md#schedule-runner-supervisor); in Docker, use [the runner compose file](server/node/readme.md#docker-runner) for those, not the default image. Assistants with their own memory and scheduled messages came with 0.1.4. The feature list below describes the Risu-derived part; see the [wiki](docs/wiki/Home.md) for [Utility mode](docs/wiki/Utility-Mode.md) and the rest before assuming that something works.
 
 ## Features
 
