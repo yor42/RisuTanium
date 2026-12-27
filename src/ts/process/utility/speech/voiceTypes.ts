@@ -50,6 +50,12 @@ export interface VoiceBinding {
     mode: VoiceLevel
     quickChat: VoiceLevel
     content: VoiceContent
+    /** A speaking style: a preset id of `voiceStyles` or `custom`. Another value reads as no style and is kept. */
+    style?: string
+    /** The user's own instruction, used while `style` is `custom`. */
+    styleText?: string
+    /** Only `false` turns the movement of the speaking mark off. */
+    speakingMotion?: boolean
     [extra: string]: unknown
 }
 
@@ -94,6 +100,8 @@ export interface VoiceRoute {
     adapter: VoiceAdapterId
     effective: VoiceLevel
     content: VoiceContent
+    /** The instruction of the binding's speaking style; absent without one. */
+    style?: string
 }
 
 export type VoiceResolution =
@@ -105,7 +113,8 @@ export type VoiceEvent =
     | { type: 'profile-revoked', profileId: string, affectedAssistants: VoiceAffected[] }
     | { type: 'connection-changed', connectionId: string, profileIds: string[] }
     | { type: 'connection-revoked', connectionId: string, profileIds: string[], affectedAssistants: VoiceAffected[] }
-    | { type: 'binding-changed', assistantId: string }
+    /** `motionOnly`: only `speakingMotion` changed, so no speech is affected. */
+    | { type: 'binding-changed', assistantId: string, motionOnly?: true }
     | { type: 'assistant-deleting', assistantId: string }
     | { type: 'assistant-removed', assistantId: string }
     | { type: 'status-changed', status: VoiceStoreStatus }
@@ -127,6 +136,7 @@ export const VOICE_LIMITS = {
     label: 80,
     voice: 200,
     language: 35,
+    styleText: 500,
     credentialRef: 64,
     settingsBytes: 4096,
     fileBytes: 256 * 1024,

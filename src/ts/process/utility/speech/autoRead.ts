@@ -130,7 +130,7 @@ async function prepareVoice(
             adapter: built.adapter,
             source: { assistantId: input.assistantId, profileId: resolution.profileId, connectionId: resolution.profile.connectionId },
             requestsOf: (sentence) => prepareSpeechPayloads(sentence, { limit, locale }).payloads
-                .map((payload) => ({ text: payload, options: requestOptions(resolution.profile, built.caps) })),
+                .map((payload) => ({ text: payload, options: requestOptions(resolution.profile, built.caps, resolution.style) })),
         }
     } catch (error) {
         console.error('Automatic reading could not be prepared:', error)

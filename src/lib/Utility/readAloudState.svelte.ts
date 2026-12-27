@@ -59,9 +59,14 @@ export interface ReadAloudUi {
      * reading removes the notice and its picker while the user may still be choosing.
      */
     pick: { voice: string, value: string } | null
+    /**
+     * The assistant whose voice can be heard now, and whether its speaking mark may move; null while the live reading is
+     * not audible and while none is live.
+     */
+    speaking: { assistantId: string, moving: boolean } | null
 }
 
-export const readAloudUi: ReadAloudUi = $state({ turn: null, phase: 'idle', status: '', notice: null, info: null, pick: null })
+export const readAloudUi: ReadAloudUi = $state({ turn: null, phase: 'idle', status: '', notice: null, info: null, pick: null, speaking: null })
 
 interface Loaded {
     api: VoiceApi
@@ -74,6 +79,8 @@ interface ManualLive {
     reading: ManualReading
     source: ReadingSource
     turn: string
+    /** The bar has been told that the reading plays; later reports are about what can be heard. */
+    announced: boolean
 }
 
 /** An automatic reading: the session is null only while `start` has not returned yet; `ended` asks for a stop once it has. */
@@ -84,6 +91,8 @@ interface AutoLive {
     turn: string
     phase: 'preparing' | 'playing'
     ended: boolean
+    /** What the session last said about being heard. */
+    audible: boolean
     /** The record of the finished reply this session reads; null while the reply is still being written. */
     record: ReplyRecord | null
 }
@@ -185,6 +194,31 @@ function leaveBarFocus(): void {
         .find((element) => element.closest('[inert]') === null)?.focus({ preventScroll: true })
 }
 
+/**
+ * `speaking` follows the live reading alone, whatever the bar shows: a newer start that is still preparing does not hide a
+ * reading that can still be heard.
+ */
+function syncSpeaking(): void {
+    // Some callers run inside a component's effect, which must not come to depend on the state written here.
+    untrack(() => {
+        const audible = live !== null && (live.kind === 'manual' ? live.reading.audible : live.audible)
+        const assistantId = audible && live !== null ? live.source.assistantId : null
+        const held = readAloudUi.speaking
+        if (assistantId === null || loaded === null) {
+            if (held !== null) readAloudUi.speaking = null
+            return
+        }
+        const moving = loaded.api.speakingMoves(loaded.api.getVoiceSnapshot(), assistantId)
+        if (held === null || held.assistantId !== assistantId || held.moving !== moving) readAloudUi.speaking = { assistantId, moving }
+    })
+}
+
+/** The one write of the live reading. */
+function setLive(next: Live | null): void {
+    live = next
+    syncSpeaking()
+}
+
 /** The one write of the notice: focus inside the notice that is cleared or replaced goes to the button of the notice's own reply. */
 function setNotice(next: ReadAloudNotice | null): void {
     if (readAloudUi.notice !== null && focusIsIn('[data-read-aloud-notice]')) focusTurnButton(readAloudUi.notice.turn)
@@ -224,19 +258,26 @@ async function load(): Promise<Loaded> {
             const result: Loaded = { api, lookup: lookupModule.liveAssistantLookup(), stopAll }
             unsubscribers = [
                 api.subscribeManualReading((reading) => {
-                    if (live !== null && live.kind === 'manual' && live.reading === reading && reading.phase === 'playing') {
+                    if (live === null || live.kind !== 'manual' || live.reading !== reading) return
+                    if (reading.phase === 'playing' && !live.announced) {
+                        live.announced = true
                         readAloudUi.phase = 'playing'
                         readAloudUi.status = 'reading'
                     }
+                    syncSpeaking()
                 }),
                 api.subscribeVoiceEvents((event) => {
                     // A status report changes no voice, and the preparation's own refresh can send one.
                     if (event.type === 'status-changed') return
-                    // Before a session there is no source to compare: any edit drops the work, and the finished reply takes the new setting.
-                    if (early !== null && early.entry === null) endAuto('voice')
-                    if (live === null || !api.readingShouldStop(event, live.source)) return
-                    if (live.kind === 'manual') api.stopManualReading(live.reading)
-                    else endAuto('voice')
+                    // Before a session there is no source to compare: any edit drops the work, and the finished reply takes the new
+                    // setting. The mark's movement is no setting of the speech.
+                    const motionOnly = event.type === 'binding-changed' && event.motionOnly === true
+                    if (!motionOnly && early !== null && early.entry === null) endAuto('voice')
+                    if (live !== null && api.readingShouldStop(event, live.source)) {
+                        if (live.kind === 'manual') api.stopManualReading(live.reading)
+                        else endAuto('voice')
+                    }
+                    syncSpeaking()
                 }),
             ]
             loaded = result
@@ -265,7 +306,7 @@ function actionOfFailure(api: VoiceApi, key: FailureKey): NoticeAction {
 
 function finish(api: VoiceApi, reading: ManualReading, turn: string, end: ReadingEnd): void {
     if (live === null || live.kind !== 'manual' || live.reading !== reading) return
-    live = null
+    setLive(null)
     // A reading's end resets the UI only while the UI still shows that reading: a superseded reading ends after the newer start
     // already owns the UI, and resetting it then would tear down the bar and the status text the newer start keeps.
     if (readAloudUi.turn !== turn) return
@@ -297,7 +338,7 @@ function settleStart(api: VoiceApi, turn: string, result: ReadAloudResult): void
         const reading = result.reading
         // An automatic reading, pending or playing, yields to the manual start before the manual reading becomes the live one.
         endAuto('replaced')
-        live = { kind: 'manual', reading, source: result.source, turn }
+        setLive({ kind: 'manual', reading, source: result.source, turn, announced: reading.phase === 'playing' })
         readAloudUi.turn = turn
         readAloudUi.phase = reading.phase === 'playing' ? 'playing' : 'preparing'
         readAloudUi.status = reading.phase === 'playing' ? 'reading' : 'preparing'
@@ -467,16 +508,16 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
         readAloudUi.status = 'reading'
     } else if (snapshot.state === 'done') {
         release(entry.record)
-        live = null
+        setLive(null)
         goIdle('')
     } else if (snapshot.state === 'stopped') {
         release(entry.record)
-        live = null
+        setLive(null)
         goIdle('stopped')
         if (isEarly) endAuto('outside')
     } else if (snapshot.state === 'failed') {
         release(entry.record)
-        live = null
+        setLive(null)
         entry.ended = true
         // A hidden page is a stop, not a failure: the reading ends Stopped and leaves no notice.
         if (snapshot.failure?.kind === 'hidden') {
@@ -500,17 +541,22 @@ function onAutoChange(api: VoiceApi, entry: AutoLive, snapshot: SpeechSessionSna
 function takeOver(api: VoiceApi, source: ReadingSource, turn: string): AutoLive {
     if (live !== null && live.kind === 'manual') {
         const manual = live
-        live = null
+        setLive(null)
         api.stopManualReading(manual.reading)
     }
     setNotice(null)
     readAloudUi.info = null
-    const entry: AutoLive = { kind: 'auto', session: null, source, turn, phase: 'preparing', ended: false, record: null }
-    live = entry
+    const entry: AutoLive = { kind: 'auto', session: null, source, turn, phase: 'preparing', ended: false, audible: false, record: null }
+    setLive(entry)
     readAloudUi.turn = turn
     readAloudUi.phase = 'preparing'
     readAloudUi.status = 'preparing'
     return entry
+}
+
+function onAutoAudible(entry: AutoLive, audible: boolean): void {
+    entry.audible = audible
+    if (live === entry) syncSpeaking()
 }
 
 function turnKey(owner: FinalReply['owner']): string {
@@ -544,7 +590,10 @@ async function startAuto(event: FinalReply, surface: ReadingSurface, mine: Reply
             const started = takeOver(api, prepared.source, turn)
             entry = started
             started.record = mine
-            started.session = prepared.start({ onChange: (snapshot) => onAutoChange(api, started, snapshot) })
+            started.session = prepared.start({
+                onChange: (snapshot) => onAutoChange(api, started, snapshot),
+                onAudible: (audible) => onAutoAudible(started, audible),
+            })
             if (started.ended) started.session.stop()
             return
         }
@@ -569,7 +618,7 @@ async function startAuto(event: FinalReply, surface: ReadingSurface, mine: Reply
         console.error('Automatic reading could not start:', error)
         release(mine)
         if (entry !== null && live === entry) {
-            live = null
+            setLive(null)
             entry.ended = true
             goIdle('')
             showNotice(entry.turn, 'failGeneric', 'retry')
@@ -608,14 +657,17 @@ async function startEarly(event: StreamingReply, surface: ReadingSurface): Promi
                 const entry = takeOver(api, prepared.source, turn)
                 work.entry = entry
                 try {
-                    const session = prepared.open(items, { onChange: (snapshot) => onAutoChange(api, entry, snapshot) })
+                    const session = prepared.open(items, {
+                        onChange: (snapshot) => onAutoChange(api, entry, snapshot),
+                        onAudible: (audible) => onAutoAudible(entry, audible),
+                    })
                     entry.session = session
                     if (entry.ended) session.stop()
                     return session
                 } catch (error) {
                     work.entry = null
                     if (live === entry) {
-                        live = null
+                        setLive(null)
                         entry.ended = true
                         goIdle('')
                     }
@@ -640,7 +692,7 @@ function endEarlyRead(work: Early, cause: 'revision' | 'failure'): void {
     const entry = work.entry
     if (entry === null || live !== entry) return
     release(entry.record)
-    live = null
+    setLive(null)
     entry.ended = true
     goIdle('')
     showNotice(entry.turn, notice.key, notice.action)
@@ -885,6 +937,7 @@ export function resetReadAloudForTests(): void {
     loading = null
     live = null
     starting = false
+    readAloudUi.speaking = null
     readAloudUi.turn = null
     readAloudUi.phase = 'idle'
     readAloudUi.status = ''

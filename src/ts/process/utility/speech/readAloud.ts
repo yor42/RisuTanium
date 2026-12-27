@@ -5,7 +5,9 @@
  * memory item, run or turn. Node-safe at load.
  */
 import { buildVoiceAdapter, requestOptions, type BuildEnv, type BuildSeams } from './voiceAdapters'
+import { entryOf, mapOf, readBinding } from './voiceDoc'
 import { limitText, projectReadAloudText } from './readAloudText'
+import { styleInstructions } from './voiceStyles'
 import {
     sameReadingContext, startManualReading, type ManualReading, type ReadingContext,
 } from './manualReader'
@@ -78,7 +80,7 @@ export async function readAloudTurn(input: ReadAloudInput, env: ReadAloudEnv): P
     if (!sameReadingContext(input.context, env.currentContext())) return { kind: 'dropped' }
     const reading = startManualReading(
         built.adapter,
-        { text: projected.text, options: requestOptions(resolution.profile, built.caps) },
+        { text: projected.text, options: requestOptions(resolution.profile, built.caps, resolution.style) },
         input.context,
     )
     return {
@@ -119,9 +121,12 @@ export async function previewVoice(input: PreviewInput, env: ReadAloudEnv): Prom
     const limited = limitText(input.text.trim(), built.caps.maxInput)
     if (limited.text === '') return { kind: 'empty' }
     const assistantId = input.assistantId ?? null
+    // The test speaks as the assistant it is run for does: with that binding's speaking style.
+    const binding = assistantId === null ? null : readBinding(entryOf(mapOf(env.snapshot().raw, 'bindings'), assistantId))
+    const style = binding === null ? null : styleInstructions(binding)
     const reading = startManualReading(
         built.adapter,
-        { text: limited.text, options: requestOptions(resolved.profile, built.caps) },
+        { text: limited.text, options: requestOptions(resolved.profile, built.caps, style ?? undefined) },
         { conversationId: null, assistantId, mode: 'preview' },
     )
     return {
@@ -148,6 +153,7 @@ export function readingShouldStop(event: VoiceEvent, source: ReadingSource): boo
             return event.connectionId === source.connectionId || event.profileIds.includes(source.profileId)
                 || (source.assistantId !== null && event.affectedAssistants.some((entry) => entry.assistantId === source.assistantId))
         case 'binding-changed':
+            return !event.motionOnly && source.assistantId !== null && event.assistantId === source.assistantId
         case 'assistant-deleting':
         case 'assistant-removed':
             return source.assistantId !== null && event.assistantId === source.assistantId

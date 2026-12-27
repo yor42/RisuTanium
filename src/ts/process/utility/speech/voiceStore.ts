@@ -4,6 +4,7 @@ import {
     isPlain, isValidId, mapOf, readBinding, setOwn,
 } from './voiceDoc'
 import { emitVoiceEvent } from './voiceEvents'
+import type { VoiceStyle } from './voiceStyles'
 import { affectedAssistants, affectedProfiles, type VoiceSnapshot } from './voiceResolve'
 import {
     VOICE_LEVELS, VOICE_LIMITS, VOICE_STORE_KEY,
@@ -34,7 +35,7 @@ export type VoiceWriteResult = { ok: true, status: VoiceStoreStatus } | { ok: fa
 
 export type ConnectionPatch = { adapter?: string, label?: string | null, credentialRef?: string | null, settings?: VoiceJson | null }
 export type ProfilePatch = { connectionId?: string, voice?: string | null, language?: string | null, label?: string | null, settings?: VoiceJson | null }
-export type BindingPatch = { selection?: VoiceSelection | null, profileId?: string | null, mode?: VoiceLevel, quickChat?: VoiceLevel, content?: VoiceContent }
+export type BindingPatch = { selection?: VoiceSelection | null, profileId?: string | null, mode?: VoiceLevel, quickChat?: VoiceLevel, content?: VoiceContent, style?: VoiceStyle | null, styleText?: string | null, speakingMotion?: boolean | null }
 
 export interface VoiceStoreSnapshot extends VoiceSnapshot {
     status: VoiceStoreStatus
@@ -289,7 +290,9 @@ function applyFields(entry: Record<string, unknown>, patch: Record<string, unkno
 
 const CONNECTION_FIELDS: readonly string[] = ['adapter', 'label', 'credentialRef', 'settings']
 const PROFILE_FIELDS: readonly string[] = ['connectionId', 'voice', 'language', 'label', 'settings']
-const BINDING_FIELDS: readonly string[] = ['selection', 'profileId', 'mode', 'quickChat', 'content']
+const BINDING_FIELDS: readonly string[] = [
+    'selection', 'profileId', 'mode', 'quickChat', 'content', 'style', 'styleText', 'speakingMotion',
+]
 
 function upsertMutator(
     member: 'connections' | 'profiles' | 'bindings', kind: 'connection' | 'profile' | 'binding', id: string,
@@ -429,9 +432,12 @@ export function setBinding(assistantId: string, patch: BindingPatch): Promise<Vo
     setOwn(base, 'mode', 'manual')
     setOwn(base, 'quickChat', 'manual')
     setOwn(base, 'content', 'conversation')
+    // Judged before the write: a binding that the write creates is a change of the voice too.
+    const motionOnly = storedEntryExists('bindings', assistantId) && isPlain(patch)
+        && Object.keys(patch).every((name) => name === 'speakingMotion')
     return runStep(
         upsertMutator('bindings', 'binding', assistantId, patch, BINDING_FIELDS, null, VOICE_LIMITS.bindings, base),
-        () => [{ type: 'binding-changed', assistantId }],
+        () => [motionOnly ? { type: 'binding-changed', assistantId, motionOnly } : { type: 'binding-changed', assistantId }],
     )
 }
 
@@ -478,8 +484,9 @@ async function defaultLookup(): Promise<AssistantLookup> {
 }
 
 /**
- * Copies the voice choice of `fromId` to `toId`: selection, profile and content only. The copy never reads automatically
- * (mode `manual`, quick chat at most `manual`) and carries no unknown member, so no consent travels with it. `toId` must be a
+ * Copies the voice choice of `fromId` to `toId`: selection, profile, content, the speaking style and the mark's movement. The
+ * copy never reads automatically (mode `manual`, quick chat at most `manual`) and carries no unknown member, so no consent
+ * travels with it. `toId` must be a
  * live assistant that is not being deleted and has no binding yet.
  */
 export async function copyBinding(fromId: string, toId: string, lookup?: AssistantLookup): Promise<VoiceWriteResult> {
@@ -522,6 +529,15 @@ export async function copyBinding(fromId: string, toId: string, lookup?: Assista
             const quick = Math.min(VOICE_LEVELS.indexOf(binding.quickChat), VOICE_LEVELS.indexOf('manual'))
             setOwn(copy, 'quickChat', VOICE_LEVELS[quick])
             setOwn(copy, 'content', binding.content)
+            if (typeof binding.style === 'string') {
+                setOwn(copy, 'style', binding.style)
+            }
+            if (typeof binding.styleText === 'string') {
+                setOwn(copy, 'styleText', binding.styleText)
+            }
+            if (typeof binding.speakingMotion === 'boolean') {
+                setOwn(copy, 'speakingMotion', binding.speakingMotion)
+            }
             setOwn(map, toId, copy)
             return null
         },

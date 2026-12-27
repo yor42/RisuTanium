@@ -4,8 +4,9 @@
  * empty, repairable state.
  */
 import { adapterFeatures, DEVICE_SPEECH_ADAPTER, profileRate, readServerSettings, SPEECH_SERVER_ADAPTER, type SpeechServerSettings } from './voiceAdapters'
+import { styleChoiceOf, type VoiceStyle } from './voiceStyles'
 import { affectedAssistants, affectedProfiles, type VoiceSnapshot } from './voiceResolve'
-import { defaultProfileOf, entryOf, levelRank, mapOf, readBinding, readConnection, readProfile } from './voiceDoc'
+import { defaultProfileOf, entryOf, isPlain, levelRank, mapOf, readBinding, readConnection, readProfile } from './voiceDoc'
 import type {
     VoiceAffected, VoiceConnection, VoiceLevel, VoiceProfile, VoiceRepair, VoiceSilentReason, VoiceStoreStatus,
 } from './voiceTypes'
@@ -241,6 +242,13 @@ export interface SectionView {
     language: string | null
     showRate: boolean
     rate: number | null
+    showStyle: boolean
+    /** The chosen speaking style, or null for none. */
+    style: VoiceStyle | null
+    styleText: string
+    /** A voice is chosen, so the movement of its speaking mark can be set. */
+    showMotion: boolean
+    speakingMotion: boolean
     /** The other assistants that reach the same profile; a change to it changes their voice too. */
     sharedWith: VoiceAffected[]
 }
@@ -253,6 +261,12 @@ function profileOf(snapshot: VoiceSnapshot, profileId: string): { profile: Voice
     return connection === null ? null : { profile, connection }
 }
 
+/** Whether the speaking mark of an assistant moves: only a stored `false` turns it off. */
+export function speakingMoves(snapshot: VoiceSnapshot, assistantId: string): boolean {
+    const stored = entryOf(mapOf(snapshot.raw, 'bindings'), assistantId)
+    return !(isPlain(stored) && stored.speakingMotion === false)
+}
+
 /** The Voice section of one assistant. The language control hides for a voice that has no locale feature (its stored language is kept). */
 export function sectionView(snapshot: VoiceSnapshot, assistantId: string): SectionView {
     const raw = snapshot.raw
@@ -260,6 +274,7 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
     const blank: SectionView = {
         selection: 'unset', profileId: null, broken: false, readReplies: 'off', quickChat: 'off', quickChatAboveReplies: false,
         showLanguage: false, language: null, showRate: false, rate: null, sharedWith: [],
+        showStyle: false, style: null, styleText: '', showMotion: false, speakingMotion: true,
     }
     if (binding === null) return blank
     let selection: SelectionState
@@ -276,7 +291,9 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
         selection = 'missing'
     }
     const view: SectionView = { ...blank, selection, profileId, readReplies: readRepliesChoice(binding.mode),
-        quickChat: binding.quickChat, quickChatAboveReplies: levelRank(binding.quickChat) > levelRank(binding.mode) }
+        quickChat: binding.quickChat, quickChatAboveReplies: levelRank(binding.quickChat) > levelRank(binding.mode),
+        style: styleChoiceOf(binding.style), styleText: typeof binding.styleText === 'string' ? binding.styleText : '',
+        showMotion: profileId !== null, speakingMotion: binding.speakingMotion !== false }
     if (profileId === null) return view
     const found = profileOf(snapshot, profileId)
     if (found === null) return { ...view, broken: true }
@@ -287,6 +304,7 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
         language: typeof found.profile.language === 'string' && found.profile.language !== '' ? found.profile.language : null,
         showRate: features.has('rate'),
         rate: profileRate(found.profile),
+        showStyle: features.has('style'),
         sharedWith: affectedAssistants(profileId, snapshot).filter((entry) => entry.assistantId !== assistantId),
     }
 }

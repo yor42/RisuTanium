@@ -20,6 +20,7 @@ export type { VoiceSnapshot } from './voiceResolve'
 export { previewAdapterChange } from './capabilityPreview'
 export * from './voiceAdapters'
 export * from './voiceView'
+export * from './voiceStyles'
 export { browserVoiceFor, browserVoiceUnsaved, chooseBrowserVoice } from './browserVoice'
 export {
     previewVoice, readAloudTurn, readingShouldStop,

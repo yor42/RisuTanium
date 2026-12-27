@@ -347,6 +347,25 @@
         }
     }
 
+    async function pickStyle(event: Event & { currentTarget: HTMLSelectElement }): Promise<void> {
+        const select = event.currentTarget
+        if (api === null) return
+        const style = api.styleChoiceOf(select.value)
+        if (!await writeBinding({ style })) select.value = view?.style ?? ''
+    }
+
+    async function editStyleText(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+        const input = event.currentTarget
+        const value = input.value
+        if (value === (view?.styleText ?? '')) return
+        if (!await writeBinding({ styleText: value === '' ? null : value })) input.value = view?.styleText ?? ''
+    }
+
+    async function toggleMotion(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
+        const box = event.currentTarget
+        if (!await writeBinding({ speakingMotion: box.checked ? null : false })) box.checked = view?.speakingMotion ?? true
+    }
+
     function openTtsSettings(): void {
         if (api !== null) void api.openSpeechSettings()
     }
@@ -357,7 +376,7 @@
         testNotice = ''
         testAction = null
         testPhase = 'starting'
-        const result = await loaded.previewVoice({ profileId: view.profileId, text: testText }, previewEnv(loaded))
+        const result = await loaded.previewVoice({ profileId: view.profileId, text: testText, assistantId: id }, previewEnv(loaded))
         if (gone) {
             if (result.kind === 'reading') loaded.stopManualReading(result.reading)
             return
@@ -483,6 +502,29 @@
                     <button type="button" class={quietButtonClass} disabled={writing} onclick={resetRate} data-testid="manager-voice-rate-reset">{text.rateReset}</button>
                 {/if}
             </div>
+        {/if}
+
+        {#if view.showStyle}
+            <label class="mt-2 text-textcolor2" for="{uid}-style" data-part="manager-field-label">{text.styleLabel}</label>
+            <select id="{uid}-style" class={fieldClass} value={view.style ?? ''} disabled={writing} onchange={pickStyle} data-testid="manager-voice-style" data-part="manager-field">
+                <option value="">{text.styleNone}</option>
+                <option value="calm">{text.styleCalm}</option>
+                <option value="warm">{text.styleWarm}</option>
+                <option value="lively">{text.styleLively}</option>
+                <option value="serious">{text.styleSerious}</option>
+                <option value="custom">{text.styleCustom}</option>
+            </select>
+            {#if view.style === 'custom'}
+                <label class="mt-2 text-textcolor2" for="{uid}-style-text" data-part="manager-field-label">{text.styleTextLabel}</label>
+                <input id="{uid}-style-text" class={fieldClass} type="text" maxlength="500" value={view.styleText} disabled={writing} onchange={editStyleText} data-testid="manager-voice-style-text" data-part="manager-field" />
+            {/if}
+        {/if}
+
+        {#if view.showMotion}
+            <label class="mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-textcolor2">
+                <input type="checkbox" class="risu-focus-ring h-4 w-4" checked={view.speakingMotion} disabled={writing} onchange={toggleMotion} data-testid="manager-voice-motion" />
+                <span>{text.speakingMotion}</span>
+            </label>
         {/if}
 
         {#if staged !== null}
