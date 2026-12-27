@@ -158,7 +158,8 @@ import { language } from '../../../../lang'
 import { fillLang } from '../../../../lang/fill'
 import { assistantStatusLabel } from '../../../manager/assistantImageText'
 import { getModelInfo, LLMModels } from '../../../model/modellist'
-import { LLMProvider } from '../../../model/types'
+import { LLMFormat, LLMProvider } from '../../../model/types'
+import { absorbLegacyForTest } from '../../../connections/tests/legacyFixture'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS } from '../../request/toolLoop'
@@ -166,7 +167,7 @@ import { requestChatDataMain } from '../../request/request'
 import { setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { getSavedConversation, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import { streamsWithTools } from '../turnScope'
-import { newUtilityConversation, sendUtility, stopUtility, utilityConversation, utilitySelection } from '../utilityConversation.svelte'
+import { newUtilityConversation, sendUtility, setUtilityCap, setUtilityPrompts, setUtilityWorkspace, stopUtility, utilityConversation, utilitySelection } from '../utilityConversation.svelte'
 import { replyLineOf } from '../runActivity'
 import UtilityScreen from '../../../../lib/Utility/UtilityScreen.svelte'
 
@@ -427,6 +428,8 @@ describe('a streamed reply with tools', () => {
     })
 
     test('T4 and A-T11 (RR) every listed model the rule lets stream with tools calls its provider\'s own host', async () => {
+        seed({ openrouterKey: 'k', openrouterRequestModel: 'anthropic/claude-sonnet-4', OaiCompAPIKeys: { deepseek: 'k' } })
+        absorbLegacyForTest(DBState.db)
         const allowed = LLMModels.filter((model) => streamsWithTools({ pin: null, model }))
         expect(allowed.map((model) => model.id)).toContain('gpt4o')
         expect(allowed.map((model) => model.id)).toContain('claude-3-5-sonnet-latest')
@@ -436,6 +439,7 @@ describe('a streamed reply with tools', () => {
         const hosts: Partial<Record<LLMProvider, RegExp>> = {
             [LLMProvider.OpenAI]: /^api\.openai\.com$/, [LLMProvider.Anthropic]: /^api\.anthropic\.com$/,
             [LLMProvider.GoogleCloud]: /^generativelanguage\.googleapis\.com$/, [LLMProvider.VertexAI]: /^(us-central1-)?aiplatform\.googleapis\.com$/,
+            [LLMProvider.DeepSeek]: /^api\.deepseek\.com$/, [LLMProvider.AsIs]: /^openrouter\.ai$/,
         }
 
         for (const model of allowed) {
@@ -707,5 +711,105 @@ describe('a streamed Google reply with tools', () => {
 
         expect(stored()).toMatchObject({ state: 'stopped' })
         expect(stored().error ?? null).toBeNull()
+    })
+})
+
+const OPENAI_HOSTS = { deepseek: 'api.deepseek.com', openrouter: 'openrouter.ai', own: 'other.test' }
+const deepSeekModels = () => LLMModels.filter((model) => model.provider === LLMProvider.DeepSeek)
+const route = (id: string, extra: Partial<Parameters<typeof streamsWithTools>[0]> = {}) => ({ pin: null, model: getModelInfo(id), proxyFormat: LLMFormat.OpenAICompatible, ...extra })
+const customModel = (id: string, format: LLMFormat) => ({ id, internalId: 'mine', name: 'Mine', format, flags: [], tokenizer: 0, url: 'https://other.test/v1/chat/completions', key: 'k' })
+
+describe('DeepSeek, OpenRouter, the Custom API and custom models stream with tools', () => {
+    beforeEach(() => {
+        seed({ customModels: [customModel('xcustom:::o', LLMFormat.OpenAICompatible), customModel('xcustom:::a', LLMFormat.Anthropic), customModel('xcustom:::g', LLMFormat.GoogleCloud)] })
+    })
+
+    test('every DeepSeek entry, OpenRouter, and the Custom API and custom models in OpenAI format are allowed', () => {
+        expect(deepSeekModels().length).toBeGreaterThan(1)
+        for (const model of deepSeekModels()) {
+            expect(streamsWithTools(route(model.id)), model.id).toBe(true)
+        }
+        for (const id of ['openrouter', 'reverse_proxy', 'xcustom:::o']) {
+            expect(streamsWithTools(route(id)), id).toBe(true)
+        }
+        for (const id of ['reverse_proxy', 'xcustom:::o']) {
+            expect(streamsWithTools(route(id, { pin: {} })), `pinned ${id}`).toBe(true)
+        }
+    })
+
+    test('guard: other formats, other servers, unknown ids, a pin on OpenRouter and Simplified tool usage are refused', () => {
+        for (const format of [LLMFormat.Anthropic, LLMFormat.GoogleCloud]) {
+            expect(streamsWithTools(route('reverse_proxy', { proxyFormat: format }))).toBe(false)
+        }
+        for (const id of ['xcustom:::a', 'xcustom:::g', 'nanogpt', 'an-unresolved-id', LLMModels.find((model) => model.provider === LLMProvider.DeepInfra)!.id]) {
+            expect(streamsWithTools(route(id)), id).toBe(false)
+        }
+        const deepSeek = deepSeekModels()[0]
+        expect(streamsWithTools(route(deepSeek.id, { model: { ...deepSeek, endpoint: 'https://other.test/v1/chat/completions' } }))).toBe(false)
+        expect(streamsWithTools(route('openrouter', { pin: {} }))).toBe(false)
+        for (const id of [deepSeek.id, 'openrouter', 'reverse_proxy', 'xcustom:::o']) {
+            expect(streamsWithTools(route(id, { simplifiedToolUse: true })), id).toBe(false)
+        }
+    })
+})
+
+describe('a Hybrid send on the new routes', () => {
+    const PINNED = { id: 'p9', name: 'Pinned', instructions: 'Fix it.', model: 'reverse_proxy', connectionId: 'conn-1', proxyFormat: LLMFormat.OpenAICompatible }
+    const rows: Array<[string, Record<string, unknown>, string, boolean]> = [
+        ['DeepSeek', { id: 'p5', name: 'DeepSeek', instructions: 'Fix it.', model: 'deepseek-v4-flash' }, OPENAI_HOSTS.deepseek, false],
+        ['OpenRouter', { id: 'p6', name: 'Router', instructions: 'Fix it.', model: 'openrouter' }, OPENAI_HOSTS.openrouter, false],
+        ['the Custom API', { id: 'p7', name: 'Custom', instructions: 'Fix it.', model: 'reverse_proxy' }, OPENAI_HOSTS.own, true],
+        ['a custom model', { id: 'p8', name: 'Mine', instructions: 'Fix it.', model: 'xcustom:::o' }, OPENAI_HOSTS.own, true],
+        ['a pinned preset in OpenAI format while the global format is Anthropic', PINNED, OPENAI_HOSTS.own, true],
+    ]
+
+    function arrange(preset: Record<string, unknown>, workspace: boolean): void {
+        seed({
+            openrouterKey: 'k', openrouterRequestModel: 'anthropic/claude-sonnet-4', OaiCompAPIKeys: { deepseek: 'k' }, deepseekThinkingType: 'disabled',
+            proxyRequestModel: 'm1', customAPIFormat: preset === PINNED ? LLMFormat.Anthropic : LLMFormat.OpenAICompatible,
+            customModels: [customModel('xcustom:::o', LLMFormat.OpenAICompatible)], taskPresets: [preset],
+            utilityWorkspaces: workspace ? [{ id: 'w1', name: 'W', createdAt: 1, files: [] }] : [],
+        })
+        absorbLegacyForTest(DBState.db)
+        utilitySelection.presetId = preset.id as string
+        if (workspace) {
+            expect(setUtilityWorkspace('w1')).toBe(true)
+        }
+    }
+
+    test.each(rows)('%s: the text is on screen before the reply is complete', async (_name, preset, host, workspace) => {
+        arrange(preset, workspace)
+        const followUp = gate()
+        answer(toolRound('A'), () => followUp.promise.then(() => sse(textRound('B'))))
+
+        const sending = sendUtility(preset.id as string, 'go')
+        await vi.waitFor(() => expect(h.bodies).toHaveLength(2))
+        await vi.waitFor(() => expect(last().content).toBe('A'))
+        expect(last().state).toBe('streaming')
+        expect(new URL(h.urls[0]).host).toBe(host)
+        expect((JSON.parse(h.bodies[0]) as { stream?: boolean }).stream).toBe(true)
+
+        followUp.release()
+        await sending
+        expect(last()).toMatchObject({ state: 'done', content: 'A\n\nB' })
+    })
+
+    test('the token limit of a custom server without usage asks before the second round\'s tool, and the prompt size stays one prompt', async () => {
+        arrange(rows[2][1], true)
+        const confirmCap = vi.fn(async () => false)
+        setUtilityPrompts({ confirmCap })
+        const listing = () => role + calls(`call-${++callIds}`, '{}').replace('"calculate"', '"list_files"') + finish('tool_calls') + DONE
+        answer(listing(), listing(), role + text('B') + finish('stop') + DONE)
+        expect(setUtilityCap(1500)).toBe(true)
+
+        await sendUtility('p7', 'x'.repeat(4000))
+
+        expect(confirmCap).toHaveBeenCalledTimes(1)
+        expect(confirmCap.mock.calls[0]).toEqual([expect.objectContaining({ phase: 'in-run' })])
+        expect(h.bodies).toHaveLength(2)
+        expect(last().state).toBe('stopped')
+        const prompt = h.args[0].formated.reduce((sum, chat) => sum + chat.content.length, 0)
+        await vi.waitFor(() => expect(utilityConversation.lastPrompt).toEqual({ tokens: prompt, source: 'estimate' }))
+        setUtilityPrompts(null)
     })
 })

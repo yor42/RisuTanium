@@ -13,9 +13,17 @@ export interface TypedThoughtsRoute {
     streamGeminiThoughts?: boolean
 }
 
+/** DeepSeek's own service: the DeepSeek provider in OpenAI format with its endpoint on DeepSeek's host. */
+export function isDeepSeekOwnService(model: TypedThoughtsRoute['model']): boolean {
+    return model.provider === LLMProvider.DeepSeek && model.format === LLMFormat.OpenAICompatible
+        && model.endpoint !== undefined && new URL(model.endpoint).host === 'api.deepseek.com'
+}
+
 export function typedThoughts({ pin, model, streamGeminiThoughts }: TypedThoughtsRoute): boolean {
+    if (pin !== null) return false
+    if (isDeepSeekOwnService(model)) return true
     // A pin or an own endpoint means another server, whose way of showing thoughts is unknown.
-    if (pin !== null || model.endpoint !== undefined) return false
+    if (model.endpoint !== undefined) return false
     switch (model.provider) {
         case LLMProvider.OpenAI: return model.format === LLMFormat.OpenAICompatible
         case LLMProvider.Anthropic: return model.format === LLMFormat.Anthropic

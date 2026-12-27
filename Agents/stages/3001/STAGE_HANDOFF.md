@@ -1,3 +1,5 @@
+Stage 4 (DeepSeek, OpenRouter, Custom) is done: see [stage4/HANDOFF.md](stage4/HANDOFF.md). The text below is the stage 3 handoff.
+
 # #3001 stage 3 handoff: Google and Vertex, 2026-12-27
 
 ## State

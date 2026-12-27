@@ -94,9 +94,10 @@ interface requestDataArgument{
     noJsonSchema?: boolean
     // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: the
     // OpenAI-compatible, Claude and Gemini tool loops keep the text already shown unchanged and mark their tool rounds,
-    // Claude retries an overload without its notice, taking the unfinished part away, OpenAI's and Gemini's refused
-    // answers are read for their message, and a Gemini reply without any text fails. Never handed to a plugin: the plugin
-    // provider builds its own argument.
+    // Claude retries an overload without its notice, taking the unfinished part away, refused answers of OpenAI's own host,
+    // of an OpenAI-compatible request that offers tools on any host, and of Gemini are read for their message, a Gemini
+    // reply without any text fails, and a reply with tool rounds whose server reports no usage is estimated one request at
+    // a time. Never handed to a plugin: the plugin provider builds its own argument.
     liveRunStream?: boolean
     // One per user turn: shared by every tool round, retry, fallback and nested internal:aiaccess call of the turn.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
@@ -119,9 +120,10 @@ interface requestDataArgument{
     // Set only by a Utility run: receives each settled attempt's reported or estimated usage once, after the ledger write.
     // A sink that throws changes nothing. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     usageSink?: (entry: UsageSinkEntry) => void
-    // Set only by a Utility run: called with the running sum of the attempt's reported usage after each report, so a
-    // tool round can see the spend before the attempt settles. Never cloned and never handed to a plugin.
-    usageProgress?: (soFar: TokenUsage) => void
+    // Set only by a Utility run: called with the running sum of the attempt's reported usage after each report, and, with
+    // `estimated` set, with a rough sum of its requests when a live tool round ends and none was reported, so a tool round
+    // can see the spend before the attempt settles. Never cloned and never handed to a plugin.
+    usageProgress?: (soFar: TokenUsage, estimated?: boolean) => void
     // Set only by the main chat send. Offered to the first attempt of the first fallback model alone, and bound only by an
     // eligible request. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     nativeReplyGrant?: NativeReplyGrant

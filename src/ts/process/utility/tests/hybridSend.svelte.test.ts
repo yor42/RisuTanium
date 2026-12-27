@@ -1080,7 +1080,7 @@ describe('T3: a send that offers tools streams only on the listed route', () => 
         expect(await streamingOf('p9')).toBe(true)
     })
 
-    test('guard: the Custom API does not, also in a workspace that offers tools', async () => {
+    test('(RR) the Custom API in OpenAI format streams in a workspace that offers tools', async () => {
         db().taskPresets.push({ id: 'p8', name: 'Custom', instructions: 'I.', model: 'reverse_proxy' })
         setUtilityWorkspace('w1')
 
@@ -1088,10 +1088,10 @@ describe('T3: a send that offers tools streams only on the listed route', () => 
 
         const arg = argOf(h.request.mock.calls[0])
         expect(arg.tools.length).toBeGreaterThan(0)
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
     })
 
-    test('guard: a pinned preset does not', async () => {
+    test('(RR) a pinned preset in OpenAI format streams', async () => {
         // A pin is accepted only for the Custom API and custom models, which offer tools only in a workspace.
         seedDb({ connections: [{ id: 'conn-1', name: 'Mine', provider: 'reverse_proxy', url: 'https://other.test/v1', key: 'k' }] })
         db().taskPresets.push({ id: 'p7', name: 'Pinned', instructions: 'I.', model: 'reverse_proxy', connectionId: 'conn-1', proxyRequestModel: 'm', proxyFormat: LLMFormat.OpenAICompatible })
@@ -1102,6 +1102,6 @@ describe('T3: a send that offers tools streams only on the listed route', () => 
         const arg = argOf(h.request.mock.calls[0]) as Arg & { connectionPin?: unknown }
         expect(arg.tools.length).toBeGreaterThan(0)
         expect(arg.connectionPin).toBeDefined()
-        expect(arg.useStreaming).toBe(false)
+        expect(arg.useStreaming).toBe(true)
     })
 })

@@ -30,10 +30,30 @@ export interface UsageMeter {
     markFailed(): void
 }
 
+/**
+ * What a live streamed reply's requests produced and were answered with, kept to estimate every request when the server
+ * reports no usage. `rounds` are the finished requests, `open` is whether a request is running, and `prefixLength` is the
+ * length of the reply text in front of that request's own text.
+ */
+export interface UsageTrail {
+    rounds: Array<{ output: string, answers: string[] }>
+    open: boolean
+    prefixLength: number
+    /**
+     * A request ended with tool calls, before any of them runs; `output` is what it produced. While no usage was
+     * reported, the rough size of all finished requests goes to the attempt's progress call, so that a token limit sees it
+     * before the tools of the round. It never waits and never throws.
+     */
+    noteToolRound(output: string): void
+    /** The request after a tool round is open: the tool answers it carries and the reply text in front of its own. */
+    noteFollowUp(answers: readonly string[], prefixLength: number): void
+}
+
 /** What the settling side sees: the sum of every report and the failed flag. */
 export interface UsageMeterState extends UsageMeter {
     reported(): TokenUsage | null
     failed(): boolean
+    trail?: UsageTrail
 }
 
 /**
