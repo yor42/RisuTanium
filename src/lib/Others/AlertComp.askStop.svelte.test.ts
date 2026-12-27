@@ -249,7 +249,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-1')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: Array<boolean | 'conversation' | 'always'> = []
+        const answers: Array<boolean | 'conversation' | 'always' | 'auto'> = []
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
         const target = mountAlertComp()
         await settle()
@@ -266,7 +266,7 @@ describe('the stop button on the app-data question, through the real queue and t
         vi.useFakeTimers()
         const run = startUtilityRun('conversation-2')!
         const ask = createAppDataAsker({ signal: run.signal, onStop: () => { abortUtilityRun(run.id) } })
-        const answers: Record<string, boolean | 'conversation' | 'always'> = {}
+        const answers: Record<string, boolean | 'conversation' | 'always' | 'auto'> = {}
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.bob = answer })
         void ask({ kind: 'character', id: 'cy', name: 'Cy' }).then((answer) => { answers.cy = answer })
         const target = mountAlertComp()
@@ -329,7 +329,7 @@ describe('E9 the wider button of the ask dialog', () => {
     test('E9: through the real asker the wider button answers conversation, and the private card shows no wider button', async () => {
         vi.useFakeTimers()
         const ask = createAppDataAsker({ signal: new AbortController().signal, offerConversation: true })
-        const answers: Array<boolean | 'conversation' | 'always'> = []
+        const answers: Array<boolean | 'conversation' | 'always' | 'auto'> = []
         void ask({ kind: 'character', id: 'bob', name: 'Bob' }).then((answer) => { answers.push(answer) })
         const target = mountAlertComp()
         await settle()

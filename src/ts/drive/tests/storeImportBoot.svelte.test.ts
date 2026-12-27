@@ -260,6 +260,7 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
             ['consent/folder-bindings.json', encode('{"v":1,"bindings":{"ws1":{"canon":"C:\\\\work\\\\x","at":1}}}')],
             ['consent/script-approvals.json', encode('{"v":1,"approvals":{"ws1":{"abcd1234":{"hash":"' + 'a'.repeat(64) + '","at":1}}}}')],
             ['consent/appdata-read-grants.json', encode('{"v":1,"assistants":{"as1":{"cha1":{"at":1,"epoch":""}}}}')],
+            ['consent/auto-approve.json', encode('{"v":1,"choices":{"chat:utility:c1":"everything","assistant:as1":"files"}}')],
         ])
         const SWITCH = 'consent/folder-delete-switch.json'
         const journal = encode('{"undo":"journal"}')
@@ -280,6 +281,7 @@ describe('the start-up .bin import never writes a cold-storage unit (Gate 1 C1)'
         expect(JSON.parse(text('consent/folder-bindings.json'))).toEqual({ v: 1, bindings: {} })
         expect(JSON.parse(text('consent/script-approvals.json'))).toEqual({ v: 1, approvals: {} })
         expect(JSON.parse(text('consent/appdata-read-grants.json'))).toEqual({ v: 1, assistants: {} })
+        expect(JSON.parse(text('consent/auto-approve.json'))).toEqual({ v: 1, choices: {} })
         expect(text(SWITCH)).toBe('{"v":1,"on":false}')
         expect(boot.w.store.peek('consent/folder-undo/ws1.json')).toEqual(journal)
         const later = boot.w.store.ops.slice(opsBefore)

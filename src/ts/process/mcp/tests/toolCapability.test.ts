@@ -182,7 +182,7 @@ describe('TS-5 every listed tool has a class', () => {
                     if(cls !== base) {
                         expect(flags.always && !baseFlags.always).toBe(false)
                         expect(flags.elevate && !baseFlags.elevate).toBe(false)
-                        expect(flags.autoApprove && !baseFlags.autoApprove).toBe(false)
+                        expect(flags.fileChange || !baseFlags.fileChange).toBe(true)
                         expect(flags.prompt).toBe(true)
                     }
                 }
@@ -378,21 +378,21 @@ describe('TS-20 flags', () => {
     })
 
     test('workspace classes may be remembered and elevated as the plan table says', () => {
-        expect(capabilityFlags('workspace-write')).toEqual({ prompt: true, always: true, elevate: true, autoApprove: true, auditRequired: false })
-        expect(capabilityFlags('workspace-delete')).toEqual({ prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false })
+        expect(capabilityFlags('workspace-write')).toEqual({ prompt: true, always: true, elevate: true, fileChange: true, auditRequired: false })
+        expect(capabilityFlags('workspace-delete')).toEqual({ prompt: true, always: true, elevate: true, fileChange: true, auditRequired: false })
     })
 
-    test('folder-delete is never remembered, elevated or auto-approved, and folder-write is never auto-approved', () => {
+    test('folder-delete is never remembered or elevated, and both folder changes are file changes', () => {
         const del = capabilityFlags('folder-delete')
         expect(del.prompt).toBe(true)
         expect(del.always).toBe(false)
         expect(del.elevate).toBe(false)
-        expect(del.autoApprove).toBe(false)
+        expect(del.fileChange).toBe(true)
         const write = capabilityFlags('folder-write')
         expect(write.prompt).toBe(true)
         expect(write.always).toBe(true)
         expect(write.elevate).toBe(true)
-        expect(write.autoApprove).toBe(false)
+        expect(write.fileChange).toBe(true)
     })
 
     test('no other class is ever remembered, and only the two server classes and the folder file changes elevate', () => {
@@ -404,16 +404,13 @@ describe('TS-20 flags', () => {
             if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'folder-write' && cls !== 'network-mcp' && cls !== 'stdio-call') {
                 expect(flags.elevate, cls).toBe(false)
             }
-            if(cls !== 'workspace-write') {
-                expect(flags.autoApprove, cls).toBe(false)
-            }
         }
         expect(capabilityFlags('network-mcp').elevate).toBe(true)
         expect(capabilityFlags('stdio-call').elevate).toBe(true)
     })
 
-    test('T19 the two workspace server classes prompt, may be remembered and elevated, and are never auto-approved or audit-required', () => {
-        const expected = { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false }
+    test('T19 the two workspace server classes prompt, may be remembered and elevated, and are no file change and not audit-required', () => {
+        const expected = { prompt: true, always: true, elevate: true, fileChange: false, auditRequired: false }
         expect(capabilityFlags('network-mcp')).toEqual(expected)
         expect(capabilityFlags('stdio-call')).toEqual(expected)
     })
@@ -424,17 +421,22 @@ describe('TS-20 flags', () => {
         }
     })
 
+    test('fileChange is exactly the classes that change files', () => {
+        const changes = CAPABILITY_CLASSES.filter((cls: CapabilityClass) => capabilityFlags(cls).fileChange)
+        expect([...changes].sort()).toEqual(['folder-delete', 'folder-write', 'fs-write', 'instruction-write', 'overwrite-move', 'workspace-delete', 'workspace-write'])
+    })
+
     test('auditRequired is exactly code-run, folder-write, folder-delete and instruction-write', () => {
         const audited = CAPABILITY_CLASSES.filter((cls: CapabilityClass) => capabilityFlags(cls).auditRequired)
         expect([...audited].sort()).toEqual(['code-run', 'folder-delete', 'folder-write', 'instruction-write'])
     })
 
-    test('code-run prompts every call, is never remembered, elevated or auto-approved, and is audit-required', () => {
-        expect(capabilityFlags('code-run')).toEqual({ prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true })
+    test('code-run prompts every call, is never remembered, elevated or a file change, and is audit-required', () => {
+        expect(capabilityFlags('code-run')).toEqual({ prompt: true, always: false, elevate: false, fileChange: false, auditRequired: true })
     })
 
     test('an id outside the table gets the strictest flags', () => {
-        expect(capabilityFlags('future-class')).toEqual({ prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: false })
+        expect(capabilityFlags('future-class')).toEqual({ prompt: true, always: false, elevate: false, fileChange: false, auditRequired: false })
         expect(capabilityFlags('')).toEqual(capabilityFlags('future-class'))
         expect(capabilityFlags('constructor')).toEqual(capabilityFlags('future-class'))
     })

@@ -31,12 +31,12 @@ export interface Started extends CallContext {
 }
 
 /** A registered app-data run whose initial target is `owner`'s subject, with the interceptor suppression a real run has. */
-export function startRun(owner: character, options: { asker?: AppDataAsker, chatIndex?: number, target?: IrisTarget, allowed?: () => boolean, controller?: AbortController, grantKey?: { conversationId: string, assistantId: string, readsEpoch: string } } = {}): Started {
+export function startRun(owner: character, options: { asker?: AppDataAsker, autoApproved?: () => Promise<boolean>, chatIndex?: number, target?: IrisTarget, allowed?: () => boolean, controller?: AbortController, grantKey?: { conversationId: string, assistantId: string, readsEpoch: string } } = {}): Started {
     const controller = options.controller ?? new AbortController()
     suppressInterceptorsFor(controller.signal)
     const toolLoop = newToolLoop(controller.signal)
     const subject = subjectOf(owner, options.chatIndex)
-    registerAppDataRun(toolLoop, { target: options.target ?? irisTargetFromSubject(subject), asker: options.asker, allowed: options.allowed, ...(options.grantKey === undefined ? {} : { grantKey: options.grantKey }) })
+    registerAppDataRun(toolLoop, { target: options.target ?? irisTargetFromSubject(subject), asker: options.asker, autoApproved: options.autoApproved, allowed: options.allowed, ...(options.grantKey === undefined ? {} : { grantKey: options.grantKey }) })
     return { subject, toolLoop, signal: controller.signal }
 }
 

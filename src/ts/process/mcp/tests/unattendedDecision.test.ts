@@ -63,8 +63,9 @@ vi.mock('../toolAudit', async (importOriginal) => {
 import { DBState } from 'src/ts/stores.svelte'
 import { callMCPTool } from '../mcp'
 import { addFolderTierGrant, resetToolGrantsForTests } from '../toolGrants'
+import { resetAutoApproveForTests, setAutoApprove, type AutoApproveMode } from '../autoApprove.svelte'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
-import { resetToolAuditForTests } from '../toolAudit'
+import { listAudit, resetToolAuditForTests } from '../toolAudit'
 import { folderRootKey, settleFolderJournalForTests } from '../folder/folderUndo'
 import { readFolderChangeLimit, reserveFolderCover } from '../folder/folderTier'
 import { createRig, type Rig } from '../folder/tests/folderUndoRig'
@@ -128,6 +129,7 @@ beforeEach(async () => {
     setPageStorageMode({ kind: 'store2' })
     resetToolGrantsForTests()
     resetToolAuditForTests()
+    resetAutoApproveForTests()
     resetServerChatGrantsForTests()
     DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'A', createdAt: 1, files: [] }] } as unknown as Database
     rig = createRig(h)
@@ -346,5 +348,55 @@ describe('T3b-24 a refusal in the domain takes the policy once with its reason',
         broken.loop.unattended = { snapshot: async () => { throw new RejectWith('io') }, policy: 'deny', onException: (row) => { broken.rows.push(row) } }
         await call(broken, FOLDER, 'folder_read', { path: 'a.txt' })
         expect(broken.rows.map((row) => row.reason)).toEqual(['tools-off'])
+    })
+})
+
+describe('the auto-approve choice of the assistant in a scheduled run (MC-17071)', () => {
+    async function chosen(mode: AutoApproveMode, options: Parameters<typeof unattendedLoop>[0] = {}): Promise<Harness> {
+        expect(await setAutoApprove({ kind: 'assistant', id: 'as1' }, mode)).toBe('saved')
+        const harness = unattendedLoop(options)
+        harness.loop.conversation = { key: 'utility:run1', mode: 'utility', assistantId: 'as1' }
+        return harness
+    }
+
+    test('Ask keeps the refusal; either automatic choice writes with no question, no saved approval and no limit on the count', async () => {
+        const ask = await chosen('ask')
+        await call(ask, FOLDER, 'folder_write', { path: 'n.txt', text: 'x\n' })
+        expect(ask.rows.map((row) => row.reason)).toEqual(['no-row'])
+        expect(rig.fake.dump().files['n.txt']).toBeUndefined()
+
+        const harness = await chosen('files')
+        const limit = await readFolderChangeLimit()
+        for (let index = 0; index <= limit; index++) {
+            await call(harness, FOLDER, 'folder_write', { path: `f${index}.txt`, text: 'x\n' })
+        }
+        expect(harness.rows).toEqual([])
+        expect(rig.fake.dump().files[`f${limit}.txt`]?.text).toBe('x\n')
+        expect(new Set(harness.steps.map((step) => `${step.outcome}:${step.via}`))).toEqual(new Set(['ran:auto']))
+        expect(h.asked).toHaveLength(0)
+        expect((await listAudit())[0]).toMatchObject({ dec: 'auto', src: 'settings' })
+    }, 60_000)
+
+    test('everything still never deletes, runs a program or writes an instruction file, and files off still refuses', async () => {
+        rig.fake.file('a.txt', 'old\n')
+        const harness = await chosen('everything')
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+        await call(harness, FOLDER, 'folder_write', { path: 'AGENTS.md', text: 'x\n' })
+        await call(harness, STDIO_URL, 'stdio_tool', {})
+        const off = await chosen('everything', { files: false })
+        await call(off, FOLDER, 'folder_write', { path: 'a.txt', text: 'x\n' })
+
+        expect(harness.rows.map((row) => row.reason)).toEqual(['class', 'class', 'class'])
+        expect(off.rows.map((row) => row.reason)).toEqual(['files-off'])
+        expect(rig.fake.dump().files['a.txt']?.text).toBe('old\n')
+        expect(h.asked).toHaveLength(0)
+    })
+
+    test('a write whose log entry cannot be saved does not run', async () => {
+        const harness = await chosen('files')
+        h.auditFails = true
+        await call(harness, FOLDER, 'folder_write', { path: 'n.txt', text: 'x\n' })
+        expect(harness.rows.map((row) => row.reason)).toEqual(['log-unwritable'])
+        expect(rig.fake.dump().files['n.txt']).toBeUndefined()
     })
 })
