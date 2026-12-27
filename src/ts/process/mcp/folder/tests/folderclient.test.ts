@@ -7,15 +7,57 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
-import { newToolLoop, denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type ToolLoopState } from '../../../request/toolLoop'
+import { newToolLoop, stepResultTag, denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type ToolLoopState } from '../../../request/toolLoop'
 import type { RPCToolCallContent } from '../../mcplib'
 import { NOT_APPROVED } from '../../risuaccess/approvalBinding'
-import { FolderClient, FOLDER_READ_TOOLS } from '../../folderclient'
+import { FolderClient, FOLDER_GRANT_TOOLS, FOLDER_READ_TOOLS } from '../../folderclient'
 import type { FolderCode } from '../folderBackend'
 import { folderChangedContent, folderCodeTag } from '../folderApproval'
 import { installFolderWire, readManyFrame, RejectWith, type FolderWire } from './folderWire'
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
+
+/**
+ * A fake pdfjs for the folder rows: a made-up "PDF" is the text after its header, a form feed between pages. The real
+ * pdfjs is proved by `dynamicutils/tests/pdfText.test.ts`; here it records how the client opens a file and ends its worker.
+ */
+const pdf = vi.hoisted(() => ({
+    opened: [] as Array<Record<string, unknown>>,
+    terminated: 0,
+    /** `locked` rejects as a password-protected file does; `hang` never answers; `crash` fails the worker itself. */
+    mode: 'read' as 'read' | 'locked' | 'hang' | 'crash',
+    crash: () => { },
+}))
+
+vi.mock('pdfjs-dist/build/pdf.worker?worker', () => ({
+    default: class {
+        addEventListener(type: string, listener: () => void): void {
+            if (type === 'error') {
+                pdf.crash = listener
+            }
+        }
+        terminate(): void { pdf.terminated++ }
+    },
+}))
+
+vi.mock('pdfjs-dist', () => ({
+    PDFWorker: { fromPort: ({ port }: { port: unknown }) => ({ port }) },
+    getDocument: (params: Record<string, unknown> & { data: Uint8Array }) => {
+        pdf.opened.push(params)
+        const source = new TextDecoder().decode(params.data)
+        const pages = source.slice(source.indexOf('%PDF-') + '%PDF-1.7\n'.length).split('\f')
+        const document = {
+            numPages: pages.length,
+            getPage: async (number: number) => ({ getTextContent: async () => ({ items: pages[number - 1].split('\n').map((str) => ({ str, hasEOL: true })) }) }),
+        }
+        const locked = Object.assign(new Error('No password given'), { name: 'PasswordException' })
+        if (pdf.mode === 'crash') {
+            setTimeout(pdf.crash, 0)
+            return { promise: new Promise(() => { }) }
+        }
+        return { promise: pdf.mode === 'hang' ? new Promise(() => { }) : pdf.mode === 'locked' ? Promise.reject(locked) : Promise.resolve(document) }
+    },
+}))
 
 import { DBState } from 'src/ts/stores.svelte'
 
@@ -434,5 +476,161 @@ describe('A11 the workspace deny view is read after the native list or walk retu
         await control.seen()
         control.release()
         expect(names(await waiting)).toEqual(['a.txt', 'secret'])
+    })
+})
+
+describe('reading a PDF', () => {
+    /** A made-up PDF; `tag` keeps one row's content, and so its hash, apart from another's. */
+    const made = (tag: string) => `%PDF-1.7\n${tag} one\nsecond line\f${tag} two`
+
+    beforeEach(() => {
+        pdf.opened.length = 0
+        pdf.terminated = 0
+        pdf.mode = 'read'
+    })
+
+    test('a PDF named a.txt reads like one named a.pdf: its text under page marks, with the page count', async () => {
+        serveFiles({ 'a.txt': made('alike'), 'a.pdf': made('alike') })
+
+        const asText = jsonOf(await call('folder_read', { path: 'a.txt' }))
+        const asPdf = jsonOf(await call('folder_read', { path: 'a.pdf' }))
+
+        expect(asText).toEqual({
+            path: 'a.txt', size: made('alike').length, totalLines: 5, startLine: 1, endLine: 5, truncated: false, pdfPages: 2,
+            text: '--- Page 1 of 2 ---\nalike one\nsecond line\n--- Page 2 of 2 ---\nalike two',
+        })
+        expect(asPdf).toEqual({ ...asText, path: 'a.pdf' })
+    })
+
+    test('the file is opened with the safe options, a worker of its own and a copy of the bytes, and the worker is ended', async () => {
+        serveFiles({ 'a.pdf': made('options') })
+
+        await call('folder_read', { path: 'a.pdf' })
+
+        expect(pdf.opened).toHaveLength(1)
+        expect(pdf.opened[0]).toMatchObject({ isEvalSupported: false, useWorkerFetch: false, disableFontFace: true, stopAtErrors: false, cMapPacked: true })
+        expect(pdf.opened[0].worker).toMatchObject({ port: {} })
+        expect(pdf.opened[0].CMapReaderFactory).toBeTypeOf('function')
+        expect(pdf.terminated).toBe(1)
+    })
+
+    test('offset, limit and truncated work on the lines of the PDF text', async () => {
+        serveFiles({ 'a.pdf': made('window') })
+
+        expect(jsonOf(await call('folder_read', { path: 'a.pdf', offset: 3, limit: 2 }))).toMatchObject({
+            startLine: 3, endLine: 4, text: 'second line\n--- Page 2 of 2 ---', truncated: false, totalLines: 5,
+        })
+    })
+
+    test('64 KiB of the PDF text come back per call', async () => {
+        serveFiles({ 'a.pdf': `%PDF-1.7\n${`${'a'.repeat(100)}\n`.repeat(2000)}` })
+
+        const result = jsonOf(await call('folder_read', { path: 'a.pdf' }))
+
+        expect(new TextEncoder().encode(result.text as string).length).toBeLessThanOrEqual(64 * 1024)
+        expect(result.truncated).toBe(true)
+        expect(result.pdfCut).toBeUndefined()
+    })
+
+    test('reading on through the same content does not parse it again', async () => {
+        serveFiles({ 'a.pdf': made('again'), 'b.pdf': made('again'), 'c.pdf': made('other') })
+
+        await call('folder_read', { path: 'a.pdf', limit: 1 })
+        await call('folder_read', { path: 'a.pdf', offset: 2 })
+        expect(jsonOf(await call('folder_read', { path: 'b.pdf' }))).toMatchObject({ pdfPages: 2 })
+        expect(pdf.opened).toHaveLength(1)
+
+        expect(textOf(await call('folder_read', { path: 'c.pdf' }))).toContain('other two')
+        expect(pdf.opened).toHaveLength(2)
+    })
+
+    test('a failed read and a cut read are not kept', async () => {
+        serveFiles({ 'a.pdf': made('failed'), 'big.pdf': `%PDF-1.7\nfirst\f${'x'.repeat(5 * 1024 * 1024 - 100)}` })
+
+        pdf.mode = 'locked'
+        expect(jsonOf(await call('folder_read', { path: 'a.pdf' }))).toEqual({ error: 'The PDF is protected by a password, so it cannot be read.', code: 'pdf-locked' })
+        pdf.mode = 'read'
+        expect(jsonOf(await call('folder_read', { path: 'a.pdf' }))).toMatchObject({ pdfPages: 2 })
+
+        pdf.opened.length = 0
+        expect(jsonOf(await call('folder_read', { path: 'big.pdf' }))).toMatchObject({ pdfPages: 2 })
+        const second = jsonOf(await call('folder_read', { path: 'big.pdf' }))
+        expect(second).toMatchObject({ pdfPages: 2 })
+        expect(pdf.opened).toHaveLength(1)
+
+        serveFiles({ 'cut.pdf': `%PDF-1.7\nfirst\f${'y'.repeat(5 * 1024 * 1024)}` })
+        pdf.opened.length = 0
+        expect(jsonOf(await call('folder_read', { path: 'cut.pdf' }))).toMatchObject({ pdfPages: 2, pdfCut: true })
+        await call('folder_read', { path: 'cut.pdf' })
+        expect(pdf.opened).toHaveLength(2)
+    })
+
+    test('Stop of the run ends a PDF read and its worker', async () => {
+        serveFiles({ 'a.pdf': made('stop') })
+        pdf.mode = 'hang'
+        const stop = new AbortController()
+        const state = newToolLoop(stop.signal)
+        state.workspace = { id: 'ws1' }
+        state.folder = { workspaceId: 'ws1', canon: CANON }
+
+        const pending = call('folder_read', { path: 'a.pdf' }, state)
+        await vi.waitFor(() => expect(pdf.opened).toHaveLength(1))
+        stop.abort()
+
+        const stopped = await pending
+        expect(jsonOf(stopped)).toEqual({ error: 'Stopped before the PDF was read.', code: 'pdf-stopped' })
+        expect(stepResultTag(stopped)).toEqual({ outcome: 'stopped' })
+        expect(pdf.terminated).toBe(1)
+    })
+
+    test('a worker that fails on its own ends the read as broken', async () => {
+        serveFiles({ 'a.pdf': made('crash') })
+        pdf.mode = 'crash'
+
+        expect(jsonOf(await call('folder_read', { path: 'a.pdf' }))).toMatchObject({ code: 'pdf-broken' })
+        expect(pdf.terminated).toBe(1)
+    })
+
+    test('the header counts within the first 1024 bytes; later bytes that are not text stay binary', async () => {
+        const after = (junk: number) => new Uint8Array([...new Uint8Array(junk).fill(0xFF), ...enc(made(`junk${junk}`))])
+        serveFiles({ 'near.bin': after(1023), 'far.bin': after(1024), 'other.bin': new Uint8Array([0xFF, 0xFE, 0, 1]) })
+
+        expect(jsonOf(await call('folder_read', { path: 'near.bin' }))).toMatchObject({ pdfPages: 2 })
+        expect(jsonOf(await call('folder_read', { path: 'far.bin' }))).toEqual({ error: 'The file is not text.', code: 'binary' })
+        expect(jsonOf(await call('folder_read', { path: 'other.bin' }))).toEqual({ error: 'The file is not text.', code: 'binary' })
+        expect(pdf.opened).toHaveLength(1)
+    })
+
+    test('a text file reads exactly as before, also one that mentions the header', async () => {
+        serveFiles({ 'a.md': 'A PDF starts with %PDF-1.7\n' })
+
+        expect(textOf(await call('folder_read', { path: 'a.md' }))).toBe('{"path":"a.md","size":27,"totalLines":1,"startLine":1,"endLine":1,"text":"A PDF starts with %PDF-1.7","truncated":false}')
+        expect(pdf.opened).toHaveLength(0)
+    })
+
+    test('a floor path never reaches the reader', async () => {
+        serveFiles({ '.ssh/a.pdf': made('floor') })
+
+        expect(await call('folder_read', { path: '.ssh/a.pdf' })).toEqual(denyListedToolContent('folder_read'))
+        expect(fw.calls).toEqual([])
+        expect(pdf.opened).toHaveLength(0)
+    })
+
+    test('search skips a PDF, also one whose bytes are all text', async () => {
+        fw.reply = () => ({ files: [{ rel: 'a.pdf', size: 40 }, { rel: 'b.txt', size: 5 }], truncated: false })
+        serveFiles({ 'a.pdf': made('needle'), 'b.txt': 'needle\n' })
+
+        const result = jsonOf(await call('folder_search', { query: 'needle' }))
+
+        expect((result.matches as Array<{ path: string }>).map((match) => match.path)).toEqual(['b.txt'])
+        expect(pdf.opened).toHaveLength(0)
+    })
+
+    test('the descriptions say that PDFs are read and are not searched', () => {
+        for (const tools of [FOLDER_READ_TOOLS, FOLDER_GRANT_TOOLS]) {
+            expect(tools.find((tool) => tool.name === 'folder_read')?.description).toContain('A PDF is read as its text')
+            expect(tools.find((tool) => tool.name === 'folder_search')?.description).toContain('PDFs are not searched.')
+        }
+        expect(new FolderClient().serverInfo.instructions).toContain('PDFs')
     })
 })
