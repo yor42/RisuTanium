@@ -94,4 +94,4 @@ The kits are outside the repository, in `%TEMP%\risu-b715\syncui\pc` (PR 1, larg
 - Restore points saved close together are merged, so use an older one.
 - With hot reload off, the first load of new modules can leave a blank page. Reload once.
 - "Restart now" starts a new process: read the process id again before filling a folder dialog. The save dialog's name field has the control id 1001, the folder dialog's 1152.
-- Ages: a damaged file is offered 7 days after it was first seen by a Sync and one more day. Move the record back 7 days, Sync, then 1 day more; a jump of 8 days or more counts as absence.
+- Ages: a damaged file is offered 7 days after it was first seen by a Sync and one more day. What worked: `folder.mjs back A 7`, a change and a Sync, `back A 1.5`, then the clean-up.
