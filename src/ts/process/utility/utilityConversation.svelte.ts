@@ -36,9 +36,9 @@ import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, typ
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, utilityRunUnwinding, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
 import { noteUtilityReplyEnd } from './utilityReplyEnd'
-import { waitInTray } from './utilityWaitingNotice'
+import { waitUnseen } from './utilityWaitingNotice'
 import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
-import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
+import { holdNeedsYou, releaseNeedsYou } from '../../android/needsYouNotice'
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
 import { beginInFlight } from '../inFlightWork'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
@@ -1657,16 +1657,15 @@ export function newToolFreeLoop(signal: AbortSignal): ToolLoopState {
     return loop
 }
 
-/** The key of the needs-you notice: one per page, since a run that can ask the person something is an attended run and at most one of those is live. */
-const NEEDS_YOU_KEY = 'utility:needs-you'
-
 const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
 /**
  * A run's keep-alive handle wired to the in-flight registry, the page's visibility, the save hold and the reply notifications.
- * A wait also posts the desktop notice while the window is in the tray; the handle's other parts never see the tray.
+ * A wait also posts the system notice while nobody can see the app; the handle's other parts never see the tray or
+ * whether the window is minimized.
  */
 export function createPageRunKeepAlive(): RunKeepAlive {
+    const needsYouOwner = {}
     const keepAlive = createRunKeepAlive({
         begin: () => beginInFlight('utility'),
         isHidden: pageHidden,
@@ -1678,16 +1677,16 @@ export function createPageRunKeepAlive(): RunKeepAlive {
             return () => document.removeEventListener('visibilitychange', callback)
         },
         holdSave: holdHiddenReplySave,
-        notifyNeedsYou: () => notifyReply(NEEDS_YOU_KEY, language.utilityNeedsYouTitle, language.utilityNeedsYouBody, false),
-        cancelNeedsYou: () => cancelReplyNotification(NEEDS_YOU_KEY),
+        notifyNeedsYou: () => holdNeedsYou(needsYouOwner),
+        cancelNeedsYou: () => releaseNeedsYou(needsYouOwner),
     })
     return {
         ...keepAlive,
         wait: () => {
             const endKeepAlive = keepAlive.wait()
-            const endTray = waitInTray()
+            const endNotice = waitUnseen('run')
             return () => {
-                endTray()
+                endNotice()
                 endKeepAlive()
             }
         },
