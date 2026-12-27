@@ -208,6 +208,17 @@ class ReplyNotificationsPolicyTest {
   }
 
   @Test
+  fun aNoticeMayNameAConversationInsteadOfAChat() {
+    val plan = replyNoticePlan(parseReplyNotice(notice("chaId" to null, "chatId" to null, "conversationId" to "v1"))!!)
+    assertNull(plan.target)
+    assertEquals("v1", plan.conversationId)
+    assertNull(replyNoticePlan(parseReplyNotice(notice())!!).conversationId)
+    for (bad in listOf("", "c".repeat(201), "a\nb", 5)) {
+      assertNull(parseReplyNotice(notice("conversationId" to bad))!!.conversationId)
+    }
+  }
+
+  @Test
   fun anEmptyOrMissingAvatarIsNone() {
     assertNull(parseReplyNotice(notice("avatar" to ""))!!.avatar)
     assertNull(parseReplyNotice(notice("avatar" to null))!!.avatar)

@@ -5,8 +5,10 @@
  * outside the app, so it is validated here again. A chat target opens only an existing, non-trashed,
  * non-hidden character through the ordinary pick, and only a chat that exists exactly once in it. A
  * conversation target opens that conversation on the Utility screen with its ordinary leave question, or
- * Settings > Reminders when that is not possible; it writes no reminder state and starts no run. Anything
- * else is treated as no tap. A click on a Windows or Node reply notice opens its chat by the same rules
+ * Settings > Reminders when that is not possible; it writes no reminder state and starts no run. A tap on
+ * the notice of a Hybrid or Utility reply names its conversation too, but never leads to Settings > Reminders:
+ * a conversation that is gone is no tap at launch and leaves a running app where it was. Anything else is
+ * treated as no tap. A click on a Windows or Node reply notice opens its chat by the same rules
  * (`openNoticeChat`).
  *
  * Launch order (`startLaunchNavigation`, the boot's last step): the target, when it resolves, is opened as
@@ -24,7 +26,7 @@ import { openChatOf } from '../chatShell/chatOpen'
 import { resolveRestoreIndex } from '../lastCharacterMemory'
 import { startLastCharacterRestore } from '../lastCharacterRestore'
 import { readAt } from '../process/chatOrigin'
-import { noticeOpenBlocked, openConversationTarget } from '../process/utility/schedules/conversationOpen'
+import { noticeOpenBlocked, openConversationTarget, openReplyConversation } from '../process/utility/schedules/conversationOpen'
 import { readStartupResume } from '../../lib/Utility/startupResumePref'
 import { getDatabase } from '../storage/database.svelte'
 import { onKeepAliveHost, type KeepAliveHostObject } from './keepAliveService'
@@ -57,9 +59,14 @@ interface ConversationLaunchTarget {
     conversationId: string
 }
 
-type LaunchTarget = ChatLaunchTarget | ConversationLaunchTarget
+interface ReplyConversationLaunchTarget {
+    kind: 'replyConversation'
+    conversationId: string
+}
 
-type ResolvedTarget = (ChatLaunchTarget & { index: number }) | ConversationLaunchTarget
+type LaunchTarget = ChatLaunchTarget | ConversationLaunchTarget | ReplyConversationLaunchTarget
+
+type ResolvedTarget = (ChatLaunchTarget & { index: number }) | ConversationLaunchTarget | ReplyConversationLaunchTarget
 
 /** none: no host, nothing to wait for. waiting: asked, no answer yet. held: answered, not yet taken. done: the launch order ran. */
 type Phase = 'none' | 'waiting' | 'held' | 'done'
@@ -89,7 +96,7 @@ function idOf(value: unknown): string | null {
     return value
 }
 
-/** The target in the host's answer, or null for no answer, no target, one that does not fit or one that is both kinds. */
+/** The target in the host's answer, or null for no answer, no target, one that does not fit or one that is of two kinds. */
 function targetOf(raw: unknown): LaunchTarget | null {
     if (typeof raw !== 'object' || raw === null) {
         return null
@@ -97,24 +104,32 @@ function targetOf(raw: unknown): LaunchTarget | null {
     const chaId = idOf((raw as { chaId?: unknown }).chaId)
     const chatId = idOf((raw as { chatId?: unknown }).chatId)
     const conversationId = idOf((raw as { conversationId?: unknown }).conversationId)
-    const chat: ChatLaunchTarget | null = chaId !== null && chatId !== null ? { kind: 'chat', chaId, chatId } : null
-    if (conversationId === null) {
-        return chat
+    const replyConversationId = idOf((raw as { replyConversationId?: unknown }).replyConversationId)
+    const named: LaunchTarget[] = []
+    if (chaId !== null && chatId !== null) {
+        named.push({ kind: 'chat', chaId, chatId })
     }
-    return chat === null ? { kind: 'conversation', conversationId } : null
+    if (conversationId !== null) {
+        named.push({ kind: 'conversation', conversationId })
+    }
+    if (replyConversationId !== null) {
+        named.push({ kind: 'replyConversation', conversationId: replyConversationId })
+    }
+    return named.length === 1 ? named[0] : null
 }
 
 /**
  * `target` ready to open, or null when it must not be: a backup restore or an import is running, or a chat
- * target's character is missing, trashed or hidden. A refusal is a console warning only. A conversation that
- * cannot be opened still resolves, because it then leads to Settings > Reminders.
+ * target's character is missing, trashed or hidden. A refusal is a console warning only. A reminder's conversation
+ * that cannot be opened still resolves, because it then leads to Settings > Reminders. A reply's conversation resolves
+ * too, because the open one may be unsaved; only the launch asks whether it still exists (`replyConversationGone`).
  */
 function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
     if (noticeOpenBlocked()) {
         console.warn('A notification tap was dropped while a restore or an import runs')
         return null
     }
-    if (target.kind === 'conversation') {
+    if (target.kind !== 'chat') {
         return target
     }
     const index = resolveRestoreIndex(getDatabase().characters, target.chaId)
@@ -125,8 +140,14 @@ function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
     return { ...target, index }
 }
 
+/** At launch no conversation is open yet, so a reply's conversation that is not saved is gone. */
+function replyConversationGone(target: ResolvedTarget): boolean {
+    return target.kind === 'replyConversation'
+        && !(getDatabase().utilityConversations ?? []).some((saved) => saved.id === target.conversationId)
+}
+
 /**
- * Opens the target: a conversation through `openConversationTarget`, a chat as an ordinary, non-quiet pick.
+ * Opens the target: a conversation through `openConversationTarget` or `openReplyConversation`, a chat as an ordinary, non-quiet pick.
  * For a chat, an archived character is restored first, and a failed restore shows the usual alert and
  * leaves the app where it was. The pick is given the chat, so a question about an unfinished chat is about that one
  * and the character is selected on it; `openChatOf` then switches a character that was already selected. A chat that
@@ -136,6 +157,10 @@ function resolveLaunchTarget(target: LaunchTarget): ResolvedTarget | null {
 async function openResolved(target: ResolvedTarget): Promise<void> {
     if (target.kind === 'conversation') {
         await openConversationTarget(target.conversationId)
+        return
+    }
+    if (target.kind === 'replyConversation') {
+        await openReplyConversation(target.conversationId)
         return
     }
     try {
@@ -256,6 +281,10 @@ function runLaunchStretch(): void {
     let resolved: ResolvedTarget | null = null
     try {
         resolved = target ? resolveLaunchTarget(target) : null
+        if (resolved !== null && replyConversationGone(resolved)) {
+            console.warn('A notification tap named a conversation that is gone')
+            resolved = null
+        }
     } catch (error) {
         console.error(error)
     }
