@@ -8,6 +8,7 @@ import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList"
 import { createSendSubject, originOf, resolveOriginWithHint, type Origin, type OriginHint } from "src/ts/process/chatOrigin";
 import { createPluginScriptHashGetter, getPluginPermissionKey, PLUGIN_PERMISSION_RECONFIRM_MS, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
 import { keepsPluginAnswer } from "./pluginKeepAnswer.svelte";
+import { interceptorsChanged } from "./pluginRequestEdits.svelte";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat } from "src/ts/storage/database.svelte";
 import { markCharacterForSave, markDbWrite } from "src/ts/storage/characterSaveMarks";
 import { applyDatabasePatch, assertDatabasePatchShape, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, projectDbValue, type DatabasePatchOperation, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
@@ -1844,6 +1845,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         },
         registerBodyIntercepter: async (callback: (body: any, type: string) => any) => {
 
+            const scriptHash = await getPluginScriptHash()
             if(await getPermission('replacer') === false || pluginUnloaded){
                 return null;
             }
@@ -1851,12 +1853,15 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const id = v4();
             bodyIntercepterStore.push({
                 id,
+                scriptHash,
                 callback
             })
+            interceptorsChanged()
             addPluginUnloadCallback(unloadScope,() => {
                 const index = bodyIntercepterStore.findIndex(item => item.id === id);
                 if(index !== -1){
                     bodyIntercepterStore.splice(index, 1);
+                    interceptorsChanged()
                 }
             })
             return {id:id};
@@ -1866,6 +1871,7 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const index = bodyIntercepterStore.findIndex(item => item.id === id);
             if(index !== -1){
                 bodyIntercepterStore.splice(index, 1);
+                interceptorsChanged()
             }
         },
             

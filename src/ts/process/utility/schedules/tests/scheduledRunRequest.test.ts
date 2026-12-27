@@ -36,13 +36,13 @@ vi.mock('../../../../storage/store2/saveLoop', async (importOriginal) => ({
 }))
 vi.mock('../../../request/interceptorSuppression', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../request/interceptorSuppression')>()
-    return { ...actual, suppressInterceptorsFor: vi.fn(actual.suppressInterceptorsFor) }
+    return { ...actual, limitInterceptorsFor: vi.fn(actual.limitInterceptorsFor) }
 })
 vi.mock('../../../../studio/edit/saveAck.svelte', () => ({ ACK_BOUND_MS: 30_000, ACK_CEILING_MS: 120_000 }))
 
 import { DBState } from '../../../../stores.svelte'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { suppressInterceptorsFor } from '../../../request/interceptorSuppression'
+import { limitInterceptorsFor } from '../../../request/interceptorSuppression'
 import { getSavedConversation, appendUserTurn } from '../../conversations/conversationStore'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { buildRemindItem, remindSlotKey } from '../remindRule'
@@ -52,7 +52,7 @@ let h: Harness
 
 beforeEach(() => {
     setPageStorageMode({ kind: 'store2' })
-    vi.mocked(suppressInterceptorsFor).mockClear()
+    vi.mocked(limitInterceptorsFor).mockClear()
 })
 
 afterEach(() => {
@@ -141,7 +141,7 @@ describe('a bound Utility conversation runs as its attended send does', () => {
         ;(DBState.db.utilityAssistants as unknown[]).push({ v: 1, id: 'a1', name: 'A', presetId: 'p2' })
     }
 
-    test('it runs on the assistant\'s preset and suppresses plugin interceptors', async () => {
+    test('it runs on the assistant\'s preset and limits plugin interceptors', async () => {
         h = await setup({ conversationExtra: { assistantId: 'a1' } })
         bindUtility()
         rig.request.mockImplementation(async () => streamOf(['ok']))
@@ -150,7 +150,7 @@ describe('a bound Utility conversation runs as its attended send does', () => {
         const text = (sent().formated ?? []).map((message) => message.content).join('\n')
         expect(text).toContain('Bound instructions.')
         expect(text).not.toContain('Do it.')
-        expect(suppressInterceptorsFor).toHaveBeenCalledTimes(1)
+        expect(limitInterceptorsFor).toHaveBeenCalledTimes(1)
     })
 
     test('a gone assistant sends nothing', async () => {
@@ -158,7 +158,7 @@ describe('a bound Utility conversation runs as its attended send does', () => {
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()
         expect(rig.request).not.toHaveBeenCalled()
-        expect(suppressInterceptorsFor).not.toHaveBeenCalled()
+        expect(limitInterceptorsFor).not.toHaveBeenCalled()
     })
 })
 
@@ -243,11 +243,11 @@ describe('T21: the narrow retry', () => {
 })
 
 describe('T24: interceptors', () => {
-    test('a Utility run does not suppress plugin interceptors', async () => {
+    test('a Utility run does not limit plugin interceptors', async () => {
         h = await setup()
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()
-        expect(suppressInterceptorsFor).not.toHaveBeenCalled()
+        expect(limitInterceptorsFor).not.toHaveBeenCalled()
     })
 
     test('a Hybrid run suppresses them for its own signal', async () => {
@@ -255,6 +255,6 @@ describe('T24: interceptors', () => {
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'done' })
-        expect(suppressInterceptorsFor).toHaveBeenCalledTimes(1)
+        expect(limitInterceptorsFor).toHaveBeenCalledTimes(1)
     })
 })

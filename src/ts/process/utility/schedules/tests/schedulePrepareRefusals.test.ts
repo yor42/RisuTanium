@@ -278,6 +278,22 @@ describe('A2-T1 the refusals, one row each', () => {
         expect(await prepare()).toEqual(final('key-mismatch'))
     })
 
+    test('needs-plugin: a Hybrid run waits for the app only when a plugin the user allowed has an interceptor', async () => {
+        const { setMayEditGuardedRequests } = await import('src/ts/plugins/apiV3/pluginRequestEdits.svelte')
+        await ready({ conversationExtra: { mode: 'hybrid' } })
+        setMayEditGuardedRequests('allowed', true)
+        try {
+            hoisted.interceptors.push({ scriptHash: 'other', callback: () => undefined })
+            expect((await prepare()).ok).toBe(true)
+            hoisted.interceptors.push({ scriptHash: 'allowed', callback: () => undefined })
+            expect(await prepare()).toEqual(final('needs-plugin'))
+            setMayEditGuardedRequests('allowed', false)
+            expect((await prepare()).ok).toBe(true)
+        } finally {
+            setMayEditGuardedRequests('allowed', false)
+        }
+    })
+
     test('needs-plugin: an active body interceptor on an unbound Utility run, not on a Hybrid run', async () => {
         await ready()
         hoisted.interceptors.push({ callback: () => undefined })

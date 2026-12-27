@@ -23,5 +23,13 @@
 - L80: `ltmSettings.customLoreFloor` (0 to 1, absent = off), read by `customLoreFloorOf`; `loreFloorOf` gives it to the custom model only. `LORE_DENSE_FLOORS` is unchanged. An older build ignores the key and keeps it. The trace carries `customBest` for the hint.
 - Gate 2 (`opus-reviewer`, commit 477cdb2b7): rejected only because CI was red (type errors and three tests that pinned the old rules); no finding on saved data, leaks or a stuck app. Fixed in the one round, with a test that sends through `sendChat` with the custom threshold and a sentence at the field that lorebook text goes to the server.
 - Not tested: a server with a runner, a production build, phones, a real embedding provider.
-- Next in part 2: L64. Keep `interceptorsSuppressed(signal)` true (`appDataClient.ts`, `irisclient.ts` and the batch cancel in `anthropic.ts` rely on it) and add a second mark that lets only allowed plugins through in `forEachBodyInterceptor`; `approvalJudge.ts` and `assistantEmotionPick.ts` stay closed to all. Store the switch like `pluginKeepAnswer.svelte.ts`. Start when #3045 has merged.
+- Next: the second PR of part 2, below.
+
+# Stage handoff: #3056 part 2, second PR (L64)
+
+- Deliverable: PR from `claude/limits4b`, "Refs #3056". Decisions: MC-17220 and MC-17221.
+- An abort signal now has one of two guards (`interceptorSuppression.ts`). `limitInterceptorsFor` lets only plugins the user allowed through: Utility with a workspace or an assistant, Hybrid, Compact now and scheduled replies. `suppressInterceptorsFor` is closed to all and wins in either order: the safety check of auto-approve and the emotion picks. `interceptorsSuppressed` is true for both, because the app data and Iris tools and the Claude batch cancel rely on it.
+- The choice is a list of script hashes in localStorage (`pluginRequestEdits.svelte.ts`), like "Keep my answer"; both use `pluginScriptList.svelte.ts` and `PluginScriptCheckbox.svelte`. The host puts the hash on the interceptor entry; a plugin cannot set it.
+- Android: a prepared reply is refused with `needs-plugin` when an interceptor would edit it. Changing the switch, or a plugin adding or removing an interceptor, moves no save mark, so `onInterceptorsChanged` asks the content reconcile for a round.
+- The runner page of a self-hosted server has no plugins, so the replies it sends are never edited.
 - Then part 3 (needs a phone lease) and part 4 (one PR per model type). Ask the maintainer before starting either.

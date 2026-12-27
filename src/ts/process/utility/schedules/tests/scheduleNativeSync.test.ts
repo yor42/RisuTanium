@@ -121,6 +121,21 @@ afterEach(() => {
     resetNativeSyncForTests()
 })
 
+describe('a change of the plugin interceptors that run', () => {
+    test('asks for a round at once, with no save mark, and no longer after the stop', async () => {
+        const { setMayEditGuardedRequests } = await import('../../../../plugins/apiV3/pluginRequestEdits.svelte')
+        await start(false)
+        setMayEditGuardedRequests('a', true)
+        expect(wiring.reconcile).toEqual(['interceptors'])
+        setMayEditGuardedRequests('a', false)
+        expect(wiring.reconcile).toEqual(['interceptors', 'interceptors'])
+        resetNativeSyncForTests()
+        setMayEditGuardedRequests('a', true)
+        setMayEditGuardedRequests('a', false)
+        expect(wiring.reconcile).toHaveLength(2)
+    })
+})
+
 describe('registration', () => {
     test('the boot reconcile is registered with the boot and runs the boot trigger', async () => {
         await start()
