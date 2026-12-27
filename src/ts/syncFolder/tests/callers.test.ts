@@ -2,16 +2,14 @@
 /**
  * Who may reach a Sync (T1-CALLERS), over the real source files. Only `src/ts/syncFolder/**` and `src/ts/drive/sync/**` import
  * the entries of a Sync or name a `sync_folder_` command, and the flow and the components of the feature are imported
- * statically only by themselves. The flow is loaded only by the settings row, which a build that offers no sync folder never
- * shows, so such a build starts none. A compatibility guard: it passes on the
- * current tree and fails when a forbidden import is added.
+ * statically only by themselves. The flow is loaded only by the row component, which both Settings screens show, so there is no
+ * second way to a Sync. A compatibility guard: it passes on the current tree and fails when a forbidden import is added.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { syncFolderOffered } from '../offered'
+import { describe, expect, test } from 'vitest'
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -146,10 +144,6 @@ function sourceFiles(dir: string): string[] {
     })
 }
 
-afterEach(() => {
-    vi.unstubAllEnvs()
-})
-
 describe('T1-CALLERS: nothing else reaches a Sync', () => {
     const files = sourceFiles(SRC).map(path => relative(SRC, path).replace(/\\/g, '/'))
 
@@ -218,12 +212,5 @@ describe('the wiring of the flow', () => {
         expect(ports).toContain("const keys = await import('../drive/sync/syncKeys')")
         expect(ports).toContain("const clean = await import('../drive/sync/syncClean')")
         expect(ports).toContain("const check = await import('../drive/sync/syncCheck')")
-    })
-})
-
-describe('the gate', () => {
-    test.each([[true, true], [false, false]])('DEV %s: offered %s', (dev, offered) => {
-        vi.stubEnv('DEV', dev)
-        expect(syncFolderOffered()).toBe(offered)
     })
 })

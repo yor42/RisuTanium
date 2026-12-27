@@ -1,4 +1,6 @@
 <script lang="ts">
+    // The old "Backup & Files" page shows this row outside the Settings shell, which otherwise brings the colour roles.
+    import '../../../styles/settings-roles.css'
     import { tick } from 'svelte'
     import { get } from 'svelte/store'
     import { language } from '../../../lang'
@@ -11,7 +13,7 @@
     import { STATUS_TEXTS } from '../../../ts/syncFolder/texts'
     import { returnFocus } from '../../Nexus/pattern/patternFocus'
 
-    // The page hands every shell component the same props; this row needs none of them.
+    // The shell page hands every shell component the same props; this row needs none of them.
     let { ctx: _ctx }: { ctx?: SettingContext } = $props()
 
     const texts = language.syncFolder

@@ -12,6 +12,10 @@ const entry = vi.hoisted(() => ({ startRtbExport: vi.fn(async () => null) }))
 const bin = vi.hoisted(() => ({ SaveLocalBackup: vi.fn(), SavePartialLocalBackup: vi.fn() }))
 
 vi.mock('src/ts/drive/rtbExportEntry', () => entry)
+vi.mock('src/ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return { alertStore: writable({ type: 'none', msg: '' }) }
+})
 vi.mock('src/ts/drive/settingsRestore', () => ({ restoreFromBinFile: vi.fn(), restoreFromInternalBackup: vi.fn() }))
 vi.mock('src/ts/drive/backuplocal', () => bin)
 vi.mock('src/ts/alert', () => ({ alertConfirm: vi.fn(async () => true) }))

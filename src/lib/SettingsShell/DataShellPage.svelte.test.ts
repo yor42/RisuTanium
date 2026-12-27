@@ -161,13 +161,15 @@ describe('the page', () => {
         expect(target.querySelector('[data-setting-row="data.pluginImport"]'), 'the plugin import row stays when saving is off').not.toBeNull()
     })
 
-    test('T1-GATE: a release build has no sync section and no sync row', () => {
+    test('T3-SHOWN: a release build has the sync section and its row, off desktop disabled with the reason', () => {
         vi.stubEnv('DEV', false)
         try {
             const target = show()
             const headings = [...target.querySelectorAll('[data-part="settings-section-heading"]')].map((el) => el.textContent?.trim())
-            expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataTransfer, language.settingsShellDataStorage])
-            expect(target.querySelector('[data-setting-row="data.syncFolder"]')).toBeNull()
+            expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataSyncFolder, language.settingsShellDataTransfer, language.settingsShellDataStorage])
+            const button = rowButton('data.syncFolder')
+            expect(button?.getAttribute('aria-disabled')).toBe('true')
+            expect(document.getElementById(button?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(language.syncFolder.folder.desktopOnly)
         } finally {
             vi.unstubAllEnvs()
         }
