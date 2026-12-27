@@ -48,7 +48,7 @@ The 0.1.5 run needed 9 attempts, because the macOS jobs got no runner. Use "Re-r
 - APK signer SHA-256 `c8619986a8e1d0a782c35d7d5104bb9354b7d68064949d8ef2afc4b623ecb2e0`, the signer of every earlier release.
 - APK permissions: the same list as the published 0.1.5 APK (`aapt2 dump permissions` on both).
 - The versions in the uploaded `Cargo.lock` files equal the tracked lock.
-- The sync folder is not offered: in rows A1 and W1, Settings, Data & Backup shows no sync folder row, and a settings search for "sync folder" finds none. The scripts do hold `sync_folder_` text since #3039, so that search proves nothing (`DATA-COMPARISON.md` section 5).
+- The sync folder is not offered: in rows A1 and W1, first turn on "New Settings screen (preview)" under Accessibility, because only that screen has the row; then Backup & Files shows no "Sync folder" section, and a settings search for "sync folder" finds none. The scripts do hold `sync_folder_` text since #3039, so that search proves nothing (`DATA-COMPARISON.md` section 5).
 - SHA-256 of the APK and of the x64 installer equal the files tested in section 6.
 
 ## 6. Install over 0.1.5 (MC-350), before publishing

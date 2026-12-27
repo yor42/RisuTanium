@@ -69,5 +69,5 @@ Since #3039 the app has pages for the sync folder. Checked on `79674e57a`, merge
 2. **One way in.** Only that row loads the code that starts a Sync. `src/ts/syncFolder/tests/callers.test.ts` checks the imports of all source files for this and that no other file names a `sync_folder_` command.
 3. **Production build:** SYNCBUILD
 4. **The other entry is for development builds.** `devSyncSandbox.ts` refuses to install unless `import.meta.env.DEV` is set (`syncPull.test.ts`, S4b-DEVENTRY).
-5. **What is in the build:** the native commands and the page code of the sync folder are packed, but nothing on screen starts them. Plugins run in a sandboxed frame without access to them. Someone who types native calls into the developer tools can reach them, as in 0.1.5.
+5. **What is in the build:** the native commands and the page code of the sync folder are packed, but nothing on screen starts them. Plugins run in a sandboxed frame without access to them. Someone who types native calls into the developer tools can reach them, as the older commands could in 0.1.5; 0.1.6 adds six, among them the folder clean-up.
 6. **Shared code that #3039 touched:** writes of plugins to their own storage pass a gate that only taking over another PC's data closes, so it stays open in a release build.
