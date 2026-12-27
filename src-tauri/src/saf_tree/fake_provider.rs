@@ -18,7 +18,8 @@
 //! The other switches are off unless a test turns them on: a gone grant, a root row that is
 //! missing or a file, a directory that lists as empty, a row without size or text form, a
 //! move that refuses a taken name, a descriptor that refuses writes, and a hook that runs
-//! just before the next call of a verb.
+//! just before the next call of a verb. A test can also take a document away, as a sync
+//! client does.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -543,6 +544,12 @@ impl FakeProvider {
 
     pub(crate) fn set_flags(&self, rel: &str, flags: i32) {
         self.lock().docs.get_mut(rel).unwrap().flags = flags;
+    }
+
+    /// `rel` and everything below it leaves the tree without a call.
+    pub(crate) fn remove(&self, rel: &str) {
+        let below = format!("{rel}/");
+        self.lock().docs.retain(|key, _| key != rel && !key.starts_with(&below));
     }
 
     /// The grant leaves the persisted list and every other verb is rejected as `security`.

@@ -488,10 +488,17 @@ pub(crate) trait SyncSink {
     /// a taken name takes `<name>.2` to `<name>.9` and then fails. `Moved` means that the old
     /// name is gone.
     fn set_aside(&self, name: &ObjName, size: u64) -> Result<SetAside, SinkError>;
-    /// A direct call returns the error; composite operations never fail on it.
+    /// A direct call returns the error; composite operations never fail on it. A sink
+    /// without a folder flush answers `Ok` here and `flushed: false` on every publish.
     fn sync_dir(&self, dir: &OwnDir) -> Result<(), SinkError>;
     fn free_bytes(&self) -> Option<u64>;
     fn capability(&self) -> Capability;
+
+    /// Whether old packs, old syncs and other devices' leftovers stay in the folder for a
+    /// PC to remove, because this sink refuses to delete or move them.
+    fn leaves_old_files_to_pcs(&self) -> bool {
+        false
+    }
 
     /// The best-effort form: whether the flush succeeded.
     fn sync_dir_soft(&self, dir: &OwnDir) -> bool {

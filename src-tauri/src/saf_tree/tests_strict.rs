@@ -126,6 +126,22 @@ fn query_by_id_of_a_case_variant_echoes_the_request() {
     assert_eq!(io.list_strict(&root()).unwrap().rows[0].name, "Packs");
 }
 
+#[test]
+fn open_read_by_id_opens_without_listing_and_keeps_its_answers_apart() {
+    let (provider, io) = real();
+    provider.add_dir("packs");
+    provider.add_file_bytes("packs/p", b"abc");
+    let file = io.open_read_by_id(&path(&["packs", "p"])).unwrap();
+    let mut buf = [0u8; 3];
+    assert_eq!(io.read_at(&file, 0, &mut buf), Ok(3));
+    assert_eq!(&buf, b"abc");
+    assert_eq!(err(io.open_read_by_id(&path(&["none"]))), TreeErr::NotFound);
+    assert_eq!(err(io.open_read_by_id(&path(&["packs"]))), TreeErr::Io, "a folder is not told apart");
+    assert_eq!(provider.count("list"), 0);
+    provider.grant_gone();
+    assert_eq!(err(io.open_read_by_id(&path(&["packs", "p"]))), TreeErr::Revoked);
+}
+
 // ---------------------------------------------------------------------------
 // The create with an open mode, and the cut
 // ---------------------------------------------------------------------------

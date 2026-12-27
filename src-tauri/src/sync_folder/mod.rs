@@ -8,6 +8,7 @@
 //! - `pick`: the pick checks, the command bodies and the Tauri layer.
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
+//! - `sink_saf`: the sink over a folder reached through Android's folder access.
 //! - `slots`: the marker, the slot files, init, publish and prune of a sealed folder,
 //!   and their test-only commands.
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
@@ -55,6 +56,7 @@ mod retention;
 pub(crate) mod session;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
+pub(crate) mod sink_saf;
 pub(crate) mod slots;
 pub(crate) mod stage;
 pub(crate) mod view;
@@ -97,6 +99,8 @@ mod tests_scope;
 mod tests_session;
 #[cfg(test)]
 mod tests_sink;
+#[cfg(test)]
+mod tests_sink_saf;
 #[cfg(test)]
 mod tests_slots;
 #[cfg(test)]

@@ -294,6 +294,12 @@ pub(crate) struct StrictListing {
     pub(crate) skipped: bool,
 }
 
+/// The fake provider, for the tests of a consumer outside this module.
+#[cfg(test)]
+pub(crate) mod test_provider {
+    pub(crate) use super::super::fake_provider::{Fail, FakeProvider, Fold, Injection, RootRow, AUTH, BASE};
+}
+
 /// Descriptors of a host without raw ones: the fake provider registers a `File` and
 /// answers its number. A number that is not held here is not a descriptor.
 #[cfg(all(test, windows))]
@@ -410,6 +416,16 @@ impl AndroidTreeIo {
             RowReply::Row(row) => Ok(row),
             RowReply::Unrepresentable => Err(TreeErr::Io),
         }
+    }
+
+    /// Opens the file `segments` names by its id, without listing its parent. The answer
+    /// is what the open said: `NotFound` covers other failures too and must be confirmed
+    /// by `query_by_id`, and a folder answers `Io`.
+    pub(crate) fn open_read_by_id(&self, segments: &[String]) -> TreeResult<File> {
+        let (_, document) = self.uris(segments)?;
+        self.link
+            .call(wire::VERB_OPEN_READ, wire::args_open_read(&document), |reply| adopt_fd(wire::decode_fd(&reply)?))
+            .map_err(|error| self.fail(error))
     }
 
     /// The children of `dir` as the provider reported them, with what `TreeIo::list` hides:
