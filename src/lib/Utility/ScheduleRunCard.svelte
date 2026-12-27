@@ -113,8 +113,8 @@
     let hostKind = $state<'node' | 'desktop' | null>(null)
     /** Whether a plugin answers the preset's model, so a run on it gets no tools. */
     let pluginModel = $state(false)
-    /** Whether the model's provider may search the web in this run. */
-    let webSearch = $state(false)
+    /** Whether the chat's or assistant's auto-approve choice lets the run change files without a saved approval. */
+    let autoApprove = $state(false)
     let assistantName = $state<string | null>(null)
     let assistantId = $state<string | null>(null)
     // The folders a desktop run would use; null until they are listed, and where they cannot be.
@@ -157,11 +157,13 @@
     let pauseInForce = $derived(pauseOffered && tools && files && onException === 'pause')
     let exceptionChoices = $derived<ExceptionChoice[]>(pauseOffered || storedPause ? [...EXCEPTIONS, 'pause'] : EXCEPTIONS)
     let filesLimits = $derived(fileLimits === null ? ''
+        : hostKind === 'desktop' && autoApprove ? language.scheduledRuns.cardFilesAutoApproved
         : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
-    // What a file says could leave the PC only while the run also reaches a server or the web (MC-17053).
-    let filesOnline = $derived(hostKind === 'desktop' && tools && files && ((servicesHost && external && picks.length > 0) || webSearch))
+    // What a file says could leave the PC only while the run also reaches a server (MC-17053). A schedule's
+    // model formats offer no search of the provider's own.
+    let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && external && picks.length > 0)
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
@@ -193,7 +195,7 @@
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
             assistantName = prepared.assistantName ?? null
             assistantId = prepared.assistantId ?? null
-            webSearch = prepared.webSearch === true
+            autoApprove = prepared.autoApprove === true
             goesOn = prepared.goesOn === true
             pluginModel = prepared.pluginModel === true
             previewOk = true

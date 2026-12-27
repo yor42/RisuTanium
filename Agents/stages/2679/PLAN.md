@@ -42,3 +42,9 @@ Mutants: duration filter removed; subject filter removed; `openFolders` passed o
 ## Checks on Windows
 
 W1 a run in the tray reads and changes a file in an allowed folder. W2 a folder that is not permanently allowed is refused and reported. W3 Undo afterwards restores the file.
+
+## Changes after the review
+
+- With auto-approve on, the card says that changes run without asking and without a limit, in place of the limits.
+- The provider's own web search (MC-17053) needs the Responses API format, which Utility and its schedules refuse, so no schedule can reach it. The warning therefore depends on the ticked servers alone. If Utility ever accepts that format, the warning must cover it.
+- A folder that can't be opened is reported as "the folder isn't available".

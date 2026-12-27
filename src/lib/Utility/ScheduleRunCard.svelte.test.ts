@@ -1427,12 +1427,12 @@ describe('the desktop app (#3045)', () => {
     })
 
     describe('File operations (#2679)', () => {
-        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], webSearch?: true, files?: boolean } = {}): Promise<HTMLElement> {
+        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean } = {}): Promise<HTMLElement> {
             host(kind)
             mocks.fileOperationsAvailable.mockResolvedValue(true)
             mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
             mocks.fileOperationFolders.mockResolvedValue(folders)
-            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', ...(over.webSearch ? { webSearch: true } : {}) })
+            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', ...(over.autoApprove ? { autoApprove: true } : {}) })
             const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.services ? { services: over.services } : {}) } } })
             await vi.waitFor(async () => {
                 await settle()
@@ -1451,20 +1451,24 @@ describe('the desktop app (#3045)', () => {
             expect(byId(root, 'schedule-run-files-online')).toBeNull()
         })
 
+        test('with auto-approve on it states no limit and no refusal', async () => {
+            expect(lineOf(await openFiles('desktop', { names: ['docs'], newFiles: 1 }, { autoApprove: true }), 'schedule-run-files-limits')).toBe(text.cardFilesAutoApproved)
+        })
+
         test('says how to add a folder when there is none, and nothing when they cannot be listed', async () => {
             expect(lineOf(await openFiles('desktop', { names: [], newFiles: 0 }), 'schedule-run-files-folders')).toBe(text.cardFilesNoFolders('Ada'))
             expect(byId(await openFiles('desktop', null), 'schedule-run-files-folders')).toBeNull()
         })
 
-        test('warns while files are on together with a ticked server or the model\'s web search', async () => {
+        test('warns while files are on together with a ticked server', async () => {
             addHttp('two', 'Notes server')
             expect(lineOf(await openFiles('desktop', null, { services: [pickOf('two')] }), 'schedule-run-files-online')).toBe(text.cardFilesOnlineWarning)
-            expect(lineOf(await openFiles('desktop', null, { webSearch: true }), 'schedule-run-files-online')).toBe(text.cardFilesOnlineWarning)
-            expect(byId(await openFiles('desktop', null, { webSearch: true, files: false }), 'schedule-run-files-online')).toBeNull()
+            expect(byId(await openFiles('desktop', null, { services: [pickOf('two')], files: false }), 'schedule-run-files-online')).toBeNull()
         })
 
         test('a Node page keeps its words, lists no folder and shows no warning', async () => {
-            const root = await openFiles('node', { names: ['docs'], newFiles: 0 }, { webSearch: true })
+            addHttp('two', 'Notes server')
+            const root = await openFiles('node', { names: ['docs'], newFiles: 0 }, { services: [pickOf('two')] })
             expect(mocks.fileOperationFolders).not.toHaveBeenCalled()
             expect(lineOf(root, 'schedule-run-files-note')).toBe(text.cardFilesNote('Ada'))
             expect(byId(root, 'schedule-run-files-folders')).toBeNull()

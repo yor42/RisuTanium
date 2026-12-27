@@ -22,7 +22,7 @@ import { folderGrantRunCount, folderGrantRunEnded, type GrantSubject } from '../
 import { callMCPTool } from '../../../mcp/mcp'
 import { authorizeToolCall } from '../../../mcp/toolAuthorize'
 import type { PresetCopy } from '../../utilityConversation.svelte'
-import { createRig, sha, type Rig } from '../../../mcp/folder/tests/folderUndoRig'
+import { createRig, type Rig } from '../../../mcp/folder/tests/folderUndoRig'
 import { defaultFolderReply, RejectWith } from '../../../mcp/folder/tests/folderWire'
 import { grantRunChanges } from '../../../mcp/folder/folderUndo'
 import { openRunFolders, permanentFoldersOf } from '../runFolderGrants'
@@ -193,7 +193,7 @@ describe('F4: a change needs what is saved for the folder', () => {
 
         expect(await call(loop, 'folder_read', { folder: 'docs', path: 'a.md' })).toBe(true)
         expect(await call(loop, 'folder_edit', { folder: 'docs', path: 'a.md', old_text: 'v0', new_text: 'v1' })).toBe(false)
-        expect(rig.fake.dump().files['a.md']?.sha256 ?? sha('v0')).toBe(sha('v0'))
+        expect(rig.fake.dump().files['a.md']?.text).toBe('v0')
         expect(reasons(loop)).toEqual([['folder_edit', 'no-row', 'denied']])
         loop.close!()
     })

@@ -288,7 +288,7 @@ describe('the reader against the real producer', () => {
         expect(needs).toEqual(['tool-outcomes'])
         await reportRecord('k', blob)
         expect(posted.toasts).toHaveLength(1)
-        expect(posted.toasts[0].sub).toBe("good morning: the workspace folder isn't available")
+        expect(posted.toasts[0].sub).toBe("good morning: the folder isn't available")
     })
 })
 

@@ -93,6 +93,7 @@ vi.mock('../scheduleStore', async (importOriginal) => {
 
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { DBState } from '../../../../stores.svelte'
+import { resetAutoApproveForTests, setAutoApprove } from '../../../mcp/autoApprove.svelte'
 import {
     appendUserTurn, deleteConversation, getSavedConversation, recordPresetOf,
 } from '../../conversations/conversationStore'
@@ -1056,6 +1057,24 @@ describe('the listing (A1, A14, A15, E1)', () => {
         preset.model = 'custom'
 
         expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true })
+    })
+
+    test('prepareRun says when the chat\'s or the assistant\'s auto-approve choice holds for its runs (#2679)', async () => {
+        try {
+            expect(await prepareRun('c1')).not.toHaveProperty('autoApprove')
+            const key = `${getSavedConversation('c1')!.record.mode === 'hybrid' ? 'hybrid' : 'utility'}:c1`
+            await setAutoApprove({ kind: 'chat', id: key }, 'files')
+            expect(await prepareRun('c1')).toMatchObject({ ok: true, autoApprove: true })
+            await setAutoApprove({ kind: 'chat', id: key }, 'ask')
+            expect(await prepareRun('c1')).not.toHaveProperty('autoApprove')
+
+            const bound = await prepareRun('c3') as { assistantId: string }
+            expect(bound).not.toHaveProperty('autoApprove')
+            await setAutoApprove({ kind: 'assistant', id: bound.assistantId }, 'everything')
+            expect(await prepareRun('c3')).toMatchObject({ ok: true, autoApprove: true })
+        } finally {
+            resetAutoApproveForTests()
+        }
     })
 
     test('prepareRun names the preset and the limits a run would use; a refusal names its reason; it writes nothing', async () => {
