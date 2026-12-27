@@ -9,5 +9,7 @@
 - L63 also changes one thing for every plugin: a "no" to a repeated question now ends the stored grant. Otherwise turning on "Keep my answer" later would bring the refused access back.
 - L4: the ticked settings are sent only in the OpenAI-compatible and Responses formats; `withOwnReasoning` is the one place that decides it, also for a pinned connection.
 - L5: `leftOutNotices.ts`. Ollama Cloud chooses its own request format, so the notice reads that one.
+- Gate 2 (`opus-reviewer`, commit d48d6d5fc): one defect, fixed here. AWS Bedrock Claude also drops tools, so its format is now in `FORMATS_WITHOUT_TOOLS`; row L5 of `LIMITS.md` does not name it. The confirmation of "Keep my answer" was reworded: turning it off does not end the access, it brings the question back.
+- Local tests: Node 26 has its own localStorage, which breaks storage mocks. Set `NODE_OPTIONS=--no-experimental-webstorage`; CI runs Node 24.
 - Not changed: scheduled runs do not offer built-in tools to own servers; `loreDense.ts` (#2682).
 - Next, part 2 (L3, L64, L65, L80): L3 needs a live look first; L80 waits for or coordinates with #2682; L64 is a protection against outsiders and needs an `opus-reviewer`. Ask the maintainer before starting. Part 3 needs a phone lease; part 4 is one PR per model type.

@@ -2348,7 +2348,7 @@ export const languageVietnamese = {
         "stoppedRow": "Đã dừng cho đến khi khởi động lại ứng dụng",
         "keepAnswer": "Ghi nhớ câu trả lời của tôi",
         "keepAnswerHint": "Quyền truy cập bạn cho phép sẽ tiếp tục được cho phép cho đến khi tập lệnh của plugin thay đổi.",
-        "keepAnswerConfirm": "Ngừng hỏi lại về quyền truy cập bạn đã cho phép \"{name}\"? Plugin sẽ giữ quyền truy cập đó cho đến khi tập lệnh của nó thay đổi hoặc bạn tắt tùy chọn này.",
+        "keepAnswerConfirm": "Ngừng hỏi lại về quyền truy cập bạn đã cho phép \"{name}\"? Ứng dụng sẽ không hỏi lại cho đến khi tập lệnh của plugin thay đổi hoặc bạn tắt tùy chọn này.",
         "stoppedReply": "Plugin cung cấp mô hình này đã bị dừng.",
         "reloadEndedSend": "Không thể gửi xong vì các plugin đã được tải lại. Hãy thử lại.",
         "bootLoadAskOne": "Ứng dụng đã đóng khi plugin \"{name}\" đang tải. Tắt plugin này?",

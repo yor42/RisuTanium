@@ -2376,7 +2376,7 @@ export const languageGerman = {
         "stoppedRow": "Bis zum Neustart der App gestoppt",
         "keepAnswer": "Meine Antwort merken",
         "keepAnswerHint": "Ein Zugriff, den Sie erlauben, bleibt erlaubt, bis sich das Skript des Plugins ändert.",
-        "keepAnswerConfirm": "Nicht mehr erneut nach Zugriffen fragen, die Sie \"{name}\" erlaubt haben? Das Plugin behält diese Zugriffe, bis sich sein Skript ändert oder Sie diese Option ausschalten.",
+        "keepAnswerConfirm": "Nicht mehr erneut nach Zugriffen fragen, die Sie \"{name}\" erlaubt haben? Die App fragt erst wieder, wenn sich das Skript des Plugins ändert oder Sie diese Option ausschalten.",
         "stoppedReply": "Das Plugin, das dieses Modell bereitstellt, wurde gestoppt.",
         "reloadEndedSend": "Das Senden konnte nicht abgeschlossen werden, weil die Plugins neu geladen wurden. Versuchen Sie es erneut.",
         "bootLoadAskOne": "Die App wurde beendet, während das Plugin \"{name}\" geladen wurde. Ausschalten?",

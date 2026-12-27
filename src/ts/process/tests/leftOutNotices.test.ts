@@ -25,6 +25,11 @@ describe('tools that a format cannot carry', () => {
         expect(alertToast).toHaveBeenCalledTimes(2)
     })
 
+    test('Bedrock drops tools too', async () => {
+        await noticeToolsLeftOut(request(), LLMFormat.AWSBedrockClaude)
+        expect(alertToast.mock.calls).toEqual([[language.modelTypeNoTools]])
+    })
+
     test.each([
         ['no tools', { tools: [] }, LLMFormat.Ollama],
         ['a side request', { mainSend: undefined }, LLMFormat.Ollama],

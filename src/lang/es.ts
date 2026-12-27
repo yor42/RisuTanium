@@ -2352,7 +2352,7 @@ export const languageSpanish = {
         "stoppedRow": "Detenido hasta que se reinicie la app",
         "keepAnswer": "Recordar mi respuesta",
         "keepAnswerHint": "El acceso que permitas seguirá permitido hasta que cambie el script del plugin.",
-        "keepAnswerConfirm": "¿Dejar de volver a preguntar por el acceso que permitiste a \"{name}\"? El plugin conservará ese acceso hasta que cambie su script o desactives esta opción.",
+        "keepAnswerConfirm": "¿Dejar de volver a preguntar por el acceso que permitiste a \"{name}\"? La app no volverá a preguntar hasta que cambie el script del plugin o desactives esta opción.",
         "stoppedReply": "Se detuvo el plugin que proporciona este modelo.",
         "reloadEndedSend": "No se pudo completar el envío porque los plugins se recargaron. Inténtalo de nuevo.",
         "bootLoadAskOne": "La app se cerró mientras se cargaba el plugin \"{name}\". ¿Desactivarlo?",

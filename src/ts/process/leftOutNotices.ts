@@ -9,7 +9,7 @@ import { LLMFormat } from '../model/types'
 /** The formats whose requests never carry tools. Plugin models have a notice of their own. */
 const FORMATS_WITHOUT_TOOLS: ReadonlySet<LLMFormat> = new Set([
     LLMFormat.Mistral, LLMFormat.Ollama, LLMFormat.Cohere, LLMFormat.NovelAI, LLMFormat.NovelList, LLMFormat.Kobold, LLMFormat.Ooba,
-    LLMFormat.OobaLegacy, LLMFormat.Horde, LLMFormat.WebLLM, LLMFormat.OpenAILegacyInstruct, LLMFormat.NanoGPTLegacy,
+    LLMFormat.OobaLegacy, LLMFormat.Horde, LLMFormat.WebLLM, LLMFormat.OpenAILegacyInstruct, LLMFormat.NanoGPTLegacy, LLMFormat.AWSBedrockClaude,
 ])
 
 const shown = new Set<string>()

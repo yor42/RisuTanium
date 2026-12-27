@@ -2348,7 +2348,7 @@ export const languageKorean = {
         "stoppedRow": "앱을 다시 시작할 때까지 중지됨",
         "keepAnswer": "내 답변 유지",
         "keepAnswerHint": "허용한 접근 권한은 플러그인의 스크립트가 바뀔 때까지 유지돼요.",
-        "keepAnswerConfirm": "\"{name}\"에 허용한 접근 권한은 다시 묻지 않을까요? 스크립트가 바뀌거나 이 설정을 끌 때까지 플러그인이 그 접근 권한을 유지해요.",
+        "keepAnswerConfirm": "\"{name}\"에 허용한 접근 권한은 다시 묻지 않을까요? 플러그인의 스크립트가 바뀌거나 이 설정을 끌 때까지 앱이 다시 묻지 않아요.",
         "stoppedReply": "이 모델을 제공하는 플러그인이 중지됐어요.",
         "reloadEndedSend": "플러그인을 다시 불러와서 전송을 마치지 못했어요. 다시 시도하세요.",
         "bootLoadAskOne": "플러그인 \"{name}\"을(를) 불러오는 중에 앱이 종료됐어요. 끌까요?",

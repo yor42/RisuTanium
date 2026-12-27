@@ -2348,7 +2348,7 @@ export const languageChinese = {
         "stoppedRow": "已停止，直到应用重新启动",
         "keepAnswer": "记住我的回答",
         "keepAnswerHint": "你允许的访问权限会一直有效，直到该插件的脚本发生变化。",
-        "keepAnswerConfirm": "不再就你已允许“{name}”的访问权限询问你吗？在其脚本发生变化或你关闭此项之前，该插件会一直保留这些访问权限。",
+        "keepAnswerConfirm": "不再就你已允许“{name}”的访问权限询问你吗？在该插件的脚本发生变化或你关闭此项之前，应用不会再次询问。",
         "stoppedReply": "提供此模型的插件已停止。",
         "reloadEndedSend": "插件已重新加载，未能完成发送。请重试。",
         "bootLoadAskOne": "应用在加载插件“{name}”时关闭了。要将其关闭吗？",

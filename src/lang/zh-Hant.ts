@@ -2394,7 +2394,7 @@ export const languageChineseTraditional = {
         "stoppedRow": "已停止，直到應用程式重新啟動",
         "keepAnswer": "記住我的回答",
         "keepAnswerHint": "你允許的存取權限會一直有效，直到該外掛的指令碼變更為止。",
-        "keepAnswerConfirm": "不要再就你已允許「{name}」的存取權限詢問你嗎？在其指令碼變更或你關閉此項之前，該外掛會一直保有這些存取權限。",
+        "keepAnswerConfirm": "不要再就你已允許「{name}」的存取權限詢問你嗎？在該外掛的指令碼變更或你關閉此項之前，應用程式不會再次詢問。",
         "stoppedReply": "提供此模型的外掛已停止。",
         "reloadEndedSend": "外掛已重新載入，未能完成傳送。請再試一次。",
         "bootLoadAskOne": "應用程式在載入外掛「{name}」時關閉了。要將其關閉嗎？",
