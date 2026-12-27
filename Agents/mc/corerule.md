@@ -12,7 +12,7 @@ Kind: product ruling
 
 Lane A's wording, not the maintainer's: the list of what stays strict (saved data, storage formats and migration, a stuck app, an outsider acting through something the user did not knowingly give that power, leaked keys); that shared content, an import or a model cannot make the choice for the user; that "It is not proven safe" is not a finding; that a question about a risk always offers "let the user switch it on, with a warning" and does not recommend the strict option only because it is safer.
 
-This session's wording, not the maintainer's: a danger that the warning leaves out is fixed by naming it there; what the warning names is chosen, also when files are deleted or sent; weakening a protection counts as Tier 2 only when it changes something for people who have not switched the feature on.
+This session's wording, not the maintainer's: a danger that the warning leaves out is fixed by naming it there; what the warning names is chosen, also when files are deleted or sent; weakening a protection counts as Tier 2 only when it changes something for people who have not switched the feature on; a new optional setting is no format change when older data loads without it; a leaked key counts even when no outsider acts.
 
 ### MC-17061 — Opt-in and experimental features get one review and one round of fixes, then ship, 2026-12-27
 
@@ -23,7 +23,7 @@ Kind: product ruling
 - Answer: "One review, then ship (Recommended)". Its option text: "One short plan, one review, one round of fixes. What is left is listed as a known limit. Only lost data, a stuck app or harm the user did not choose holds it longer. Storage and migration keep the full gates." Not chosen: "Two rounds at most"; "Keep the gates as they are".
 - Amends, for these features: `MC-2746` (Tier 2 for "security") and the round rules of `MC-16770`.
 
-Lane A's wording, not the maintainer's: the fixes get a short check that they do what they say, not a new hunt; being near security does not make such a feature Tier 2. This session's wording: the one review is an opus-reviewer's when the diff changes the code of a critical contract (`MC-912`).
+Lane A's wording, not the maintainer's: the fixes get a short check that they do what they say, not a new hunt; being near security does not make such a feature Tier 2. This session's wording: the one review is an opus-reviewer's when the diff changes the code of a protection against outsiders (`MC-912`).
 
 ### MC-17062 — Existing limits on opt-in features are listed and the maintainer picks, 2026-12-27
 
@@ -42,4 +42,4 @@ Kind: product ruling
 - Verbatim: "I think problem was my initial security scope - I remember adding security to the rule to fix major security holes, where 3rd party attacker could attack the app through iframe of realm, etc. but I think it drifted to 'everything must be proven safe'."
 - Meaning for the rules: "security" means protection against an outsider's attack, not proof that a feature is safe.
 
-What the repository shows (session evidence, not the maintainer's words): the first review rule on security is `MC-912` (2026-10-31, commit 9c691d01b). It sent changes to a single point that enforces a security boundary to an Opus review, and its case was CHORE-552, the native network policy for untrusted card and plugin requests. `MC-2745` and `MC-2746` (2026-11-20, commit cbc4e39bd) then made the bare word "security" a Tier 2 ground and a blocks-merge ground, without saying whose attack is meant. `MC-16771` (2026-12-26) narrowed it to genuine dangers. An older mention in AGENTS.md (e712a3505, 2026-09-20) only names "security isolation checks" as an example of a specialist task. No record of the Realm iframe reason was found in the decision log.
+What the repository shows (session evidence, not the maintainer's words): the first rule that sends a security change to an Opus gate is `MC-912` (2026-10-31, commit 9c691d01b). It sent changes to a single point that enforces a security boundary to an Opus review, and its case was CHORE-552, the native network policy for untrusted card and plugin requests. `MC-2745` and `MC-2746` (2026-11-20, commit cbc4e39bd) then made the bare word "security" a Tier 2 ground and a blocks-merge ground, without saying whose attack is meant. `MC-16771` (2026-12-26) narrowed it to genuine dangers. Older mentions are minor: AGENTS.md (e712a3505, 2026-09-20) names "security isolation checks" as an example of a specialist task, and 7ccb62d8c (2026-10-08) kept security work out of the low-cost review pilot. No record of the Realm iframe reason was found in the decision log.

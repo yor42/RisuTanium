@@ -4,9 +4,9 @@ RisuTanium is an Android-first product fork of RisuAI: public Android releases a
 
 ## Core rule (MC-17060)
 
-**We protect saved data, and protect people from harm they did not choose. What a person switches on knowingly is theirs: one clear warning, then it works, provided as is.** It wins over older or stricter rulings and documents.
+**We protect saved data, and protect people from harm they did not choose. What a person switches on knowingly is theirs: one clear warning, then it works, provided as is.** It wins over older rulings and documents that read stricter.
 
-- Strict: loss of saved data, storage formats and migration, a stuck app, and an outsider (a Realm page or iframe, shared content, a web page, another device) acting through something the user did not knowingly give that power.
+- Strict: loss of saved data, storage formats and migration, a stuck app, leaked keys, and an outsider (a Realm page or iframe, shared content, a web page, another device) acting through something the user did not knowingly give that power.
 - An opt-in feature (off by default, switched on by the user after one warning) is never blocked, capped or shrunk because it could be misused or go wrong. Shared content, an import or a model cannot switch it on, and the user's own deny rules hold.
 - Opt-in and experimental features get one plan, one review and one round of fixes, then ship ([gates](docs/workflow/gates.md#core-rule-mc-17060)).
 
@@ -43,12 +43,12 @@ RisuTanium is an Android-first product fork of RisuAI: public Android releases a
 
 ## Gates and evidence
 
-- Every AI-authored application-code change gets a fresh independent post-implementation review. Tier 2 changes (size tiers, MC-2746) also get an independent plan review (Gate 1); Tier 1, which includes opt-in and experimental features, gets a short in-session plan. Doubt about saved data or a protection against outsiders takes the higher tier.
+- Every AI-authored application-code change gets a fresh independent post-implementation review. Tier 2 changes (size tiers, MC-2746) also get an independent plan review (Gate 1); Tier 1, which includes opt-in and experimental features, gets a short in-session plan. Uncertain scope or risk takes the higher tier; being near security alone is not doubt.
 - Tier 2 plans and their required tests come from the `designer`, which never reviews or arbitrates its own work; the orchestrator routes and decides routine arbitration, and sends disputed claims and borderline verdicts to a fresh `opus-reviewer` or `deep-investigator` (MC-785). Subagents write full reports to files and hand back three lines (path, status, blockers); a handback is never evidence.
 - Changes to critical contracts (format, durability/commit order, dirty-tracking dependencies, persisted read/write/GC/asset lifecycle, migration or a single point that protects against outsiders) use `opus-reviewer`; name the changed contract and failure scenario. Expensive-to-reverse plans receive `senior-advisor` challenge before implementation.
 - At the second substantive `[REJECT]`, reconsider the mechanism; three in a row require advisor escalation. `[EDITORIAL]` neither counts nor breaks the streak.
 - Decision kind (MC-14060): every new MC entry carries `Kind: product ruling` (final spec) or `Kind: scope cut` (decided only to bound this ticket; names the deferred part and its follow-up issue; one recorded from 2026-12-20 on with no Kind counts as a scope cut). A scope cut never binds a later ticket: no designer, reviewer or arbitrator cites it as a spec or rejection criterion, and a scope question offers "Not in this ticket, build later" apart from "Never / not wanted" ([records](docs/workflow/records.md#decision-kind-product-ruling-or-scope-cut-mc-14060)).
-- A reviewer asks (MC-17060, MC-16770): is saved data at risk, can an outsider do harm through something the user did not knowingly give that power, is the app stuck? A yes always blocks; anything else only when normal or occasional use reaches it. Other cases are one line in the PR body. See [What may block a change](docs/workflow/gates.md#what-may-block-a-change-mc-16770-mc-16771).
+- A reviewer asks (MC-17060, MC-16770): is saved data at risk, can a key leak or an outsider do harm through something the user did not knowingly give that power, is the app stuck? A yes always blocks; anything else only when normal or occasional use reaches it. Other cases are one line in the PR body. See [What may block a change](docs/workflow/gates.md#what-may-block-a-change-mc-16770-mc-16771).
 - Consequential report claims get an independent source/execution check at the consuming decision or accepting gate; reuse that check. Routine independent review and documentation verification use a fresh native Sonnet reviewer or `doc-verifier` (MC-2748). Reviewers never mutate repository files; scratch experiments stay outside the tree.
 - Evidence names sources or commands plus applicable code, dirty/untracked changes, dependencies, runtime, configuration and inputs. HEAD alone is insufficient. Independently check decision-critical high-risk inferences; an agent's VERIFIED label is not evidence.
 - Distinguish regression reproducers (intended defect fails on the relevant pre-fix base), compatibility guards (may pass before and after) and diagnostic experiments.

@@ -6,7 +6,7 @@ Every AI-authored application-code change gets a fresh independent review after 
 
 **We protect saved data, and protect people from harm they did not choose. What a person switches on knowingly is theirs: one clear warning, then it works, provided as is.**
 
-This is the maintainer's top rule. It wins over every older or stricter ruling and over any sentence in these documents that reads stricter.
+This is the maintainer's top rule. It wins over older rulings, and over sentences in these documents, that read stricter. The two lists below are lane A's wording and yield to the maintainer.
 
 **Protected, with the full gates:**
 
@@ -25,9 +25,10 @@ This is the maintainer's top rule. It wins over every older or stricter ruling a
 **How a reviewer decides.** Ask three questions:
 
 1. Is saved data at risk?
-2. Can an outsider do harm through something the user did not knowingly give that power?
+2. Can a key or secret leak, or can an outsider do harm, through something the user did not knowingly give that power?
 3. Is the app stuck, or unable to start?
 
+What a theme pack can do follows [Theme-pack findings](#theme-pack-findings-mc-3638) instead.
 A yes with a realistic path blocks. If all three are no, an opt-in or experimental feature gets one review and one round of fixes, then ships; any other change is held only by what normal or occasional use reaches ([What may block a change](#what-may-block-a-change-mc-16770-mc-16771)).
 
 ## Size tiers (MC-2746)
@@ -40,12 +41,12 @@ The session sizes each ticket before planning and states the tier in the PR body
 | 1 | Contained logic or UI; opt-in and experimental features | A short plan in the session (no designer), one Gate 2, then CI. |
 | 2 | Persisted format, on-device data, migration, signing or build pipeline, Tauri platform configuration, a protection against outsiders (network policy, permission gates, native bridges), any other critical contract (durability/commit order, dirty-tracking dependencies, persisted read/write/GC/asset lifecycle), or otherwise expensive to reverse (derived: also a public API or schema) | Designer plan, grilling (MC-778), Gate 1, opus-reviewer for the changed critical contract, senior-advisor challenge before implementation when the plan is expensive to reverse, Gate 2, then CI. |
 
-When in doubt whether a change touches saved data or a protection against outsiders, take the higher tier.
+When in doubt, take the higher tier. Being near security alone is not doubt.
 
-**Opt-in and experimental features (MC-17061):** one short plan, one review, one round of fixes, then ship. The fixes get a short check that they do what they say, not a new hunt. What is left is one line each under known limitations in the PR body. Only a yes to one of the three questions above holds the change longer.
+**Opt-in and experimental features (MC-17061):** one short plan, one review, one round of fixes, then ship. The fixes get a short check that they do what they say, not a new hunt. What is left is one line each under known limitations in the PR body. Only a yes to one of the three questions above, or a fix that fails its check, holds the change longer.
 
-- Being near security does not make such a feature Tier 2. Changing a storage format or migration does, and so does weakening a protection against outsiders for people who have not switched the feature on (derived). Where possible, only that part goes through Tier 2.
-- Derived: the one review is an `opus-reviewer`'s when the diff changes the code of a critical contract (MC-912).
+- Being near security does not make such a feature Tier 2. Changing how saved data is stored does (format, migration, commit order, dirty tracking, GC or asset lifecycle), and so does weakening a protection against outsiders for people who have not switched the feature on. Derived: a new optional setting, such as the feature's own switch, is not a format change when older data loads without it. Where possible, only the affected part goes through Tier 2.
+- Derived: the one review is an `opus-reviewer`'s when the diff changes the code of a protection against outsiders (MC-912).
 
 ## Gate sequence
 
@@ -80,7 +81,7 @@ These tokens, the SUBSTANTIVE and EDITORIAL labels, the follow-up classes, `plan
 
 **Who re-checks.** Every executable fix is reviewed for the behavior it affects. Resume the finished reviewer only within about 5 minutes; otherwise start a fresh one with the earlier verdict, the fix diff and the acceptance requirements. The round count continues. A re-check goes to a fresh native Sonnet `adversarial-reviewer` unless the fix itself touches a critical contract (MC-895, MC-899, MC-3767; [test and registration](routing.md#remediation-re-checks-mc-3767)). Editorial fixes need only a check of the diff and the corrected claims.
 
-**Repeated rejection (Tier 2).** `[EDITORIAL]` neither counts nor breaks the streak.
+**Repeated rejection.** `[EDITORIAL]` neither counts nor breaks the streak.
 
 - Second substantive `[REJECT]`: reconsider the mechanism. If the rejections come from the subsystem's structure, the designer writes a short rewrite alternative beside the patch (MC-697). Derived: the session also offers the maintainer a product simplification of the case that keeps failing.
 - Third in a row, across plan and implementation gates: senior-advisor weighs rewrite against patch before a fourth revision, and the designer revises under that direction.
@@ -98,7 +99,7 @@ This section decides whether a finding about behavior is SUBSTANTIVE, at Gate 1,
 2. **Always blocks, also when rare:** a yes to one of the three questions of the [core rule](#core-rule-mc-17060). Saved data counts as lost even when a backup could bring it back. A case that needs two unrelated failures at the same time (for example a power cut plus a damaged file) is a known limitation.
 3. **Anything else blocks only when normal or occasional use reaches it**, a failed acceptance row included. A rare case is a known limitation: one line in the PR body, with no fix, no issue and no further round. A missing test for it is not a `verification-gap`.
 4. **From the third round of a gate on**, only point 2 and defects caused by the latest revision block. For an opt-in or experimental feature this already holds after its one review and one round of fixes.
-5. **An outsider's attack counts only when all three hold;** otherwise it is `advisory`:
+5. **An outsider's attack counts only when all three hold** (points 5 and 6 are lane A's wording, MC-16771); otherwise it is `advisory`:
    - a realistic outside source, as listed in the core rule;
    - a path that works in the app as people run it, without the user having knowingly allowed it;
    - real harm: it runs code on the device; reads or sends out keys, passwords, private chats or files; changes or deletes files outside what the user allowed or against their own deny rule; takes over the server; or spends the user's money.
@@ -189,7 +190,7 @@ CI skips Markdown, `docs/**` (except `docs/design/**`) and `Agents/**`: before m
 
 ## Evidence discipline
 
-- **Reuse** an accepted observation while its recorded read/dependency scope, runtime, configuration and inputs still apply; unrelated commits do not invalidate it, changed relevant helpers, schema or runtime do. Reverify missing or ambiguous provenance, conflicts and overextended conclusions.
+- **Reuse** an accepted observation while its recorded read/dependency scope, runtime, configuration and inputs still apply; unrelated commits do not invalidate it, changed relevant helpers, schema or runtime do. Reverify missing or ambiguous provenance, conflicts and overextended conclusions. Respect settled maintainer decisions and raise new consequences with the maintainer.
 - **Independent check.** Every decision-critical high-risk inference gets one independent source-level or execution check at the consuming decision or accepting gate; the orchestrator need not repeat an adequate one, and no report-of-report review is added. A model's VERIFIED label is not evidence.
 - **Handbacks are pointers.** The Orchestrator reads the verdict line and the decision-critical sections of the report itself and verifies them against source. It records the size and hash of a verdict file in the ledger row at hand-back and re-hashes before acting on it. Briefs forbid Write or Edit of any file the agent did not create.
 - **Claims.** Source claims name accessible source. Execution claims name command, result, code and dirty changes, dependencies, runtime, configuration and inputs. Count with the actual command; check arithmetic and citations. A passing mocked test is not live or native-platform proof. Measurements name runtime, hardware, inputs and limits ([measurement procedures](../../Agents/Tools/README.md)).
@@ -229,7 +230,7 @@ Code and test comments state invariants and non-obvious consequences, not histor
 
 ## Documentation
 
-Flow: evidence → bounded document writer → independent claim verification → orchestrator, on native doc-writer and doc-verifier (MC-2748). The verifier checks the claims that feed a decision: VERIFIED / WRONG / STALE CITATION / OVERSTATED / INCOMPLETE / UNVERIFIABLE. Missing evidence stays `TODO(evidence)`. Reference packets list intended behavior and suspected bugs separately; a suspected bug needs its own investigation and plan before a fix. Record-clerk drafts do not decide product policy, edit governance or replace independent verification. Log dispatches and outcomes without altering old claim text or report numbering.
+Flow: evidence → bounded document writer → independent claim verification → orchestrator, on native doc-writer and doc-verifier (MC-2748). The verifier checks (derived: only the claims that feed a decision): VERIFIED / WRONG / STALE CITATION / OVERSTATED / INCOMPLETE / UNVERIFIABLE. Missing evidence stays `TODO(evidence)`. Reference packets list intended behavior and suspected bugs separately; a suspected bug needs its own investigation and plan before a fix. Record-clerk drafts do not decide product policy, edit governance or replace independent verification. Log dispatches and outcomes without altering old claim text or report numbering.
 
 ## Gate 1 and Gate 2 acceptance criteria
 
@@ -256,7 +257,7 @@ The orchestrator supplies the actual diff, requirements, test commands and resul
 
 For Tier 2 work, obtain a targeted sizing packet before planning: the actual trigger and load-bearing evidence, affected subsystems and endpoints, the smallest coherent boundary, viable stages and user-visible error behavior (skip, repair, refuse or pause). Size the shared cause instead of patching endpoints; do not inventory speculative edge cases. An unresolved decision-critical product question blocks only the part that depends on it. Ask the maintainer for product trade-offs, not for facts that source or runtime evidence can settle.
 
-**Product restrictions (MC-12896, MC-12904, MC-17060).** A plan, design or review does not add a restriction to an opt-in feature because of misuse or risk; it adds a warning. Any other proposed restriction (anything that removes, blocks or narrows a user-visible workflow) names its scope, its authority (a maintainer ruling with its MC ID, a design choice or an unconfirmed proposal), what it protects under the core rule, the concrete failure it prevents, the normal workflow it affects and the least restrictive alternative; one sentence is enough for a routine detail. Only a maintainer ruling settles product policy: a reviewer's recommendation, a specification's default, a test, an earlier implementation or a design choice recorded in an MC entry does not. A Tier 2 designer brief carries these fields and the core rule.
+**Product restrictions (MC-12896, MC-12904, MC-17060).** A plan, design or review does not add a restriction to an opt-in feature because of misuse or risk; it adds a warning. Any other proposed restriction (anything that removes, blocks or narrows a user-visible workflow) names its scope, its authority (a maintainer ruling with its MC ID, a design choice or an unconfirmed proposal), what it protects under the core rule, the concrete failure it prevents, the normal workflow it affects and the least restrictive alternative; one sentence is enough for a routine detail. A warning is weighed first here too (MC-8040), but never against the user's own deny rules or against closing a `defect`. Only a maintainer ruling settles product policy: a reviewer's recommendation, a specification's default, a test, an earlier implementation or a design choice recorded in an MC entry does not. A Tier 2 designer brief carries these fields and the core rule.
 
 **Asking a choice (MC-12896, MC-17060).** A question shows the existing behavior, the actual consequence of each option and which option keeps the current scope. Separate decisions are separate questions. A question about a risk always offers the free option, "let the user switch it on, with a warning", and never marks the strict option as recommended only because it is safer.
 

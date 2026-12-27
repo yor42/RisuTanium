@@ -101,7 +101,7 @@ A consequential trade-off the maintainer accepts gets a short record, normally i
 | Review trigger | for a temporary limit ("until X"), the event that calls for reconsideration and who owns it |
 
 - A later ticket may cite the record without reopening it; a reviewer reports the behavior it covers as `accepted-limitation` while its invariants hold and none of its reopen triggers has fired.
-- A materially greater harm that the user did not choose is raised with the maintainer even after an earlier approval: the reviewer reports it as `new-risk` and names the trigger that fired.
+- A fired reopen trigger that means harm the user did not choose is raised with the maintainer even after an earlier approval: the reviewer reports it as `new-risk` and names the trigger that fired.
 - When the condition of a temporary limit becomes true, its owner starts the review; the existing behavior stays until a change is authorized.
 - A record covers only the residual risk it names. Prior approval never suppresses a real defect in what the [core rule](gates.md#core-rule-mc-17060) protects (MC-12900): such a failure that the record does not name is `defect` or `new-risk`. What a user switches on knowingly after a clear warning needs no such record and is no `new-risk`.
 - This revision does not reopen MC-11770 ("a local model is not yet a trustworthy auto-approve judge", #1282 closed not planned).
