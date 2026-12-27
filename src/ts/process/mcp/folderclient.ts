@@ -43,7 +43,7 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_read',
-        description: 'Read a text file of the real folder you work in, by line range. Names are exact: list first. At most 64 KiB of text come back per call.',
+        description: 'Read a text file or a PDF of the real folder you work in, by line range. A PDF is read as its text, with a mark before each page. Names are exact: list first. At most 64 KiB of text come back per call.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -56,7 +56,7 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_search',
-        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of the real folder you work in. Names are exact: list first.',
+        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of the real folder you work in. PDFs are not searched. Names are exact: list first.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -129,7 +129,7 @@ export const FOLDER_GRANT_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_read',
-        description: 'Read a text file of a folder you were granted, by line range. Names are exact: list first. At most 64 KiB of text come back per call.',
+        description: 'Read a text file or a PDF of a folder you were granted, by line range. A PDF is read as its text, with a mark before each page. Names are exact: list first. At most 64 KiB of text come back per call.',
         inputSchema: grantSchema({
             path: stringProp('Path of the file, exactly as listed.'),
             offset: { type: 'integer', description: 'First line to return, starting at 1.' },
@@ -138,7 +138,7 @@ export const FOLDER_GRANT_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'folder_search',
-        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of a folder you were granted. Names are exact: list first.',
+        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the text files of a folder you were granted. PDFs are not searched. Names are exact: list first.',
         inputSchema: grantSchema({
             query: stringProp('Text to look for.'),
             path_prefix: stringProp('Only search inside this directory.'),
@@ -260,6 +260,11 @@ function cutToBytes(text: string, maxBytes: number): string {
     return last >= 0xD800 && last <= 0xDBFF ? cut.slice(0, -1) : cut;
 }
 
+/** Where `%PDF-` starts within the first 1024 bytes, or -1. The bytes say what a file is, never its name. */
+function pdfHeaderAt(bytes: Uint8Array): number {
+    return new TextDecoder('latin1').decode(bytes.subarray(0, 1028)).indexOf('%PDF-')
+}
+
 function byName<T extends { readonly name: string }>(a: T, b: T): number {
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
@@ -316,7 +321,7 @@ async function listTool(target: FolderTarget, name: string, args: unknown): Prom
     return asContent({ dir, entries, truncated: result.truncated });
 }
 
-async function readTool(target: FolderTarget, name: string, args: unknown): Promise<RPCToolCallContent[]> {
+async function readTool(target: FolderTarget, name: string, args: unknown, signal?: AbortSignal): Promise<RPCToolCallContent[]> {
     const rel = requiredPath(args, 'path');
     if (rel === null || floorRefuses('read', rel)) {
         return floorRefusal(name);
@@ -337,11 +342,29 @@ async function readTool(target: FolderTarget, name: string, args: unknown): Prom
     if (file.ok === false) {
         return codedReply(name, file.code);
     }
-    const decoded = decodeWorkspaceBytes(file.bytes);
-    if (decoded.ok === false) {
+    // A file that decodes as text reads as that text, except one that opens with the PDF header.
+    const headerAt = pdfHeaderAt(file.bytes);
+    const decoded = headerAt === 0 ? null : decodeWorkspaceBytes(file.bytes);
+    let text: string;
+    const pdf: ToolResult = {};
+    if (decoded?.ok === true) {
+        text = decoded.text;
+    } else if (headerAt < 0) {
         return asContent(fail('The file is not text.', 'binary'));
+    } else {
+        const { PDF_FAILURE_TEXT, readPdfTextCached } = await import('../dynamicutils/pdfText');
+        const read = await readPdfTextCached(file.bytes, file.sha256, { signal });
+        if (read.ok === false) {
+            const refusal = asContent(fail(PDF_FAILURE_TEXT[read.code], read.code));
+            return read.code === 'pdf-stopped' ? tagStepResult(refusal, { outcome: 'stopped' }) : refusal;
+        }
+        text = read.text;
+        pdf.pdfPages = read.pages;
+        if (read.cut) {
+            pdf.pdfCut = true;
+        }
     }
-    const lines = splitLines(decoded.text);
+    const lines = splitLines(text);
     const startIndex = (offset ?? 1) - 1;
     const wanted = lines.slice(startIndex, limit === undefined ? undefined : startIndex + limit);
     const kept: string[] = [];
@@ -368,6 +391,7 @@ async function readTool(target: FolderTarget, name: string, args: unknown): Prom
         endLine,
         text: kept.join('\n'),
         truncated: cutLine || (kept.length > 0 && endLine < Math.min(lines.length, limit === undefined ? lines.length : startIndex + limit)),
+        ...pdf,
     });
 }
 
@@ -416,8 +440,9 @@ async function searchTool(target: FolderTarget, name: string, args: unknown): Pr
                 continue;
             }
             remaining -= file.bytes.length;
-            const decoded = decodeWorkspaceBytes(file.bytes);
-            if (decoded.ok === false) {
+            // PDFs are not searched, also one whose bytes all decode as text.
+            const decoded = pdfHeaderAt(file.bytes) === 0 ? null : decodeWorkspaceBytes(file.bytes);
+            if (decoded?.ok !== true) {
                 continue;
             }
             const lines = splitLines(decoded.text);
@@ -437,7 +462,7 @@ async function searchTool(target: FolderTarget, name: string, args: unknown): Pr
     return asContent({ matches, truncated });
 }
 
-const HANDLERS: Readonly<Record<string, (target: FolderTarget, name: string, args: unknown) => Promise<RPCToolCallContent[]>>> = {
+const HANDLERS: Readonly<Record<string, (target: FolderTarget, name: string, args: unknown, signal?: AbortSignal) => Promise<RPCToolCallContent[]>>> = {
     folder_list: listTool,
     folder_read: readTool,
     folder_search: searchTool,
@@ -592,7 +617,7 @@ export class FolderClient extends MCPClientLike {
         super("internal:folder");
         this.serverInfo.serverInfo.name = "Folder";
         this.serverInfo.serverInfo.version = "1.0.0";
-        this.serverInfo.instructions = "Read the text files of the real folder this workspace is bound to.";
+        this.serverInfo.instructions = "Read the text files and PDFs of the real folder this workspace is bound to.";
     }
 
     async getToolList(): Promise<MCPTool[]> {
@@ -622,7 +647,7 @@ export class FolderClient extends MCPClientLike {
             return refusedToolContent(toolName);
         }
         try {
-            return await handler(target, toolName, args);
+            return await handler(target, toolName, args, ctx?.toolLoop?.signal ?? undefined);
         } catch {
             return asContent(fail('The folder could not be read.', 'io'));
         }
