@@ -87,8 +87,8 @@ Limits:
 | Limit | Starting value | Highest on a PC or Node server | Highest on a phone or tablet |
 |---|---|---|---|
 | One file, text only | 1 MiB | 16 MiB | 16 MiB |
-| One workspace | 25 MiB and 500 files | 1000 MiB and 10,000 files | 100 MiB and 10,000 files |
-| All workspaces together | 100 MiB | 1000 MiB | 100 MiB |
+| One workspace | 25 MiB and 500 files | 1000 MiB and 10,000 files | 500 MiB and 10,000 files |
+| All workspaces together | 100 MiB | 1000 MiB | 500 MiB |
 | One imported .zip, unpacked | 100 MiB, or the workspace limit if that is higher | | |
 
 Change the limits under **Workspace limits** in the workspace manager. They are set per device and are not in backups. On a Node server, all browsers share them. Larger workspaces that arrive from a backup or sync stay whole.

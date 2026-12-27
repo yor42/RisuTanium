@@ -25,7 +25,7 @@ export const WORKSPACE_LIMIT_MAX: Readonly<WorkspaceLimitValues> = { fileMiB: 16
  * The largest workspace, and the largest total of all workspaces, that a phone or tablet can be set to, in MiB. All
  * workspace text is loaded into the page at start, so this bounds the memory that text takes on the device.
  */
-export const WORKSPACE_PHONE_MAX_MIB = 100
+export const WORKSPACE_PHONE_MAX_MIB = 500
 
 export interface WorkspaceLimitState {
     /** The values in force on this page. */
