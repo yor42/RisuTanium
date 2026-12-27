@@ -172,9 +172,7 @@ describe('whose choice counts', () => {
 
     test('a helper run follows the run it belongs to', async () => {
         await setAutoApprove(CHAT, 'files')
-        const child = loopFor()
-        child.conversation = undefined
-        child.parent = loopFor()
+        const child: ToolLoopState = { ...loopFor(), conversation: undefined, parent: loopFor() }
         await call(child, 'write_file', WRITE)
         expect(vias).toEqual(['auto'])
     })

@@ -273,7 +273,7 @@ function world(bob: Partial<Parameters<typeof makeCharacter>[0]> = {}) {
 }
 
 /** An asker that gives the next of `answers`, then no. */
-function scripted(answers: Array<boolean | 'conversation' | 'always'>) {
+function scripted(answers: Array<boolean | 'conversation' | 'always' | 'auto'>) {
     const questions: AppDataQuestion[] = []
     return { questions, asker: async (question: AppDataQuestion) => { questions.push(question); return answers.shift() ?? false } }
 }

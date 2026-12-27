@@ -187,6 +187,8 @@ function embeddedComponents(surfaceSvelte: string[]): string[] {
 // The components a surface file embeds from outside the surface directories; they use the classic names (MC-2517).
 const EMBEDDED = [
     'src/lib/ChatScreens/AssetInput.svelte',
+    // The auto-approve chip above both chat composers (#3052).
+    'src/lib/ChatScreens/ChatAutoApproveNotice.svelte',
     'src/lib/ChatScreens/ChatBody.svelte',
     'src/lib/ChatScreens/CreatorQuote.svelte',
     'src/lib/ChatScreens/NotificationsOffNotice.svelte',
