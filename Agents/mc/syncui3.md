@@ -26,3 +26,12 @@ Kind: product ruling
 - Ruling (typed by the maintainer in the session, not through AskUserQuestion): "Dropbox isn't installed, so I think we should only run mega."
 - Effect: replaces "Dropbox" in MC-17170 and the "one other real sync app" of MC-16930 as a condition of PR 3. The sync folder ships tested with MEGA only.
 - Known gap: how Dropbox, Google Drive, Syncthing or a network share carry a move, or files kept online only, is not tested. The records say so.
+
+### MC-17173 — #2587: the sync folder ships without a repeat of D13 step 7, 2026-12-27
+
+Kind: product ruling
+
+- Question: Gate 2 of PR #3074 found that D13 step 7 deleted no unused file, because the sheet could not cause a delete. The session offered to repeat only that step.
+- Ruling: "Skip it, ship as is": "The row goes to users without this test. The records will say that deleting unused files was never tested with a real sync app. The risk: a wrong or half-carried delete would first show up on a user's PC."
+- Effect: replaces step 7 as a pass condition of D13 (MC-16930, MC-17170). The gap is named in `S7-D13.md`, the handoff and the PR. No follow-up issue: nothing is known to be broken.
+- Rejected: repeating step 7 with MEGA before the release.

@@ -46,13 +46,15 @@ Controls: "Forget this folder", "Check and repair", "Clean up"; the texts of PR 
 ## PR 3, done
 
 - The owed S5 rows passed through the pages: `S7-pc-rows-3.md`. P3-1 and D13 with MEGA: `S7-D13.md`.
-- **Tested with MEGA only (MC-17172).** Not tested: Dropbox, Google Drive, Syncthing, network drives, files kept online only, a slow line. If someone reports a file that came back or a clean-up that undid itself, start with how their app carries a move.
+- **The automatic delete of unused files (packs) was never tested with a real sync app (MC-17173).** It works in a local folder. What to run if it is ever needed: `S7-D13.md`.
+- **Tested with MEGA only (MC-17172).** Not tested: Dropbox, Google Drive, Syncthing, network drives, files kept online only, a slow line, and macOS and Linux (every row ran on Windows). If someone reports a file that came back or a clean-up that undid itself, start with how their app carries a move.
 
 ## For #2588 (Android)
 
 - The row asks `isDesktopTransport()` and shows a reason elsewhere. Android needs a sink, the folder pick, and that check opened; the pages, answers and texts are the same.
 - The rules above hold for every platform. The run lock, the temp files and the publish step are desktop code: `sink_desktop.rs` holds them behind `SyncSink`.
 - An Android build will meet folders written by desktop builds in public use, so the folder format is fixed from now on (MC-350).
+- Nothing is known of how a sync app carries the delete of packs (MC-17173), so a row for it belongs in the Android rows.
 - Ages and deletes need a complete listing with sizes. Where SAF gives none, the sweep has to stop, not guess.
 
 ## For #2806 (stores reverted by a power cut)
@@ -64,7 +66,7 @@ Controls: "Forget this folder", "Check and repair", "Clean up"; the texts of PR 
 
 - Gate 1: `S7-gate1-r1.md` to `-r3.md`. Texts: `S7-copy-r1.md` to `-r3.md`. Connection of the engine: `S7-conn-r1.md`. Gate 2 of PR 1, in two parts: `S7-gate2-1a-r1.md` (saved data and the data-loss dialogs), `S7-gate2-1b-r1.md` (pages, languages, records). Both EDITORIAL on `8df0eb252`; only records changed after it.
 - Gate 2 of PR 2, in two parts on `bc86c5d25`: `S7-gate2-2a-r1.md` (what deletes, moves, repairs or re-keys), `S7-gate2-2b-r1.md` (pages, languages, corrections). Both EDITORIAL. Re-check of the fixes on `d4116e4d1`: `S7-gate2-2-r2.md`, EDITORIAL; its R1 to R3 are corrected after it.
-- PC rows: `S7-pc-rows.md` (PR 1), `S7-pc-rows-2.md` (PR 2), `S7-pc-rows-3.md` and `S7-D13.md` (PR 3), all passed.
+- PC rows: `S7-pc-rows.md` (PR 1), `S7-pc-rows-2.md` (PR 2), `S7-pc-rows-3.md` and `S7-D13.md` (PR 3). All passed, but for step 7 of D13, which showed nothing and is waived (MC-17173).
 - Mutants after the connection review, all killed: `quietBusy` removed (the test fails by its 60 s limit, not by an assertion), a bare `syncRun` in the wiring, a hotkey that loads the flow, a drop guard that also keeps a pull that was committing at the start.
 
 ## Known limitations of PR 1
