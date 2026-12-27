@@ -1016,7 +1016,10 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
     // Ollama Cloud chooses its own request format, and some of those carry tools.
     const sentFormat = targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format
-    targ.formated = await undeclaredToolCallsAsText(targ.formated, declaredToolNames(targ.aiModel, sentFormat, targ.tools))
+    // Awaited only when there is a stored call: a request without one reaches its provider with no added tick.
+    if(targ.formated.some((message) => message.content?.match(storedToolCall))){
+        targ.formated = await undeclaredToolCallsAsText(targ.formated, declaredToolNames(targ.aiModel, sentFormat, targ.tools))
+    }
     targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
 
     await noticeToolsLeftOut(targ, sentFormat)
