@@ -6344,7 +6344,7 @@ export const languageChineseTraditional = {
             failed: (count: number) => count === 1 ? "有 1 個檔案無法刪除或移動。" : `有 ${count} 個檔案無法刪除或移動。`,
             changed: (count: number) => count === 1 ? "有 1 個檔案在列出清單後發生了變更，因此未做處理。" : `有 ${count} 個檔案在列出清單後發生了變更，因此未做處理。`,
             left: (count: number) => count === 1 ? "有 1 個所選檔案維持原狀。" : `有 ${count} 個所選檔案維持原狀。`,
-            movedBack: "如需在 7 天內復原移動：將以 .rts 結尾的檔案放回「snapshots」資料夾，將以 .rti 結尾的檔案放回「packs」資料夾，並放在其中以該檔案名稱前兩個字元命名的資料夾裡。",
+            movedBack: "如需在 7 天內復原移動：將以 .rti 結尾的檔案放回「packs」資料夾中以該檔案名稱前兩個字元命名的子資料夾。將以 .rts 結尾的檔案直接放在「snapshots」資料夾中。",
             noneDone: "沒有刪除或移動任何內容。",
         },
         check: {

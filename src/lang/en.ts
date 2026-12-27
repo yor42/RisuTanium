@@ -6461,7 +6461,7 @@ export const languageEnglish = {
             failed: (count: number) => count === 1 ? "1 file couldn't be deleted or moved." : `${count} files couldn't be deleted or moved.`,
             changed: (count: number) => count === 1 ? "1 file changed since the list, so it was left." : `${count} files changed since the list, so they were left.`,
             left: (count: number) => count === 1 ? "1 chosen file was left as it was." : `${count} chosen files were left as they were.`,
-            movedBack: "To undo a move within 7 days: put a file that ends in .rts back in the folder \"snapshots\", and a file that ends in .rti back in the folder \"packs\", in the subfolder named with the file's first two characters.",
+            movedBack: "To undo a move within 7 days: put a file that ends in .rti back in the folder \"packs\", in the subfolder named with the first two characters of its name. Put a file that ends in .rts directly in the folder \"snapshots\".",
             noneDone: "Nothing was deleted or moved.",
         },
         check: {

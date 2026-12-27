@@ -6299,7 +6299,7 @@ export const languageVietnamese = {
             failed: (count: number) => count === 1 ? "Không thể xóa hoặc di chuyển 1 tệp." : `Không thể xóa hoặc di chuyển ${count} tệp.`,
             changed: (count: number) => count === 1 ? "1 tệp đã thay đổi sau khi lập danh sách nên được giữ nguyên." : `${count} tệp đã thay đổi sau khi lập danh sách nên được giữ nguyên.`,
             left: (count: number) => count === 1 ? "1 tệp đã chọn được giữ nguyên như cũ." : `${count} tệp đã chọn được giữ nguyên như cũ.`,
-            movedBack: "Để hoàn tác việc di chuyển trong vòng 7 ngày: đặt tệp có đuôi .rts trở lại thư mục \"snapshots\", và tệp có đuôi .rti trở lại thư mục \"packs\", vào thư mục con có tên là hai ký tự đầu của tên tệp.",
+            movedBack: "Để hoàn tác việc di chuyển trong vòng 7 ngày: đặt tệp có đuôi .rti trở lại thư mục \"packs\", trong thư mục con có tên là hai ký tự đầu của tên tệp. Đặt tệp có đuôi .rts trực tiếp vào thư mục \"snapshots\".",
             noneDone: "Không có gì bị xóa hoặc di chuyển.",
         },
         check: {

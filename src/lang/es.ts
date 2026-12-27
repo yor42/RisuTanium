@@ -6305,7 +6305,7 @@ export const languageSpanish = {
             failed: (count: number) => count === 1 ? "No se pudo eliminar o mover 1 archivo." : `No se pudieron eliminar o mover ${count} archivos.`,
             changed: (count: number) => count === 1 ? "1 archivo cambió desde que se hizo la lista, así que se dejó como estaba." : `${count} archivos cambiaron desde que se hizo la lista, así que se dejaron como estaban.`,
             left: (count: number) => count === 1 ? "1 archivo elegido se dejó como estaba." : `${count} archivos elegidos se dejaron como estaban.`,
-            movedBack: "Para deshacer un movimiento en un plazo de 7 días: vuelve a poner un archivo que termine en .rts en la carpeta \"snapshots\", y un archivo que termine en .rti en la carpeta \"packs\", dentro de la carpeta cuyo nombre son los dos primeros caracteres del archivo.",
+            movedBack: "Para deshacer un traslado en un plazo de 7 días: vuelve a poner un archivo que termine en .rti en la carpeta \"packs\", dentro de la subcarpeta cuyo nombre son los dos primeros caracteres del nombre del archivo. Pon un archivo que termine en .rts directamente en la carpeta \"snapshots\".",
             noneDone: "No se eliminó ni se movió nada.",
         },
         check: {
@@ -6342,7 +6342,7 @@ export const languageSpanish = {
             confirm: "Olvidar",
         },
         savedList: {
-            saved: "Guardada.",
+            saved: "Se guardó.",
             empty: "Todavía no se ha eliminado nada.",
             failed: "No se pudo guardar la lista.",
             insideAppData: "Ese lugar está dentro de los datos propios de la aplicación. Elige otro lugar.",

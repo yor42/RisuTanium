@@ -283,10 +283,11 @@ describe('the upkeep buttons', () => {
         actionOf('check')!.click()
         await settle()
         expect(more()!.getAttribute('aria-expanded')).toBe('false')
-        // The same press after the run is the positive sign: it alone is in the order, so the one before it did nothing.
+        // A press that got through would have finished loading, and be in the order, before the row is free again.
         hostState.running = false
         hostState.upkeep = false
         await until(() => expect(actionOf('check')!.getAttribute('aria-disabled')).toBeNull())
+        expect(page.order).toEqual([])
         actionOf('check')!.click()
         await until(() => expect(page.order).toEqual(['host', 'check']))
     })

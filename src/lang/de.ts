@@ -6323,7 +6323,7 @@ export const languageGerman = {
             failed: (count: number) => count === 1 ? "1 Datei konnte nicht gelöscht oder verschoben werden." : `${count} Dateien konnten nicht gelöscht oder verschoben werden.`,
             changed: (count: number) => count === 1 ? "1 Datei hat sich seit dem Erstellen der Liste geändert und wurde daher belassen." : `${count} Dateien haben sich seit dem Erstellen der Liste geändert und wurden daher belassen.`,
             left: (count: number) => count === 1 ? "1 ausgewählte Datei wurde unverändert belassen." : `${count} ausgewählte Dateien wurden unverändert belassen.`,
-            movedBack: "So machen Sie eine Verschiebung innerhalb von 7 Tagen rückgängig: Legen Sie eine Datei, die auf .rts endet, zurück in den Ordner \"snapshots\" und eine Datei, die auf .rti endet, zurück in den Ordner \"packs\", dort in den Unterordner, der nach den ersten zwei Zeichen des Dateinamens benannt ist.",
+            movedBack: "So machen Sie eine Verschiebung innerhalb von 7 Tagen rückgängig: Legen Sie eine Datei, die auf .rti endet, zurück in den Ordner \"packs\", und zwar in den Unterordner, der nach den ersten zwei Zeichen des Dateinamens benannt ist. Legen Sie eine Datei, die auf .rts endet, direkt in den Ordner \"snapshots\".",
             noneDone: "Es wurde nichts gelöscht oder verschoben.",
         },
         check: {

@@ -1176,7 +1176,7 @@ describe('T1-COPY: the clean-up', () => {
     })
 
     test('what an apply did', () => {
-        const MOVED_BACK = 'To undo a move within 7 days: put a file that ends in .rts back in the folder "snapshots", and a file that ends in .rti back in the folder "packs", in the subfolder named with the file\'s first two characters.'
+        const MOVED_BACK = 'To undo a move within 7 days: put a file that ends in .rti back in the folder "packs", in the subfolder named with the first two characters of its name. Put a file that ends in .rts directly in the folder "snapshots".'
         expect(cleanResultLines(applied({ deleted: 2, moved: 1, failed: 1, skipped: 2, freedBytes: 7 }), FORMATS)).toEqual([
             '2 files were deleted. 7 B was freed.',
             '1 file was moved to the folder "risutanium-set-aside".',

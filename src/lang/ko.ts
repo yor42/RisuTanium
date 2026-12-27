@@ -6300,7 +6300,7 @@ export const languageKorean = {
             failed: (count: number) => count === 1 ? "파일 1개를 삭제하거나 이동하지 못했습니다." : `파일 ${count}개를 삭제하거나 이동하지 못했습니다.`,
             changed: (count: number) => count === 1 ? "파일 1개는 목록을 만든 뒤에 바뀌어 그대로 두었습니다." : `파일 ${count}개는 목록을 만든 뒤에 바뀌어 그대로 두었습니다.`,
             left: (count: number) => count === 1 ? "선택한 파일 1개는 그대로 두었습니다." : `선택한 파일 ${count}개는 그대로 두었습니다.`,
-            movedBack: "7일 안에 이동을 되돌리려면 .rts로 끝나는 파일은 \"snapshots\" 폴더에, .rti로 끝나는 파일은 \"packs\" 폴더에 다시 넣되, 그 안에서 파일 이름의 첫 두 글자로 된 폴더에 넣으세요.",
+            movedBack: "7일 안에 이동을 되돌리려면 .rti로 끝나는 파일은 \"packs\" 폴더 안에서 파일 이름의 첫 두 글자로 된 하위 폴더에 다시 넣으세요. .rts로 끝나는 파일은 \"snapshots\" 폴더에 바로 넣으세요.",
             noneDone: "아무것도 삭제하거나 이동하지 않았습니다.",
         },
         check: {

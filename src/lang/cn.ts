@@ -6300,7 +6300,7 @@ export const languageChinese = {
             failed: (count: number) => count === 1 ? "有 1 个文件无法删除或移动。" : `有 ${count} 个文件无法删除或移动。`,
             changed: (count: number) => count === 1 ? "有 1 个文件在列出清单后发生了变化，因此未做处理。" : `有 ${count} 个文件在列出清单后发生了变化，因此未做处理。`,
             left: (count: number) => count === 1 ? "有 1 个所选文件保持原样。" : `有 ${count} 个所选文件保持原样。`,
-            movedBack: "如需在 7 天内撤销移动：将以 .rts 结尾的文件放回“snapshots”文件夹，将以 .rti 结尾的文件放回“packs”文件夹，并放在其中以该文件名前两个字符命名的文件夹里。",
+            movedBack: "如需在 7 天内撤销移动：将以 .rti 结尾的文件放回“packs”文件夹中以该文件名前两个字符命名的子文件夹。将以 .rts 结尾的文件直接放在“snapshots”文件夹中。",
             noneDone: "没有删除或移动任何内容。",
         },
         check: {
