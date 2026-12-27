@@ -135,7 +135,8 @@ function customHostOf(url: string | undefined): string | null {
 
 /**
  * The disclosure line naming the provider that receives lore text, or null. It is non-null exactly when the settings allow
- * dense matching with a hosted model that has a listed provider, or with the custom model, whose server's host it names.
+ * dense matching with a hosted model that has a listed provider, or with the custom model when
+ * its URL parses, whose server's host it names.
  */
 export function loreProviderNotice(input: LoreDenseSettings): LoreStatusLine | null {
     if (loreStaticRefusal(input) !== null || isLocalEmbeddingModel(input.model)) return null

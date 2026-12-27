@@ -4168,7 +4168,7 @@ export const languageGerman = {
     "sideBarSize": "Seitenleistengröße",
     "embedding": "Einbettung",
     "loreThreshold": "Ähnlichkeitsschwelle für LoreBook+",
-    "loreThresholdDesc": "LoreBook+ fügt einen Eintrag nach Bedeutung hinzu, wenn seine Ähnlichkeit zu Ihrer Nachricht mindestens diesen Wert erreicht (0 bis 1). Gute Werte unterscheiden sich je nach Modell. Beginnen Sie bei {start} und passen Sie den Wert an. Leer lassen, um nur nach Schlüsselwörtern abzugleichen.",
+    "loreThresholdDesc": "LoreBook+ fügt einen Eintrag nach Bedeutung hinzu, wenn seine Ähnlichkeit zu Ihrer Nachricht mindestens diesen Wert erreicht (0 bis 1). Gute Werte unterscheiden sich je nach Modell. Beginnen Sie bei {start} und passen Sie den Wert an. Leer lassen, um nur nach Schlüsselwörtern abzugleichen. Wenn ein Wert festgelegt ist, werden Lore-Buch-Einträge und Ihre letzte Nachricht an den Embedding-Server gesendet.",
     "loreThresholdBest": "Beste Bewertung für Ihre letzte Nachricht: {score}",
     "embeddingWait": "Auf das Embedding-Modell warten (Sekunden)",
     "embeddingWaitDesc": "Beim Senden einer Nachricht wird höchstens so lange auf den Abschluss der Suche gewartet, danach geht es nur mit der Stichwortsuche weiter. Leer lassen für {seconds} Sekunden.",

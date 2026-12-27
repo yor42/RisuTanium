@@ -4162,7 +4162,7 @@ export const languageVietnamese = {
     "sideBarSize": "Kích thước thanh bên",
     "embedding": "Embedding",
     "loreThreshold": "Ngưỡng tương đồng của Lorebook+",
-    "loreThresholdDesc": "Lorebook+ thêm một mục theo ý nghĩa khi độ tương đồng của mục đó với tin nhắn của bạn đạt ít nhất giá trị này (0 đến 1). Giá trị phù hợp khác nhau tùy mô hình. Hãy bắt đầu từ {start} rồi điều chỉnh. Để trống thì chỉ khớp theo từ khóa.",
+    "loreThresholdDesc": "Lorebook+ thêm một mục theo ý nghĩa khi độ tương đồng của mục đó với tin nhắn của bạn đạt ít nhất giá trị này (0 đến 1). Giá trị phù hợp khác nhau tùy mô hình. Hãy bắt đầu từ {start} rồi điều chỉnh. Để trống thì chỉ khớp theo từ khóa. Khi đã đặt giá trị, các mục lorebook và tin nhắn mới nhất của bạn sẽ được gửi đến máy chủ embedding.",
     "loreThresholdBest": "Điểm cao nhất cho tin nhắn gần nhất của bạn: {score}",
     "embeddingWait": "Thời gian chờ mô hình embedding (giây)",
     "embeddingWaitDesc": "Khi gửi tin nhắn, ứng dụng chờ tối đa chừng này để tìm kiếm xong, sau đó tiếp tục chỉ với tìm kiếm từ khóa. Để trống thì dùng {seconds} giây.",

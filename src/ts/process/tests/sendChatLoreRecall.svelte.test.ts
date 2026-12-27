@@ -372,7 +372,7 @@ vi.mock(import('../memory/chroMemory/loreRecall'), async (importOriginal) => {
 vi.mock('../memory/chroMemory/loreDense', async (importOriginal) => {
     try {
         const actual = await importOriginal<Record<string, unknown>>()
-        return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey), loreFloorOf: (modelKey: string) => h.loreFloor(modelKey) }
+        return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey), loreFloorOf: (modelKey: string, customFloor: number | null) => customFloor === null ? h.loreFloor(modelKey) : actual.loreFloorOf(modelKey, customFloor) }
     } catch {
         return {}
     }
@@ -1205,6 +1205,21 @@ describe('lore recall on the send path', () => {
             expect(loreKeys()).toEqual([])
             expect(r.lore!.dense).toMatchObject({ state: 'off', reason: 'no-key' })
             expect(requestHas(DENSE_TARGET)).toBe(false)
+        })
+
+        test.each([[0.5, true], [undefined, false], [1, false]])('a custom embedding server with threshold %s places by meaning: %s', async (floor, placed) => {
+            const custom = { ...onDb, hypaModel: 'custom', hypaCustomSettings: { url: 'http://example.invalid/v1', model: 'm', key: '' }, connections: [], ltmSettings: floor === undefined ? {} : { customLoreFloor: floor } }
+            h.loreFloor.mockImplementation(() => null)
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(custom, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            const r = await sendWith(custom, onChar, denseMessages(), denseLores())
+            expect(r.ok).toBe(true)
+            expect(h.embedCalls.length > 0).toBe(floor !== undefined)
+            expect(h.queryCalls.length > 0).toBe(floor !== undefined)
+            expect(requestHas(DENSE_TARGET)).toBe(placed)
         })
 
         test('T22b regression reproducer: turning Lore Plus off before the idle fill runs embeds nothing', async () => {

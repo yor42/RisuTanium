@@ -4317,7 +4317,7 @@ export const languageEnglish = {
     sideBarSize: "Sidebar Size",
     embedding: "Embedding",
     loreThreshold: "LoreBook+ similarity threshold",
-    loreThresholdDesc: "LoreBook+ adds an entry by meaning when its similarity to your message is at least this value (0 to 1). Good values differ between models. Start at {start} and adjust. Leave empty to match by keywords only.",
+    loreThresholdDesc: "LoreBook+ adds an entry by meaning when its similarity to your message is at least this value (0 to 1). Good values differ between models. Start at {start} and adjust. Leave empty to match by keywords only. With a value set, lorebook entries and your latest message are sent to the embedding server.",
     loreThresholdBest: "Best score for your last message: {score}",
     embeddingWait: "Wait for the embedding model (seconds)",
     embeddingWaitDesc: "Sending a message waits up to this long for the search to finish, then goes on with keyword search only. Leave empty for {seconds} seconds.",

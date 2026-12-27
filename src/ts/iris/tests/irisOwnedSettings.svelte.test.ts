@@ -277,7 +277,7 @@ describe('S-T5 the theme', () => {
 })
 
 describe('S-T12 the model', () => {
-    const listed = () => getModelList().filter((model) => !isPluginModel(model.id) && addedSourceOf(model.id) === undefined)
+    const listed = () => getModelList<false>().filter((model) => !isPluginModel(model.id) && addedSourceOf(model.id) === undefined)
 
     test('a listed model and an own custom model are accepted; an unknown id, a plugin model and an empty one are not', () => {
         setDb({ customModels: [{ id: 'xcustom:::mine', name: 'My server model', format: LLMFormat.OpenAICompatible }, { id: 'xcustom:::plug', name: 'Plug', format: LLMFormat.Plugin }] })

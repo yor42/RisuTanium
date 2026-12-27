@@ -36,7 +36,7 @@ async function pages(tool: string, args: Record<string, unknown>, ctx: ReturnTyp
     return all
 }
 
-describe('T-SET1 the settings are an allow-list of twelve typed values', () => {
+describe('T-SET1 the settings are an allow-list of typed values', () => {
     test('only the named values are returned, whatever else the database holds', async () => {
         const a = makeCharacter({ name: 'Alice' })
         const unrelated = Object.fromEntries(Array.from({ length: 25 }, (_, at) => [`unit${at}`, `value-${at}`]))

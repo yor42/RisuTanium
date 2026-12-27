@@ -4162,7 +4162,7 @@ export const languageKorean = {
     "sideBarSize": "사이드바 크기",
     "embedding": "임베딩",
     "loreThreshold": "로어북+ 유사도 임계값",
-    "loreThresholdDesc": "로어북+는 메시지와의 유사도가 이 값(0~1) 이상인 항목을 의미 매칭으로 추가해요. 적절한 값은 모델마다 달라요. {start}에서 시작해 조정하세요. 비워 두면 키워드로만 매칭해요.",
+    "loreThresholdDesc": "로어북+는 메시지와의 유사도가 이 값(0~1) 이상인 항목을 의미 매칭으로 추가해요. 적절한 값은 모델마다 달라요. {start}에서 시작해 조정하세요. 비워 두면 키워드로만 매칭해요. 값을 설정하면 로어북 항목과 최신 메시지가 임베딩 서버로 전송돼요.",
     "loreThresholdBest": "마지막 메시지의 최고 점수: {score}",
     "embeddingWait": "임베딩 모델 대기 시간(초)",
     "embeddingWaitDesc": "메시지를 보낼 때 검색이 끝날 때까지 최대 이 시간만큼 기다린 뒤, 키워드 검색만으로 진행해요. 비워 두면 {seconds}초예요.",

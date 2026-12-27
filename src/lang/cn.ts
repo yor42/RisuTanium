@@ -4162,7 +4162,7 @@ export const languageChinese = {
     "sideBarSize": "侧边栏大小",
     "embedding": "嵌入",
     "loreThreshold": "Lorebook+ 相似度阈值",
-    "loreThresholdDesc": "当条目与你的消息的相似度达到此值（0 到 1）或更高时，Lorebook+ 会按语义添加该条目。合适的值因模型而异。可从 {start} 开始再调整。留空则仅按关键词匹配。",
+    "loreThresholdDesc": "当条目与你的消息的相似度达到此值（0 到 1）或更高时，Lorebook+ 会按语义添加该条目。合适的值因模型而异。可从 {start} 开始再调整。留空则仅按关键词匹配。设置数值后，世界书条目和你最新的消息将发送到嵌入服务器。",
     "loreThresholdBest": "你上一条消息的最高分数：{score}",
     "embeddingWait": "等待嵌入模型的时间（秒）",
     "embeddingWaitDesc": "发送消息时最多等待这么久让搜索完成，之后仅用关键词搜索继续。留空则为 {seconds} 秒。",

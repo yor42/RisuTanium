@@ -4208,7 +4208,7 @@ export const languageChineseTraditional = {
     "sideBarSize": "側邊欄大小",
     "embedding": "Embedding",
     "loreThreshold": "Lorebook+ 相似度門檻",
-    "loreThresholdDesc": "當條目與你的訊息的相似度達到此值（0 到 1）或更高時，Lorebook+ 會依語意新增該條目。合適的值因模型而異。可從 {start} 開始再調整。留空則僅依關鍵字比對。",
+    "loreThresholdDesc": "當條目與你的訊息的相似度達到此值（0 到 1）或更高時，Lorebook+ 會依語意新增該條目。合適的值因模型而異。可從 {start} 開始再調整。留空則僅依關鍵字比對。設定數值後，Lorebook 條目和你最新的訊息將傳送到嵌入伺服器。",
     "loreThresholdBest": "你上一則訊息的最高分數：{score}",
     "embeddingWait": "等待 Embedding 模型的時間（秒）",
     "embeddingWaitDesc": "傳送訊息時最多等待這麼久讓搜尋完成，之後僅用關鍵字搜尋繼續。留空則為 {seconds} 秒。",

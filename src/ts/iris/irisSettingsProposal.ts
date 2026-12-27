@@ -107,7 +107,7 @@ function ruleOf(key: IrisScalarSettingKey): IrisSettingRule {
 
 /** The built-in models a suggestion may name: what the picker lists, without plugin models and the ones it asks about first. */
 function suggestableModels() {
-    return getModelList().filter((model) => {
+    return getModelList<false>().filter((model) => {
         const source = addedSourceOf(model.id)
         return source !== 'dataset' && source !== 'provider' && !isPluginModel(model.id)
     })

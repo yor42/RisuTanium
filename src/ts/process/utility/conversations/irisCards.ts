@@ -15,7 +15,8 @@ import type { Conversation, Turn } from './conversationModel'
  * Read rule: absent reads as no cards. A member that is not `v: 1`, whose items are not a list, or whose items carry a
  * missing, non-integer or repeated `n` reads as `newer`: shown read-only, never written, so no writer can address an
  * ambiguous item. An item with an unknown `tool` or target kind, or a malformed shape, reads as `unknown` and is carried
- * unchanged by every outcome write. A leaf: only types, `canonicalJson` and `utf8Length` are imported.
+ * unchanged by every outcome write. A leaf: it imports only types and modules
+ * without app state (`canonicalJson`, `utf8Length` and the setting keys).
  */
 
 export const IRIS_CARDS_KEY = 'irisCards'

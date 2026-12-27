@@ -4168,7 +4168,7 @@ export const languageSpanish = {
     "sideBarSize": "Tamaño de la Barra Lateral",
     "embedding": "Embedding",
     "loreThreshold": "Umbral de similitud de LoreBook+",
-    "loreThresholdDesc": "LoreBook+ añade una entrada por significado cuando su similitud con tu mensaje es al menos este valor (de 0 a 1). Los valores adecuados varían según el modelo. Empieza en {start} y ajústalo. Déjalo en blanco para que coincidan solo por palabras clave.",
+    "loreThresholdDesc": "LoreBook+ añade una entrada por significado cuando su similitud con tu mensaje es al menos este valor (de 0 a 1). Los valores adecuados varían según el modelo. Empieza en {start} y ajústalo. Déjalo en blanco para que coincidan solo por palabras clave. Si estableces un valor, las entradas del lorebook y tu último mensaje se envían al servidor de embeddings.",
     "loreThresholdBest": "Mejor puntuación de tu último mensaje: {score}",
     "embeddingWait": "Espera del modelo de embeddings (segundos)",
     "embeddingWaitDesc": "El envío de un mensaje espera como máximo este tiempo a que termine la búsqueda y luego continúa solo con la búsqueda por palabras clave. Déjalo en blanco para {seconds} segundos.",

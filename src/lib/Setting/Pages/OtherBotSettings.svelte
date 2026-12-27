@@ -1467,7 +1467,7 @@
                 <div class="mb-4 flex max-w-full flex-col text-textcolor2 text-sm text-wrap wrap-break-word" id="{uid}-lore-floor-desc">
                     <span>{fillLang(language.loreThresholdDesc, { start: LORE_CUSTOM_FLOOR_START.toFixed(2) })}</span>
                     {#if $chroLoreTrace?.dense?.customBest !== undefined}
-                        <span data-part="lore-floor-best">{fillLang(language.loreThresholdBest, { score: $chroLoreTrace.dense.customBest.toFixed(2) })}</span>
+                        <span>{fillLang(language.loreThresholdBest, { score: $chroLoreTrace.dense.customBest.toFixed(2) })}</span>
                     {/if}
                 </div>
             {/if}
