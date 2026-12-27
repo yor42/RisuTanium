@@ -83,7 +83,8 @@ import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { heldServices, resetHeldServicesForTests } from '../heldRunServices.svelte'
 import { makeArm, scheduleArmHash } from '../scheduleArmHash'
 import { scheduleRunModel } from '../scheduleRunTarget'
-import { reportPageRun } from '../scheduleToolReport'
+import { reportPageRun, pageReplyRun } from '../scheduleToolReport'
+import { pageReplyId, schedRunId } from '../schedTools'
 import { createScheduledRunner, type LoopRun, type PageRunReport, type ScheduledRunSeams } from '../scheduledRun'
 import { unattendedLoopFor } from '../unattendedRun'
 import { addHttp, armOf, originOf, resetWire, streamable, textResult, tool, urlOf, wire } from './runServicesRig'
@@ -254,6 +255,48 @@ describe('T8 and T14: a refused call', () => {
         expect(turns().at(-1)!.steps).toMatchObject([{ name: 'folder_write', outcome: policy === 'skip' ? 'refused' : 'denied' }])
         expect(posted.toasts.filter((toast) => toast.text === language.scheduledRuns.toolsBlocked && toast.kind === 'warning')).toHaveLength(toasts)
         expect(posted.notified).toHaveLength(notifications)
+    })
+})
+
+describe('F6: what the loop holds open ends with the run (#2679)', () => {
+    /** The production loop with a `close` that counts and says whether the run still had to be reported. */
+    const holding = (order: string[]): Partial<ScheduledRunSeams> => ({
+        loopFor: async (run) => ({ ...(await unattendedLoopFor(run))!, close: () => { order.push('close') } }),
+        pageReport: async () => { order.push('report') },
+    })
+
+    test.each([
+        ['a reply', async () => ({ type: 'success', result: 'ok' }), 'done'],
+        ['a failure', async () => ({ type: 'fail', result: 'x' }), 'failed'],
+        ['a request that throws', async () => { throw new Error('boom') }, 'failed'],
+        ['a stop', async () => { abortAllUtilityRuns(); return { type: 'success', result: 'late' } }, 'failed'],
+    ] as const)('after %s, before the page is told', async (_label, answer, state) => {
+        const order: string[] = []
+        await desktop({}, holding(order), false)
+        rig.request.mockImplementation(answer)
+
+        await runner!.trigger()
+
+        expect(h.ledger()).toMatchObject({ state })
+        expect(order).toContain('close')
+        expect(order.indexOf('close')).toBeLessThan(order.includes('report') ? order.indexOf('report') : order.length)
+    })
+
+    test('the reply of a tools run names its run, and a plain reply does not', async () => {
+        await desktop({}, {}, false)
+        provider(async () => { })
+        await runner!.trigger()
+
+        const slot = turns().at(-2)!.sched as { id: string, slot: string }
+        const reply = turns().at(-1)!
+        expect(reply.id).toBe(pageReplyId(ITEM_ID, slot.slot, SLOT_AT))
+        expect(pageReplyRun(turns(), reply.id)).toBe(schedRunId(ITEM_ID, slot.slot, SLOT_AT))
+
+        runner!.stop()
+        await desktop({ itemExtra: {} }, {}, false)
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await runner!.trigger()
+        expect(pageReplyRun(turns(), turns().at(-1)!.id)).not.toBe(schedRunId(ITEM_ID, slot.slot, SLOT_AT))
     })
 })
 

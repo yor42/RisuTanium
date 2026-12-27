@@ -64,6 +64,20 @@ export function isSchedRunId(run: string): boolean {
     return run.startsWith(SCHED_RUN_PREFIX)
 }
 
+/**
+ * The turn id of a reply the desktop app wrote for a tools run: the run id's own key, so the run is found again from the turn. No
+ * imported reply has it, because their attempts count from 1.
+ */
+export function pageReplyId(id: string, slot: string, slotAt: number): string {
+    return `${schedRecordKey(id, slot, slotAt, 0)}/a`
+}
+
+/** The run id a `pageReplyId` names; null for a turn id of another form. */
+export function runOfPageReply(turnId: string): string | null {
+    const key = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/a$/.exec(turnId)
+    return key === null ? null : `${SCHED_RUN_PREFIX}${key[1]}`
+}
+
 /** A model-chosen tool name as a report shows it: bidi controls escaped, C0 controls dropped, at most `TOOL_NAME_MAX` code points. */
 export function clipToolName(name: string): string {
     const plain = escapeBidiControls(name.replace(/[\u0000-\u001F]/g, ''))

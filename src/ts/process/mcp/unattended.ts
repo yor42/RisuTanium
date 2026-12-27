@@ -10,7 +10,7 @@ import type { ToolRefusalReason, ToolStepOutcome, UnattendedException, Unattende
  */
 
 /** The closed set of reasons an unattended refusal carries. The record's exception rows and the page's report accept exactly these. */
-export const UNATTENDED_REASONS: readonly UnattendedReason[] = ['tools-off', 'files-off', 'class', 'no-row', 'change-limit', 'no-undo-copy', 'runnable-name', 'log-unwritable', 'workspace-full', 'workspace-off', 'folder-missing', 'refused', 'services-off']
+export const UNATTENDED_REASONS: readonly UnattendedReason[] = ['tools-off', 'files-off', 'class', 'no-row', 'change-limit', 'no-undo-copy', 'runnable-name', 'log-unwritable', 'workspace-full', 'workspace-off', 'folder-missing', 'refused', 'services-off', 'folder-access']
 
 const PURE_URL = 'internal:pure'
 const DELEGATE_URL = 'internal:delegate'

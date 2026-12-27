@@ -228,7 +228,7 @@ describe('T3b the copy of tool runs', () => {
     })
 
     test('a folder that was not available reads as such, gone or not answering', () => {
-        expect(toolReasonText('folder-missing')).toBe("the workspace folder isn't available")
+        expect(toolReasonText('folder-missing')).toBe("the folder isn't available")
     })
 
     test('no two reasons share words, and a reason from a newer build reads as the generic refusal', () => {

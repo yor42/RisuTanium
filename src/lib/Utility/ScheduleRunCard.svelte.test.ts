@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
-    scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
+    fileOperationFolders: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
     page: { isMobile: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
@@ -56,7 +56,7 @@ vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
     libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed, pauseAvailable: mocks.pauseAvailable,
-    scheduleHostKind: mocks.scheduleHostKind,
+    scheduleHostKind: mocks.scheduleHostKind, fileOperationFolders: mocks.fileOperationFolders,
 }))
 vi.mock('../../ts/network/privateNetworkConsent', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/network/privateNetworkConsent')>()), getAllowPrivate: mocks.getAllowPrivate,
@@ -1424,6 +1424,56 @@ describe('the desktop app (#3045)', () => {
         expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNote('Ada'))
         expect(byId(root, 'schedule-run-pause-unavailable')).toBeNull()
         expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
+    })
+
+    describe('File operations (#2679)', () => {
+        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean } = {}): Promise<HTMLElement> {
+            host(kind)
+            mocks.fileOperationsAvailable.mockResolvedValue(true)
+            mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
+            mocks.fileOperationFolders.mockResolvedValue(folders)
+            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', ...(over.autoApprove ? { autoApprove: true } : {}) })
+            const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.services ? { services: over.services } : {}) } } })
+            await vi.waitFor(async () => {
+                await settle()
+                expect(byId(root, 'schedule-run-files')).not.toBeNull()
+                expect(byId(root, 'schedule-run-files-limits') !== null).toBe(over.files ?? true)
+            })
+            return root
+        }
+
+        test('names the folders that count and the limits that hold there', async () => {
+            const root = await openFiles('desktop', { names: ['notes', 'docs'], newFiles: 1 })
+            expect(mocks.fileOperationFolders).toHaveBeenCalledWith('a1')
+            expect(lineOf(root, 'schedule-run-files-note')).toBe(text.cardFilesNoteDesktop('Ada'))
+            expect(lineOf(root, 'schedule-run-files-folders')).toBe('Folders: notes, docs')
+            expect(lineOf(root, 'schedule-run-files-limits')).toBe(text.cardFilesLimitsDesktop(20, 1, 5))
+            expect(byId(root, 'schedule-run-files-online')).toBeNull()
+        })
+
+        test('with auto-approve on it states no limit and no refusal', async () => {
+            expect(lineOf(await openFiles('desktop', { names: ['docs'], newFiles: 1 }, { autoApprove: true }), 'schedule-run-files-limits')).toBe(text.cardFilesAutoApproved)
+        })
+
+        test('says how to add a folder when there is none, and nothing when they cannot be listed', async () => {
+            expect(lineOf(await openFiles('desktop', { names: [], newFiles: 0 }), 'schedule-run-files-folders')).toBe(text.cardFilesNoFolders('Ada'))
+            expect(byId(await openFiles('desktop', null), 'schedule-run-files-folders')).toBeNull()
+        })
+
+        test('warns while files are on together with a ticked server', async () => {
+            addHttp('two', 'Notes server')
+            expect(lineOf(await openFiles('desktop', null, { services: [pickOf('two')] }), 'schedule-run-files-online')).toBe(text.cardFilesOnlineWarning)
+            expect(byId(await openFiles('desktop', null, { services: [pickOf('two')], files: false }), 'schedule-run-files-online')).toBeNull()
+        })
+
+        test('a Node page keeps its words, lists no folder and shows no warning', async () => {
+            addHttp('two', 'Notes server')
+            const root = await openFiles('node', { names: ['docs'], newFiles: 0 }, { services: [pickOf('two')] })
+            expect(mocks.fileOperationFolders).not.toHaveBeenCalled()
+            expect(lineOf(root, 'schedule-run-files-note')).toBe(text.cardFilesNote('Ada'))
+            expect(byId(root, 'schedule-run-files-folders')).toBeNull()
+            expect(byId(root, 'schedule-run-files-online')).toBeNull()
+        })
     })
 
     test('a stored pause says it is not available here and is saved as it was', async () => {

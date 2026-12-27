@@ -43,11 +43,15 @@ export async function scheduleToolHost(): Promise<boolean> {
 }
 
 /**
- * Whether a scheduled run may be allowed file operations: this page has a server workspace (a Node page in store2 mode whose
- * server offers it). The Node backend stays a lazy import, as for `scheduleToolHost`. Any failure answers `false`.
+ * Whether a scheduled run may be allowed file operations: the desktop app, where they are the assistant's permanently allowed
+ * folders, or a page with a server workspace (a Node page in store2 mode whose server offers it). The Node backend stays a lazy
+ * import, as for `scheduleToolHost`. Any failure answers `false`.
  */
 export async function fileOperationsAvailable(): Promise<boolean> {
     try {
+        if (await scheduleHostKind() === 'desktop') {
+            return true
+        }
         const { nodeWorkspaceAvailable } = await import('../../mcp/folder/folderBackendNode')
         return await nodeWorkspaceAvailable()
     } catch {
@@ -96,6 +100,14 @@ export async function libraryPrivateAllowed(): Promise<boolean> {
     } catch {
         return false
     }
+}
+
+/**
+ * The folders a run of this assistant would use in the desktop app, for the card: their names and the most new files a run may add
+ * without a saved approval. Null when they cannot be listed.
+ */
+export async function fileOperationFolders(assistantId: string): Promise<{ names: string[], newFiles: number } | null> {
+    return await (await import('./runFolderGrants')).permanentFoldersOf(assistantId)
 }
 
 /** The limits the card states for file operations: changes per run (the setting's value) and the megabyte size limit of a file. */
