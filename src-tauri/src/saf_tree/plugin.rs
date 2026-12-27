@@ -679,7 +679,7 @@ fn state_of<R: Runtime>(app: &AppHandle<R>) -> FResult<tauri::State<'_, SafState
 
 /// The transport of the registered Kotlin class, for the measurement self-test.
 #[cfg(feature = "measure")]
-pub(super) fn transport_of<R: Runtime>(app: &AppHandle<R>) -> FResult<Arc<dyn Transport>> {
+pub(crate) fn transport_of<R: Runtime>(app: &AppHandle<R>) -> FResult<Arc<dyn Transport>> {
     state_of(app)?.transport()
 }
 
