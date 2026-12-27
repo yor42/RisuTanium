@@ -9,6 +9,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolLoopState } from '../../../request/toolLoop'
+import { getSavedConversation } from '../../conversations/conversationStore'
+import { startUtilityRun } from '../../utilityRuns.svelte'
 import { rig as runRig } from './scheduledRunRig'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
@@ -111,6 +113,7 @@ vi.mock('../../../../connections/keyAccess', async (importOriginal) => ({
 vi.mock('../../../../alert', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../alert')>()), alertToast: vi.fn() }))
 
 import { createPauseRig, keyOf, reply, type ProviderRest } from './nodeRunnerPauseRig'
+import { CONVERSATION_ID } from './scheduledRunHarness'
 
 const rig = createPauseRig(h, folders)
 const DAY = 86_400_000
@@ -225,6 +228,67 @@ describe('a run that goes on after an answer', () => {
         expect(rig.claims()).toBe(0)
         expect(sent).toHaveLength(2)
         rig.setHook(async (_url, _init, forward) => forward())
+        await runner.trigger()
+        expect(rig.claims()).toBe(1)
+        expect(sent).toHaveLength(3)
+    })
+
+    /** As `askedThenAnother`, but the reply that waits used `tokens`, and the conversation's cap is 1000. */
+    async function askedThenSpent(answer: 'once' | 'deny', tokens: number) {
+        const runner = await rig.start({ goesOn: true })
+        sent = []
+        rig.setResponse((n: number, rest: ProviderRest) => {
+            sent.push(rest.formated.slice(1).map((message) => message.content))
+            if (n === 1) {
+                return null
+            }
+            if (n === 2) {
+                rest.usageSink?.({ modelKey: 'gpt4o', reported: { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0 }, estimated: null })
+            }
+            return { type: 'success', result: `reply ${n}` }
+        })
+        await rig.pause(runner)
+        rig.setRound(nothing)
+        nextSlot()
+        await runner.trigger()
+        expect(sent).toHaveLength(2)
+        ;(getSavedConversation(CONVERSATION_ID)!.record as Record<string, unknown>).cap = { tokens: 1000 }
+        await rig.answer(keyOf(), answer)
+        return runner
+    }
+
+    const landed = async () => (await rig.records()).find((record) => record.header.key === keyOf())!.header.blob.call
+
+    test.each(['once', 'deny'] as const)('(%s) waiting usage that reaches the token cap: no request, and the call lands with the reason', async (answer) => {
+        const runner = await askedThenSpent(answer, 1000)
+        await runner.trigger()
+        expect(sent).toHaveLength(2)
+        expect(rig.claims()).toBe(1)
+        expect(rig.writes()).toHaveLength(answer === 'once' ? 1 : 0)
+        expect(await landed()).toMatchObject({ noReply: 'conversation-cap' })
+    })
+
+    test.each(['once', 'deny'] as const)('(%s) waiting usage one token under the cap: the run goes on', async (answer) => {
+        const runner = await askedThenSpent(answer, 999)
+        await runner.trigger()
+        expect(sent).toHaveLength(3)
+        expect(await landed()).not.toHaveProperty('noReply')
+    })
+
+    test.each(['once', 'deny'] as const)('(%s) a conversation that becomes busy while the replies are read: not claimed, and a later pass goes on', async (answer) => {
+        const runner = await askedThenAnother(answer)
+        const other: { run: ReturnType<typeof startUtilityRun> } = { run: null }
+        rig.setHook(async (url, _init, forward) => {
+            if (url.includes('/body?')) {
+                other.run ??= startUtilityRun(CONVERSATION_ID)
+            }
+            return forward()
+        })
+        await runner.trigger()
+        expect(other.run).not.toBeNull()
+        expect(rig.claims()).toBe(0)
+        expect(sent).toHaveLength(2)
+        other.run!.end()
         await runner.trigger()
         expect(rig.claims()).toBe(1)
         expect(sent).toHaveLength(3)

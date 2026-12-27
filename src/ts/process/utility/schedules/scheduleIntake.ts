@@ -113,7 +113,8 @@ export interface IntakeSeams {
     runIds(): ReadonlySet<string>
     saved(conversationId: string): Conversation | undefined
     busyOn(conversationId: string): boolean
-    importPair(conversationId: string, user: Turn, assistant: Turn, preset: RecordPreset | null): WriteResult
+    /** `askedCalls` is how many of the reply's first steps are calls the run asked about. */
+    importPair(conversationId: string, user: Turn, assistant: Turn, preset: RecordPreset | null, askedCalls: number): WriteResult
     reload(conversationId: string): void
     addUsage(conversationId: string, entry: UsageSinkEntry): void
     replay(readRule: IntakeReadRule, bytes: Uint8Array): Promise<IntakeReplay>
@@ -717,7 +718,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             }
             const before = deps.getMarkCount()
             const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps)
-            const written = seams.importPair(decision.conversationId, user, assistant, blob.preset)
+            const written = seams.importPair(decision.conversationId, user, assistant, blob.preset, steps?.length ?? 0)
             if (written.ok === false && written.reason !== 'exists') {
                 return { reason: written.reason === 'absent' ? 'conversation' : 'full' }
             }
@@ -1023,9 +1024,9 @@ export function productionIntakeSeams(): IntakeSeams {
         saved: getSavedConversation,
         busyOn: (conversationId) => utilityRunLive(conversationId)
             || (utilityConversation.conversationId === conversationId && (utilityConversation.preparing || utilityConversation.runId !== null)),
-        importPair: (conversationId, user, assistant, preset) => {
+        importPair: (conversationId, user, assistant, preset, askedCalls) => {
             const limit = readUtilityLimits(DBState.db).turnBytes
-            return importScheduledPair(conversationId, user, fitTurnSteps(assistant, limit), preset, limit)
+            return importScheduledPair(conversationId, user, fitTurnSteps(assistant, limit, askedCalls), preset, limit)
         },
         reload: reloadOpenConversation,
         addUsage: addUsageTo,

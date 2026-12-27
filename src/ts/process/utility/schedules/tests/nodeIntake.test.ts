@@ -54,7 +54,7 @@ import type { BaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import type { RunCommitDeps } from 'src/ts/storage/commitWait'
 import type { TokenUsage } from 'src/ts/usage/usageTypes'
 import { boundAssistantTurn, turnBytes, type Step, type Turn } from '../../conversations/conversationModel'
-import { newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
+import { importScheduledPair, newConversationRecord, type WriteResult } from '../../conversations/conversationStore'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { alertToast } from 'src/ts/alert'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
@@ -929,8 +929,11 @@ describe('A5 the steps of a record on the imported turn (T8, the import half of 
 
     type Header = { needs?: unknown[], blob: Record<string, unknown> }
 
-    /** Imports one record into a real conversation through the page's own import seam, and returns its two turns. */
-    async function imported(line: string, body: string): Promise<Turn[]> {
+    /**
+     * Imports one record into a real conversation through the page's own import seam, and returns its two turns. Without `fit`
+     * the pair is stored as it is built, so no step gives way ahead of the turn's own bound.
+     */
+    async function imported(line: string, body: string, fit = true): Promise<Turn[]> {
         const header = JSON.parse(line) as Header
         env = freshEnv()
         env.records = [{ key: KEY, blob: JSON.stringify(header.blob), body, ...(header.needs === undefined ? {} : { needs: header.needs }) }]
@@ -939,7 +942,9 @@ describe('A5 the steps of a record on the imported turn (T8, the import half of 
             utilityConversations: [{ id: 'c1', record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: 'c1', at: 1 }), mode: 'utility' }, turns: [] }],
         }
         const page = nodeIntakeSeams()
-        await createScheduleIntake(nodeSeams({ importPair: page.importPair, saved: page.saved })).start('visible')
+        const importPair: IntakeSeams['importPair'] = fit ? page.importPair
+            : (id, user, assistant, preset) => importScheduledPair(id, user, assistant, preset, LIMIT)
+        await createScheduleIntake(nodeSeams({ importPair, saved: page.saved })).start('visible')
         expect(env.events).toEqual([])
         return (dbRef.db.utilityConversations as Array<{ turns: Turn[] }>)[0].turns
     }
@@ -1036,5 +1041,27 @@ describe('A5 the steps of a record on the imported turn (T8, the import half of 
         expect(turns[1].content).toBe(body)
         expect(turns[1]).toStrictEqual(without[1])
         expect(turns[1].truncated).toBeUndefined()
+    })
+
+    /** A reply bounded as a run that goes on bounds it: the turn has no steps, and its id is shorter than the imported one. */
+    const wentOnBody = (): string =>
+        boundAssistantTurn({ id: crypto.randomUUID(), role: 'assistant', content: 'r'.repeat(2 * LIMIT), at: AT, state: 'done' }, LIMIT).content
+
+    const askedOnly: Step[] = [{ name: 'folder_write', summary: 'notes/a.txt', outcome: 'ran' }]
+
+    test.each([0, 20, 40])('a paused record without steps, %i characters under a full reply, keeps its asked call as without the fit', async (under) => {
+        const body = wentOnBody().slice(under)
+        const without = await imported(landedOf(body), body, false)
+        const turns = await imported(landedOf(body), body)
+        expect(without[1].steps).toEqual(askedOnly)
+        expect(turns[1]).toStrictEqual(without[1])
+    })
+
+    test('a paused record with steps whose reply fills the turn limit keeps its asked call and drops the others', async () => {
+        const body = wentOnBody()
+        const without = await imported(landedOf(body), body, false)
+        const turns = await imported(landedOf(body, { rows: rows(60), omitted: 0 }), body)
+        expect(without[1].steps).toEqual(askedOnly)
+        expect(turns[1]).toStrictEqual(without[1])
     })
 })

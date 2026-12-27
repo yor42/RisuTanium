@@ -162,11 +162,12 @@ function withStepParts(turn: Turn, steps: readonly Step[], omitted: number): Tur
 }
 
 /**
- * The turn of an import with its steps giving way to its text: steps without the `asked` mark leave from the end into
- * `stepsOmitted`, then the count itself, then the marks, until the turn meets `turnBytesLimit`. It runs before the turn is
- * bounded, which cuts the text before the steps. A turn that fits, or holds no steps and no count, is returned as given.
+ * The turn of an import with its steps giving way to its text: the steps after the first `askedCalls` leave from the end into
+ * `stepsOmitted`, then the count itself, then the marks, until the turn meets `turnBytesLimit`. The first `askedCalls` steps are
+ * the calls the run asked about and never leave here, marked or not. It runs before the turn is bounded, which cuts the text
+ * before the steps. A turn that fits, or holds no steps and no count, is returned as given.
  */
-export function fitTurnSteps(turn: Turn, turnBytesLimit: number): Turn {
+export function fitTurnSteps(turn: Turn, turnBytesLimit: number, askedCalls = 0): Turn {
     const budget = turnBudget(turnBytesLimit)
     let steps = turn.steps ?? []
     let omitted = turn.stepsOmitted ?? 0
@@ -174,15 +175,14 @@ export function fitTurnSteps(turn: Turn, turnBytesLimit: number): Turn {
         return turn
     }
     // Text that is over the limit by itself needs no search: everything that can give way does.
-    const bare = withStepParts(turn, steps.filter((step) => step.asked === true), 0)
+    const bare = withStepParts(turn, steps.slice(0, askedCalls), 0)
     if (turnBytes(bare) > budget) {
         return bare
     }
     let next = turn
     while (turnBytes(next) > budget) {
-        const last = steps.findLastIndex((step) => step.asked !== true)
-        if (last >= 0) {
-            steps = steps.filter((_step, index) => index !== last)
+        if (steps.length > askedCalls) {
+            steps = steps.slice(0, -1)
             omitted += 1
         } else if (omitted > 0) {
             omitted = 0

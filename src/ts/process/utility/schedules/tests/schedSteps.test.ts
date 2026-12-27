@@ -180,6 +180,15 @@ describe('T6 the member of a waiting call', () => {
         expect(groupBytes(out)).toBeLessThanOrEqual(ENTRY_GROUP_BYTES)
     })
 
+    test('the group limit counts the server member', () => {
+        const servers: ExternalMember = { v: 1, servers: Array.from({ length: 30 }, (_value, at) => ({ name: `server-${at}-${'s'.repeat(50)}`, calls: 1, failed: 1, bytes: 1 })) }
+        const entry = pauseEntry({ pad: 14 * 1024, external: servers })
+        expect(bytes(entry.external)).toBeGreaterThan(1024)
+        const out = withEntrySteps(entry, many(100))
+        expect(entrySteps(out)!.rows.length).toBeGreaterThan(0)
+        expect(groupBytes(out)).toBeLessThanOrEqual(ENTRY_GROUP_BYTES)
+    })
+
     test('a group with no room for a row takes the count, and with no room for that the entry is unchanged', () => {
         const base = groupBytes(pauseEntry())
         const counted = bytes({ rows: [], omitted: 100 }) + 9
@@ -301,11 +310,21 @@ describe('T8 steps give way to the text of a turn', () => {
 
     test('asked calls keep their marks while another step or a count is left, and lose them with neither', () => {
         const counted = filled(turnOf('', { steps: [asked] }), LIMIT - 40)
-        expect(fitTurnSteps({ ...counted, steps: [asked, ...rows(60)] }, LIMIT)).toEqual({ ...counted, steps: [asked], stepsOmitted: 60 })
+        expect(fitTurnSteps({ ...counted, steps: [asked, ...rows(60)] }, LIMIT, 1)).toEqual({ ...counted, steps: [asked], stepsOmitted: 60 })
         const today = filled(turnOf('', { steps: [plainAsked] }), LIMIT)
-        const out = fitTurnSteps({ ...today, steps: [asked, ...rows(60)] }, LIMIT)
+        const out = fitTurnSteps({ ...today, steps: [asked, ...rows(60)] }, LIMIT, 1)
         expect(out).toStrictEqual(today)
-        expect(fitTurnSteps({ ...today, content: `${today.content}more`, steps: [asked, ...rows(1)] }, LIMIT))
+        expect(fitTurnSteps({ ...today, content: `${today.content}more`, steps: [asked, ...rows(1)] }, LIMIT, 1))
             .toStrictEqual({ ...today, content: `${today.content}more` })
+    })
+
+    test('asked calls without a mark never leave, whatever else gives way', () => {
+        const lone = filled(turnOf('', { steps: [plainAsked] }), LIMIT + 1)
+        expect(fitTurnSteps(lone, LIMIT, 1)).toStrictEqual(lone)
+        const long = filled(turnOf('', { steps: [plainAsked] }), LIMIT + 500)
+        expect(fitTurnSteps(long, LIMIT, 1)).toStrictEqual(long)
+        const two = [plainAsked, { ...plainAsked, summary: 'b.txt' }]
+        const tight = filled(turnOf('', { steps: two }), LIMIT + 1)
+        expect(fitTurnSteps({ ...tight, steps: [...two, ...rows(3)], stepsOmitted: 2 }, LIMIT, 2)).toStrictEqual(tight)
     })
 })
