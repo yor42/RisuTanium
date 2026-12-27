@@ -16,6 +16,11 @@ const val CHAT_TARGET_MAX_LENGTH = 200
 const val ACTION_OPEN_CONVERSATION = "io.github.yor42.risutanium.OPEN_CONVERSATION"
 const val EXTRA_CONVERSATION_ID = "conversationId"
 
+// The tap of a finished Hybrid or Utility reply names a conversation too. The action is its own: the page
+// treats a missing conversation differently from a reminder's, and two notices of one conversation keep a
+// PendingIntent each.
+const val ACTION_OPEN_REPLY_CONVERSATION = "io.github.yor42.risutanium.OPEN_REPLY_CONVERSATION"
+
 private const val TARGET_URI_PREFIX = "risutanium-notice://chat/"
 private const val CONVERSATION_URI_PREFIX = "risutanium-notice://conversation/"
 private const val HEX = "0123456789ABCDEF"
@@ -23,6 +28,9 @@ private const val LOWER_HEX = "0123456789abcdef"
 
 private fun idFits(value: String?): Boolean =
   value != null && value.length in 1..CHAT_TARGET_MAX_LENGTH && value.none { it.isISOControl() }
+
+// A conversation id that fits, or null.
+fun conversationIdOf(value: Any?): String? = (value as? String)?.takeIf { idFits(it) }
 
 // The target of an intent's action and extras, or null when either is not what a notice sends.
 fun chatTargetOf(action: String?, chaId: String?, chatId: String?): NoticeTarget? {
@@ -45,6 +53,7 @@ fun targetFromIntent(readAction: () -> String?, readExtra: (String) -> String?):
 sealed class LaunchTap {
   data class Chat(val target: NoticeTarget) : LaunchTap()
   data class Conversation(val id: String) : LaunchTap()
+  data class ReplyConversation(val id: String) : LaunchTap()
 }
 
 // The action decides which extras are read, so extras of the other kind are ignored. A read that throws is
@@ -53,7 +62,8 @@ fun launchTapFromIntent(readAction: () -> String?, readExtra: (String) -> String
   return try {
     when (readAction()) {
       ACTION_OPEN_CHAT -> targetFromIntent({ ACTION_OPEN_CHAT }, readExtra)?.let { LaunchTap.Chat(it) }
-      ACTION_OPEN_CONVERSATION -> readExtra(EXTRA_CONVERSATION_ID)?.takeIf { idFits(it) }?.let { LaunchTap.Conversation(it) }
+      ACTION_OPEN_CONVERSATION -> conversationIdOf(readExtra(EXTRA_CONVERSATION_ID))?.let { LaunchTap.Conversation(it) }
+      ACTION_OPEN_REPLY_CONVERSATION -> conversationIdOf(readExtra(EXTRA_CONVERSATION_ID))?.let { LaunchTap.ReplyConversation(it) }
       else -> null
     }
   } catch (error: Exception) {
@@ -91,11 +101,12 @@ fun encodeChatTarget(target: NoticeTarget?): String {
   return "{\"chaId\":\"" + escaped(target.chaId) + "\",\"chatId\":\"" + escaped(target.chatId) + "\"}"
 }
 
-// The page's literal for a tap: the chat object above, {"conversationId":...}, or null.
+// The page's literal for a tap: the chat object above, {"conversationId":...}, {"replyConversationId":...}, or null.
 fun encodeLaunchTap(tap: LaunchTap?): String = when (tap) {
   null -> encodeChatTarget(null)
   is LaunchTap.Chat -> encodeChatTarget(tap.target)
   is LaunchTap.Conversation -> "{\"conversationId\":\"" + escaped(tap.id) + "\"}"
+  is LaunchTap.ReplyConversation -> "{\"replyConversationId\":\"" + escaped(tap.id) + "\"}"
 }
 
 private fun escaped(value: String): String {
