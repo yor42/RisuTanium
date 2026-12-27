@@ -70,8 +70,8 @@ afterEach(() => {
 })
 
 describe('folder-write', () => {
-    test('its flags allow always and this reply, never auto-approval, and require the log entry', () => {
-        expect(capabilityFlags('folder-write')).toMatchObject({ prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: true })
+    test('its flags allow always and this reply, are a file change, and require the log entry', () => {
+        expect(capabilityFlags('folder-write')).toMatchObject({ prompt: true, always: true, elevate: true, fileChange: true, auditRequired: true })
     })
 
     test('with nothing allowed every call asks and shows its card', async () => {
@@ -100,7 +100,7 @@ describe('folder-write', () => {
     })
 
     test('(CG) folder_delete is not of the tier: flags, no offers and an always answer is a denial with no grant', async () => {
-        expect(capabilityFlags('folder-delete')).toMatchObject({ prompt: true, always: false, elevate: false, autoApprove: false })
+        expect(capabilityFlags('folder-delete')).toMatchObject({ prompt: true, always: false, elevate: false, fileChange: true })
         const loop = folderLoop()
         loop.advertised = new Set([advertisedToolKey('folder_delete', 'internal:folder')])
         const args = { path: 'a.txt' }

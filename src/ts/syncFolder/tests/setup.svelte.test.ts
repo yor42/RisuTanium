@@ -97,6 +97,7 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
                 }
                 return { saved: false }
             },
+            saveRemoved: async () => 'empty',
         },
         slots,
         session: {} as unknown as FlowPorts['session'],
@@ -110,11 +111,15 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
             return results.shift() ?? {
                 kind: 'done',
                 did: {
-                    action: 'pushed', resumed: false, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
+                    action: 'pushed', resumed: false, pulled: null, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
                     sweep: null, ownGap: false,
                 },
             }
         },
+        check: async () => { throw new Error('no Check here') },
+        cleanList: async () => { throw new Error('no clean-up here') },
+        cleanApply: async () => { throw new Error('no clean-up here') },
+        rewrap: async () => { throw new Error('no password change here') },
         landed: () => false,
         flush: async () => { },
         finishLanded: async () => { },

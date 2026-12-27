@@ -1,7 +1,7 @@
 /**
  * What the user did with one card that needs review (a script card, or a field card that changes the background
  * embedding): which long changes were opened in full and whether the confirmation box is ticked. The record is keyed by
- * the frozen proposal and only the card's own controls write it. Apply reads and consumes it, so nothing outside this
+ * the frozen proposal and only the card's own controls, or the user's auto-approve choice, write it. Apply reads and consumes it, so nothing outside this
  * module can assert a confirmation and a proposal object is applied at most once. The record lives in page memory only.
  */
 import { escapeForApproval } from '../process/mcp/risuaccess/writeApproval'
@@ -14,7 +14,8 @@ import { isScriptProposal } from './irisScriptKind'
 /** What a review record can be kept for: a character's proposal, or an owned one (a module card that changes the background embedding). */
 type Reviewed = IrisAnyProposal | IrisOwnedProposal
 
-type ReviewRecord = { opened: Record<string, true>, ticked: boolean }
+/** `auto`: the user's "auto-approve everything" stands in for the review, so nothing has to be opened. */
+type ReviewRecord = { opened: Record<string, true>, ticked: boolean, auto?: true }
 
 const BACKGROUND_PATH = 'backgroundHTML'
 
@@ -52,6 +53,9 @@ export function needsReview(p: Reviewed): boolean {
 
 /** Every change whose default display leaves something out must have been opened in full. */
 function unlocked(p: Reviewed, record: ReviewRecord): boolean {
+    if (record.auto === true) {
+        return true
+    }
     if (isOwned(p)) {
         return backgroundTexts(p).every((text) => escapeForApproval(text, { singleLine: false }).length <= IRIS_CARD_COLLAPSE_OVER || record.opened[MODULE_BACKGROUND_PATH] === true)
     }
@@ -72,6 +76,13 @@ export function createReview(p: Reviewed): void {
     if (needsReview(p) && !records.has(p)) {
         const record: ReviewRecord = $state({ opened: {}, ticked: false })
         records.set(p, record)
+    }
+}
+
+/** Stands in for the review of `p`. Called only while a card is applied under the user's "auto-approve everything" (MC-17073). */
+export function approveReview(p: Reviewed): void {
+    if (needsReview(p)) {
+        records.set(p, { opened: {}, ticked: true, auto: true })
     }
 }
 

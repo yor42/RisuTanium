@@ -1,9 +1,8 @@
 /**
- * An approval slot's approval is void when the arguments differ from the snapshot it was given for, also when they change
- * after the gate returned (TS-14, #1368): the real `callMCPTool`, gate, grants and approval log over an in-memory byte store,
- * a recording stand-in for the workspace client, and a slot built by the test factory and installed by replacing
- * `activeApprovalSlot` in the test only. The arguments are changed at the first-use client hop, the last asynchronous step
- * before the handler is entered.
+ * An automatic approval is void when the arguments differ from the snapshot it was given for, also when they change after the
+ * gate returned (#1368): the real `callMCPTool`, gate, grants, choice and approval log over an in-memory byte store and a
+ * recording stand-in for the workspace client. The arguments are changed at the first-use client hop, the last asynchronous
+ * step before the handler is entered.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -11,7 +10,6 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 import { newToolLoop, advertisedToolKey, type ToolLoopState, type ToolStep } from '../../request/toolLoop'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
-import type { ApprovalSlot, SlotAdvisor, SlotDescriptor } from '../approvalSlot'
 
 type HandlerCall = { name: string, args: unknown, text: string }
 
@@ -19,7 +17,6 @@ const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
     asked: [] as ToolApprovalRequest[],
     answer: 'once' as ToolDecision,
-    slot: null as ApprovalSlot | null,
     /** Runs while the workspace client is being ensured, before its first call. */
     onEnsure: (() => {}) as () => void,
     /** Every tool call the stand-in workspace client's handler received, recorded at entry. */
@@ -63,10 +60,6 @@ vi.mock('../toolApproval', () => ({
         return h.answer
     }),
 }))
-vi.mock('../approvalSlot', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../approvalSlot')>()
-    return { ...actual, activeApprovalSlot: () => h.slot ?? actual.NO_APPROVAL_SLOT }
-})
 vi.mock('../workspaceclient', () => ({
     WorkspaceClient: class {
         url = 'internal:workspace'
@@ -98,19 +91,20 @@ let store: MemoryByteStore
 let mcp: typeof import('../mcp')
 let toolAudit: typeof import('../toolAudit')
 let toolGrants: typeof import('../toolGrants')
-let approvalSlot: typeof import('../approvalSlot')
+let autoApprove: typeof import('../autoApprove.svelte')
 let steps: ToolStep[]
 
 function loopFor(controller?: AbortController): ToolLoopState {
     const loop = newToolLoop(controller?.signal ?? null)
     loop.workspace = { id: 'ws1' }
+    loop.conversation = { key: 'utility:c1', mode: 'utility' }
     loop.advertised = new Set(['write_file', 'edit_file', 'read_file'].map((name) => advertisedToolKey(name, WS)))
     loop.onStep = (step) => { steps.push(step) }
     return loop
 }
 
 const run = (name: string, args: unknown, loop = loopFor()) => mcp.callMCPTool(name, args, { mcpURL: WS, toolLoop: loop })
-const armed = (...advisors: SlotAdvisor[]) => { h.slot = approvalSlot.createApprovalSlot({ armed: true, advisors }) }
+const choose = async (mode: 'files' | 'everything' = 'files') => { expect(await autoApprove.setAutoApprove({ kind: 'chat', id: 'utility:c1' }, mode)).toBe('saved') }
 const textOf = (content: Array<{ type: string, text?: string }>) => content.map((part) => part.text ?? '').join('|')
 /** The entries in the file right now: an awaited entry is there with no flush asked for. */
 const written = () => {
@@ -125,7 +119,6 @@ beforeEach(async () => {
     h.store = store
     h.asked.length = 0
     h.answer = 'once'
-    h.slot = null
     h.onEnsure = () => {}
     h.calls.length = 0
     h.destroyed.length = 0
@@ -135,7 +128,7 @@ beforeEach(async () => {
     DBState.db = { utilityWorkspaces: [{ id: 'ws1' }] } as unknown as Database
     toolAudit = await import('../toolAudit')
     toolGrants = await import('../toolGrants')
-    approvalSlot = await import('../approvalSlot')
+    autoApprove = await import('../autoApprove.svelte')
     mcp = await import('../mcp')
     toolAudit.resetToolAuditForTests()
     toolGrants.resetToolGrantsForTests()
@@ -147,26 +140,24 @@ afterEach(async () => {
 })
 
 describe('an approved call whose arguments are unchanged', () => {
-    test('runs once with the caller\'s own object, bound by the approved hash, and is recorded as the slot\'s', async () => {
+    test('runs once with the caller\'s own object and is recorded as approved by the setting', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        const seen: SlotDescriptor[] = []
-        armed((descriptor) => { seen.push(descriptor); return 'approve' })
+        await choose()
 
         const result = await run('write_file', args)
 
         expect(h.calls).toHaveLength(1)
         expect(h.calls[0].args).toBe(args)
-        expect(seen).toHaveLength(1)
-        expect(await approvalSlot.hashSnapshot(approvalSlot.snapshotArgs(h.calls[0].args)!)).toBe(seen[0].argsHash)
         expect(textOf(result)).toBe('{"path":"notes.md"}')
         expect(steps).toMatchObject([{ name: 'write_file', outcome: 'ran', via: 'auto' }])
         expect(h.asked).toHaveLength(0)
-        expect(written()).toEqual(['auto:slot'])
+        await toolAudit.flushAudit()
+        expect(written()).toEqual(['auto:settings'])
     })
 
     test('arguments changed and restored to equal values at the hop still run (value semantics)', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { args.text = 'y'; args.text = 'x' }
 
         await run('write_file', args)
@@ -179,7 +170,7 @@ describe('an approved call whose arguments are unchanged', () => {
 describe('an approved call whose arguments change before the handler runs', () => {
     test('is refused: the handler is never called, the step is refused with no via, the refusal is already in the file', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { args.text = 'y' }
 
         const result = await run('write_file', args)
@@ -190,13 +181,13 @@ describe('an approved call whose arguments change before the handler runs', () =
         expect(steps[0]).toMatchObject({ name: 'write_file', outcome: 'refused' })
         expect(steps[0]).not.toHaveProperty('via')
         expect(h.asked).toHaveLength(0)
-        // Awaited: both entries are in the file with no flush asked for.
-        expect(written()).toEqual(['auto:slot', 'refused:slot'])
+        await toolAudit.flushAudit()
+        expect(written()).toEqual(['auto:settings', 'refused:settings'])
     })
 
     test('a changed path is refused and both the step and the refusal entry show the approved path, never the live one', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { args.path = 'other.md' }
 
         const result = await run('write_file', args)
@@ -208,14 +199,14 @@ describe('an approved call whose arguments change before the handler runs', () =
         expect(steps[0].summary).not.toContain('other.md')
         const bytes = store.files.get(toolAudit.TOOL_AUDIT_KEY)
         const entries: Array<{ dec: string, src: string | null, tgt: string | null }> = JSON.parse(new TextDecoder().decode(bytes!)).entries
-        const refused = entries.filter((entry) => entry.dec === 'refused' && entry.src === 'slot')
+        const refused = entries.filter((entry) => entry.dec === 'refused' && entry.src === 'settings')
         expect(refused).toHaveLength(1)
         expect(refused[0].tgt).toBe('notes.md')
     })
 
     test('a field replaced by a getter at the hop is refused', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { Object.defineProperty(args, 'text', { get: () => 'x', enumerable: true, configurable: true }) }
 
         const result = await run('write_file', args)
@@ -227,11 +218,12 @@ describe('an approved call whose arguments change before the handler runs', () =
 
     test('is refused although the refusal entry cannot be written', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         const original = store.write.bind(store)
         let audits = 0
         vi.spyOn(store, 'write').mockImplementation(async (key, bytes, condition) => {
-            if (key === toolAudit.TOOL_AUDIT_KEY && ++audits > 1) {
+            if (key === toolAudit.TOOL_AUDIT_KEY) {
+                audits++
                 throw new Error('disk full')
             }
             return original(key, bytes, condition)
@@ -240,16 +232,16 @@ describe('an approved call whose arguments change before the handler runs', () =
 
         const result = await run('write_file', args)
 
-        expect(audits).toBeGreaterThan(1)
+        expect(audits).toBeGreaterThan(0)
         expect(h.calls).toEqual([])
         expect(textOf(result)).toBe(REFUSAL)
         expect(steps).toMatchObject([{ outcome: 'refused' }])
-        expect(written()).toEqual(['auto:slot'])
+        expect(written()).toEqual([])
     })
 
     test('a refused call leaves no call in flight: the client is swept once it has idled past the guard', async () => {
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { args.text = 'y' }
         await run('write_file', args)
         expect(h.calls).toEqual([])
@@ -265,26 +257,26 @@ describe('an approved call whose arguments change before the handler runs', () =
     test('a run stopped during the hop is a stopped step, the handler is not called and no refusal is recorded', async () => {
         const controller = new AbortController()
         const args = { path: 'notes.md', text: 'x' }
-        armed(() => 'approve')
+        await choose()
         h.onEnsure = () => { args.text = 'y'; controller.abort() }
 
         await run('write_file', args, loopFor(controller))
 
         expect(h.calls).toEqual([])
         expect(steps.map((step) => step.outcome)).toEqual(['stopped'])
-        expect(written()).toEqual(['auto:slot'])
+        await toolAudit.flushAudit()
+        expect(written()).toEqual(['auto:settings'])
     })
 })
 
-describe('a decision that is not the slot\'s is not held to a snapshot', () => {
+describe('a decision that is not automatic is not held to a snapshot', () => {
     test.each([
-        ['no slot (the dialog answers once)', 'write_file', async () => {}],
-        ['an abstaining slot (the dialog answers once)', 'write_file', async () => { armed(() => 'abstain') }],
-        ['a saved grant over an approving slot', 'write_file', async () => {
-            armed(() => 'approve')
+        ['Ask (the dialog answers once)', 'write_file', async () => {}],
+        ['a saved grant over an automatic approval', 'write_file', async () => {
+            await choose()
             await toolGrants.addToolGrant('ws1', WS, 'write_file')
         }],
-        ['a read tool that needs no approval', 'read_file', async () => { armed(() => 'approve') }],
+        ['a read tool that needs no approval', 'read_file', async () => { await choose() }],
     ])('%s: the handler runs with the changed arguments and no refusal is recorded', async (_label, name, setup) => {
         await setup()
         const args = { path: 'notes.md', text: 'x' }
@@ -298,6 +290,6 @@ describe('a decision that is not the slot\'s is not held to a snapshot', () => {
         expect(steps.map((step) => step.outcome)).toEqual(['ran'])
         expect(steps[0]).not.toMatchObject({ via: 'auto' })
         await toolAudit.flushAudit()
-        expect(written()).not.toContain('refused:slot')
+        expect(written()).not.toContain('refused:settings')
     })
 })

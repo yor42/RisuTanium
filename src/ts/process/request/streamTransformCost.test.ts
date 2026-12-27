@@ -57,6 +57,7 @@ import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from '.
 import { requestOpenAI } from './openAI/requests'
 import { requestGoogleCloudVertex } from './google'
 import { requestClaude } from './anthropic'
+import { geminiStreamTransform, newGeminiReceived, partsOf } from './geminiStreamTransform'
 import { saveInlayedSignature } from '../files/inlays'
 
 /**
@@ -261,6 +262,28 @@ describe('Gemini stream cost over a long reply', () => {
             expect(counts).toEqual(payloads.map(() => 1))
         } finally {
             parse.mockRestore()
+        }
+    })
+})
+
+describe('Gemini received parts over a long reply', () => {
+    test('a read with received serializes nothing while plain text parts arrive', async () => {
+        const received = newGeminiReceived()
+        const transform = geminiStreamTransform(
+            { saveSignatures: false, signatureSource: 'm', signatureFormat: LLMFormat.GoogleCloud },
+            { received, onServerError: () => {} },
+        )
+        const chunks = Array.from({ length: EVENTS }, (_v, i) =>
+            encoder.encode('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: `word${i} ` }] } }] }) + '\n\n'))
+        const source = chunkedResponse(chunks).body as ReadableStream<Uint8Array>
+        const stringify = vi.spyOn(JSON, 'stringify')
+        try {
+            const values = await readToEnd(source.pipeThrough(transform))
+            expect(values.length).toBeGreaterThan(0)
+            expect(partsOf(received)).toHaveLength(EVENTS)
+            expect(stringify).not.toHaveBeenCalled()
+        } finally {
+            stringify.mockRestore()
         }
     })
 })

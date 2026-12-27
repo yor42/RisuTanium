@@ -97,7 +97,7 @@ describe('the loop of a tool run', () => {
         expect(unattendedOf(loop.state)?.policy).toBe('deny')
         expect(delegateSinkOf(loop.state)).toBeDefined()
         expect(auditRunId(loop.state)).toBe(schedRunId('r1', '2026-12-19T11:55', 1797681300000))
-        expect(loop.state.conversation).toMatchObject({ key: 'utility:c1', mode: 'utility' })
+        expect(loop.state.conversation).toMatchObject({ key: 'utility:c1', mode: 'utility', assistantId: 'a1' })
     })
 
     test('a run may spend the user\'s own number of tool rounds', async () => {

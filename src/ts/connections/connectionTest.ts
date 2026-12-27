@@ -104,6 +104,8 @@ export async function testConnection(
 /** The fetcher the page uses: the app's own request path, so desktop and Android reach hosts a bare WebView fetch cannot. */
 export const appTestFetcher: TestFetcher = async (url, headers, signal) => {
     const { globalFetch } = await import('src/ts/globalApi.svelte')
-    const result = await globalFetch(url, { method: 'GET', headers, abortSignal: signal, requestTimeoutMs: 15000 })
+    // Anthropic refuses a request with an Origin header for some organisations, whatever the browser-access header says.
+    const withoutOrigin = 'anthropic-version' in headers
+    const result = await globalFetch(url, { method: 'GET', headers, abortSignal: signal, requestTimeoutMs: 15000, withoutOrigin })
     return { status: result.status, data: result.data }
 }

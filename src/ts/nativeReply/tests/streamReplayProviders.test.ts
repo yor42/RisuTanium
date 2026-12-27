@@ -136,10 +136,30 @@ describe('a replay of a body with a server error', () => {
         expect(result.failed).toBe(true)
     })
 
+    const geminiError = { error: { code: 503, message: 'boom', status: 'UNAVAILABLE' } }
+    const geminiFailure = 'data: ' + JSON.stringify(geminiError) + '\n\n'
+
+    test.each([
+        ['on a data line', geminiFailure],
+        ['as bare JSON', JSON.stringify(geminiError, null, 2)],
+    ])('of a Gemini error-only body %s gives no text and answers failed', async (_name, body) => {
+        const result = await replayStreamRecord(BLOBS['gemini-stream'], bytesOf(body), true, subject, createUsageMeter())
+        expect(result.modelText).toBe('')
+        expect(result.failed).toBe(true)
+    })
+
+    test('of a Gemini body that ends in bare error JSON keeps the text and answers failed', async () => {
+        const body = BODIES['gemini-stream'].body + JSON.stringify(geminiError, null, 2) + '\n'
+        const result = await replayStreamRecord(BLOBS['gemini-stream'], bytesOf(body), true, subject, createUsageMeter())
+        expect(result.modelText).toBe('gm')
+        expect(result.failed).toBe(true)
+    })
+
     const broken: [keyof typeof BLOBS, string][] = [
         ['openai-chat-stream', failure],
         ['openai-responses-stream', ev('response.failed', { type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'boom' } } })],
         ['anthropic-stream', ev('error', { type: 'error', error: { type: 'api_error', message: 'boom' } })],
+        ['gemini-stream', geminiFailure],
     ]
 
     test.each(broken)('the dispatcher answers failed for a %s body that breaks off, with the text alone', async (kind, ending) => {

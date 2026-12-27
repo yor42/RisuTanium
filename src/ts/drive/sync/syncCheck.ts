@@ -24,6 +24,8 @@ export interface CheckProgress {
     /** The bytes read so far, of `totalBytes`. */
     readonly bytes: number
     readonly totalBytes: number
+    /** True on the report of the last step, which comes before any repair. */
+    readonly done: boolean
 }
 
 export interface SyncCheckInput {
@@ -99,7 +101,7 @@ async function check(session: SyncSession, input: SyncCheckInput): Promise<Check
     do {
         step = await native.checkStep(token)
         bytes += step.bytes
-        cancelled = input.onProgress?.({ bytes, totalBytes: begin.bytes }) === 'cancel'
+        cancelled = input.onProgress?.({ bytes, totalBytes: begin.bytes, done: step.done }) === 'cancel'
     } while (!step.done && !cancelled)
 
     // Both lists are empty until the last step, so a Check cancelled before it has found nothing yet.

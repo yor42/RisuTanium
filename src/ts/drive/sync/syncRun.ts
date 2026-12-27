@@ -2,6 +2,7 @@ import { withBusy, type BusyHandle } from '../../process/memory/busyActions'
 import { decidedEntries, heldInput, heldReport, writeBackHeld, type HeldResult } from './heldSides'
 import { readBase, type BaseInfoSummary, type BaseRead, type BaseSummary, type PendingSummary } from './baseRecord'
 import { pageHoldsLandedPull, pullCommitRun } from './pullCommit'
+import { onlyOpened } from './openedOnly'
 import { heldEntriesOf, pullRecover, pullUseNamed, type RecoverInput, type RecoverResult } from './pullRecovery'
 import type { OmittedItem, RootBody } from './snapshotRoot'
 import {
@@ -39,6 +40,9 @@ import { readView, type SyncView } from './syncView'
  *  - the superseding root a landed pull still owes is published, or its choice dropped when it no longer settles the folder;
  *  - a push that was answered is finished, kept for its warning or dropped (the choice is judged by `judgeChoice`);
  *  - anything else: this PC's state against the roots (`tableT`), ending in a push, a pull or a question.
+ *
+ * A PC whose data differs from its base only in what opening does (`onlyOpened`) counts as unchanged: it asks nothing and
+ * pushes nothing for that, and a sync above its base is pulled over it.
  *
  * A side store that a landed pull left half written is held: it is published as the whole copy it stands for, a change to it
  * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
@@ -84,9 +88,16 @@ export interface SweepFailed {
     readonly retention?: never
 }
 
+export interface PulledSync {
+    readonly device: string
+    readonly createdAt: number
+}
+
 export interface SyncDid {
     /** `resolved`: a recorded choice was finished. */
     readonly action: 'unchanged' | 'pushed' | 'pulled' | 'resolved'
+    /** The sync whose data a pull brought in; null without a pull, or when its root is no longer in the folder. */
+    readonly pulled: PulledSync | null
     /** An interrupted sync was finished. */
     readonly resumed: boolean
     readonly notice: null | SyncNotice
@@ -276,6 +287,8 @@ interface Standing extends Seen {
     readonly base: BaseInfoSummary | null
     readonly table: SyncTable | null
     readonly build: PushBuild
+    /** This PC's data differs from its base in more than what opening does; true without a base. */
+    readonly changed: boolean
     readonly mark: string
     /** The held stores' entries the build was made with, each one's value now, and those that changed since. */
     readonly held: HeldSides
@@ -305,6 +318,8 @@ interface Recovering {
 
 const linksOfRoot = (view: SyncView, snapId: string): RootBody | null =>
     view.kept.find(root => root.snapId === snapId && root.status === 'ok')?.body ?? null
+
+const pulledOf = (root: RootBody): PulledSync => ({ device: root.device.label, createdAt: root.createdAt })
 
 const brokenOf = (snapId: string, stop: PullStop): BrokenSync => ({
     snapId, code: stop.code, detail: stop.detail, device: stop.device ?? null, createdAt: stop.createdAt ?? null,
@@ -397,14 +412,16 @@ class Run {
         }
         const held = record === null ? {} : await heldEntriesOf({ session: this.session, deps: this.deps }, record)
         const build = await buildLocal(runOf(this.session, this.deps), table, new Set(), heldInput(record, seen.view, held))
-        return { ...seen, record, base, table, build, mark, held, ...heldReport(build.sides, held) }
+        const changed = base === null || (build.state !== base.state && !await onlyOpened(runOf(this.session, this.deps), build, base))
+        return { ...seen, record, base, table, build, changed, mark, held, ...heldReport(build.sides, held) }
     }
 
     /** The standing built again with other held entries, as a decision about a store leaves them. */
     private async rebuilt(standing: Standing, held: HeldSides): Promise<Standing> {
         const input = { ...heldInput(standing.record, standing.view, held), bytes: standing.build.heldBytes }
         const build = await buildLocal(runOf(this.session, this.deps), standing.table, new Set(), input)
-        return { ...standing, build, held }
+        // A rebuilt standing only publishes what the person chose, so it is not judged again and counts as changed.
+        return { ...standing, build, held, changed: true }
     }
 
     // ---- the record is damaged
@@ -453,11 +470,13 @@ class Run {
                 return await this.recoveryQuestion(outcome.ask, outcome.items, outcome.restored, null)
             case 'declined':
                 return await this.declinedPull()
-            case 'pulled':
+            case 'pulled': {
+                const landed = linksOfRoot(seen.view, snapId)
                 return this.done({
-                    action: 'pulled', resumed: true, omitted: linksOfRoot(seen.view, snapId)?.omitted.counts ?? [],
-                    omittedUnits: outcome.omittedUnits,
+                    action: 'pulled', resumed: true, omitted: landed?.omitted.counts ?? [], omittedUnits: outcome.omittedUnits,
+                    pulled: landed === null ? null : pulledOf(landed),
                 })
+            }
             case 'stopped': {
                 // A write that failed in two recoveries is asked about: only this PC's data can get past it.
                 if (outcome.stop.offer === 'keep-mine') {
@@ -495,7 +514,7 @@ class Run {
         const snapId = pending.snapId
         const pull: PullFacts = { snapId, phase: phaseOf(pending), lineage: pending.lineage ?? [], supersedes: pending.supersedes }
         const recorded = pending.choice === null ? null : parseChoice(pending.choice)
-        const dirty = base === null || build.state !== base.state || standing.stores.length > 0
+        const dirty = standing.changed || standing.stores.length > 0
         const warnings = warningsOf({
             publishable: restored !== null || dirty, restored, tableBad: base !== null && table === null, recordDamaged: false,
         })
@@ -638,7 +657,7 @@ class Run {
 
         const { base, build, record, view, mark, table } = standing
         const push = record?.pending?.kind === 'push' ? record.pending : null
-        const dirty = base !== null && (build.state !== base.state || standing.stores.length > 0)
+        const dirty = base !== null && (standing.changed || standing.stores.length > 0)
         const tableBad = base !== null && table === null
         const restored = keptRestored || restoredSince(
             { mark: record?.mark ?? null, hasBase: base !== null }, mark,
@@ -673,7 +692,8 @@ class Run {
                 if (base === null) {
                     return stopped('internal', { message: 'A pull without a question needs a base.' })
                 }
-                return await this.pull(outcome.snapId, { expect: { state: base.state, held: standing.values } }, outcome.notice, repair)
+                // The state that was judged, so an edit saved since then stops the pull.
+                return await this.pull(outcome.snapId, { expect: { state: build.state, held: standing.values } }, outcome.notice, repair)
             }
         }
     }
@@ -754,7 +774,7 @@ class Run {
         const asked = askOf({
             case: question.case, base, kept: view.kept, pull: null, recorded: question.recorded, broken, mark: standing.mark,
             warnings: question.warnings, stores: standing.stores, interrupted: this.interrupted,
-            dirty: base === null || build.state !== base.state || standing.stores.length > 0, items: [], unreadable: this.unreadable(view),
+            dirty: standing.changed || standing.stores.length > 0, items: [], unreadable: this.unreadable(view),
             state: build.state, held: standing.values,
         })
         const answer = this.answer
@@ -923,6 +943,7 @@ class Run {
             case 'pulled':
                 return this.done({
                     action: 'pulled', resumed: recovering?.resumed === true, omitted: root.omitted.counts, omittedUnits: result.omittedUnits, repair,
+                    pulled: pulledOf(root),
                     notice: notice === null ? null : { kind: notice, device: root.device.label },
                 })
             case 'stopped':
@@ -993,13 +1014,14 @@ class Run {
         readonly omittedUnits: SyncDid['omittedUnits']
         readonly repair?: RepairReport | null
         readonly notice?: SyncNotice | null
+        readonly pulled?: PulledSync | null
     }): SyncResult {
         // A run that published an owed superseding root and then had nothing else to do finished a recorded choice.
         const resolved = this.superseding === 'published' && did.action === 'unchanged'
         return {
             kind: 'done',
             did: {
-                action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed,
+                action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed, pulled: did.pulled ?? null,
                 notice: did.notice ?? (this.interrupted ? { kind: 'interrupted', device: null } : null),
                 omitted: did.omitted, omittedUnits: did.omittedUnits, superseding: this.superseding, held: [], repair: did.repair ?? null,
                 sweep: null, ownGap: false,

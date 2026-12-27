@@ -127,7 +127,7 @@ export type ToolLoopState = {
     authorityCeiling?: (request: { cap: CapabilityClass, url: string, ws: string, change?: UnattendedFolderChange }) => boolean
     /**
      * The unattended-run owner's authority and report seam. Set only on a root, by a run nobody watches; read only through
-     * `unattendedOf`. Its presence means no call of the run opens the page dialog or auto-approves: every call is judged by the
+     * `unattendedOf`. Its presence means no call of the run opens the page dialog: every call is judged by the
      * gate of `mcp/unattended.ts` and each refusal in its domain takes `policy` once, reported through `onException`. Only when
      * the root also has `approve` can a folder write no saved permission covers be put to it instead of refused.
      */
@@ -212,6 +212,8 @@ export type ToolLoopWorkspace = {
 export type ToolLoopConversation = {
     readonly key: string
     readonly mode: 'utility' | 'hybrid'
+    /** The assistant the conversation is bound to, whose auto-approve choice it follows; absent or null without one. */
+    readonly assistantId?: string | null
     /** Display-only lines naming the asking run, read when an approval is asked; they never reach the model, a grant or the audit. */
     readonly label?: () => readonly string[]
 }
@@ -327,7 +329,7 @@ export function stepResultTag(result: RPCToolCallContent[] | undefined): StepTag
     return result === undefined ? undefined : stepTags.get(result)
 }
 
-/** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance, a server grant, or a new file of an armed assistant folder. */
+/** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance, a server grant, the user's auto-approve choice, or a new file of an armed assistant folder. */
 export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server' | 'auto' | 'auto-create'
 
 /** The longest argument summary a step keeps, in code points. */

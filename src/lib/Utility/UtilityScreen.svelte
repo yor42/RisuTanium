@@ -112,6 +112,7 @@
     import { pageRunIdsFor } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
     import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
     import AppDataReadingChip from './AppDataReadingChip.svelte'
+    import ToolApprovalChoice from './ToolApprovalChoice.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import McpLimitsSetting from './McpLimitsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
@@ -725,6 +726,7 @@
             <ConversationLimits />
             <ToolRoundsSetting />
             <McpLimitsSetting />
+            <ToolApprovalChoice chatKey={`${mode}:${conversationId}`} assistantId={boundAssistantId} />
             <BuiltinToolsToggle />
         {/if}
 

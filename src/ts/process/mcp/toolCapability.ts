@@ -45,29 +45,29 @@ export type CapabilityFlags = {
     always: boolean
     /** Whether an approval may cover later calls of the class within one run (or one server for a conversation). */
     elevate: boolean
-    /** Whether a future auto-approval slot may approve the class. */
-    autoApprove: boolean
-    /** Whether a call covered without a dialog must ask again when its audit record cannot be written. */
+    /** Whether the class only changes files: what "Auto-approve file changes" covers. "Everything" covers every class that prompts. */
+    fileChange: boolean
+    /** Whether a call covered without a dialog must ask again when its audit record cannot be written. A call the user's auto-approve choice let through does not. */
     auditRequired: boolean
 }
 
-const STRICTEST: CapabilityFlags = { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: false }
-const NO_PROMPT: CapabilityFlags = { prompt: false, always: false, elevate: false, autoApprove: false, auditRequired: false }
+const STRICTEST: CapabilityFlags = { prompt: true, always: false, elevate: false, fileChange: false, auditRequired: false }
+const NO_PROMPT: CapabilityFlags = { prompt: false, always: false, elevate: false, fileChange: false, auditRequired: false }
 
 const FLAGS: Readonly<Record<CapabilityClass, CapabilityFlags>> = {
     'read': NO_PROMPT,
     'free': NO_PROMPT,
     'folder-read': NO_PROMPT,
-    'workspace-write': { prompt: true, always: true, elevate: true, autoApprove: true, auditRequired: false },
-    'workspace-delete': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
-    'folder-write': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: true },
-    'folder-delete': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
-    'instruction-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
-    'overwrite-move': STRICTEST,
-    'fs-write': STRICTEST,
-    'code-run': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
-    'network-mcp': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
-    'stdio-call': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
+    'workspace-write': { prompt: true, always: true, elevate: true, fileChange: true, auditRequired: false },
+    'workspace-delete': { prompt: true, always: true, elevate: true, fileChange: true, auditRequired: false },
+    'folder-write': { prompt: true, always: true, elevate: true, fileChange: true, auditRequired: true },
+    'folder-delete': { prompt: true, always: false, elevate: false, fileChange: true, auditRequired: true },
+    'instruction-write': { prompt: true, always: false, elevate: false, fileChange: true, auditRequired: true },
+    'overwrite-move': { ...STRICTEST, fileChange: true },
+    'fs-write': { ...STRICTEST, fileChange: true },
+    'code-run': { prompt: true, always: false, elevate: false, fileChange: false, auditRequired: true },
+    'network-mcp': { prompt: true, always: true, elevate: true, fileChange: false, auditRequired: false },
+    'stdio-call': { prompt: true, always: true, elevate: true, fileChange: false, auditRequired: false },
     'data-write': STRICTEST,
     'code-write': STRICTEST,
     'memory-write': STRICTEST,

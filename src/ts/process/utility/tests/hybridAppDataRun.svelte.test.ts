@@ -49,6 +49,7 @@ import { makeCharacter } from '../../mcp/appdata/tests/fixtures'
 import { makePreset } from '../../mcp/appdata/tests/moduleFixtures'
 import { conversationGrantsOf } from '../../mcp/appdata/appDataSessionGrants'
 import { notePeerReads, peerReadsSettled, resetPeerReadsForTests } from '../../mcp/appdata/appDataPeerReads'
+import { resetAutoApproveForTests, setAutoApprove } from '../../mcp/autoApprove.svelte'
 import { resetReadGrantsForTests } from '../../mcp/appdata/appDataReadGrants'
 import { resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import type { ToolLoopState } from '../../request/toolLoop'
@@ -86,6 +87,7 @@ beforeEach(async () => {
     saveNow.mockReset()
     resetServerChatGrantsForTests()
     resetReadGrantsForTests()
+    resetAutoApproveForTests()
     resetPeerReadsForTests()
     h.request.mockImplementation(async () => ({ type: 'success', result: 'reply' }))
     h.limit.mockReturnValue(undefined)
@@ -180,6 +182,29 @@ describe('T-RUN1 an opted-in run reads its open character, a preset and the sett
     })
 })
 
+describe('the auto-approve choice of the assistant answers for another character (MC-17070)', () => {
+    test('everything opens and reads its chat with no card, and a switch to Ask in the same reply ends it for both clients', async () => {
+        const id = makeAssistant(true)
+        expect(await setAutoApprove({ kind: 'assistant', id }, 'everything')).toBe('saved')
+        h.confirm.mockResolvedValue(false)
+        const reads: string[] = []
+        let propose = ''
+        await send(id, async (loop) => {
+            reads.push(await call(loop, 'app_open_character', { id: bob.chaId }))
+            reads.push(await call(loop, 'app_read_chat', {}))
+            expect(h.confirm).not.toHaveBeenCalled()
+            await setAutoApprove({ kind: 'assistant', id }, 'ask')
+            const { IrisClient } = await import('../../mcp/irisclient')
+            propose = textOf(await new IrisClient().callTool('iris-propose-character-edit', { id: bob.chaId, description: 'X' }, { toolLoop: loop }))
+            reads.push(await call(loop, 'app_read_chat', {}))
+        })
+        expect(reads[0]).toContain('opened')
+        expect(reads[1]).toContain('"entries"')
+        expect(propose).toContain('Error')
+        expect(reads[2]).toBe(REFUSAL)
+    })
+})
+
 describe('E3b suggestion cards of a saved opted-in run', () => {
     const PROPOSE_NAMES = ['iris-propose-character-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-propose-script-edit']
 
@@ -216,6 +241,21 @@ describe('E3b suggestion cards of a saved opted-in run', () => {
         expect(member.items[0].args).not.toHaveProperty('id')
         expect((alice as unknown as { desc: string }).desc).toBe('ALICE-DESC')
     })
+
+    test('with auto-approve everything on the assistant the card is applied after the reply; with file changes only it stays a card', async () => {
+        const id = makeAssistant(true)
+        const stateNow = () => (getSavedConversation(utilityConversation.conversationId)!.turns.find((turn) => turn.role === 'assistant')!['irisCards'] as { items: Array<Record<string, unknown>> }).items[0].state
+        expect(await setAutoApprove({ kind: 'assistant', id }, 'files')).toBe('saved')
+        await proposeOnce(id)
+        await new Promise((done) => setTimeout(done, 100))
+        expect(stateNow()).toBe('pending')
+        expect((db().characters[0] as { desc: string }).desc).toBe('ALICE-DESC')
+
+        expect(await setAutoApprove({ kind: 'assistant', id }, 'everything')).toBe('saved')
+        await proposeOnce(id)
+        await vi.waitFor(() => expect(stateNow()).toBe('applied'), { timeout: 15_000 })
+        expect((db().characters[0] as { desc: string }).desc).toBe('PROPOSED-DESC')
+    }, 30_000)
 
     test('T17 a forged risu-set write on the run is refused and the character is untouched', async () => {
         let text = ''

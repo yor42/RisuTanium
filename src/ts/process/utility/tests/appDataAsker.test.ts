@@ -195,3 +195,18 @@ describe('Q1 (NR) Always allow is offered only for a rememberable character ques
         expect(await ask(rememberable)).toBe(false)
     })
 })
+
+describe('the auto-approve choice', () => {
+    test('everything answers without a card, Ask and a choice that cannot be read show the card, a stopped run gets no', async () => {
+        const confirm = vi.fn(async () => true)
+        const controller = new AbortController()
+        const asker = (autoApproved: () => Promise<boolean>) => createAppDataAsker({ signal: controller.signal, confirm, autoApproved })
+        expect(await asker(async () => true)(question)).toBe('auto')
+        expect(confirm).not.toHaveBeenCalled()
+        expect(await asker(async () => false)(question)).toBe(true)
+        expect(await asker(async () => { throw new Error('unreadable') })(question)).toBe(true)
+        expect(confirm).toHaveBeenCalledTimes(2)
+        controller.abort()
+        expect(await asker(async () => true)(question)).toBe(false)
+    })
+})

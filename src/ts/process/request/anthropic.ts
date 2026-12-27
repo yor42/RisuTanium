@@ -1237,6 +1237,7 @@ async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]
             chatId: arg.chatId,
             interceptor: 'anthropic_http',
             deliverWhileFrozen: true,
+            withoutOrigin: true,
             abortSignal: arg.abortSignal
         })
 

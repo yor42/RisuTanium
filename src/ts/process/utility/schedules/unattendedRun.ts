@@ -141,7 +141,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     const loop = newToolLoop(run.signal)
     loop.maxRounds = readToolRounds(DBState.db)
     loop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
-    loop.conversation = { key: `${run.mode}:${run.conversationId}`, mode: run.mode }
+    loop.conversation = { key: `${run.mode}:${run.conversationId}`, mode: run.mode, assistantId: run.assistantId }
     applyTurnScope(loop, scope)
     bindAuditRunId(loop, runId)
     // Set only for a run that may hold a call or repeat one; any other loop has neither and refuses as its policy says.

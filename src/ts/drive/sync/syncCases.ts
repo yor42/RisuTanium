@@ -339,7 +339,7 @@ export function choiceFor(facts: ChoiceFacts, answer: SyncAnswer): RecordedChoic
 export interface TableFacts {
     readonly base: BaseLinks | null
     readonly kept: readonly CaseRoot[]
-    /** This PC's state differs from the base's, or a held store changed since. */
+    /** This PC differs from its base in more than what opening does, or a held store changed since; false without a base. */
     readonly dirty: boolean
     readonly changedStores: boolean
     /** A push without a choice is still pending. */
