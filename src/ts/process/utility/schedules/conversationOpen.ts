@@ -3,7 +3,7 @@ import { restoreInProgress } from 'src/ts/drive/restoreInProgress'
 import { busyKinds } from '../../memory/busyActions'
 
 /**
- * Opening a saved conversation from outside the app: a tap or a click on a notification. It writes no reminder state and
+ * Opening a conversation from outside the screen it is on: a tap or a click on a notification. It writes no reminder state and
  * starts no run.
  */
 
@@ -37,6 +37,32 @@ export async function openConversationTarget(conversationId: string | null): Pro
     try {
         const { openRemindersSettings } = await import('../../../../lib/Utility/remindersSettingsEntry')
         openRemindersSettings()
+    } catch (error) {
+        console.error(error)
+    }
+}
+
+/**
+ * What a click or a tap on a finished-reply notice does: the open conversation (saved or not) is shown as it is, and a saved one is
+ * opened with its ordinary leave question. A conversation that cannot be opened leaves the app where it was: never
+ * Settings > Reminders. Nothing while a restore or an import runs. Never rejects.
+ */
+export async function openReplyConversation(conversationId: string): Promise<void> {
+    try {
+        if (noticeOpenBlocked()) {
+            console.warn('A notification click was dropped while a restore or an import runs')
+            return
+        }
+        const { utilityVisible } = await import('../../../../lib/Utility/utilityGate')
+        const { pageStorageModeStore } = await import('../../../storage/pageStorageMode')
+        if (!utilityVisible(get(pageStorageModeStore))) {
+            return
+        }
+        const entry = await import('../../../../lib/Utility/hybridEntry')
+        const { utilityConversation } = await import('../utilityConversation.svelte')
+        if (utilityConversation.conversationId === conversationId || await entry.openHomeConversation(conversationId)) {
+            await entry.openWaitingQuestions()
+        }
     } catch (error) {
         console.error(error)
     }

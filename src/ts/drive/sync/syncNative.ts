@@ -1122,3 +1122,94 @@ export const tauriSyncNative: SyncNative = {
     slotPublish: slot => command(() => invoke<{ flushed: boolean }>('sync_folder_slot_publish', { slot: toBase64(slot) })),
     slotsPrune: keep => command(() => invoke<PruneReply>('sync_folder_slots_prune', { keep })),
 }
+
+// ---------------------------------------------------------------- the folder itself (#410 S7), no session
+
+export type SyncFolderState = 'none' | 'bound' | 'unreadable' | 'newer'
+
+export interface SyncFolderStatus {
+    readonly state: SyncFolderState
+    /** The folder's own name, never a path; null unless `bound`, empty for a whole drive. */
+    readonly label: string | null
+    readonly driveRoot: boolean
+    readonly running: boolean
+    /** The folder has its entry in this PC's record, which the first session writes; only then can a name be saved. */
+    readonly paired: boolean
+    readonly name: string | null
+    readonly hostName: string | null
+    readonly tag: string | null
+}
+
+export type PickResult =
+    | { readonly kind: 'picked', readonly label: string, readonly overlap: boolean, readonly pageReach: boolean, readonly driveRoot: boolean }
+    | { readonly kind: 'cancelled' }
+
+/**
+ * The commands about the chosen folder. None needs a session. A refusal is a `SyncNativeError` with the code Rust sent, and
+ * a reply of another shape is the code `internal`, so neither is ever read as done.
+ */
+export interface SyncFolderCommands {
+    pick(): Promise<PickResult>
+    forget(): Promise<void>
+    status(): Promise<SyncFolderStatus>
+    /** `saved` false: the folder has no entry yet and nothing was written. A name the rule refuses is the code `bad-name`. */
+    setName(name: string): Promise<{ readonly saved: boolean }>
+}
+
+const FOLDER_STATES: Readonly<Record<SyncFolderState, true>> = { none: true, bound: true, unreadable: true, newer: true }
+
+/** A reply as Rust serialises an object, its members still unchecked. */
+function replyObject(reply: unknown): Readonly<Record<string, unknown>> {
+    return typeof reply === 'object' && reply !== null && !Array.isArray(reply) ? reply as Readonly<Record<string, unknown>> : internal()
+}
+
+function flagOf(value: unknown): boolean {
+    return typeof value === 'boolean' ? value : internal()
+}
+
+function textOrNull(value: unknown): string | null {
+    if (typeof value === 'string') {
+        return value
+    }
+    return value === null ? null : internal()
+}
+
+function pickOf(reply: unknown): PickResult {
+    const value = replyObject(reply)
+    if (value.cancelled !== undefined) {
+        return value.cancelled === true && value.label === undefined ? { kind: 'cancelled' } : internal()
+    }
+    return {
+        kind: 'picked',
+        label: typeof value.label === 'string' ? value.label : internal(),
+        overlap: flagOf(value.overlap),
+        pageReach: flagOf(value.pageReach),
+        driveRoot: flagOf(value.driveRoot),
+    }
+}
+
+function statusOf(reply: unknown): SyncFolderStatus {
+    const value = replyObject(reply)
+    const state = value.state
+    return {
+        state: typeof state === 'string' && Object.hasOwn(FOLDER_STATES, state) ? state as SyncFolderState : internal(),
+        label: textOrNull(value.label),
+        driveRoot: flagOf(value.driveRoot),
+        running: flagOf(value.running),
+        paired: flagOf(value.paired),
+        name: textOrNull(value.name),
+        hostName: textOrNull(value.hostName),
+        tag: textOrNull(value.tag),
+    }
+}
+
+export const tauriSyncFolderCommands: SyncFolderCommands = {
+    pick: () => command(async () => pickOf(await invoke<unknown>('sync_folder_pick'))),
+    forget: () => command(async () => {
+        if (Object.keys(replyObject(await invoke<unknown>('sync_folder_forget'))).length > 0) {
+            internal()
+        }
+    }),
+    status: () => command(async () => statusOf(await invoke<unknown>('sync_folder_status'))),
+    setName: name => command(async () => ({ saved: flagOf(replyObject(await invoke<unknown>('sync_folder_set_name', { name })).saved) })),
+}

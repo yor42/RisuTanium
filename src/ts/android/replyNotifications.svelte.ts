@@ -1,6 +1,6 @@
 /**
  * Page side of the Android reply notifications: a system notification when a reply finishes in a
- * chat the user is not looking at. The switch is off until the user turns it on (`enable`); the
+ * chat or a Hybrid or Utility conversation the user is not looking at. The switch is off until the user turns it on (`enable`); the
  * host then asks Android for the notification permission and pushes the real state back (on every
  * resume too, since the user may change the system settings away from the app). Until the host
  * has reported a state that is both opted in and enabled, `notifyReply` does nothing, so the path
@@ -16,7 +16,7 @@ export interface ReplyNotificationsHost {
     disable(): unknown
     /** One notification per `key`: a later call with the same key replaces the earlier one. `silent` suppresses the notification's own sound. */
     notify(key: string, title: string, body: string, silent: boolean): unknown
-    /** Contract v2: the notice as the JSON string of a `ReplyNoticeState`. A host without it is an old one and gets `notify`. */
+    /** Contract v2: the notice as the JSON string of a `ReplyNoticeState` or a `ConversationNoticeState`. A host without it is an old one and gets `notify`. */
     notifyState(json: string): unknown
     /**
      * Contract v1 of the native notice: `token` is a positive int that the same reply's fetch also carries, `json` the
@@ -31,20 +31,28 @@ export interface ReplyNotificationsHost {
 /**
  * The contract-v2 reply notice. `key` is the notification's tag: the same key `cancelReplyNotification` removes it by.
  * Native shows `name` as the title and `text` as the body, and on a locked screen only `publicTitle`; the chat's own name
- * and anything said in it never travel. `chaId` and `chatId` are the target a tap opens. `avatar` is a thumbnail data URL,
- * or null for no large icon.
+ * and anything said in it never travel. `avatar` is a thumbnail data URL, or null for no large icon.
  */
-export interface ReplyNoticeState {
+interface NoticeStateBase {
     v: 2
     key: string
     name: string
     text: string
     publicTitle: string
-    chaId: string
-    chatId: string
     avatar: string | null
     /** Suppresses the notification's own sound. */
     silent: boolean
+}
+
+/** The notice of a character or group reply: a tap opens the chat `chaId` and `chatId` name. */
+export interface ReplyNoticeState extends NoticeStateBase {
+    chaId: string
+    chatId: string
+}
+
+/** The notice of a Hybrid or Utility reply: a tap opens the conversation. */
+export interface ConversationNoticeState extends NoticeStateBase {
+    conversationId: string
 }
 
 declare global {
@@ -79,6 +87,11 @@ export const notificationsOff = $state({ appNotifications: null as boolean | nul
 /** The notification key of a chat: one notification per chat. */
 export function replyNotificationKey(origin: Origin): string {
     return `${origin.chaId}/${origin.chatId}`
+}
+
+/** The notification key of a Hybrid or Utility conversation's finished reply: one notification per conversation. */
+export function conversationNotificationKey(conversationId: string): string {
+    return `utility:reply:${conversationId}`
 }
 
 /** A missing method is skipped and a failing call is logged: neither may break the work that triggered it. */
@@ -224,8 +237,8 @@ export function hasReplyStateHost(): boolean {
     }
 }
 
-/** Posts the chat's v2 notification under the same gate as `notifyReply`. */
-export function notifyReplyState(notice: ReplyNoticeState): void {
+/** Posts a v2 notification under the same gate as `notifyReply`. */
+export function notifyReplyState(notice: ReplyNoticeState | ConversationNoticeState): void {
     if (!mayPost(notice.key)) {
         return
     }

@@ -1743,6 +1743,14 @@ export interface GlobalFetchArgs {
      */
     deliverWhileFrozen?: boolean;
     /**
+     * Fork-specific: the request must leave the app without an `Origin` header. The HTTP plugin adds the
+     * page's origin to every request and the page cannot remove it, and Anthropic then refuses the request
+     * as one from a browser. On desktop and Android a non-streamed request through `fetchWithTauri` takes
+     * the native event route (`fetchWithNativeEvents`), which adds none. It is ignored where
+     * `deliverWhileFrozen` is; a Node server's proxy never forwards the page's origin.
+     */
+    withoutOrigin?: boolean;
+    /**
      * Fork-specific: the bound owner of this request's reply record (`bindGrant`). Only the native event route of
      * `fetchWithTauri` reads it; only an owner issued and bound by the page's own send is taken, so a caller's lookalike
      * object owns nothing.
@@ -2004,7 +2012,7 @@ async function fetchWithUSFetch(url: string, arg: GlobalFetchArgs): Promise<Glob
  */
 async function fetchWithTauri(url: string, arg: GlobalFetchArgs): Promise<GlobalFetchResult> {
     // Decided when the request starts: it starts visible, and the page freezes later.
-    if (arg.deliverWhileFrozen && !arg.rawResponse && isAndroidTransport()) {
+    if (!arg.rawResponse && (arg.withoutOrigin || (arg.deliverWhileFrozen && isAndroidTransport()))) {
         return await fetchWithNativeEvents(url, arg);
     }
     try {

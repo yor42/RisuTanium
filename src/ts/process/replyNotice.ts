@@ -148,8 +148,24 @@ function playPageChime(): void {
     }
 }
 
-/** The web Notification of the existing opt-in: silent, because the page chime is the one sound. */
-function postWebNotification(title: string, body: string): void {
+type ChatOpener = (chaId: string, chatId: string) => Promise<unknown>
+
+let openChat: ChatOpener | null = null
+
+/**
+ * Sets what a click on the system notification of a character or group reply opens; until it is set the click only brings
+ * the window forward. It is handed in and not imported: this module is in the import graph of `stores.svelte`, and an
+ * import from here to the launch module would put the conversation engine into that graph.
+ */
+export function setReplyNoticeChatOpener(opener: ChatOpener | null): void {
+    openChat = opener
+}
+
+/**
+ * The web Notification of the existing opt-in: silent, because the page chime is the one sound. A click brings the window
+ * forward and then runs `open`; a rejection of `open` is logged.
+ */
+function postWebNotification(title: string, body: string, open: () => Promise<unknown>): void {
     if (!DBState.db.notification || readNotificationStatus() !== 'granted') {
         return
     }
@@ -157,10 +173,41 @@ function postWebNotification(title: string, body: string): void {
         const notification = new Notification(title, { body, silent: true })
         notification.onclick = () => {
             window.focus()
+            open().catch((error: unknown) => console.error(error))
         }
     } catch {
         // A browser that refuses the constructor shows no system notification; the chip still shows.
     }
+}
+
+/** What a finished reply posts on a Windows or Node page. */
+export interface FinishedNotice {
+    title: string
+    sub: string | undefined
+    body: string
+    /** What a click on the system notification opens. */
+    open: () => Promise<unknown>
+}
+
+/** The page chime, one information chip and the system notification of the existing opt-in. Not for Android. */
+export function announceFinished({ title, sub, body, open }: FinishedNotice): void {
+    playPageChime()
+    postToast({ kind: 'info', text: title, sub, cue: null })
+    postWebNotification(title, body, open)
+}
+
+/**
+ * The chip, the one sound and the system notification of a finished reply on Android. The page chime plays while the page is
+ * visible or when the system notification will not sound; `post` is told whether its notification must be silent.
+ */
+export function announceFinishedOnAndroid(title: string, sub: string | undefined, post: (silent: boolean) => void): void {
+    const visible = isPageVisible()
+    const systemSounds = replyNotificationState.optedIn && replyNotificationState.enabled
+    if (visible || !systemSounds) {
+        playPageChime()
+    }
+    postToast({ kind: 'info', text: title, sub, cue: null })
+    post(visible)
 }
 
 /**
@@ -241,23 +288,23 @@ export function announceReply(announcement: ReplyAnnouncement | null, callerSign
         return
     }
     const body = names.chat || names.owner
-    const visible = isPageVisible()
-    const android = isAndroidTransport()
-    const systemSounds = android && replyNotificationState.optedIn && replyNotificationState.enabled
-    if (visible || !systemSounds) {
-        playPageChime()
-    }
-    postToast({ kind: 'info', text: title, sub, cue: null })
-    if (android) {
-        const key = replyNotificationKey(announcement.origin)
+    if (isAndroidTransport()) {
         void prepareReplyNoticeAvatar()
-        if (hasReplyStateHost()) {
-            notifyReplyState(doneNoticeOf(announcement.origin, names, visible))
-        } else {
-            notifyReply(key, title, body, visible)
-        }
+        announceFinishedOnAndroid(title, sub, (silent) => {
+            if (hasReplyStateHost()) {
+                notifyReplyState(doneNoticeOf(announcement.origin, names, silent))
+            } else {
+                notifyReply(replyNotificationKey(announcement.origin), title, body, silent)
+            }
+        })
     } else {
-        postWebNotification(title, body)
+        const { chaId, chatId } = announcement.origin
+        announceFinished({
+            title,
+            sub,
+            body,
+            open: async () => { await openChat?.(chaId, chatId) },
+        })
     }
     if (callerSignal !== undefined) {
         chimedFor.add(callerSignal)

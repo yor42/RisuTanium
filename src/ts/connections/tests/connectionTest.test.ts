@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { canTestConnection, modelsBase, testConnection, type TestFetcher } from '../connectionTest'
+import { appTestFetcher, canTestConnection, modelsBase, testConnection, type TestFetcher } from '../connectionTest'
 import { GLOBAL_SLOT_PROVIDERS, SERVICE_SLOTS, type Connection } from '../connections'
+
+const globalFetch = vi.hoisted(() => vi.fn(async (_url: string, _arg: { withoutOrigin?: boolean }) => ({ ok: true, status: 200, data: { data: [] }, headers: {} })))
+vi.mock('src/ts/globalApi.svelte', () => ({ globalFetch }))
 
 const conn = (over: Partial<Connection>): Connection => ({ id: 'c1', name: 'n', provider: 'openai', key: '', ...over })
 const signal = () => new AbortController().signal
@@ -22,6 +25,12 @@ describe('testConnection', () => {
         expect(fetcher.mock.calls[0][1]['x-api-key']).toBe('k')
         await testConnection(conn({ provider: 'google' }), 'g', fetcher, signal())
         expect(fetcher.mock.calls[1][1]).toEqual({ 'x-goog-api-key': 'g' })
+    })
+
+    it('asks the app fetch to leave without an Origin header for Anthropic only', async () => {
+        await testConnection(conn({ provider: 'anthropic' }), 'k', appTestFetcher, signal())
+        await testConnection(conn({}), 'k', appTestFetcher, signal())
+        expect(globalFetch.mock.calls.map((call) => call[1].withoutOrigin)).toEqual([true, false])
     })
 
     it.each([[401, 'badKey'], [403, 'badKey'], [429, 'rateLimited'], [500, 'unreachable']])('maps status %i to %s', async (status, kind) => {

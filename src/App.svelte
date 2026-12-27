@@ -41,6 +41,8 @@
     import { installReplyNotifications } from './ts/android/replyNotifications.svelte';
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import { installRunNotices } from './ts/process/utility/schedules/runNotices';
+    import { installUtilityReplyNotices } from './ts/process/utility/utilityReplyNotice';
+    import { setReplyNoticeChatOpener } from './ts/process/replyNotice';
     import { closeHeldRuns, heldRuns } from './ts/process/utility/schedules/heldRunChanges.svelte';
     import { closeHeldServices, heldServices } from './ts/process/utility/schedules/heldRunServices.svelte';
     import { closeOnboardingModal, onboardingModalStore } from './ts/onboardingModal.svelte';
@@ -49,6 +51,7 @@
     import './styles/overlay-pack-base.css';
     import TaskHost from './lib/Nexus/pattern/TaskHost.svelte';
     import { returnFocus } from './lib/Nexus/pattern/patternFocus';
+    import { hostState as syncHostState } from './ts/syncFolder/hostState.svelte';
     import { coversPage } from './ts/alertEscape';
     import { installAlertFocusReturn } from './ts/alertFocusReturn';
     import { quickChatCompact } from './ts/quickChat/compactController.svelte';
@@ -61,6 +64,12 @@
     installSettingsOrigin()
     installReplyNotifications()
     installRunNotices()
+    installUtilityReplyNotices()
+    // Loaded on the click: the launch module carries the chat pick.
+    setReplyNoticeChatOpener(async (chaId, chatId) => {
+        const { openNoticeChat } = await import('./ts/android/launchTarget')
+        openNoticeChat(chaId, chatId)
+    })
     startVisibleChatWatcher()
 
     // The tracker lives as long as App, so the step survives a boot question covering the screen.
@@ -153,6 +162,8 @@
     const loadEasyPanel = lazySurface(() => import('./lib/Others/ProTools/EasyPanel.svelte'), () => { easyPanelStore.open = false })
     const loadPopupEditor = lazySurface(() => import('./lib/Others/PopupEditor.svelte'), () => { popUpEditorStore.open = false })
     const loadLoadoutModal = lazySurface(() => import('./lib/Others/LoadoutModal.svelte'), () => { loadoutModalStore.open = false })
+    // The row of the Data page loads this chunk before a press starts, so no screen of a Sync waits for it.
+    const loadSyncHost = lazySurface(() => import('./lib/SyncFolder/SyncHost.svelte'), () => {})
     const loadOnboardingModal = lazySurface(() => import('./lib/Others/OnboardingModal.svelte'), closeOnboardingModal)
     const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
     const loadHeldRunsDialog = lazySurface(() => import('./lib/Utility/ScheduledRunsUndoDialog.svelte'), closeHeldRuns)
@@ -424,6 +435,12 @@
         <AlertComp />
     {/if}
     <TaskHost yielded={coversPage($alertStore.type)} />
+    <!-- Outside every inert scope: it is what the covered page shows. -->
+    {#if syncHostState.screen !== null}
+        {#await loadSyncHost() then m}
+            <m.default yielded={coversPage($alertStore.type)} />
+        {:catch}{/await}
+    {/if}
     <AlertInertScope>
     {#if $showRealmInfoStore}
         {#await loadRealmPopUp() then m}

@@ -231,7 +231,7 @@ export interface HeldResult {
     readonly state: 'restored' | 'broken' | 'changed'
 }
 
-type WriteBackDeps = Pick<PullDeps, 'sideBackends' | 'flush' | 'newSnapId'>
+type WriteBackDeps = Pick<PullDeps, 'sideBackends' | 'flush' | 'newSnapId' | 'watch'>
 
 /** The search vectors are files, so a write of them is durable only once flushed; the other stores are the browser's. */
 async function durable(session: SyncSession, id: string): Promise<boolean> {
@@ -277,6 +277,7 @@ async function writeBackOne(session: SyncSession, deps: WriteBackDeps, id: strin
     } catch {
         return 'broken'
     }
+    await deps.watch?.phase('store')
     // A write made meanwhile is not overwritten; the entry keeps the old value, so the next run asks.
     if (await value() !== now) {
         return 'changed'

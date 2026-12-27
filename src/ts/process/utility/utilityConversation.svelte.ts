@@ -35,6 +35,7 @@ import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoo
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, utilityRunUnwinding, type UtilityRun } from './utilityRuns.svelte'
 import { createRunKeepAlive, type RunKeepAlive } from './runKeepAlive'
+import { noteUtilityReplyEnd } from './utilityReplyEnd'
 import { beginRunActivity, countWaits, type ActivityHandle, type RunActivity } from './runActivity'
 import { cancelReplyNotification, notifyReply } from '../../android/replyNotifications.svelte'
 import { holdHiddenReplySave } from '../hiddenReplySaveGuard'
@@ -1814,6 +1815,23 @@ function deliverFinal(result: SendResult, shown: ShownRun): boolean {
     }
 }
 
+/**
+ * Says that the run's reply ended finished, for every surface and both modes: stored, not blank, not stopped or failed.
+ * Called after the run's keep-alive has ended. Nothing in it throws or waits, so the send's result is the same.
+ */
+function noteFinishedReply(result: SendResult, shown: ShownRun): void {
+    const { turn, owner } = shown
+    if (result.status !== 'sent' || turn === null || turn.state !== 'done' || turn.content.trim() === '' || owner === null) {
+        return
+    }
+    noteUtilityReplyEnd({
+        conversationId: owner.conversationId,
+        mode: owner.mode,
+        assistantId: owner.assistantId,
+        openConversationId: () => utilityConversation.conversationId,
+    })
+}
+
 /** Whether a reply to a request made with `preset` now would keep its thoughts inside a marked block. */
 function typedNow(preset: PresetCopy): boolean {
     try {
@@ -1876,6 +1894,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         }
         // After the run's end and its keep-alive: the reply is stored and the in-flight work released before any listener runs.
         delivered = deliverFinal(result, shown)
+        noteFinishedReply(result, shown)
         return result
     }
     finally {

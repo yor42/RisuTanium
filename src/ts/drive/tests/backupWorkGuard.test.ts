@@ -24,7 +24,7 @@ vi.mock(import('../../process/chatOrigin'), () => ({
 }) as unknown as typeof import('../../process/chatOrigin'))
 
 import { language } from '../../../lang'
-import { refuseBackupLoadWhileBusy, refuseImportWhileRestoring } from '../backupWorkGuard'
+import { refuseBackupLoadWhileBusy, refuseImportWhileRestoring, workBlocksBackupLoad } from '../backupWorkGuard'
 import {
     beginBusy,
     beginChokePoint,
@@ -234,6 +234,26 @@ describe('an entry marked as waiting on a save dialog', () => {
         expect(refuseBackupLoadWhileBusy()).toBe(true)
 
         expect(alertErrorMock).toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+        expect(get(busyRefusalLine)).toBeNull()
+    })
+})
+
+describe('workBlocksBackupLoad, the same question without the message', () => {
+    test('guard: answers what the refusal answers and shows nothing, with no refusal line', () => {
+        const own = beginBusy('backupLoad')
+        expect(workBlocksBackupLoad(own)).toBe(false)
+        chatWork.running = true
+        expect(workBlocksBackupLoad(own)).toBe(true)
+        chatWork.running = false
+        const other = beginBusy('import')
+        expect(workBlocksBackupLoad(own)).toBe(true)
+        other.end()
+        const end = beginChokePoint('pluginBridge')
+        expect(workBlocksBackupLoad(own)).toBe(true)
+        end()
+        beginDialogWait(beginBusy('export'))
+        expect(workBlocksBackupLoad(own)).toBe(false)
+        expect(alertErrorMock).not.toHaveBeenCalled()
         expect(get(busyRefusalLine)).toBeNull()
     })
 })
