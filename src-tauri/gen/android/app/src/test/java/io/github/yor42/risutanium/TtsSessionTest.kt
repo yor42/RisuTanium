@@ -411,6 +411,18 @@ class TtsSessionTest {
     )
   }
 
+  // The mark of an online voice reaches the engine with every chunk; without it the host refuses the voice.
+  @Test
+  fun everyChunkOfAnOnlineVoiceCarriesTheMark() {
+    val rig = Rig()
+    ready(rig)
+    rig.session.handle(rig.gen, rig.proxyA, BridgeCommand.TtsSpeak(pageA, idA1, threeChunks, "cloud", null, null, null, true))
+    val first = rig.session.focusResult(true).single() as TtsEffect.Speak
+    val second = rig.session.engineDone("$idA1#0").single() as TtsEffect.Speak
+    assertEquals(listOf(true, true), listOf(first.online, second.online))
+    assertEquals(listOf("cloud", "cloud"), listOf(first.voice, second.voice))
+  }
+
   @Test
   fun anErrorOnAnyChunkDropsTheRest() {
     val rig = Rig()

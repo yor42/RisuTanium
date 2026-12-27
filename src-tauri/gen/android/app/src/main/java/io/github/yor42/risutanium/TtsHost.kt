@@ -279,14 +279,15 @@ class TtsHost private constructor() : TtsProbe {
     engine.setSpeechRate(rate)
     engine.setPitch(pitch)
     // Every chunk re-resolves its voice: one that vanished, or a network one the user did not allow, ends the reading.
-    // setVoice reports failure only through its result, which the engine may refuse for a voice it lists; the
-    // engine then keeps the voice name it already holds, which this path does not re-check.
+    // The engine may refuse setVoice for a voice it lists and then keeps the voice it already holds. A held
+    // network voice never speaks in place of the on-device one that was asked for.
     var network = false
     if (effect.voice != null) {
       val named = engine.voices?.firstOrNull { it.name == effect.voice }
       if (named == null || (named.isNetworkConnectionRequired && !effect.online)) return refuseSpeak(effect, "voice-unavailable")
       engine.setVoice(named)
       network = named.isNetworkConnectionRequired
+      if (!network && engine.voice?.isNetworkConnectionRequired == true) return refuseSpeak(effect, "voice-unavailable")
     } else {
       selectUnnamedVoice(engine, effect.locale)
       if (unnamedVoiceNotLocal(null, engine.voice?.let { toVoice(it) })) return refuseSpeak(effect, "language-unavailable")
