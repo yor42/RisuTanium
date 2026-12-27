@@ -7,7 +7,7 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { nodeCreatableViolation, tauriCreatableViolation } from 'src/ts/storage/store/keyRules'
 import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 
-const h = vi.hoisted(() => ({ store: null as ByteStore | null, phone: false, ios: false, failRead: false, failWrite: false }))
+const h = vi.hoisted(() => ({ store: null as ByteStore | null, phone: false, ios: false, failRead: false, failWrite: false, slowRead: false }))
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} } }))
 vi.mock('src/ts/platform', () => ({ get isMobile() { return h.phone }, isIOS: () => h.ios }))
 vi.mock('src/ts/storage/store/appStore', () => ({
@@ -19,7 +19,11 @@ vi.mock('src/ts/storage/store/appStore', () => ({
                 if (h.failRead) {
                     throw new Error('read failed')
                 }
-                return await store.read(key)
+                const result = await store.read(key)
+                if (h.slowRead) {
+                    await new Promise(resolve => setTimeout(resolve, 50))
+                }
+                return result
             },
             write: async (key, bytes, mode) => {
                 if (h.failWrite) {
@@ -60,6 +64,7 @@ beforeEach(() => {
     h.ios = false
     h.failRead = false
     h.failWrite = false
+    h.slowRead = false
     vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -87,6 +92,10 @@ describe('the stored limits', () => {
     })
 
     test('two changes made back to back both survive', async () => {
+        // The modules are loaded first and the reads are slow, so both changes would read the same old file if the second did
+        // not wait for the first.
+        await values()
+        h.slowRead = true
         await Promise.all([setWorkspaceLimit('fileMiB', 4), setWorkspaceLimit('totalMiB', 300)])
         expect(await values()).toEqual({ ...START, fileMiB: 4, totalMiB: 300 })
     })

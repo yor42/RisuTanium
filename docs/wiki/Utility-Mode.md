@@ -91,7 +91,7 @@ Limits:
 | All workspaces together | 100 MiB | 1000 MiB | 100 MiB |
 | One imported .zip, unpacked | 100 MiB, or the workspace limit if that is higher | | |
 
-Change the limits under **Workspace limits** in the workspace manager. They are set per device and are not in backups, and larger workspaces that arrive from a backup or sync stay whole.
+Change the limits under **Workspace limits** in the workspace manager. They are set per device and are not in backups. On a Node server, all browsers share them. Larger workspaces that arrive from a backup or sync stay whole.
 
 A `.zip` import refuses encrypted entries, symbolic links, damaged entries, names that are not allowed and Zip64 archives. When imported names already exist, the app asks once whether to replace all of them, keep the existing files or cancel.
 
