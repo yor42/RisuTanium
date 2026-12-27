@@ -5181,6 +5181,8 @@ export const languageEnglish = {
         outcomeSkippedPluginRunner: "Scheduled run skipped: plugin models can't run on the server runner yet",
         outcomeSkippedOutboxFull: 'Scheduled run skipped: too many replies are waiting',
         outcomeSkippedTools: `Scheduled run skipped: this device can't run tools. Turn off "Use tools" for the run.`,
+        outcomeSkippedCap: 'Scheduled run skipped: the conversation reached its token cap',
+        outcomeSkippedTooLong: 'Scheduled run skipped: the conversation is too long',
         outcomeFailedNotDelivered: "Scheduled reply wasn't delivered",
         replyDroppedRestore: "A scheduled reply may not have been delivered because a restore was started",
         pauseDroppedRestore: "A question from a scheduled run was removed because a restore was started",
@@ -5332,6 +5334,8 @@ export const languageEnglish = {
         lastFailed: (when: string) => `Last: failed ${when}`,
         lastPaused: (when: string) => `Last: stopped to ask you ${when}`,
         lastSkipped: (when: string) => `Last: skipped ${when}`,
+        lastReasonCap: 'The conversation reached its token cap. Raise the cap to continue.',
+        lastReasonTooLong: 'The conversation is too long for a scheduled run. Open it and choose "Compact now".',
         lastMissed: (when: string) => `Last: missed ${when}`,
         lastRunning: (when: string) => `Last: started ${when}`,
         lastDoneByYou: (when: string) => `Last: done by you ${when}`,
@@ -8376,6 +8380,9 @@ export const languageEnglish = {
         },
         steps: {
             heading: "Tool steps of this run",
+            savedHeading: (count: number) => `Tool steps (${count})`,
+            savedOtherHeading: (count: number) => `Other tool steps (${count})`,
+            savedOmitted: (count: number) => `Steps not kept: ${count}`,
             outcome: {
                 ran: "ran",
                 denied: "denied",

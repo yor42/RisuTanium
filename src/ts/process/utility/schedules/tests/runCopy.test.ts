@@ -10,7 +10,7 @@ import { UNATTENDED_REASONS } from '../../../mcp/unattended'
 import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
-    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, nextLine,
+    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
     nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
@@ -184,6 +184,29 @@ describe('formatters', () => {
         expect(language.reminders.title).toBe('Reminders and scheduled runs')
         expect(language.settingsShellPageReminders).toBe('Reminders and scheduled runs')
         expect(language.scheduledRuns.turnOnAgain).toBe(language.reminders.turnOnAgain)
+    })
+})
+
+describe('T30 why a run was skipped', () => {
+    test('T30 (R) the cap and the length have their own headlines, and only for a skip', () => {
+        const cap = outcomeHeadlineFor('skipped', 'conversation-cap')
+        const long = outcomeHeadlineFor('skipped', 'prompt-too-long')
+
+        expect(cap).not.toBe(outcomeHeadline('skipped'))
+        expect(cap).toContain('token cap')
+        expect(long).not.toBe(outcomeHeadline('skipped'))
+        expect(long).toContain('too long')
+        expect(outcomeHeadlineFor('missed', 'conversation-cap')).toBe(outcomeHeadline('missed'))
+        expect(outcomeHeadlineFor('failed', 'prompt-too-long')).toBe(outcomeHeadline('failed'))
+    })
+
+    test('T31 the reason line names the remedy, and only for these two skips', () => {
+        expect(lastReasonText({ state: 'skipped', reason: 'conversation-cap' })).toContain('token cap')
+        expect(lastReasonText({ state: 'skipped', reason: 'prompt-too-long' })).toContain(language.utility.compactNow)
+        expect(lastReasonText({ state: 'skipped', reason: 'outbox-full' })).toBeNull()
+        expect(lastReasonText({ state: 'skipped' })).toBeNull()
+        expect(lastReasonText({ state: 'done', reason: 'conversation-cap' })).toBeNull()
+        expect(lastReasonText({ state: 'failed', reason: 'prompt-too-long' })).toBeNull()
     })
 })
 
