@@ -12,14 +12,19 @@ export const PURE_TOOL_FORMATS: readonly number[] = [
 ]
 
 /**
- * Whether a workspace-free run of `model` offers the pure built-in tools. It is false when the device switch is off,
- * for the Custom API endpoint (whatever format it is set to, since it may be a local server that rejects tools), for a
- * custom model whose endpoint the user typed, for an id no catalog or added model resolves, and for a format outside
- * `PURE_TOOL_FORMATS`.
+ * Whether a workspace-free run of `model` offers the pure built-in tools. It is false when the device switch is off, for an
+ * id no catalog or added model resolves, and for a format outside `PURE_TOOL_FORMATS`. The Custom API and a custom model are
+ * servers the user set up, which may reject tools: they get them only with `ownServers`, the user's own switch for them, which
+ * carries the format the Custom API sends in.
  */
-export function pureToolsAllowed(model: string, enabled: boolean): boolean {
-    if (!enabled || model === 'reverse_proxy' || model.startsWith('xcustom:::') || !isResolvedModelId(model)) {
+export function pureToolsAllowed(model: string, enabled: boolean, ownServers?: { proxyFormat: number | undefined }): boolean {
+    if (!enabled || !isResolvedModelId(model)) {
         return false
     }
-    return PURE_TOOL_FORMATS.includes(getModelInfo(model).format)
+    const proxy = model === 'reverse_proxy'
+    if (ownServers === undefined && (proxy || model.startsWith('xcustom:::'))) {
+        return false
+    }
+    const format = proxy ? ownServers?.proxyFormat : getModelInfo(model).format
+    return format !== undefined && PURE_TOOL_FORMATS.includes(format)
 }

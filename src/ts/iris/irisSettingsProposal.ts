@@ -99,7 +99,7 @@ function occurrences(list: readonly unknown[], id: string): number {
 function scalarAllowed(key: IrisScalarSettingKey, value: unknown): value is string | number {
     switch (key) {
         case 'temperature': return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 200
-        case 'maxResponse': return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2048
+        case 'maxResponse': return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
         case 'lineHeight': return typeof value === 'number' && Number.isFinite(value) && value >= 0.5 && value <= 3
         case 'theme': return typeof value === 'string' && IRIS_THEME_OPTIONS.includes(value)
     }
@@ -107,7 +107,7 @@ function scalarAllowed(key: IrisScalarSettingKey, value: unknown): value is stri
 
 const SCALAR_TEXT: Record<IrisScalarSettingKey, string> = {
     temperature: '"temperature" must be a whole number from 0 to 200.',
-    maxResponse: '"maxResponse" must be a whole number from 0 to 2048.',
+    maxResponse: '"maxResponse" must be a whole number, 0 or more.',
     lineHeight: '"lineHeight" must be a number from 0.5 to 3.',
     theme: `"theme" must be one of: ${IRIS_THEME_OPTIONS.map((option) => (option === '' ? '"" (the standard theme)' : `"${option}"`)).join(', ')}.`,
 }

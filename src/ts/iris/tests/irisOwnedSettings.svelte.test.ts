@@ -165,11 +165,11 @@ describe('S-T1 the write list', () => {
     })
 
     test('the value rules: integers in range, no disabled sentinel, a line height from 0.5 to 3, at most 20 module ids', () => {
-        for (const args of [{ temperature: 201 }, { temperature: -1000 }, { temperature: 1.5 }, { temperature: '90' }, { maxResponse: 2049 }, { maxResponse: -1 }, { lineHeight: 0.4 }, { lineHeight: 3.1 }, { lineHeight: Number.NaN },
+        for (const args of [{ temperature: 201 }, { temperature: -1000 }, { temperature: 1.5 }, { temperature: '90' }, { maxResponse: 1.5 }, { maxResponse: -1 }, { lineHeight: 0.4 }, { lineHeight: 3.1 }, { lineHeight: Number.NaN },
             { enableModules: Array.from({ length: 21 }, (_, at) => `m${at}`) }, { enableModules: [''] }, { enableModules: 'A' }, {}]) {
             expect(parseSettingsArgs(args).ok, JSON.stringify(args)).toBe(false)
         }
-        for (const args of [{ temperature: 0 }, { temperature: 200 }, { maxResponse: 2048 }, { lineHeight: 0.5 }, { lineHeight: 3 }]) {
+        for (const args of [{ temperature: 0 }, { temperature: 200 }, { maxResponse: 65536 }, { lineHeight: 0.5 }, { lineHeight: 3 }]) {
             expect(parseSettingsArgs(args).ok, JSON.stringify(args)).toBe(true)
         }
     })

@@ -1,4 +1,5 @@
 import { FORK_ONLY_HYPA_MODELS, UPSTREAM_HYPA_MODELS } from 'src/ts/process/memory/embeddingModels'
+import { OWN_SERVER_REASONING } from 'src/ts/model/ownServerReasoning'
 import { HOME_MODES } from 'src/ts/storage/homeModes'
 import type { Database, SeparateParameters, StoredDatabase } from 'src/ts/storage/database.svelte'
 
@@ -146,7 +147,7 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
     repetition_penalty: num, min_p: num, top_a: num, genTime: num, generationSeed: num, reasoningEffort: num, verbosity: num,
     thinkingTokens: num, thinkingType, deepseekThinkingType: choice('off', 'enabled'), adaptiveThinkingEffort: adaptiveEffort,
     deepseekReasoningEffort: deepseekEffort, bias: count, localStopStrings: count, additionalParams: count,
-    applyAdditionalParamsToAll: bool, customAPIFormat: num, customFlags: nums, enableCustomFlags: bool, modelTools: choices('search'),
+    applyAdditionalParamsToAll: bool, customAPIFormat: num, customFlags: nums, enableCustomFlags: bool, customApiReasoning: choices(...OWN_SERVER_REASONING), modelTools: choices('search'),
     customTokenizer: choice('tik', 'mistral', 'novelai', 'claude', 'llama', 'llama3', 'novellist', 'gemma', 'cohere', 'deepseek', 'deepseek-v4', 'glm4', 'glm5'),
     googleClaudeTokenizing: bool, useTokenizerCaching: bool,
     seperateParametersEnabled: bool, seperateParametersByModel: bool, disableSeperateParameterChangeOnPresetChange: bool,
@@ -179,7 +180,7 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
     //#region requests
     useStreaming: bool, geminiStream: bool, streamGeminiThoughts: bool, requestRetrys: num, localNetworkMode: bool,
     localNetworkTimeoutSec: num, autofillRequestUrl: bool, newOAIHandle: bool, forceProxyAsOpenAI: bool, usePlainFetch: bool,
-    gptVisionQuality: choice('low', 'high', 'auto'), claudeAws: bool, claudeCachingExperimental: bool, claudeRetrivalCaching: bool,
+    gptVisionQuality: choice('low', 'high', 'auto'), attachedImageSize: choice('1024', '1536', '2048', '4096', 'original'), claudeAws: bool, claudeCachingExperimental: bool, claudeRetrivalCaching: bool,
     claude1HourCaching: bool, claudeBatching: bool, automaticCachePoint: bool, openAIFlexProcessing: bool, antiClaudeOverload: bool,
     antiServerOverloads: bool, autoContinueChat: bool, autoContinueMinTokens: num, removeIncompleteResponse: bool,
     rememberToolUsage: bool, simplifiedToolUse: bool, saveSignatures: bool, outputImageModal: bool, inlayErrorResponse: bool,
@@ -192,8 +193,8 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
 
     //#region memory and lorebook
     loreBookDepth: num, loreBookToken: num, localActivationInGlobalLorebook: bool, ltmEngine: bool,
-    ltmSettings: group<{ budgetTokens: number, shadow: boolean, searchLore: boolean, loreRecallCap: number, retrieval: string }>({
-        budgetTokens: num, shadow: bool, searchLore: bool, loreRecallCap: num, retrieval: choice('lexical', 'hybrid'),
+    ltmSettings: group<{ budgetTokens: number, shadow: boolean, searchLore: boolean, loreRecallCap: number, retrieval: string, queryWaitMs: number }>({
+        queryWaitMs: num, budgetTokens: num, shadow: bool, searchLore: bool, loreRecallCap: num, retrieval: choice('lexical', 'hybrid'),
     }),
     supaModelType: choice('none', 'distilbart', 'instruct35', 'subModel'), maxSupaChunkSize: num, memoryAlgorithmType: text,
     memoryLimitThickness: num, showMemoryLimit: bool, hypaMemory: bool, hypav2: bool, hypaV3: bool, hypaV3Settings: out,

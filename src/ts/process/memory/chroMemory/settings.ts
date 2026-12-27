@@ -1,4 +1,5 @@
 import type { Database } from 'src/ts/storage/database.svelte'
+import { QUERY_TIMEOUT_MS } from './dense'
 
 export interface LtmSettings {
     budgetTokens: number
@@ -66,27 +67,51 @@ export function loreRecallCapInputValue(raw: unknown): number | null {
     return null
 }
 
+/** The longest wait a timer can hold; a longer one would fire at once. */
+const LONGEST_WAIT_MS = 2_147_483_647
+
+/** Seconds typed by the user as whole milliseconds, else null: any other value counts as no wait set. */
+export function waitMsFromSeconds(seconds: number): number | null {
+    return Number.isFinite(seconds) ? normalizeBudgetInput(Math.min(LONGEST_WAIT_MS, Math.round(seconds * 1000))) : null
+}
+
+/** The stored wait for the embedding server in milliseconds when it is a positive integer, else null. */
+export function storedQueryWaitMs(raw: unknown): number | null {
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        const stored = normalizeBudgetInput((raw as { queryWaitMs?: unknown }).queryWaitMs)
+        return stored === null ? null : Math.min(LONGEST_WAIT_MS, stored)
+    }
+    return null
+}
+
+/** How long a send waits for the query's vector before it goes out on the keyword order. */
+export function queryWaitMsOf(raw: unknown): number {
+    return storedQueryWaitMs(raw) ?? QUERY_TIMEOUT_MS
+}
+
 /**
  * The only writer of `ltmSettings`; call it from a user action only, never from
  * a reader, getter or mount. An object is replaced by a copy that keeps every
- * unknown key, and `budgetTokens: null` or `loreRecallCap: null` removes the key
+ * unknown key, and `budgetTokens: null`, `loreRecallCap: null` or `queryWaitMs: null` removes the key
  * (blank means automatic). A value that is not an object is replaced by the patch alone.
  */
 export function writeLtmSettings(
     db: Pick<Database, 'ltmSettings'>,
-    patch: { shadow?: boolean, budgetTokens?: number | null, searchLore?: boolean, loreRecallCap?: number | null, retrieval?: RetrievalMode },
+    patch: { shadow?: boolean, budgetTokens?: number | null, searchLore?: boolean, loreRecallCap?: number | null, retrieval?: RetrievalMode, queryWaitMs?: number | null },
 ): void {
-    const set: { shadow?: boolean, budgetTokens?: number, searchLore?: boolean, loreRecallCap?: number, retrieval?: RetrievalMode } = {}
+    const set: { shadow?: boolean, budgetTokens?: number, searchLore?: boolean, loreRecallCap?: number, retrieval?: RetrievalMode, queryWaitMs?: number } = {}
     if (patch.shadow !== undefined) set.shadow = patch.shadow
     if (typeof patch.budgetTokens === 'number') set.budgetTokens = patch.budgetTokens
     if (patch.searchLore !== undefined) set.searchLore = patch.searchLore
     if (typeof patch.loreRecallCap === 'number') set.loreRecallCap = patch.loreRecallCap
     if (patch.retrieval === 'lexical' || patch.retrieval === 'hybrid') set.retrieval = patch.retrieval
+    if (typeof patch.queryWaitMs === 'number') set.queryWaitMs = patch.queryWaitMs
     const old = db.ltmSettings
     if (typeof old === 'object' && old !== null && !Array.isArray(old)) {
         const next: Record<string, unknown> = { ...old, ...set }
         if (patch.budgetTokens === null) delete next.budgetTokens
         if (patch.loreRecallCap === null) delete next.loreRecallCap
+        if (patch.queryWaitMs === null) delete next.queryWaitMs
         db.ltmSettings = next
     } else {
         db.ltmSettings = set

@@ -3,10 +3,10 @@ import type { UsedMemoryItem, UsedMemoryOwner } from '../../../ts/process/utilit
 import { enableAssistantMemory, enableCasualMemory, type MemoryAnswer } from '../../../ts/process/utility/assistants/memoryEnable'
 import { DBState } from '../../../ts/stores.svelte'
 import {
-    MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, readMemory, type LegacyChoiceValue,
+    MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, RECALL_SIZES, isRecallSize, readMemory, type LegacyChoiceValue, type RecallSize,
 } from '../../../ts/process/utility/assistants/memoryModel'
 import {
-    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, leaveOutChatMessage, setCasualMemory, setNoteDisabled, setRecallCount, suppressSource, type MemoryWrite,
+    changeLegacyChoice, clearAssistantNotes, deleteNote as writeDeleteNote, leaveOutChatMessage, setCasualMemory, setNoteDisabled, setRecallCount, setRecallSize, suppressSource, type MemoryWrite,
 } from '../../../ts/process/utility/assistants/memoryStore'
 import {
     beginMemoryBusy, endMemoryBusy, requestConfirm, requestInclude, requestLegacyAnswer,
@@ -229,6 +229,20 @@ export function setRecall(text: string): ActionResult {
 /** Removes the stored recall count so the default applies. The only caller that passes `null`. */
 export function resetRecall(): ActionResult {
     return fromWrite('set-recall', setRecallCount(null), {})
+}
+
+/** Sets one recall size from the field's text: only a string of digits at or above the minimum is written. */
+export function setSize(name: RecallSize, text: string): ActionResult {
+    const value = /^\d+$/.test(text) ? Number(text) : Number.NaN
+    if (!isRecallSize(name, value)) {
+        return { ok: false, key: 'recallTooSmall', params: { min: RECALL_SIZES[name].min } }
+    }
+    return fromWrite('set-recall-size', setRecallSize(name, value), { size: name })
+}
+
+/** Removes the stored recall size so the default applies. */
+export function resetSize(name: RecallSize): ActionResult {
+    return fromWrite('set-recall-size', setRecallSize(name, null), { size: name })
 }
 
 /** Which limit a refused forget hit: the entry cap when the readable list already holds `MAX_SUPPRESSIONS`, otherwise the shared container size. */

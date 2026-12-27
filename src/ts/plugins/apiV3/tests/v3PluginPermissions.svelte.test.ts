@@ -46,6 +46,7 @@ import { writable } from 'svelte/store'
 import { language } from 'src/lang'
 import type { Database } from '../../../storage/database.svelte'
 import type { PluginV2ProviderArgument, RisuPlugin } from '../../plugins.svelte'
+import { setKeepsPluginAnswer } from '../pluginKeepAnswer.svelte'
 
 //#region module mocks -- see the file header for provenance.
 
@@ -700,6 +701,50 @@ describe('a stored grant older than 3 days is asked again, also by requestPlugin
 
         expect(alertConfirmMock).not.toHaveBeenCalled()
         expect(granted).toBe(true)
+    })
+})
+
+describe('"Keep my answer" for one script', () => {
+    const hashOf = (script: string) => hasherMock(new TextEncoder().encode(script))
+
+    test('a kept grant of any age is honored without asking, and only for the marked script', async () => {
+        const name = 'kept-grant-plugin'
+        const script = 'script-kept-grant'
+        installDb([{ name, script }])
+        await seedStoredGrant(name, script, 'db', 400 * DAY_MS)
+        setKeepsPluginAnswer(await hashOf(script), true)
+
+        expect(await makeApi(name).requestPluginPermission('db')).toBe(true)
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+
+        const changed = 'script-kept-grant-changed'
+        installDb([{ name, script: changed }])
+        alertConfirmMock.mockResolvedValueOnce(false)
+        expect(await makeApi(name).requestPluginPermission('db')).toBe(false)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('access that was never allowed is still asked for', async () => {
+        const name = 'kept-new-access-plugin'
+        const script = 'script-kept-new-access'
+        installDb([{ name, script }])
+        await seedStoredGrant(name, script, 'db', 1)
+        setKeepsPluginAnswer(await hashOf(script), true)
+        alertConfirmMock.mockResolvedValueOnce(false)
+
+        expect(await makeApi(name).requestPluginPermission('dbWrite')).toBe(false)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('a "no" ends the stored grant, so keeping answers later does not bring it back', async () => {
+        const name = 'kept-after-no-plugin'
+        const script = 'script-kept-after-no'
+        installDb([{ name, script }])
+        await seedStoredGrant(name, script, 'db', 4 * DAY_MS)
+        alertConfirmMock.mockResolvedValueOnce(false)
+
+        expect(await makeApi(name).requestPluginPermission('db')).toBe(false)
+        expect(memStore.has(`${await hashOf(script)}_db`)).toBe(false)
     })
 })
 
