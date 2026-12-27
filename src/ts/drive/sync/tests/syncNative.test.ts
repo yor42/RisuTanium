@@ -4,7 +4,7 @@
  * `not-bound` and `marker-not-ok` are stops of their own. `invoke` is mocked; no native code runs. Guard.
  */
 import { describe, expect, test, vi } from 'vitest'
-import { SyncNativeError, tauriSyncNative, tauriSyncSessionNative, type CleanItem } from '../syncNative'
+import { SyncNativeError, tauriSyncFolderCommands, tauriSyncNative, tauriSyncSessionNative, type CleanItem } from '../syncNative'
 import { stopFromError } from '../syncPull'
 import { stopOf } from '../syncPush'
 
@@ -59,5 +59,57 @@ describe('S6: the sweep, the clean-up and the Check commands', () => {
         const error = await run().then(() => null, (thrown: unknown) => thrown)
         expect(error).toBeInstanceOf(SyncNativeError)
         expect((error as SyncNativeError).code).toBe('session-gone')
+    })
+})
+
+describe('S7: the folder commands, which need no session', () => {
+    const status = {
+        state: 'bound', label: 'Sync', driveRoot: false, running: false, paired: true, name: null, hostName: 'host', tag: 't',
+    }
+    const picked = { label: 'Sync', overlap: false, pageReach: true, driveRoot: false }
+    const commands: readonly (readonly [string, string, unknown[], unknown, unknown, () => Promise<unknown>])[] = [
+        ['pick', 'sync_folder_pick', [], picked, { kind: 'picked', ...picked }, () => tauriSyncFolderCommands.pick()],
+        ['a cancelled pick', 'sync_folder_pick', [], { cancelled: true }, { kind: 'cancelled' }, () => tauriSyncFolderCommands.pick()],
+        ['forget', 'sync_folder_forget', [], {}, undefined, () => tauriSyncFolderCommands.forget()],
+        ['status', 'sync_folder_status', [], status, status, () => tauriSyncFolderCommands.status()],
+        ['setName', 'sync_folder_set_name', [{ name: 'PC' }], { saved: false }, { saved: false }, () => tauriSyncFolderCommands.setName('PC')],
+    ]
+
+    test.each(commands)('%s calls its command and answers what Rust did; a code is a SyncNativeError', async (_name, command, args, reply, answer, run) => {
+        invoke.mockClear()
+        invoke.mockResolvedValueOnce(reply)
+        await expect(run()).resolves.toEqual(answer)
+        expect(invoke.mock.calls).toEqual([[command, ...args]])
+        for (const code of ['busy', 'bad-name', 'a-code-this-page-does-not-know']) {
+            invoke.mockRejectedValueOnce(code)
+            const error = await run().then(() => null, (thrown: unknown) => thrown)
+            expect(error).toBeInstanceOf(SyncNativeError)
+            expect((error as SyncNativeError).code).toBe(code)
+        }
+    })
+
+    const badReplies: readonly (readonly [string, unknown, () => Promise<unknown>])[] = [
+        ['pick', null, () => tauriSyncFolderCommands.pick()],
+        ['pick', {}, () => tauriSyncFolderCommands.pick()],
+        ['pick', { cancelled: false }, () => tauriSyncFolderCommands.pick()],
+        ['pick', { cancelled: true, label: 'x' }, () => tauriSyncFolderCommands.pick()],
+        ['pick', { ...picked, pageReach: 'no' }, () => tauriSyncFolderCommands.pick()],
+        ['pick', { ...picked, label: null }, () => tauriSyncFolderCommands.pick()],
+        ['forget', null, () => tauriSyncFolderCommands.forget()],
+        ['forget', { error: 'io' }, () => tauriSyncFolderCommands.forget()],
+        ['status', undefined, () => tauriSyncFolderCommands.status()],
+        ['status', { ...status, state: 'elsewhere' }, () => tauriSyncFolderCommands.status()],
+        ['status', { ...status, state: 'toString' }, () => tauriSyncFolderCommands.status()],
+        ['status', { ...status, paired: undefined }, () => tauriSyncFolderCommands.status()],
+        ['status', { ...status, name: 3 }, () => tauriSyncFolderCommands.status()],
+        ['setName', {}, () => tauriSyncFolderCommands.setName('PC')],
+        ['setName', { saved: 'true' }, () => tauriSyncFolderCommands.setName('PC')],
+    ]
+
+    test.each(badReplies)('%s: the reply %j is the code `internal`, never a success', async (_name, reply, run) => {
+        invoke.mockResolvedValueOnce(reply)
+        const error = await run().then(() => null, (thrown: unknown) => thrown)
+        expect(error).toBeInstanceOf(SyncNativeError)
+        expect((error as SyncNativeError).code).toBe('internal')
     })
 })

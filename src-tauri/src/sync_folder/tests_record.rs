@@ -1,4 +1,5 @@
-//! Rows of the record and its lock: S1-REC, S1-MUTEX and the write cap.
+//! Rows of the record and its lock: S1-REC, S1-MUTEX, the write cap and the record
+//! half of T1-NAME.
 //! `cargo test --lib sync_folder::tests_record` selects them.
 
 use std::io;
@@ -8,8 +9,8 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use super::record::{is_base32hex, read_record, RecordState, RecordV1, RECORD_READ_CAP};
-use super::test_util::{is_code_text, FaultOps, Rig, LEAF};
+use super::record::{is_base32hex, read_record, Bind, RecordState, RecordV1, RECORD_READ_CAP};
+use super::test_util::{is_code_text, FaultOps, Rig, AT, LEAF};
 use super::SyncCode;
 use crate::durable_write::RealOps;
 
@@ -382,4 +383,49 @@ fn s1_mutex_every_code_text_is_static() {
         assert!(is_code_text(&code.to_string()), "{code}");
         assert!(is_code_text(&format!("{code:?}")), "{code}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// T1-NAME
+// ---------------------------------------------------------------------------
+
+#[test]
+fn t1_name_a_record_with_a_name_is_v1_and_survives_bind_pick_and_update_until_forget() {
+    let rig = Rig::new();
+    rig.pick(LEAF).unwrap();
+    assert_eq!(rig.state.bind(&RealOps, &rig.record_path, ID_A, AT), Ok(Bind::NewlyBound));
+    // What a build without names writes: an empty entry.
+    assert_eq!(ok_record(&rig).folders.get(ID_A), Some(&json!({})));
+    let status = rig.status();
+    assert_eq!((status.paired, status.name), (true, None));
+
+    let run = rig.state.begin_owned_run().unwrap();
+    assert!(rig.ctx(&RealOps).set_name("Desk PC").unwrap().saved);
+    let named = rig.bytes().unwrap();
+    assert!(matches!(super::record::decode(&named), RecordState::Ok(_)));
+    let top: Map<String, Value> = serde_json::from_slice(&named).unwrap();
+    let mut keys: Vec<&str> = top.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["deviceTag", "folders", "root", "v"]);
+    assert_eq!(top["folders"][ID_A], json!({"name": "Desk PC"}));
+
+    // The later record writes of a session and of the user keep the name.
+    assert_eq!(rig.state.bind(&RealOps, &rig.record_path, ID_A, AT), Ok(Bind::Bound));
+    assert_eq!(rig.bytes().unwrap(), named);
+    drop(run);
+    rig.pick(LEAF).unwrap();
+    assert_eq!(rig.status().name.as_deref(), Some("Desk PC"), "a second pick of the folder");
+    rig.state
+        .update(&RealOps, &rig.record_path, |folders| {
+            folders[ID_A]["other"] = json!(1);
+        })
+        .unwrap();
+    assert_eq!(ok_record(&rig).folders.get(ID_A), Some(&json!({"name": "Desk PC", "other": 1})));
+
+    rig.forget().unwrap();
+    assert!(ok_record(&rig).folders.is_empty());
+    rig.pick(LEAF).unwrap();
+    assert_eq!(rig.state.bind(&RealOps, &rig.record_path, ID_A, AT), Ok(Bind::NewlyBound));
+    let status = rig.status();
+    assert_eq!((status.paired, status.name), (true, None), "forget dropped the name");
 }

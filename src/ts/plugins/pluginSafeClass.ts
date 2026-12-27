@@ -1,5 +1,6 @@
 import localforage from "localforage";
 import { PLUGIN_SAFE_STORE } from "../drive/rtb/sideStoreConfig";
+import { writePluginStore } from "./pluginStoreGate";
 
 const pluginStorage = localforage.createInstance(PLUGIN_SAFE_STORE)
 
@@ -51,10 +52,10 @@ export class SafeLocalPluginStorage {
         return await pluginStorage.getItem<T>(`safe_plugin_${key}`);
     }
     async setItem<T>(key: string, value: T): Promise<void> {
-        await pluginStorage.setItem(`safe_plugin_${key}`, value);
+        await writePluginStore(() => pluginStorage.setItem(`safe_plugin_${key}`, value));
     }
     async removeItem(key: string): Promise<void> {
-        await pluginStorage.removeItem(`safe_plugin_${key}`);
+        await writePluginStore(() => pluginStorage.removeItem(`safe_plugin_${key}`));
     }
     async keys(): Promise<string[]> {
         const keys: string[] = [];
@@ -66,10 +67,13 @@ export class SafeLocalPluginStorage {
         return keys;
     }
     async clear(): Promise<void> {
-        const keys = await this.keys();
-        for (const key of keys) {
-            await this.removeItem(key);
-        }
+        // One write at the gate: it must not go through `removeItem`, which would wait behind it.
+        await writePluginStore(async () => {
+            const keys = await this.keys();
+            for (const key of keys) {
+                await pluginStorage.removeItem(`safe_plugin_${key}`);
+            }
+        });
     }
 }
 

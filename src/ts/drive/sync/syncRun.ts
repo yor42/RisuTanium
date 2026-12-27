@@ -17,8 +17,8 @@ import type { NotOpened, SlotOptions } from './syncKeys'
 import { SyncNativeError, type HeldSides, type PullItem, type SweepReply, type SyncNative, type SyncSessionNative } from './syncNative'
 import { pullPrepare, PullAbort, stopFromError, type PullDeps, type PullPrepareOptions, type PullStop, type PullStopCode } from './syncPull'
 import {
-    buildLocal, finishPush, publishAs, recoverPending, repairOwnTip, runOf, stopOf, storeMarkOf, type PublishPlan, type PushBuild,
-    type PushCommon, type PushStopCode, type RepairReport,
+    buildLocal, finishPush, publishAs, PushError, recoverPending, repairOwnTip, runOf, stopOf, storeMarkOf, type PublishPlan,
+    type PushBuild, type PushCommon, type PushResult, type PushStopCode, type RepairReport,
 } from './syncPush'
 import { withSyncSession, type SyncSession } from './syncSession'
 import { pullWriteSet } from './pullWriteSet'
@@ -50,7 +50,9 @@ import { readView, type SyncView } from './syncView'
  *
  * An answer is matched against the ask the run itself arrives at, is acted on once, and is void when the run finds something
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
- * sync noted, so the next question is formed from facts read after the last write.
+ * sync noted, so the next question is formed from facts read after the last write. A pull the person declined, at the question
+ * about unsaved edits or about low space, is dropped too, with its recorded choice, so the next Sync starts over instead of
+ * resuming it. A canceled upload, at its low-space question too, loses its recorded choice the same way and keeps its packs.
  */
 
 export type SyncDeps = PullDeps
@@ -97,6 +99,11 @@ export interface SyncDid {
     readonly repair: RepairReport | null
     /** What the cleaning of the folder did; null when the run pulled, which cleans nothing. */
     readonly sweep: SweepReply | SweepFailed | null
+    /**
+     * The cleaning kept old files because the sync this PC is based on names something that is not in the folder, while this
+     * run found nothing of it gone: the sync is complete, and only the reference is wrong.
+     */
+    readonly ownGap: boolean
 }
 
 export type SyncResult =
@@ -134,7 +141,7 @@ const PUSH_STOPS: Readonly<Record<PushStopCode, 'newer' | 'internal' | 'unchange
     'not-bound': 'unchanged', 'marker-not-ok': 'unchanged',
     busy: 'unchanged', 'session-gone': 'unchanged', order: 'unchanged', 'store-damaged': 'unchanged', unstable: 'unchanged',
     moved: 'unchanged', 'base-damaged': 'unchanged', 'verify-failed': 'unchanged', io: 'unchanged', internal: 'unchanged',
-    restart: 'unchanged',
+    restart: 'unchanged', canceled: 'unchanged',
 }
 
 function stopped(code: SyncStopCode, extra: Partial<SyncStop> = {}): SyncResult {
@@ -170,6 +177,7 @@ export async function syncRun(input: SyncRunInput): Promise<SyncResult> {
         await input.deps.flush()
         try {
             const outcome = await withSyncSession(input.slots, input.session, input.password, async (session): Promise<SyncResult> => {
+                await input.deps.watch?.phase('check')
                 let result: SyncResult
                 try {
                     result = await new Run(session, input, busy).rows()
@@ -218,7 +226,24 @@ async function withSweep(session: SyncSession, result: SyncResult): Promise<Sync
         }
         sweep = { stop: 'io' }
     }
-    return { kind: 'done', did: { ...result.did, sweep } }
+    return { kind: 'done', did: { ...result.did, sweep, ownGap: await ownGapOf(session, sweep, result.did.repair) } }
+}
+
+/** A read that fails answers false: the sweep never changes what the Sync ended in. */
+async function ownGapOf(session: SyncSession, sweep: SweepReply | SweepFailed, repair: RepairReport | null): Promise<boolean> {
+    if (!('gaps' in sweep) || sweep.gaps.length === 0 || (repair?.gone ?? 0) > 0) {
+        return false
+    }
+    try {
+        const read = await readBase(session.native, session.token)
+        const base = read.kind === 'ok' ? read.record.base : null
+        return base !== null && sweep.gaps.some(gap => gap.snapId === base.snapId)
+    } catch (error) {
+        if (error instanceof Error && !(error instanceof SyncNativeError)) {
+            throw error
+        }
+        return false
+    }
 }
 
 /**
@@ -409,6 +434,7 @@ class Run {
         if (snapId === null) {
             return stopped('base-damaged')
         }
+        await this.deps.watch?.phase('pull')
         return await this.recovered(seen, snapId, await pullRecover(this.recoverInput(seen.view)))
     }
 
@@ -420,12 +446,13 @@ class Run {
                 return stopped('restart')
             case 'dropped':
                 this.interrupted = true
+                // The page is told that the pull is over, so a question asked from here on is not taken for the pull's.
+                await this.deps.watch?.phase('check')
                 return await this.tables(null)
             case 'ask':
                 return await this.recoveryQuestion(outcome.ask, outcome.items, outcome.restored, null)
             case 'declined':
-                this.session.discardOnClose()
-                return { kind: 'declined' }
+                return await this.declinedPull()
             case 'pulled':
                 return this.done({
                     action: 'pulled', resumed: true, omitted: linksOfRoot(seen.view, snapId)?.omitted.counts ?? [],
@@ -440,7 +467,7 @@ class Run {
                 // The pull was resumed, so it is dropped however far this run got with it.
                 return PULL_STOPS[outcome.stop.code] === 'broken'
                     ? await this.afterBroken(snapId, outcome.stop, true)
-                    : this.pullStopped(outcome.stop)
+                    : await this.pullStopped(outcome.stop)
             }
             case 'prepared':
             case 'unlock':
@@ -497,6 +524,7 @@ class Run {
             return stopped('unconfirmed', { message: 'The commit is not known to be on disk.' })
         }
         if (answer.act === 'use' && kind === 'mixed') {
+            await this.deps.watch?.phase('pull')
             return await this.recovered(seen, snapId, await pullUseNamed(this.recoverInput(view)))
         }
         const decided = choiceFor(facts, answer)
@@ -504,6 +532,8 @@ class Run {
             return stopped('internal', { message: 'The answer records no choice.' })
         }
         if (answer.act === 'mine') {
+            // An upload follows, over a pull that is not resumed: the page is told that no pull is under way.
+            await this.deps.watch?.phase('check')
             return await this.keepMineOverPull(standing, pending, pull.phase, decided.choice, answer.stores ?? {})
         }
         // The begin records the entries as they stand, so a pull dropped later still asks.
@@ -816,9 +846,20 @@ class Run {
     }
 
     private async publish(standing: Standing, plan: PublishPlan, resumed: boolean): Promise<SyncResult> {
-        const outcome = await publishAs(runOf(this.session, this.deps), this.commonOf(standing), plan, standing.table)
+        let outcome: PushResult
+        try {
+            outcome = await publishAs(runOf(this.session, this.deps), this.commonOf(standing), plan, standing.table)
+        } catch (error) {
+            if (plan.kind === 'choice' && error instanceof PushError && error.code === 'canceled') {
+                await this.dropPushChoice()
+            }
+            throw error
+        }
         switch (outcome.kind) {
             case 'declined':
+                if (plan.kind === 'choice') {
+                    await this.dropPushChoice()
+                }
                 return { kind: 'declined' }
             case 'stopped':
                 return pushStopped(outcome.stop.code, outcome.stop.message)
@@ -837,12 +878,26 @@ class Run {
         }
     }
 
+    /**
+     * A canceled upload, at the low-space question too, takes its choice back, so the next Sync asks again. The push and its
+     * packs stay. With no choice recorded (declined before any begin) nothing is written. A drop that fails ends the run in
+     * its own stop.
+     */
+    private async dropPushChoice(): Promise<void> {
+        const read = await this.readRecord()
+        const pending = read.kind === 'ok' ? read.record.pending : null
+        if (pending?.kind === 'push' && pending.choice !== null) {
+            await this.session.native.choiceDrop(this.session.token)
+        }
+    }
+
     // ---- pull
 
     private async pull(
         snapId: string, options: PullPrepareOptions, notice: 'superseded' | 'unlinked' | null, repair: RepairReport | null,
         recovering: Recovering | null = null,
     ): Promise<SyncResult> {
+        await this.deps.watch?.phase('pull')
         // Read again just before the begin: it decides what the begin may replace.
         const over = overOf(await this.readRecord(), 'pull')
         if (over === null) {
@@ -850,12 +905,11 @@ class Run {
         }
         const prepared = await pullPrepare(this.session, this.deps, snapId, { ...options, ...over })
         if (prepared.kind === 'declined') {
-            this.session.discardOnClose()
-            return { kind: 'declined' }
+            return await this.declinedPull()
         }
         if (prepared.kind === 'stopped') {
             if (PULL_STOPS[prepared.stop.code] !== 'broken') {
-                return this.pullStopped(prepared.stop)
+                return await this.pullStopped(prepared.stop)
             }
             return recovering !== null && prepared.began !== true
                 ? await recovering.unbegun(brokenOf(snapId, prepared.stop))
@@ -874,7 +928,7 @@ class Run {
             case 'stopped':
                 return PULL_STOPS[result.stop.code] === 'broken'
                     ? await this.afterBroken(snapId, result.stop, true)
-                    : this.pullStopped(result.stop)
+                    : await this.pullStopped(result.stop)
             case 'declined':
             case 'prepared':
             case 'unlock':
@@ -882,8 +936,38 @@ class Run {
         }
     }
 
-    private pullStopped(stop: PullStop): SyncResult {
+    private async pullStopped(stop: PullStop): Promise<SyncResult> {
+        // The person kept the unsaved edits instead of the other data: the pull is taken back. A drop that fails ends the run in
+        // the drop's own stop, and the pull stays as it was.
+        if (stop.code === 'guard-declined') {
+            await this.dropUncommittedPull()
+        }
         return stopped(PULL_STOPS[stop.code] === 'internal' ? 'internal' : stop.code, stop)
+    }
+
+    /**
+     * The person canceled at the low-space question, before this pull was begun. A pull still pending from before (a resumed
+     * one, or one a question was answered over) is taken back with its choice; a drop that fails ends the run in its own stop.
+     * With no pull pending nothing is written.
+     */
+    private async declinedPull(): Promise<SyncResult> {
+        await this.dropUncommittedPull()
+        this.session.discardOnClose()
+        return { kind: 'declined' }
+    }
+
+    /** Drops the pending pull as the record names it now. False, and nothing dropped, for one that is committing or landed. */
+    private async dropUncommittedPull(): Promise<boolean> {
+        const read = await this.readRecord()
+        const pending = read.kind === 'ok' ? read.record.pending : null
+        if (pending?.kind !== 'pull') {
+            return true
+        }
+        if (pending.committing || pending.landed) {
+            return false
+        }
+        await this.session.native.pullDrop(this.session.token)
+        return true
     }
 
     /**
@@ -892,16 +976,11 @@ class Run {
      * noted as broken.
      */
     private async afterBroken(snapId: string, stop: PullStop, began: boolean): Promise<SyncResult> {
-        if (began) {
-            const read = await this.readRecord()
-            const pending = read.kind === 'ok' ? read.record.pending : null
-            if (pending?.kind === 'pull') {
-                if (pending.committing || pending.landed) {
-                    return this.pullStopped(stop)
-                }
-                await this.session.native.pullDrop(this.session.token)
-            }
+        if (began && !await this.dropUncommittedPull()) {
+            return await this.pullStopped(stop)
         }
+        // The page is told that the pull is over, so what follows is not taken for the pull's.
+        await this.deps.watch?.phase('check')
         return await this.tables(brokenOf(snapId, stop))
     }
 
@@ -923,7 +1002,7 @@ class Run {
                 action: resolved ? 'resolved' : did.action, resumed: resolved || did.resumed,
                 notice: did.notice ?? (this.interrupted ? { kind: 'interrupted', device: null } : null),
                 omitted: did.omitted, omittedUnits: did.omittedUnits, superseding: this.superseding, held: [], repair: did.repair ?? null,
-                sweep: null,
+                sweep: null, ownGap: false,
             },
         }
     }
