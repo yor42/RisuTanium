@@ -79,13 +79,14 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 
 import { afterNextSaveCommit, getCommittedSaveMarkCount, getSaveMarkCount, requestSaveNow } from '../../../../globalApi.svelte'
 import { createDesktopPauseWatch } from '../desktopPauses'
+import { pageRunIdsFor } from '../pageRunMirror.svelte'
 import { answerPausedQuestion, pausedQuestions, resetPausedQuestionsForTests } from '../pausedQuestions.svelte'
 import * as pausedQuestionsModule from '../pausedQuestions.svelte'
 import { startPauseWatch } from '../pauseWatch'
 import { emptyToolPauses, writeToolPauses } from '../toolPausesFile'
 import { stopRun } from '../runCommands'
 import { resetScheduledRunBootForTests, scheduledRunsAtBoot } from '../scheduledRunBoot'
-import { ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
+import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
 import { createDesktopRig, KEY, write, type DesktopRig } from './desktopPauseRig'
 
 const desk: DesktopRig = createDesktopRig(h)
@@ -115,21 +116,27 @@ afterEach(() => {
 
 const rowState = () => pausedQuestions.rows[0]?.state
 
-/** The real boot over the harness's page, with a model that writes once and then replies. */
-async function boot() {
+/**
+ * The real boot over the harness's page, started at `at`, with a model that writes once and then replies, or with `model`. It
+ * resolves when the boot's first pass has ended.
+ */
+async function boot({ at = NOW, model }: { at?: number, model?: () => Promise<unknown> } = {}) {
     const save = desk.harness.loop.deps
     vi.mocked(getSaveMarkCount).mockImplementation(save.getMarkCount)
     vi.mocked(getCommittedSaveMarkCount).mockImplementation(save.getCommittedMarkCount)
     vi.mocked(afterNextSaveCommit).mockImplementation(save.afterNextCommit)
     vi.mocked(requestSaveNow).mockImplementation(save.requestSaveNow)
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(NOW)
+    vi.setSystemTime(at)
     const resolved = Intl.DateTimeFormat.prototype.resolvedOptions
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
         return { ...resolved.call(this), timeZone: 'UTC' }
     })
     let requests = 0
     runRig.request.mockImplementation(async (arg: { toolLoop: Parameters<typeof write>[0] }) => {
+        if (model !== undefined) {
+            return await model()
+        }
         if (++requests === 1) {
             await write(arg.toolLoop)
         }
@@ -193,6 +200,40 @@ describe('T20: the watcher of the desktop app', () => {
 
         await vi.waitFor(() => expect(rowState()).toBe('waiting'), { timeout: 5_000 })
     })
+
+    test('a question of an earlier start shows while a due run goes, and an answer given then is run once after it', async () => {
+        await desk.start({ itemExtra: { pauseHours: 48 } })
+        await desk.pause()
+        desk.runner.stop()
+        let release = () => { }
+        const held = new Promise<void>((resolve) => { release = resolve })
+        let requests = 0
+        // A day later the next slot is due, and its request does not come back until it is released.
+        const booted = boot({
+            at: NOW + 86_400_000,
+            model: async () => {
+                if (++requests === 1) {
+                    await held
+                }
+                return { type: 'success', result: 'Done.' }
+            },
+        })
+        try {
+            await vi.waitFor(() => expect(requests).toBe(1), { timeout: 5_000 })
+            await vi.waitFor(() => expect(rowState()).toBe('waiting'), { timeout: 5_000 })
+            posted.picks = ['once']
+            answerPausedQuestion(KEY)
+            await vi.waitFor(() => expect(desk.entry()?.state).toBe('answered'), { timeout: 5_000 })
+            expect(desk.writes()).toEqual([])
+        } finally {
+            release()
+            await booted
+        }
+
+        await vi.waitFor(() => expect(desk.entry()).toBeUndefined(), { timeout: 5_000 })
+        expect(desk.writes()).toHaveLength(1)
+        expect(desk.fileText()).toBe('new\n')
+    })
 })
 
 describe('T19: Stop on a continuing run of the desktop app', () => {
@@ -222,6 +263,33 @@ describe('T19: Stop on a continuing run of the desktop app', () => {
         expect(last.steps!.map((step) => step.outcome)).toEqual(['ran'])
         expect(last.content).toBe('')
         expect(last.steps).toMatchObject([{ name: 'folder_write', noReply: 'stopped' }])
+    })
+
+    test('the chat\'s own Stop reaches it', async () => {
+        await desk.start()
+        desk.setRound(async (loop, n) => {
+            if (n === 1) {
+                await write(loop)
+                return
+            }
+            await new Promise<void>((done) => loop.signal!.addEventListener('abort', () => done()))
+        })
+        await desk.pause()
+        expect((await desk.answer()).status).toBe(200)
+        const pass = desk.runner.trigger()
+        await vi.waitFor(() => expect(desk.providerRequests()).toBe(2))
+
+        // The ids the conversation's Stop button is given, each stopped as the button stops it.
+        const ids = pageRunIdsFor(CONVERSATION_ID)
+        expect(ids).toEqual([ITEM_ID])
+        for (const id of ids) {
+            expect(await stopRun(id)).toEqual({ ok: true })
+        }
+        await pass
+
+        expect(desk.entry()).toBeUndefined()
+        expect(desk.turns().at(-1)!.steps).toMatchObject([{ name: 'folder_write', outcome: 'ran', noReply: 'stopped' }])
+        expect(pageRunIdsFor(CONVERSATION_ID)).toEqual([])
     })
 
     test('a question that only waits is left alone', async () => {

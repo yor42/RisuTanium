@@ -14,8 +14,10 @@ import {
  *
  * It differs in this: `restoreGen` is 0 in every answer; a restore is the schedule seal, which answers 409
  * `schedule-outbox-stale` (the finish steps answer 423, so a kept landing record is not forgotten); an unreadable file
- * answers 409 `pause-unreadable`, which a create reads as a clear refusal; and the permissions an approval holds under come
- * from the caller's `binding`.
+ * answers 409 `pause-unreadable`, which a create reads as a clear refusal; the permissions an approval holds under come
+ * from the caller's `binding`; permissions that cannot be read answer 503 `pause-folders-unreadable`, a code the server does
+ * not have, and one approved entry that needs them makes the whole `list` answer it; an `exists` answer carries no `flushed`;
+ * and a stored `pause` keeps the members it does not know, which the server drops.
  */
 
 const KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

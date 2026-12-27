@@ -73,7 +73,7 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 }))
 
 import { setAutoApprove } from '../../../mcp/autoApprove.svelte'
-import { getSavedConversation } from '../../conversations/conversationStore'
+import { appendUserTurn, getSavedConversation, settleAssistantTurn } from '../../conversations/conversationStore'
 import { startUtilityRun } from '../../utilityRuns.svelte'
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 import { clearScheduleArmsForRestore } from '../scheduleState'
@@ -521,6 +521,23 @@ describe('T16: a reply kept in memory and a restore', () => {
         await desk.runner.trigger()
         expect(desk.turnIds()).toEqual(['t1', 't2', ...PAIR_IDS])
         expect(last().content).toBe('Done.')
+        expect(desk.entry()).toBeUndefined()
+    })
+
+    test('a chat run live in the conversation holds the reply back, and it lands once after that run ends', async () => {
+        await kept()
+        const chat = startUtilityRun(CONVERSATION_ID)!
+        appendUserTurn(CONVERSATION_ID, { id: 'u3', role: 'user', content: 'typed meanwhile', at: desk.now }, null)
+
+        await desk.runner.trigger()
+
+        expect(desk.turnIds()).toEqual(['t1', 't2', 'u3'])
+        expect(desk.entry()).toMatchObject({ state: 'continuing' })
+        settleAssistantTurn(CONVERSATION_ID, { id: 'a3', role: 'assistant', content: 'chat reply', at: desk.now, state: 'done' }, 100_000)
+        chat.end()
+        await desk.runner.trigger()
+        await desk.runner.trigger()
+        expect(desk.turnIds()).toEqual(['t1', 't2', 'u3', 'a3', ...PAIR_IDS])
         expect(desk.entry()).toBeUndefined()
     })
 

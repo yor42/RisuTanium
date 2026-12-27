@@ -184,7 +184,7 @@ describe('T14: the folder the question was asked about', () => {
 })
 
 describe('T13: no folder stays open', () => {
-    test('after an allowed change and after a denial', async () => {
+    test('after an allowed change', async () => {
         await paused()
         expect(await allow()).toBe(200)
         await desk.runner.trigger()

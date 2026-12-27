@@ -601,8 +601,10 @@ async function bootPage(): Promise<void> {
             pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
         }
         pagePauseOf = async () => (await import('./desktopPauses')).createDesktopPagePause(owner)
-        await bootStateFile(owner)
+        // Before the boot, whose first pass may run a due slot for a long time: a question of an earlier session shows meanwhile.
+        // An answer given before the runner is ready is stored, and the pass that starts it reads it.
         await startDesktopPauseWatch()
+        await bootStateFile(owner)
         return
     }
     setSchedProbeEventSink((event) => {
