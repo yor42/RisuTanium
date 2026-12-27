@@ -696,17 +696,22 @@ const REASONS: [Reason; 4] = [Reason::Clock, Reason::NoHead, Reason::Vanished, R
 #[test]
 fn s6_skip_nothing_is_given_and_last_count_stays() {
     for reason in REASONS {
-        let (world, before) = skipped(reason, |_| {});
-        assert_eq!(world.ages(), before, "{reason:?}: nothing gained, nothing lost");
+        let (world, mut left) = skipped(reason, |_| {});
+        // A walk that ended early costs a whole pack its age.
+        if matches!(reason, Reason::Vanished | Reason::Io) {
+            left.remove(&key('p')).expect("an age before the look");
+        }
+        assert_eq!(world.ages(), left, "{reason:?}: nothing gained, nothing else lost");
         assert_eq!(world.ages()["lastCount"], json!(NOW - DAY), "{reason:?}");
-        assert_eq!(world.ages()[&key('p')]["ripeAt"], json!(NOW - DAY), "{reason:?}");
     }
 }
 
 #[test]
 fn s6_skip_a_pack_in_use_and_a_pack_of_other_sizes_lose_their_age_all_the_same() {
+    // For `Vanished` and `Io` the early end alone takes the age of `p`, so only the half file says
+    // something there; `Clock` and `NoHead` bind the three causes.
     for reason in REASONS {
-        // The head's tree names the leaf of `p`; it is read before the read that fails.
+        // The head's tree names the leaf of `p`.
         let (world, _) = skipped(reason, |w| w.root('h', &[], &[], w.tree_p));
         assert!(!world.ages().contains_key(&key('p')), "{reason:?}: in use");
 
@@ -731,25 +736,28 @@ fn s6_skip_a_pack_in_use_and_a_pack_of_other_sizes_lose_their_age_all_the_same()
 }
 
 #[test]
-fn s6_skip_an_absent_tree_takes_whole_packs_only_and_an_early_end_takes_none_by_itself() {
-    let world = World::new();
-    world.ripen(NOW, &['p']);
-    let half = ObjName::Pack(id('r'));
-    fs::create_dir_all(world.path(&half).parent().unwrap()).unwrap();
-    fs::write(world.path(&half), b"half").unwrap();
-    world.plant_record(|file| {
-        file.gc.insert(key('r'), json!({ "firstSeen": NOW - DAY, "sizes": [4, null] }));
-    });
+fn s6_skip_an_absent_tree_takes_whole_packs_only_and_so_does_an_early_end() {
+    let with_half = || {
+        let world = World::new();
+        world.ripen(NOW, &['p']);
+        let half = world.path(&ObjName::Pack(id('r')));
+        fs::create_dir_all(half.parent().unwrap()).unwrap();
+        fs::write(half, b"half").unwrap();
+        world.plant_record(|file| {
+            file.gc.insert(key('r'), json!({ "firstSeen": NOW - DAY, "sizes": [4, null] }));
+        });
+        world
+    };
+    let world = with_half();
     world.root('o', &['h'], &[], oid_of(&[7u8; 32], 2, b"not here"));
     let lease = world.looked(NOW);
     world.close(lease);
     assert!(!world.ages().contains_key(&key('p')));
     assert!(world.ages().contains_key(&key('r')), "a half file does not depend on the trees");
 
-    // The head's own tree is the first read: nothing is learnt, so the age of `p` stays.
+    // The head's own tree is the first read: nothing is learnt, so `p` may be in use.
     for io in [false, true] {
-        let world = World::new();
-        world.ripen(NOW, &['p']);
+        let world = with_half();
         let mut lease = world.viewed(NOW);
         let tree = world.path(&ObjName::Pack(id('t')));
         fs::remove_file(&tree).unwrap();
@@ -758,7 +766,8 @@ fn s6_skip_an_absent_tree_takes_whole_packs_only_and_an_early_end_takes_none_by_
         }
         run_recover_at(&mut lease, &RealOps, NOW).expect("recover");
         world.close(lease);
-        assert!(world.ages().contains_key(&key('p')), "io: {io}");
+        assert!(!world.ages().contains_key(&key('p')), "io: {io}");
+        assert!(world.ages().contains_key(&key('r')), "io: {io}: a half file");
     }
 }
 
@@ -824,17 +833,12 @@ fn s6_used_a_root_seen_while_nothing_counts_takes_the_age_before_keep_mine_remov
 #[test]
 fn s6_used_the_first_view_of_the_sweep_takes_before_retention_removes_the_root() {
     let world = World::new();
-    world.root('o', &[], &[], world.tree_p);
     world.root('h', &[], &['o'], world.tree);
     world.ripen(NOW, &['p']);
-    let mut lease = world.viewed(NOW);
-    // The head's tree is away at the walk of the first look, which ends before the tree of `o`.
-    let tree = world.path(&ObjName::Pack(id('t')));
-    let bytes = fs::read(&tree).unwrap();
-    fs::remove_file(&tree).unwrap();
-    run_recover_at(&mut lease, &RealOps, NOW).expect("recover");
-    fs::write(&tree, bytes).unwrap();
-    lease.session_mut().set_published(Some(id('h')));
+    let mut lease = world.looked(NOW);
+    assert!(world.ages().contains_key(&key('p')), "the first look saw no root that names it");
+    // The head supersedes it, so the sweep that sees it first also deletes it.
+    world.root('o', &[], &[], world.tree_p);
     let reply = sweep(&mut lease, NOW);
     assert_eq!(reply.retention.deleted, 1);
     assert!(!world.ages().contains_key(&key('p')));

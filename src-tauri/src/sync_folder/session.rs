@@ -181,6 +181,9 @@ pub(crate) struct Session {
     due: BTreeSet<String>,
     /// Whether this session has added to the ages.
     gave: bool,
+    /// The roots a whole walk of this session has read, and the roots it published itself;
+    /// `None` before the first walk.
+    walked: Option<BTreeSet<Id26>>,
     /// The bytes of the files the first look found unused.
     dead_bytes: u64,
     /// The list of the Check in hand. Every begin of a push, pull or repair that clears
@@ -202,6 +205,7 @@ pub(crate) struct GcParts<'a> {
     pub(crate) pushed: &'a [Id26],
     pub(crate) due: &'a mut BTreeSet<String>,
     pub(crate) gave: &'a mut bool,
+    pub(crate) walked: &'a mut Option<BTreeSet<Id26>>,
     pub(crate) dead_bytes: &'a mut u64,
 }
 
@@ -282,6 +286,7 @@ impl Session {
             pushed: self.push.published(),
             due: &mut self.due,
             gave: &mut self.gave,
+            walked: &mut self.walked,
             dead_bytes: &mut self.dead_bytes,
         }
     }
@@ -590,6 +595,7 @@ impl SessionState {
             published: None,
             due: BTreeSet::new(),
             gave: false,
+            walked: None,
             dead_bytes: 0,
             check: None,
         };
@@ -632,7 +638,7 @@ impl SessionState {
 
     /// `close`, and with `discard` the page's stop that Rust cannot see (a snapshot or a
     /// local unit newer than this build): the close writes and creates no record. A write made
-    /// earlier in the session, such as the loss of an age at its first look, stands. A Rust
+    /// earlier in the session, such as the loss of an age at a look, stands. A Rust
     /// `newer` stop discards the same way without the page saying so.
     pub(crate) fn close_with<O: FileOps>(&self, ops: &O, token: u64, discard: bool) -> Result<(), SessionCode> {
         let mut session = {

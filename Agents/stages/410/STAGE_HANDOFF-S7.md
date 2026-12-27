@@ -51,7 +51,7 @@ It must not open before all of these are done:
 2. #3051 is merged: only opening a character no longer counts as a change (MC-16960).
 3. The owed S5 rows passed through the pages: D4, D4b, D10, D15 (choice half), D16, D17, D18. They can run now. Steps: plan, "PC rows".
 4. **D13 passed with MEGA and one other app of the list in MC-12979.** Sheet: plan, "Row sheet D13". Prepare the test app, the synthetic data, the damaged file and the script first, then ask the maintainer, the accounts included. Never create or sign in to an account, and never touch the maintainer's real folders.
-5. If D13 shows that `io`, `vanished` and new roots during a Sync are rare, the two options of S6 obligation 2 are switched on first, in a change of their own.
+5. If D13 shows that `io`, `vanished` and new roots during a Sync are rare, the two options of S6 obligation 2 are switched on first, in a change of their own. **Done:** `PLAN-S7-AGES.md`.
 
 From the first release with PR 3 on, every later build has to read the record and the folder format (MC-350).
 
