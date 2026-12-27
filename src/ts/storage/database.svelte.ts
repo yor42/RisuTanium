@@ -40,6 +40,7 @@ import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
 import { shareSafePreset } from '../shareStrip'
 import { safeStructuredClone } from '../polyfill';
+import { defaultSdDataFunc } from './defaultSdData';
 import { isLocked, lockedGroups, type LockHost } from './presetLocks';
 import { beforeActiveSlotOverwrite, presetSwitching } from './presetOverwriteHook';
 import { AssetList, toAssetList } from './assetList';
@@ -2497,19 +2498,7 @@ export const presetTemplate:botPreset = {
     verbosity: 1
 }
 
-const defaultSdData:[string,string][] = [
-    ["always", "solo, 1girl"],
-    ['negative', ''],
-    ["|character\'s appearance", ''],
-    ['current situation', ''],
-    ['$character\'s pose', ''],
-    ['$character\'s emotion', ''],
-    ['current location', ''],
-]
-
-export const defaultSdDataFunc = () =>{
-    return safeStructuredClone(defaultSdData)
-}
+export { defaultSdDataFunc }
 
 /** The working fields a saved preset never carries into a settings file: connection, endpoint and plugin-provider values. */
 type PresetOmittedSourceFields = 'currentPluginProvider' | 'textgenWebUIStreamURL' | 'textgenWebUIBlockingURL' | 'koboldURL' | 'proxyConnectionId'

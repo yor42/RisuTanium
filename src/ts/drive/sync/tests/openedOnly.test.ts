@@ -21,12 +21,14 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: asy
 
 type Json = Record<string, unknown>
 
-/** One side of a judgement: the portable manifest, its shards by position and the last chunk of each chat by place. */
+/** One side of a judgement: the portable manifest, its shards by position, and the bodies the entries name by place. */
 interface Tree {
     manifest: Json
     shards: Json[]
     /** `shard/entry/chat` to the body of that chat's last chunk. */
     tails: Map<string, Json>
+    /** `shard/entry/core`, `lore`, `scripts` or a chat's place to the body of that unit. */
+    units: Map<string, Json>
 }
 
 interface Packed {
@@ -68,23 +70,45 @@ beforeAll(async () => {
     const manifest = await bodyOf(id32ToText(portable.manifestOid))
     const shards: Json[] = []
     const tails = new Map<string, Json>()
+    const units = new Map<string, Json>()
     for (const ref of manifest.shards as [string][]) {
         const shard = await bodyOf(ref[0])
         for (const [e, entry] of (shard.entries as ShardEntry[]).entries()) {
+            for (const member of ['core', 'lore', 'scripts'] as const) {
+                const held = entry[member]
+                if (held !== null) {
+                    units.set(`${shards.length}/${e}/${member}`, await bodyOf(held[0]))
+                }
+            }
             for (const [c, chat] of entry.chats.entries()) {
                 tails.set(`${shards.length}/${e}/${c}`, await bodyOf(chat.chunks[chat.chunks.length - 1][0]))
+                units.set(`${shards.length}/${e}/${c}`, await bodyOf(chat.core[0]))
             }
         }
         shards.push(shard)
     }
-    fixture = { manifest, shards, tails }
+    fixture = { manifest, shards, tails, units }
     at = shards.findIndex(shard => (shard.entries as unknown[]).length > 0)
 })
 
 /** The objects of a tree under content names, so equal content has equal Refs on both sides. */
 function pack(tree: Tree): Packed {
-    const { manifest, shards, tails } = structuredClone(tree)
+    const { manifest, shards, tails, units } = structuredClone(tree)
     const store = new Map<string, Json>()
+    for (const [place, body] of units) {
+        const [s, e, what] = place.split('/')
+        const entries = shards[Number(s)]?.entries
+        const entry = Array.isArray(entries) ? entries[Number(e)] as Json | undefined : undefined
+        const chats = entry?.chats
+        const holder = what === 'core' || what === 'lore' || what === 'scripts' ? entry : Array.isArray(chats) ? chats[Number(what)] as Json | undefined : undefined
+        const member = what === 'lore' || what === 'scripts' ? what : 'core'
+        const ref = holder?.[member]
+        if (holder !== undefined && Array.isArray(ref)) {
+            const oid = `unit ${canonicalJson(body)}`
+            store.set(oid, body)
+            holder[member] = [oid, 1, 1, ...ref.slice(3)]
+        }
+    }
     for (const [place, body] of tails) {
         const [s, e, c] = place.split('/').map(Number)
         const entries = shards[s]?.entries
@@ -133,6 +157,11 @@ async function judged(change: Change): Promise<boolean> {
 const entryOf = (tree: Tree): Json => (tree.shards[at].entries as Json[])[0]
 const chatOf = (tree: Tree): Json => (entryOf(tree).chats as Json[])[0]
 const tailOf = (tree: Tree): Json => tree.tails.get(`${at}/0/0`) as Json
+const unitOf = (tree: Tree, what: 'core' | 'lore' | 'scripts' | '0'): Json => tree.units.get(`${at}/0/${what}`) as Json
+/** The character fields of the first entry's core. */
+const fieldsOf = (tree: Tree): Json => unitOf(tree, 'core').f as Json
+/** The fields of the first chat of the first entry. */
+const chatFieldsOf = (tree: Tree): Json => unitOf(tree, '0').f as Json
 
 // ---------------------------------------------------------------- the members
 
@@ -336,5 +365,147 @@ describe('the new-reply mark that showing a chat clears', () => {
     test('another number of chunks counts', async () => {
         const more = (tree: Tree) => { chatOf(tree).chunks = [['first', 1, 1, 1], ...chatOf(tree).chunks as unknown[]] }
         expect(await judged({ base: marked, here: both(cleared, more) })).toBe(false)
+    })
+})
+
+// ---------------------------------------------------------------- the first opening
+
+const NOW = 1_750_000_000_000
+type Edit = (tree: Tree) => void
+const all = (...changes: Edit[]): Edit => tree => changes.forEach(change => change(tree))
+const set = (held: (tree: Tree) => Json, member: string, value: unknown): Edit => tree => { held(tree)[member] = value }
+const drop = (held: (tree: Tree) => Json, ...members: string[]): Edit => tree => members.forEach(member => { delete held(tree)[member] })
+
+/** A character the base holds without the defaults the opening writes. */
+const BARE = drop(fieldsOf, 'additionalText', 'creation_date', 'voicevoxConfig', 'utilityBot')
+const FILL = all(
+    set(fieldsOf, 'additionalText', ''), set(fieldsOf, 'utilityBot', false),
+    set(fieldsOf, 'voicevoxConfig', { SPEED_SCALE: 1, PITCH_SCALE: 0, INTONATION_SCALE: 1, VOLUME_SCALE: 1 }),
+)
+
+describe('a default the opening fills', () => {
+    test('passes where the base lacks the field', async () => {
+        expect(await judged({ base: BARE, here: FILL })).toBe(true)
+        expect(await judged({ base: BARE, here: set(fieldsOf, 'additionalText', '') })).toBe(true)
+    })
+
+    test.each([
+        ['another value', set(fieldsOf, 'additionalText', 'mine')],
+        ['another value inside a default object', set(fieldsOf, 'voicevoxConfig', { SPEED_SCALE: 2, PITCH_SCALE: 0, INTONATION_SCALE: 1, VOLUME_SCALE: 1 })],
+        ['a value the opening does not write', set(fieldsOf, 'zz', '')],
+    ] as const)('%s counts', async (_how, here) => {
+        expect(await judged({ base: BARE, here })).toBe(false)
+        expect(await judged({ base: BARE, here: all(FILL, here) })).toBe(false)
+    })
+
+    test('a field the base holds that is gone here counts', async () => {
+        expect(await judged({ base: set(fieldsOf, 'additionalText', ''), here: drop(fieldsOf, 'additionalText') })).toBe(false)
+    })
+
+    test('a field the base holds with another value counts', async () => {
+        expect(await judged({ base: set(fieldsOf, 'additionalText', 'mine'), here: set(fieldsOf, 'additionalText', '') })).toBe(false)
+    })
+
+    test('a lore entry migrated to version 2 passes, a group\'s does not', async () => {
+        const lore = (version: number): Edit => tree => {
+            unitOf(tree, 'lore').f = { globalLore: [{ key: 'k', content: 'c <char>', bookVersion: version }] }
+        }
+        const migrated: Edit = tree => {
+            unitOf(tree, 'lore').f = { globalLore: [{ key: 'k', content: 'c {{char}}', bookVersion: 2 }] }
+        }
+        expect(await judged({ base: lore(1), here: migrated })).toBe(true)
+        expect(await judged({ base: all(set(fieldsOf, 'type', 'group'), set(fieldsOf, 'characters', []), lore(1)), here: migrated })).toBe(false)
+        expect(await judged({ base: lore(1), here: all(migrated, tree => { (unitOf(tree, 'lore').f as Json).globalLore = [] }) })).toBe(false)
+    })
+})
+
+describe('the first message index', () => {
+    const absent = all(drop(fieldsOf, 'firstMsgIndex'), set(tree => unitOf(tree, 'core'), 'a', ['firstMsgIndex']), set(entryOf, 'firstMsgIndex', 0))
+    const chosen = (value: number): Edit => all(drop(tree => unitOf(tree, 'core'), 'a'), set(entryOf, 'firstMsgIndex', value))
+
+    test('the opening\'s -1 passes where the base had none, and a chosen greeting counts, 0 included', async () => {
+        expect(await judged({ base: absent, here: chosen(-1) })).toBe(true)
+        expect(await judged({ base: absent, here: chosen(0) })).toBe(false)
+        expect(await judged({ base: absent, here: chosen(1) })).toBe(false)
+    })
+
+    test('an entry value that the core does not let it show counts', async () => {
+        expect(await judged({ base: absent, here: set(entryOf, 'firstMsgIndex', 3) })).toBe(false)
+    })
+
+    test('a chat without fmIndex may take the character\'s value only', async () => {
+        const bare = all(set(entryOf, 'firstMsgIndex', 2), drop(chatFieldsOf, 'fmIndex'))
+        expect(await judged({ base: bare, here: set(chatFieldsOf, 'fmIndex', 2) })).toBe(true)
+        expect(await judged({ base: bare, here: set(chatFieldsOf, 'fmIndex', -1) })).toBe(false)
+        expect(await judged({ base: bare, here: set(chatFieldsOf, 'name', 'renamed') })).toBe(false)
+    })
+
+    test('a chat with fmIndex that is changed counts', async () => {
+        expect(await judged({ base: set(chatFieldsOf, 'fmIndex', 0), here: set(chatFieldsOf, 'fmIndex', -1) })).toBe(false)
+    })
+})
+
+describe('the creation date passes only where the base has none', () => {
+    const none = drop(fieldsOf, 'creation_date')
+
+    test('a date filled in passes, over none and over null', async () => {
+        expect(await judged({ base: none, here: set(fieldsOf, 'creation_date', NOW) })).toBe(true)
+        expect(await judged({ base: set(fieldsOf, 'creation_date', null), here: set(fieldsOf, 'creation_date', NOW) })).toBe(true)
+    })
+
+    test.each([
+        ['changed', set(fieldsOf, 'creation_date', 5), set(fieldsOf, 'creation_date', NOW)],
+        ['removed', set(fieldsOf, 'creation_date', 5), none],
+        ['not a number', none, set(fieldsOf, 'creation_date', 'today')],
+        ['a group', all(none, set(fieldsOf, 'type', 'group'), set(fieldsOf, 'characters', [])), set(fieldsOf, 'creation_date', NOW)],
+    ] as const)('%s counts', async (_how, base, here) => {
+        expect(await judged({ base, here })).toBe(false)
+    })
+})
+
+describe('the units of an opened character', () => {
+    const chatFill = all(set(entryOf, 'firstMsgIndex', -1), drop(chatFieldsOf, 'fmIndex'))
+    const mark = set(tailOf, 'st', { unseenReply: 'reply' })
+    const cleared: Edit = tree => { delete tailOf(tree).st }
+    const filledChatCore = set(chatFieldsOf, 'fmIndex', -1)
+
+    test('a filled chat core and a cleared mark in one chat pass', async () => {
+        expect(await judged({ base: all(chatFill, mark), here: all(filledChatCore, cleared) })).toBe(true)
+        expect(await judged({ base: all(chatFill, mark), here: all(filledChatCore, cleared, set(chatFieldsOf, 'note', 'x')) })).toBe(false)
+    })
+
+    test.each(['core', 'lore', 'scripts', '0'] as const)('%s: an unknown body member, added and changed, counts', async what => {
+        const unknown = (value: number): Edit => set(tree => unitOf(tree, what), 'zz', value)
+        const differs: Edit = what === 'lore' ? tree => { unitOf(tree, 'lore').f = { globalLore: [] } }
+            : what === 'scripts' ? tree => { unitOf(tree, 'scripts').f = { customscript: [], triggerscript: [] } }
+                : what === '0' ? filledChatCore
+                    : set(fieldsOf, 'additionalText', '')
+        expect(await judged({ base: chatFill, here: unknown(1) })).toBe(false)
+        expect(await judged({ base: all(chatFill, unknown(1)), here: all(unknown(2), differs) })).toBe(false)
+    })
+
+    /** Every unit of the first entry differs here, each in a way the opening makes. */
+    const base = all(BARE, chatFill, tree => {
+        unitOf(tree, 'lore').f = { globalLore: [{ key: 'k', content: 'c', bookVersion: 1 }] }
+        unitOf(tree, 'scripts').f = { customscript: [] }
+    })
+    const here = all(FILL, filledChatCore, tree => {
+        unitOf(tree, 'lore').f = { globalLore: [{ key: 'k', content: 'c', bookVersion: 2 }] }
+        unitOf(tree, 'scripts').f = { customscript: [], triggerscript: [] }
+    })
+
+    test('every unit filled by the opening passes', async () => {
+        expect(await judged({ base, here })).toBe(true)
+    })
+
+    test.each(['core', 'lore', 'scripts', '0'] as const)('%s: a body of a newer version, or a lost one, counts', async what => {
+        const newer = set(tree => unitOf(tree, what), 'v', 2)
+        const held = structuredClone(fixture)
+        base(held)
+        const oid = `unit ${canonicalJson(unitOf(held, what))}`
+
+        expect(await judged({ base: all(base, newer), here })).toBe(false)
+        expect(await judged({ base, here: all(here, newer) })).toBe(false)
+        expect(await judged({ base, here, lose: packed => { expect(packed.store.delete(oid)).toBe(true) } })).toBe(false)
     })
 })
