@@ -3,7 +3,9 @@
 //! Two kinds of evidence touch it:
 //!
 //! - Evidence **against** a delete is always used. `take` removes ages after every walk, also
-//!   one that ended early, lagged or was timed by a wrong clock, and it asks nobody.
+//!   one that ended early, lagged or was timed by a wrong clock, and it asks nobody. A walk that
+//!   ended early did not see everything in use, so it costs every whole pack its age. So does a
+//!   later view without a walk that lists a root no whole walk of the session has read.
 //! - Evidence **for** a delete is used only when `may_count` answers `Count`: `give` adds ages
 //!   once a Sync, after `take`, and nothing else creates an entry, sets `ripeAt` or moves
 //!   `lastCount`.
@@ -14,7 +16,8 @@
 //! keys that hold a colon, beside one `lastCount` number, the time of the last counting Sync.
 //!
 //! The walk of the trees has one caller, `look_and_take`, so no view can walk the folder and keep
-//! an age the walk speaks against. `first_look` (in `recover`) is the one place that gives. The
+//! an age the walk speaks against. The run's views are taken through `adopt_view` alone, so none
+//! can show a new root and keep the ages that root may speak against. `first_look` (in `recover`) is the one place that gives. The
 //! sweep lets go of roots first, then of the files that were due at the first look of this Sync
 //! and are still unused in a view taken after it. Every unlink goes through `unlink`, that of
 //! a stray through `unlink_stray`. After a record write of the session failed, nothing is
@@ -45,6 +48,8 @@ mod mark;
 
 #[cfg(test)]
 mod tests_age_seq;
+#[cfg(test)]
+mod tests_later_look;
 #[cfg(test)]
 mod tests_mark;
 #[cfg(test)]
@@ -155,8 +160,9 @@ impl Ages {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Candidate {
     pub(super) sizes: Sizes,
-    /// A complete pack pair. A walk that shows one of its oids in use, or cannot name everything
-    /// in use, takes its age; a half file, temp, stray or damaged file does not depend on that.
+    /// A complete pack pair. A walk that shows one of its oids in use, cannot name everything in
+    /// use or ended early takes its age; a half file, temp, stray or damaged file does not depend
+    /// on that.
     pub(super) whole: bool,
 }
 
@@ -185,6 +191,10 @@ pub(super) struct Facts {
     pub(super) head_named: bool,
     /// Whether the view met a file that was listed and gone.
     pub(super) vanished: bool,
+    /// Whether one of those files was a root that no whole walk of this session has read: nobody
+    /// knows what it named. A vanished index hides nothing: what it held is then missing at the
+    /// walk, or is a leaf, which names nothing.
+    pub(super) root_gone: bool,
     pub(super) end: WalkEnd,
     /// Whether something in use could not be named.
     pub(super) unknown: bool,
@@ -224,13 +234,14 @@ pub(super) fn take(ages: &mut Ages, facts: &Facts, now: u64) -> bool {
         ages.last_count = None;
         return had;
     }
+    let all_named = !facts.unknown && !facts.root_gone && facts.end == WalkEnd::Whole;
     let before = ages.entries.len();
     ages.entries.retain(|key, entry| {
         let Some(candidate) = facts.candidates.get(key) else {
             return false;
         };
         let same = candidate.sizes == entry.sizes && entry.first_seen <= now && entry.ripe_at.map_or(true, |at| at <= now);
-        let used = candidate.whole && (facts.unknown || facts.live_packs.contains(key));
+        let used = candidate.whole && (!all_named || facts.live_packs.contains(key));
         same && !used
     });
     ages.entries.len() != before
@@ -501,6 +512,73 @@ pub(super) enum Looked {
     Walked(Look),
 }
 
+/// Whether something a later build wrote, or a copy of the marker, forbids to take and to write.
+fn hands_off(view: &ViewData, base: &Option<BaseState>) -> Option<Looked> {
+    if view.newer() || matches!(base, Some(BaseState::Newer)) {
+        return Some(Looked::Newer);
+    }
+    (view.marker_copies > 0).then_some(Looked::SetUpTwice)
+}
+
+/// What a view shows before any walk, so with everything possibly in use. A walk fills in the
+/// rest.
+fn listed_facts(file: Option<&BaseFile>, view: &ViewData, pins: &BTreeSet<Id26>, tag: &Tag8) -> Facts {
+    Facts {
+        delete_rules: view.roots.iter().any(|root| matches!(&root.state, RootState::Ok(plain) if higher_rules(plain))),
+        candidates: candidates(view, pins, tag),
+        newest: view.newest().map(|newest| newest.created_at),
+        head_named: file.and_then(|file| file.base.as_ref()).is_some_and(|base| head_named(view, &base.snap_id)),
+        vanished: !view.vanished.is_empty(),
+        root_gone: false,
+        end: WalkEnd::Whole,
+        unknown: true,
+        live_packs: BTreeSet::new(),
+    }
+}
+
+/// Whether a root was listed and gone at its read, and is not in `walked`.
+fn root_gone(view: &ViewData, walked: &BTreeSet<Id26>) -> bool {
+    view.vanished.iter().any(|name| matches!(name, ObjName::Root(snap) if !walked.contains(snap)))
+}
+
+/// Whether the view lists a root that is not in `walked`, one that was gone at its read included.
+fn unread(view: &ViewData, walked: &BTreeSet<Id26>) -> bool {
+    view.roots.iter().any(|root| !walked.contains(&root.snap)) || root_gone(view, walked)
+}
+
+/// Takes a view for the run's later calls; the only production caller of `RunView::adopt`. A view
+/// that lists a root no whole walk of this session has read costs every whole pack its age, on
+/// disk before this answers: the root may leave again before anyone reads it. A failed write
+/// leaves nothing due, and the call goes on.
+///
+/// The first view of a session comes before any walk and takes nothing here: `recover` walks that
+/// same view next. With a damaged record `recover` does not run; then there are no ages, and
+/// nothing is due.
+///
+/// `own` is the root this session has just published. It is no evidence, now or later: it names
+/// what a root read before it names, or packs of its own push, which are pinned.
+pub(super) fn adopt_view<O: FileOps>(lease: &mut Lease<'_>, ops: &O, view: ViewData, now: u64, own: Option<&Id26>) {
+    let session = lease.session_mut();
+    session.load_base(ops);
+    let parts = session.gc_parts();
+    parts.run_view.adopt(view, now);
+    let (Some(walked), Some(view)) = (parts.walked.as_mut(), parts.run_view.data()) else {
+        return;
+    };
+    walked.extend(own.cloned());
+    if hands_off(view, &*parts.base).is_some() || !unread(view, walked) {
+        return;
+    }
+    let mut record = AgeRecord { store: parts.store, ops, base: parts.base, dirty: parts.dirty, stopped: parts.stopped };
+    let file = record.file();
+    let facts = listed_facts(file, view, &pins(file, view, parts.pushed), parts.tag);
+    let mut ages = file.map_or_else(Ages::default, |file| Ages::from_map(&file.gc));
+    step(&mut ages, parts.due, &facts, now, |ages| {
+        record.keep(ages);
+        record.flush()
+    });
+}
+
 /// The only way to the walk. It builds the facts of the view, walks the trees, takes every age
 /// the view speaks against and writes a loss before it answers. It reads no answer of
 /// `may_count` to decide whether to take. It gives nothing.
@@ -512,35 +590,29 @@ fn look_and_take<S: SyncSink, O: FileOps>(
     bad: &mut BadSet,
     record: &mut AgeRecord<'_, O>,
     due: &mut BTreeSet<String>,
+    walked: &mut Option<BTreeSet<Id26>>,
     tag: &Tag8,
     pushed: &[Id26],
     now: u64,
     revoked: &dyn Fn() -> bool,
 ) -> Looked {
-    if view.newer() || matches!(*record.base, Some(BaseState::Newer)) {
-        return Looked::Newer;
-    }
-    if view.marker_copies > 0 {
-        return Looked::SetUpTwice;
+    if let Some(stop) = hands_off(view, &*record.base) {
+        return stop;
     }
     let file = record.file();
     let pins = pins(file, view, pushed);
-    let candidates = candidates(view, &pins, tag);
-    let head_named = file.and_then(|file| file.base.as_ref()).is_some_and(|base| head_named(view, &base.snap_id));
+    let mut facts = listed_facts(file, view, &pins, tag);
     let mut ages = file.map_or_else(Ages::default, |file| Ages::from_map(&file.gc));
-    let delete_rules = view.roots.iter().any(|root| matches!(&root.state, RootState::Ok(plain) if higher_rules(plain)));
     let mark = mark(sink, keys, view, bad, &view.roots, revoked);
-    let live_packs = mark.live.iter().filter_map(|oid| view.locations.get(oid)).flatten().map(|loc| pack_key(&loc.pack)).collect();
-    let facts = Facts {
-        delete_rules,
-        candidates,
-        newest: view.newest().map(|newest| newest.created_at),
-        head_named,
-        vanished: !view.vanished.is_empty(),
-        end: mark.end,
-        unknown: mark.unknown,
-        live_packs,
-    };
+    facts.end = mark.end;
+    facts.unknown = mark.unknown;
+    facts.live_packs = mark.live.iter().filter_map(|oid| view.locations.get(oid)).flatten().map(|loc| pack_key(&loc.pack)).collect();
+    let walked = walked.get_or_insert_with(BTreeSet::new);
+    facts.root_gone = root_gone(view, walked);
+    // Only a whole walk has read every root of the view.
+    if mark.end == WalkEnd::Whole {
+        walked.extend(view.roots.iter().map(|root| root.snap.clone()));
+    }
     let (answer, failed) = step(&mut ages, due, &facts, now, |ages| {
         record.keep(ages);
         record.flush()
@@ -580,7 +652,7 @@ pub(super) fn first_look<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) -
         let before = bad.clone();
         let mut record = AgeRecord { store: parts.store, ops, base: parts.base, dirty: parts.dirty, stopped: parts.stopped };
         let looked =
-            look_and_take(parts.sink, &keys, view, bad, &mut record, &mut *parts.due, parts.tag, parts.pushed, now, &revoked);
+            look_and_take(parts.sink, &keys, view, bad, &mut record, &mut *parts.due, parts.walked, parts.tag, parts.pushed, now, &revoked);
         if let Looked::Walked(mut look) = looked {
             if !*parts.gave && matches!(look.answer, Answer::Count { .. }) {
                 *parts.gave = true;
@@ -768,7 +840,7 @@ fn look_with<O: FileOps>(
     };
     let keys = ObjKeys { id, enc };
     let mut record = AgeRecord { store: parts.store, ops, base: parts.base, dirty: parts.dirty, stopped: parts.stopped };
-    Ok(look_and_take(parts.sink, &keys, view, bad, &mut record, parts.due, parts.tag, parts.pushed, now, &revoked))
+    Ok(look_and_take(parts.sink, &keys, view, bad, &mut record, parts.due, parts.walked, parts.tag, parts.pushed, now, &revoked))
 }
 
 /// A later look of a session: it takes and gives nothing.

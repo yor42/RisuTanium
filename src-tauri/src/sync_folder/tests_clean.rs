@@ -144,6 +144,24 @@ fn s6_clean_a_damaged_index_and_a_damaged_root_are_offered_as_moves() {
     assert_eq!((reply.items[0].why, reply.items[1].why, reply.items[1].size), (None, Some("bytes"), 10));
 }
 
+/// Compatibility guard: an early end costs only whole packs their age, so a damaged file is
+/// offered again as soon as the folder can be read.
+#[test]
+fn s6_early_the_clean_up_still_moves_files_after_an_early_end() {
+    let world = folder_two();
+    let bucket = world.path(&ObjName::Pack(id('b')));
+    let bytes = fs::read(&bucket).unwrap();
+    let gone = bucket.clone();
+    at_the_view(move || fs::remove_file(&gone).unwrap());
+    let reply = list_at(&world, day(8));
+    no_more_hooks();
+    assert_eq!((reply.stop, reply.items.len()), (Some("vanished"), 0));
+    fs::write(&bucket, bytes).unwrap();
+    let reply = list_at(&world, day(8));
+    assert_eq!(kinds(&reply), [("index", index_name('r').as_str()), ("root", root_name('o').as_str())]);
+    assert_eq!(apply_at(&world, &choose(&reply.items), day(8)).moved, 2);
+}
+
 /// A root this build refuses for its body is offered, says why, and moves.
 #[test]
 fn s6_clean_a_rejected_root_is_offered_and_moved() {
