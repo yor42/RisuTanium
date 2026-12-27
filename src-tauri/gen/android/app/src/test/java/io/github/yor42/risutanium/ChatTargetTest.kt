@@ -117,6 +117,18 @@ class ChatTargetTest {
     assertNull(tap(conversation, mapOf(EXTRA_TARGET_CHA_ID to "g1", EXTRA_TARGET_CHAT_ID to "c1")))
   }
 
+  // The reply tap keeps an action of its own, so the page can tell it from a reminder's.
+  @Test
+  fun aReplyConversationTapIsItsOwnKind() {
+    val reply = ACTION_OPEN_REPLY_CONVERSATION
+    assertNotEquals(ACTION_OPEN_CONVERSATION, reply)
+    assertEquals(LaunchTap.ReplyConversation("v1"), tap(reply, bothKinds))
+    assertNull(tap(reply, mapOf(EXTRA_CONVERSATION_ID to "a".repeat(201))))
+    assertNull(tap(reply, mapOf(EXTRA_CONVERSATION_ID to "v\n1")))
+    assertNull(tap(reply, emptyMap()))
+    assertEquals("{\"replyConversationId\":\"v\\u00221\"}", encodeLaunchTap(LaunchTap.ReplyConversation("v\"1")))
+  }
+
   @Test
   fun aConversationReadThatThrowsIsNoTap() {
     assertNull(launchTapFromIntent({ throw IllegalStateException("action") }, { "v1" }))
