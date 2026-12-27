@@ -89,6 +89,7 @@ function rig(options: RigOptions = {}): Rig {
                 pick: async () => ({ kind: 'cancelled' }),
                 forget: async () => { },
                 setName: async () => ({ saved: true }),
+                saveRemoved: async () => 'empty',
             },
             slots: (world?.native ?? unused) as SyncNative,
             session: (world?.native ?? unused) as SyncSessionNative,

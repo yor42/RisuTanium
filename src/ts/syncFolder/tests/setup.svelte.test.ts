@@ -97,6 +97,7 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
                 }
                 return { saved: false }
             },
+            saveRemoved: async () => 'empty',
         },
         slots,
         session: {} as unknown as FlowPorts['session'],
