@@ -3963,7 +3963,7 @@ export const languageSpanish = {
     "loreStatusPhone": "Solo palabras clave: los modelos de embedding locales están desactivados en este teléfono.",
     "localModelsOnPhone": "Permitir modelos locales en este teléfono",
     "localModelsOnPhoneDesc": "Permite que ChroMemory y LoreBook+ usen el modelo seleccionado.",
-    "localModelsOnPhoneWarning": "El teléfono descarga el modelo de huggingface.co (Multilingual E5 Small: 118 MB). La app puede congelarse durante varios segundos al cargar el modelo y puede usar más de 1 GB de memoria. Los modelos más grandes la congelan durante más tiempo, y el teléfono puede cerrar la app. ¿Activar?",
+    "localModelsOnPhoneWarning": "El teléfono descarga el modelo de huggingface.co (Multilingual E5 Small: 118 MB). La app puede congelarse durante varios segundos al cargar el modelo y puede usar más de 1 GB de memoria. Los modelos más grandes pueden congelarla durante unos 25 segundos, y el teléfono puede cerrar la app. ¿Activar?",
     "loreStatusRemoteOff": "Solo palabras clave: LoreBook+ aún no admite modelos de embedding en línea.",
     "loreStatusScript": "Solo palabras clave: este modelo de embedding no admite el idioma de tu mensaje.",
     "loreStatusNoStore": "Solo palabras clave: los embeddings no se pueden guardar en esta página.",

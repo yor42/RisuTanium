@@ -163,15 +163,16 @@ describe('the embedding model dropdown', () => {
     })
 
     test.each([
-        ['a phone with a local model', true, 'multiE5Small', true, true],
-        ['a phone with no model chosen, which means the local default', true, '', true, true],
-        ['a phone with a hosted model', true, 'openai3small', true, false],
-        ['a phone where neither ChroMemory nor LoreBook+ can run', true, 'multiE5Small', false, false],
-        ['another device', false, 'multiE5Small', true, false],
-    ])('the switch for local models on a phone: %s', async (_name, mobile, model, experimental, shown) => {
+        ['a phone with a local model', true, 'multiE5Small', { useExperimental: true }, true],
+        ['a phone with a local model and only ChroMemory on', true, 'multiE5Small', { ltmEngine: true }, true],
+        ['a phone with no model chosen, which means the local default', true, '', { useExperimental: true }, true],
+        ['a phone with a hosted model', true, 'openai3small', { useExperimental: true }, false],
+        ['a phone where neither ChroMemory nor LoreBook+ can run', true, 'multiE5Small', {}, false],
+        ['another device', false, 'multiE5Small', { useExperimental: true }, false],
+    ])('the switch for local models on a phone: %s', async (_name, mobile, model, features, shown) => {
         device.mobile = mobile
         installDb(model)
-        DBState.db.useExperimental = experimental
+        Object.assign(DBState.db, features)
         await embeddingSelect()
         const names = Array.from(document.querySelectorAll('input[type=checkbox]')).map((box) => box.getAttribute('aria-label'))
         expect(names.includes(language.localModelsOnPhone)).toBe(shown)

@@ -3957,7 +3957,7 @@ export const languageChinese = {
     "loreStatusPhone": "仅使用关键词：此手机上已关闭本地嵌入模型。",
     "localModelsOnPhone": "允许在此手机上使用本地模型",
     "localModelsOnPhoneDesc": "让 ChroMemory 和 Lorebook+ 使用所选模型。",
-    "localModelsOnPhoneWarning": "手机将从 huggingface.co 下载模型（Multilingual E5 Small：118 MB）。加载模型时，应用可能会卡住数秒，并且可能占用超过 1 GB 内存。更大的模型会让应用卡住更久，手机也可能关闭应用。要开启吗？",
+    "localModelsOnPhoneWarning": "手机将从 huggingface.co 下载模型（Multilingual E5 Small：118 MB）。加载模型时，应用可能会卡住数秒，并且可能占用超过 1 GB 内存。更大的模型可能会让应用卡住约 25 秒，手机也可能关闭应用。要开启吗？",
     "loreStatusRemoteOff": "仅使用关键词：Lorebook+ 暂不支持在线嵌入模型。",
     "loreStatusScript": "仅使用关键词：此嵌入模型不支持你消息所用的语言。",
     "loreStatusNoStore": "仅使用关键词：无法在此页面保存嵌入。",

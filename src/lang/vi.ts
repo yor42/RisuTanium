@@ -3957,7 +3957,7 @@ export const languageVietnamese = {
     "loreStatusPhone": "Chỉ dùng từ khóa: mô hình embedding cục bộ đang tắt trên điện thoại này.",
     "localModelsOnPhone": "Cho phép mô hình cục bộ trên điện thoại này",
     "localModelsOnPhoneDesc": "Cho phép ChroMemory và Lorebook+ dùng mô hình đã chọn.",
-    "localModelsOnPhoneWarning": "Điện thoại sẽ tải mô hình xuống từ huggingface.co (Multilingual E5 Small: 118 MB). Ứng dụng có thể bị đứng vài giây khi nạp mô hình và có thể dùng hơn 1 GB bộ nhớ. Mô hình lớn hơn làm ứng dụng đứng lâu hơn, và điện thoại có thể đóng ứng dụng. Bật không?",
+    "localModelsOnPhoneWarning": "Điện thoại sẽ tải mô hình xuống từ huggingface.co (Multilingual E5 Small: 118 MB). Ứng dụng có thể bị đứng vài giây khi nạp mô hình và có thể dùng hơn 1 GB bộ nhớ. Mô hình lớn hơn có thể làm ứng dụng đứng khoảng 25 giây, và điện thoại có thể đóng ứng dụng. Bật không?",
     "loreStatusRemoteOff": "Chỉ dùng từ khóa: Lorebook+ chưa hỗ trợ mô hình embedding trực tuyến.",
     "loreStatusScript": "Chỉ dùng từ khóa: mô hình embedding này không hỗ trợ ngôn ngữ trong tin nhắn của bạn.",
     "loreStatusNoStore": "Chỉ dùng từ khóa: không thể lưu embedding trên trang này.",

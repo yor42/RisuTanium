@@ -3957,7 +3957,7 @@ export const languageKorean = {
     "loreStatusPhone": "키워드만 사용: 이 휴대폰에서는 로컬 임베딩 모델이 꺼져 있습니다.",
     "localModelsOnPhone": "이 휴대폰에서 로컬 모델 허용",
     "localModelsOnPhoneDesc": "선택한 모델을 ChroMemory와 로어북+에서 사용할 수 있게 합니다.",
-    "localModelsOnPhoneWarning": "휴대폰이 huggingface.co에서 모델을 다운로드합니다(Multilingual E5 Small: 118 MB). 모델을 불러올 때 앱이 몇 초 동안 멈출 수 있고, 메모리를 1 GB 넘게 사용할 수 있습니다. 모델이 클수록 앱이 더 오래 멈추며, 휴대폰이 앱을 종료할 수 있습니다. 켜시겠습니까?",
+    "localModelsOnPhoneWarning": "휴대폰이 huggingface.co에서 모델을 다운로드합니다(Multilingual E5 Small: 118 MB). 모델을 불러올 때 앱이 몇 초 동안 멈출 수 있고, 메모리를 1 GB 넘게 사용할 수 있습니다. 더 큰 모델은 앱을 약 25초 동안 멈추게 할 수 있으며, 휴대폰이 앱을 종료할 수 있습니다. 켜시겠습니까?",
     "loreStatusRemoteOff": "키워드만 사용: 온라인 임베딩 모델은 아직 로어북+에서 지원되지 않습니다.",
     "loreStatusScript": "키워드만 사용: 이 임베딩 모델은 메시지의 언어를 지원하지 않습니다.",
     "loreStatusNoStore": "키워드만 사용: 이 페이지에서는 임베딩을 저장할 수 없습니다.",

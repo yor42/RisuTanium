@@ -3963,7 +3963,7 @@ export const languageGerman = {
     "loreStatusPhone": "Nur Schlüsselwörter: Lokale Einbettungsmodelle sind auf diesem Smartphone deaktiviert.",
     "localModelsOnPhone": "Lokale Modelle auf diesem Smartphone erlauben",
     "localModelsOnPhoneDesc": "ChroMemory und LoreBook+ können dann das ausgewählte Modell verwenden.",
-    "localModelsOnPhoneWarning": "Das Smartphone lädt das Modell von huggingface.co herunter (Multilingual E5 Small: 118 MB). Die App kann beim Laden des Modells mehrere Sekunden lang einfrieren und mehr als 1 GB Arbeitsspeicher belegen. Bei größeren Modellen friert sie länger ein, und das Smartphone kann die App schließen. Aktivieren?",
+    "localModelsOnPhoneWarning": "Das Smartphone lädt das Modell von huggingface.co herunter (Multilingual E5 Small: 118 MB). Die App kann beim Laden des Modells mehrere Sekunden lang einfrieren und mehr als 1 GB Arbeitsspeicher belegen. Bei größeren Modellen kann sie etwa 25 Sekunden lang einfrieren, und das Smartphone kann die App schließen. Aktivieren?",
     "loreStatusRemoteOff": "Nur Schlüsselwörter: Online-Einbettungsmodelle werden von LoreBook+ noch nicht unterstützt.",
     "loreStatusScript": "Nur Schlüsselwörter: Dieses Einbettungsmodell unterstützt die Sprache Ihrer Nachricht nicht.",
     "loreStatusNoStore": "Nur Schlüsselwörter: Einbettungen können auf dieser Seite nicht gespeichert werden.",

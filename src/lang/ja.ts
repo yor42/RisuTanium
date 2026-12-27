@@ -4093,7 +4093,7 @@ export const languageJapanese = {
     loreStatusPhone: "キーワードのみ：このスマートフォンではローカルの埋め込みモデルがオフになっています。",
     localModelsOnPhone: "このスマートフォンでローカルモデルを許可",
     localModelsOnPhoneDesc: "選択中のモデルをChroMemoryとロアブック+で使用できるようにします。",
-    localModelsOnPhoneWarning: "スマートフォンが huggingface.co からモデルをダウンロードします（Multilingual E5 Small：118 MB）。モデルの読み込み時にアプリが数秒間固まることがあり、1 GB を超えるメモリを使用する場合があります。大きいモデルほど固まる時間が長くなり、スマートフォンがアプリを終了することがあります。オンにしますか？",
+    localModelsOnPhoneWarning: "スマートフォンが huggingface.co からモデルをダウンロードします（Multilingual E5 Small：118 MB）。モデルの読み込み時にアプリが数秒間固まることがあり、1 GB を超えるメモリを使用する場合があります。大きいモデルではアプリが約 25 秒間固まることがあり、スマートフォンがアプリを終了することがあります。オンにしますか？",
     loreStatusRemoteOff: "キーワードのみ：オンラインの埋め込みモデルはロアブック+ではまだ対応していません。",
     loreStatusScript: "キーワードのみ：この埋め込みモデルはメッセージの言語に対応していません。",
     loreStatusNoStore: "キーワードのみ：このページでは埋め込みを保存できません。",

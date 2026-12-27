@@ -4112,7 +4112,7 @@ export const languageEnglish = {
     loreStatusPhone: "Keywords only: local embedding models are turned off on this phone.",
     localModelsOnPhone: "Allow local models on this phone",
     localModelsOnPhoneDesc: "Lets ChroMemory and LoreBook+ use the selected model.",
-    localModelsOnPhoneWarning: "The phone downloads the model from huggingface.co (Multilingual E5 Small: 118 MB). The app can freeze for several seconds when the model loads, and can use over 1 GB of memory. Larger models freeze it for longer, and the phone may close the app. Turn on?",
+    localModelsOnPhoneWarning: "The phone downloads the model from huggingface.co (Multilingual E5 Small: 118 MB). The app can freeze for several seconds when the model loads, and can use over 1 GB of memory. Larger models can freeze it for about 25 seconds, and the phone may close the app. Turn on?",
     loreStatusRemoteOff: "Keywords only: online embedding models aren't supported by LoreBook+ yet.",
     loreStatusScript: "Keywords only: this embedding model doesn't support the language of your message.",
     loreStatusNoStore: "Keywords only: embeddings can't be saved on this page.",

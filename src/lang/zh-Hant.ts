@@ -4003,7 +4003,7 @@ export const languageChineseTraditional = {
     "loreStatusPhone": "僅使用關鍵字：此手機上已關閉本機 Embedding 模型。",
     "localModelsOnPhone": "允許在此手機上使用本機模型",
     "localModelsOnPhoneDesc": "讓 ChroMemory 和 Lorebook+ 使用所選模型。",
-    "localModelsOnPhoneWarning": "手機將從 huggingface.co 下載模型（Multilingual E5 Small：118 MB）。載入模型時，應用程式可能會停止回應數秒，並且可能使用超過 1 GB 的記憶體。較大的模型會讓應用程式停止回應更久，手機也可能關閉應用程式。要開啟嗎？",
+    "localModelsOnPhoneWarning": "手機將從 huggingface.co 下載模型（Multilingual E5 Small：118 MB）。載入模型時，應用程式可能會停止回應數秒，並且可能使用超過 1 GB 的記憶體。較大的模型可能會讓應用程式停止回應約 25 秒，手機也可能關閉應用程式。要開啟嗎？",
     "loreStatusRemoteOff": "僅使用關鍵字：Lorebook+ 尚不支援線上 Embedding 模型。",
     "loreStatusScript": "僅使用關鍵字：此 Embedding 模型不支援你訊息所用的語言。",
     "loreStatusNoStore": "僅使用關鍵字：無法在此頁面儲存 Embedding。",
