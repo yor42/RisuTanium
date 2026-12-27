@@ -23,8 +23,9 @@ export const LORE_REMOTE_DOC_CHARS = 2000
  * EN and KO set (the higher language for multilingual models), measured with @huggingface/transformers 3.8.1 on Node CPU
  * q8 (MC-8128); a GPU twin carries its CPU twin's value and was not measured. The hosted rows (ada, openai3small,
  * openai3large, voyageContext3) were measured through the provider APIs on the same synthetic set with the same rule
- * (MC-8128 rule); ada's low Korean recall is accepted. A model with no row, custom and voyageContext4 (not measured)
- * included, gets no dense recall.
+ * (MC-8128 rule); ada's low Korean recall is accepted. voyageContext4 was measured on a newer, easier set
+ * (Agents/Tools/lore-floor), where the rule gives 0.25; its row is stricter so that it lets through about as few unrelated
+ * entries as voyageContext3 does at its own row (MC-17041). A model with no row, custom included, gets no dense recall.
  */
 export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     MiniLM: 0.34,
@@ -44,6 +45,7 @@ export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     openai3small: 0.40,
     openai3large: 0.38,
     voyageContext3: 0.39,
+    voyageContext4: 0.30,
 }
 
 /** The floor of a model key (`<model>|...`), or null when the model has no row; never an infinite floor. */

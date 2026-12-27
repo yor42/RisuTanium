@@ -1,9 +1,9 @@
 /**
- * The pure dense side of lore recall: the fixed floor table (MC-8128 local rows, hosted rows measured 2026-12-07), the
+ * The pure dense side of lore recall: the fixed floor table (MC-8128 local rows, hosted rows measured, MC-17041), the
  * cosine order and the RRF fusion with the floor gating membership only.
  *
- * G14 (T5) is a regression reproducer for the four hosted rows and the remote switch: on the base the table has 13 rows
- * and the switch is false. The rest are guards for new behaviour.
+ * G14 (T5) is a regression reproducer for the hosted rows and the remote switch: a missing row turns lore on that model
+ * back to keywords only. The rest are guards for new behaviour.
  * Rows: G14 (floor table, MC-8124 no-floor, GPU twins), RG1b (fusion unit rows, F11), E5c (dense-only members come from
  * the top K only), and the cosine-order rules (width, zero norm, ties, top K).
  *
@@ -33,18 +33,18 @@ const MC_8128 = {
     MiniLM: 0.34, bgeSmallEn: 0.56, nomic: 0.64, multiMiniLM: 0.47, multiE5Small: 0.83, bgem3: 0.48, bgeM3Ko: 0.42,
     MiniLMGPU: 0.34, bgeSmallEnGPU: 0.56, nomicGPU: 0.64, multiMiniLMGPU: 0.47, bgem3GPU: 0.48, bgeM3KoGPU: 0.42,
 }
-const HOSTED = { ada: 0.87, openai3small: 0.40, openai3large: 0.38, voyageContext3: 0.39 }
+const HOSTED = { ada: 0.87, openai3small: 0.40, openai3large: 0.38, voyageContext3: 0.39, voyageContext4: 0.30 }
 
-describe('G14 the floor table is the MC-8128 local rows plus the four measured hosted rows', () => {
-    test('regression reproducer (T5): LORE_DENSE_FLOORS deep-equals the 13 local rows and the four hosted rows', () => {
+describe('G14 the floor table is the MC-8128 local rows plus the five measured hosted rows', () => {
+    test('regression reproducer (T5): LORE_DENSE_FLOORS deep-equals the 13 local rows and the five hosted rows', () => {
         expect({ ...LORE_DENSE_FLOORS }).toEqual({ ...MC_8128, ...HOSTED })
-        expect(Object.keys(LORE_DENSE_FLOORS)).toHaveLength(17)
+        expect(Object.keys(LORE_DENSE_FLOORS)).toHaveLength(18)
     })
 
-    test('regression reproducer (T5): every model but custom and the unmeasured voyageContext4 has a row, so only those two get no dense recall', () => {
+    test('regression reproducer (T5): every model but custom has a row, so only custom gets no dense recall', () => {
         const all = [...UPSTREAM_HYPA_MODELS, ...FORK_ONLY_HYPA_MODELS]
         for (const model of all) {
-            if (model === 'custom' || model === 'voyageContext4') expect(loreDenseFloor(model), model).toBeNull()
+            if (model === 'custom') expect(loreDenseFloor(model), model).toBeNull()
             else expect(loreDenseFloor(model), model).not.toBeNull()
         }
     })
@@ -74,8 +74,7 @@ describe('G14 the floor table is the MC-8128 local rows plus the four measured h
         }
         expect(loreDenseFloor('openai3small|||')).toBe(0.40)
         expect(loreDenseFloor('voyageContext3|||')).toBe(0.39)
-        // guard: voyageContext4 has no measured floor, so it gets no dense recall until one is measured
-        expect(loreDenseFloor('voyageContext4|||')).toBeNull()
+        expect(loreDenseFloor('voyageContext4|||')).toBe(0.30)
     })
 })
 
