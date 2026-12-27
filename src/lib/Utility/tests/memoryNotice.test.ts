@@ -12,7 +12,7 @@ const text = language.utility.memory
 
 const ALL_KEYS: readonly RefusalKey[] = [
     'newerContainer', 'newerLegacyChoice', 'refusal.deleting', 'refusal.failed', 'refusal.assistantGone', 'refusal.assistantNewer',
-    'refusal.noteGone', 'refusal.noteNewer', 'refusal.fullNotes', 'refusal.fullSize', 'refusal.fullLeftOut', 'noteTooLong', 'recallNewer', 'recallInvalid',
+    'refusal.noteGone', 'refusal.noteNewer', 'refusal.fullNotes', 'refusal.fullSize', 'refusal.fullLeftOut', 'noteTooLong', 'recallNewer', 'recallInvalid', 'recallTooSmall',
     'legacyNotAsked',
 ]
 
@@ -24,6 +24,7 @@ const PARAMS: Partial<Record<RefusalKey, Record<string, number>>> = {
     noteTooLong: { max: SYNTHETIC.max },
     recallNewer: { def: SYNTHETIC.def },
     recallInvalid: { min: SYNTHETIC.min, max: 9 },
+    recallTooSmall: { min: SYNTHETIC.min },
 }
 
 let errors: ReturnType<typeof vi.spyOn>
@@ -52,6 +53,7 @@ describe('memoryNoticeText', () => {
             noteTooLong: text.noteTooLong(7),
             recallNewer: text.recallNewer(5),
             recallInvalid: text.recallInvalid(2, 9),
+            recallTooSmall: text.recallTooSmall(2),
             legacyNotAsked: text.legacyNotAsked,
         }
         for (const key of ALL_KEYS) {

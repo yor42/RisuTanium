@@ -12,7 +12,7 @@ import { rawHash } from '../../memory/chroMemory/records'
 import { clearAssistantDeleting, markAssistantDeleting } from '../assistants/assistantModel'
 import { appendUserTurn, createConversation, deleteConversation, newConversationRecord, resetConversationWriter, setConversationHooks, settleAssistantTurn } from '../conversations/conversationStore'
 import type { MemoryReader } from '../memory/memorySources'
-import { DEFAULT_RECALL_LIMITS, MEMORY_BLOCK_TOKENS, MEMORY_ITEM_TOKENS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from '../memory/memoryRecall'
+import { DEFAULT_RECALL_LIMITS, MEMORY_BLOCK_TOKENS, MEMORY_ITEM_TOKENS, recallMemory, renderMemoryBlock, revalidate, storedRecallLimits, type RecalledItem } from '../memory/memoryRecall'
 
 type Db = { utilityAssistants?: unknown[], utilityMemory?: unknown, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
@@ -109,6 +109,27 @@ describe('T-B2: recall', () => {
         expect(await withCount(2.5)).toBe(8)
         expect(await withCount('3')).toBe(8)
         expect(await withCount(null)).toBe(8)
+    })
+
+    test('the stored sizes are the limits, and an unset or unusable one is its default', () => {
+        const withSizes = (sizes: Record<string, unknown>) => {
+            db().utilityMemory = { v: 1, ...sizes }
+            return storedRecallLimits()
+        }
+        expect(withSizes({ recallBlockTokens: 50_000, recallItemTokens: 9000 })).toEqual({ blockTokens: 50_000, itemTokens: 9000 })
+        expect(withSizes({})).toEqual(DEFAULT_RECALL_LIMITS)
+        expect(withSizes({ recallBlockTokens: 199, recallItemTokens: '400' })).toEqual(DEFAULT_RECALL_LIMITS)
+        db().utilityMemory = undefined
+        expect(storedRecallLimits()).toEqual(DEFAULT_RECALL_LIMITS)
+    })
+
+    test('an item limit above the block budget cuts the first item to the block instead of recalling nothing', async () => {
+        db().utilityMemory = { v: 1, notes: [note('n1', `quokka ${'a'.repeat(900)}`)] }
+        const frame = renderMemoryBlock([{ kind: 'note', noteId: 'n1', rawHash: 'h', text: '' }]).length
+        const cut = await recall('quokka', { limits: { blockTokens: frame + 100, itemTokens: 5000 } })
+        expect(cut.items).toHaveLength(1)
+        expect(cut.items[0].text.startsWith('quokka')).toBe(true)
+        expect(cut.block.length).toBeLessThanOrEqual(frame + 100)
     })
 
     test('the block budget drops the lowest ranks and the item budget cuts one item', async () => {

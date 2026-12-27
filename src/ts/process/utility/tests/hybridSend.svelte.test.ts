@@ -53,6 +53,7 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { isActiveConversation, resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { capResult, type ToolLoopState } from '../../request/toolLoop'
 import { advertisedFor } from '../advertisedFor'
+import { setOwnServerToolsEnabled } from '../ownServerToolsPref.svelte'
 import { BUILTIN_TOOLS_KEY, builtinToolsEnabled, reloadBuiltinToolsPref, setBuiltinToolsEnabled } from '../builtinToolsPref.svelte'
 import { type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
 import { deleteConversation, getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
@@ -345,6 +346,17 @@ describe('PT-1: the pure built-in tools of a workspace-free run', () => {
 
         expect(arg.tools).toEqual([])
         expect(arg.useStreaming).toBe(true)
+    })
+
+    test('the Custom API gets the built-in tools once the user turns them on for their own servers', async () => {
+        db().customAPIFormat = LLMFormat.OpenAICompatible
+        setOwnServerToolsEnabled(true)
+        try {
+            const arg = await sendOn('reverse_proxy', 'hybrid')
+            expect(arg.tools?.length).toBeGreaterThan(0)
+        } finally {
+            setOwnServerToolsEnabled(false)
+        }
     })
 
     test('guard: an id that resolves to no model sends no tool and streams', async () => {

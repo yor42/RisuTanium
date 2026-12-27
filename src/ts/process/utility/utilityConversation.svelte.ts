@@ -16,6 +16,7 @@ import type { LLMParameter } from '../request/shared'
 import type { AdvertisedTool } from './advertisedFor'
 import { builtinToolsEnabled } from './builtinToolsPref.svelte'
 import { pureToolsAllowed } from './pureToolsGate'
+import { ownServerToolsEnabled } from './ownServerToolsPref.svelte'
 import { applyTurnScope, buildTurnScope, streamingPolicy, streamsWithTools } from './turnScope'
 import { assembleRunScope, resolveRunScopeFolders, type RunFolder } from './runScope'
 import { heldUtilityPrompts } from './utilityPromptHost'
@@ -50,7 +51,7 @@ import { conversationTitle } from './conversations/conversationTitle'
 import { recordTargetOf } from './conversations/sideChat'
 import { assistantAcceptsWork, findAssistant, type AssistantView } from './assistants/assistantModel'
 import { canStartHybrid, sendPersonaOf } from './assistants/hybridPersona'
-import { DEFAULT_RECALL_LIMITS, recallMemory, renderMemoryBlock, revalidate, type RecalledItem } from './memory/memoryRecall'
+import { recallMemory, renderMemoryBlock, revalidate, storedRecallLimits, type RecalledItem } from './memory/memoryRecall'
 import { itemCrossesPlace, ownerReadsMemory, type MemoryReader } from './memory/memorySources'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
@@ -2289,7 +2290,8 @@ async function runSendWith(
             const propose = appDataInput !== null && persisted
             // The checklist is offered in either kind of run under the same switch and format gate, unless the stored value is
             // one this build cannot read; sub-tasks and reminders only where the pure tools are.
-            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()), checklistAllowed: pureToolsAllowed(preset.model, builtinToolsEnabled()) && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
+            const pureAllowed = pureToolsAllowed(preset.model, builtinToolsEnabled(), ownServerToolsEnabled() ? { proxyFormat: effectiveProxyFormat(preset.connectionPin, db) } : undefined)
+            const scopeInput = assembleRunScope({ mode, workspaceId, toolFree, folder: runFolder, assistantFolder, pureAllowed, checklistAllowed: pureAllowed && checklistAtStart.unreadable !== true, subTasks: subTasksEnabled(), canRemind: canNotify().ok, appData: appDataInput !== null, propose, skills, scripts: scriptTools, servers: serverTools, grants: runGrants })
             const delegate = scopeInput.delegate === true
             const scope = buildTurnScope({
                 ...scopeInput,
@@ -2560,7 +2562,7 @@ async function runSendWith(
                         reader: memoryReader,
                         askingConversationId: conversationId,
                         query: { newest: text, earlier },
-                        limits: DEFAULT_RECALL_LIMITS,
+                        limits: storedRecallLimits(),
                         countTokens: (block) => estimate([{ role: 'system', content: block }]),
                     })
                     memoryItems = recalled.items

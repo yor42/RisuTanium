@@ -3,8 +3,8 @@ import { DBState } from '../../../stores.svelte'
 import { findAssistant, isAssistantDeleting } from './assistantModel'
 import {
     MAX_CONTAINER_BYTES, MAX_NOTE_CODE_POINTS, MAX_NOTES, MAX_RECALL_COUNT, MAX_SUPPRESSIONS, MIN_RECALL_COUNT, codePointLength, containerBytes, entryCarriesAssistant,
-    readMemory, type LegacyChoiceValue, type MemoryAuthor, type MemoryLeftOutRecord, type MemoryNoteRecord, type MemoryNoteView,
-    type MemorySuppressionRecord, type MemoryState, type UtilityMemoryContainer,
+    isRecallSize, readMemory, type LegacyChoiceValue, type MemoryAuthor, type MemoryLeftOutRecord, type MemoryNoteRecord, type MemoryNoteView,
+    type MemorySuppressionRecord, type MemoryState, type RecallSize, type UtilityMemoryContainer,
 } from './memoryModel'
 
 /**
@@ -419,6 +419,42 @@ export function setRecallCount(value: number | null): MemoryWrite {
     const next: Record<string, unknown> = { ...(usable?.raw ?? { v: 1 }), recallCount: value }
     if (containerBytes(next) > (usable === null ? 0 : containerBytes(usable.raw)) && containerBytes(next) > MAX_CONTAINER_BYTES) {
         return { ok: false, reason: 'limit' }
+    }
+    assign(next)
+    return { ok: true }
+}
+
+/**
+ * Sets one recall size in tokens, or removes its key with `null`. The rules are those of `setRecallCount`, with a minimum and
+ * no maximum: an inert container is refused (`container`), a stored value this build cannot read is refused (`unreadable`) and
+ * kept, and a value below the minimum is refused (`limit`).
+ */
+export function setRecallSize(name: RecallSize, value: number | null): MemoryWrite {
+    const state = readMemory(DBState.db.utilityMemory)
+    if (state.kind === 'inert') {
+        return { ok: false, reason: 'container' }
+    }
+    const raw = state.kind === 'usable' ? state.raw : null
+    const stored: unknown = raw?.[name]
+    if (stored !== undefined && !isRecallSize(name, stored)) {
+        return { ok: false, reason: 'unreadable' }
+    }
+    if (value !== null && !isRecallSize(name, value)) {
+        return { ok: false, reason: 'limit' }
+    }
+    if (value === (stored ?? null)) {
+        return { ok: true }
+    }
+    const next: Record<string, unknown> = { ...(raw ?? { v: 1 }) }
+    if (value === null) {
+        delete next[name]
+    }
+    else {
+        next[name] = value
+        const bytes = containerBytes(next)
+        if (bytes > (raw === null ? 0 : containerBytes(raw)) && bytes > MAX_CONTAINER_BYTES) {
+            return { ok: false, reason: 'limit' }
+        }
     }
     assign(next)
     return { ok: true }

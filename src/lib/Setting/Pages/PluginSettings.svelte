@@ -19,6 +19,7 @@
 
     import { pluginAliasIndex, pluginLabel } from "src/ts/plugins/pluginMeta";
     import { isPluginStopped } from "src/ts/plugins/pluginSessionStop";
+    import PluginKeepAnswer from "src/lib/Setting/PluginKeepAnswer.svelte";
 
     let showParams = $state([])
     // The list shows the display name; the real name is not repeated on this page and prompts keep their own wording.
@@ -203,6 +204,9 @@
         </div>
         {#if plugin.enabled && isPluginStopped(plugin)}
             <span class="text-textcolor2 text-xs">{language.pluginsPage.stoppedRow}</span>
+        {/if}
+        {#if plugin.version === '3.0'}
+            <PluginKeepAnswer name={pluginLabel(plugin, aliasIndex)} script={plugin.script} />
         {/if}
         {#if plugin.version === 1 || plugin.version === '2.1'}
             <span class="text-draculared text-xs">

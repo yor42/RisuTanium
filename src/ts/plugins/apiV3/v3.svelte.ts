@@ -7,6 +7,7 @@ import { ensureCurrentModules } from "src/ts/process/moduleEnsure";
 import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList";
 import { createSendSubject, originOf, resolveOriginWithHint, type Origin, type OriginHint } from "src/ts/process/chatOrigin";
 import { createPluginScriptHashGetter, getPluginPermissionKey, PLUGIN_PERMISSION_RECONFIRM_MS, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
+import { keepsPluginAnswer } from "./pluginKeepAnswer.svelte";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat } from "src/ts/storage/database.svelte";
 import { markCharacterForSave, markDbWrite } from "src/ts/storage/characterSaveMarks";
 import { applyDatabasePatch, assertDatabasePatchShape, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, projectDbValue, type DatabasePatchOperation, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
@@ -779,7 +780,11 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
     if(reconfirm === 'periodically'){
         const lastGrantTime:number = await permissionForage.getItem(pluginName + '_' + permissionDesc + '_lastGrantTime');
         const now = Date.now();
-        if(!lastGrantTime || now - lastGrantTime > PLUGIN_PERMISSION_RECONFIRM_MS){
+        if(keepsPluginAnswer(scriptHash)){
+            // The stored grant of this exact script is still required below; only its age stops counting.
+            storedGrantExpiresAt = now + PLUGIN_PERMISSION_RECONFIRM_MS
+        }
+        else if(!lastGrantTime || now - lastGrantTime > PLUGIN_PERMISSION_RECONFIRM_MS){
             requiresReconfirm = true;
         }
         else{
@@ -808,6 +813,10 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
         return true;
     }
     permissionSessionCache.set(scriptHash, permissionDesc, false)
+    if(reconfirm === 'periodically'){
+        // A "no" ends the earlier grant. Its age alone would not hold it back once the user keeps their answers for this script.
+        await permissionForage.removeItem(permissionKey)
+    }
     return false;
 }
 
