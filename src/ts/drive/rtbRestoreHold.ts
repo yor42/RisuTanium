@@ -9,7 +9,7 @@ import { holdVectorPersist } from '../process/memory/chroMemory/vectorPersist'
 import type { Store2Read } from '../storage/store2/backend/types'
 import { Store2BulkAbortError, type Committer, type CommitRequest, type HeldBulk } from '../storage/store2/commit'
 import { classifyCommitRead } from '../storage/store2/commitKey'
-import { refuseBackupLoadWhileBusy } from './backupWorkGuard'
+import { refuseBackupLoadWhileBusy, workBlocksBackupLoad } from './backupWorkGuard'
 import { RESTORE_EXCLUSIVE_LOCK_TIMEOUT_MS } from './restoreLock'
 import { UnsavedGuard } from './storeImport'
 
@@ -46,6 +46,8 @@ export interface HoldOptions {
     onGranted?: () => void
     /** Replaces the other-tabs wait, for a run that reports on the task card; the start-up restore passes none. */
     checking?: () => void
+    /** The question the hold's guard asks about unsaved edits; the restore's confirm when absent. */
+    askUnsaved?: () => Promise<boolean>
 }
 
 export async function acquireRestoreHold(busy: BusyHandle, options: HoldOptions = {}): Promise<HoldAcquire> {
@@ -83,7 +85,7 @@ export async function acquireRestoreHold(busy: BusyHandle, options: HoldOptions 
     const held = releaseExclusiveHold
     const hold: RestoreHold = {
         busy,
-        guard: new UnsavedGuard(),
+        guard: new UnsavedGuard(options.askUnsaved),
         lock: held ? 'web-hold' : 'write-lock',
         async release(keepWriteLock) {
             if (released) {
@@ -173,11 +175,13 @@ export function isRtbBusyAbort(error: unknown): boolean {
  * The committer whose commits ask the busy guard once more at the flip: in the build, which runs after the last read and
  * before the first unit upload (after the marker of a bulk commit, which a refusal clears). The held commit of a Node
  * restore (`commitHeld`) is wrapped the same way; `openHeldBulk` and `clearHeld` pass through unchanged.
+ * `quietBusy` refuses the same work without the backup-load message, for a run that shows its own.
  */
-export function rtbGuardedCommitter(committer: Committer, busy: BusyHandle): Committer {
+export function rtbGuardedCommitter(committer: Committer, busy: BusyHandle, options: { quietBusy?: boolean } = {}): Committer {
     const commitHeld = committer.commitHeld
     const guardBuild = (build: CommitRequest['build']): CommitRequest['build'] => (context) => {
-        if (refuseBackupLoadWhileBusy(busy)) {
+        const refused = options.quietBusy === true ? workBlocksBackupLoad(busy) : refuseBackupLoadWhileBusy(busy)
+        if (refused) {
             throw new RtbRestoreBusyError()
         }
         return build(context)

@@ -30,22 +30,23 @@ import {
 const english = languageEnglish as unknown as Record<string, unknown>
 
 describe('Data page sections', () => {
-    test('the three groups come in the specified order, none collapsed or gated, with English labels', () => {
-        expect(DATA_SHELL_SECTIONS.map((section) => section.id)).toEqual(['data.backup', 'data.transfer', 'data.storage'])
+    test('the four groups come in the specified order, none collapsed, only the sync folder gated, with English labels', () => {
+        expect(DATA_SHELL_SECTIONS.map((section) => section.id)).toEqual(['data.backup', 'data.sync', 'data.transfer', 'data.storage'])
         for (const section of DATA_SHELL_SECTIONS) {
             expect(section.collapsed, section.id).toBe(false)
-            expect(section.when, section.id).toBeUndefined()
+            expect(section.when === undefined, section.id).toBe(section.id !== 'data.sync')
             expect(typeof english[section.labelKey], section.id).toBe('string')
         }
     })
 
     test('the rows come in the specified order and every one is found by the section lookup', () => {
         expect(dataShellRowIds()).toEqual([
-            'data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage',
+            'data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.syncFolder', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage',
         ])
         expect(dataSectionOfRow('data.cleanUp')).toBe('data.transfer')
         expect(dataSectionOfRow('data.pluginImport')).toBe('data.transfer')
         expect(dataSectionOfRow('data.restoreSnapshot')).toBe('data.backup')
+        expect(dataSectionOfRow('data.syncFolder')).toBe('data.sync')
         expect(dataSectionOfRow('acc.goCharacterOnImport')).toBe('data.transfer')
         expect(dataSectionOfRow('adv.coldstorage')).toBe('data.storage')
         expect(dataSectionOfRow('adv.genTime')).toBeNull()
@@ -89,8 +90,8 @@ describe('Data page rows', () => {
         expect(dataActionItem('data.pluginImport').keywords).toEqual(expect.arrayContaining(['plugin', 'import', 'memo', 'folder', 'CMv5', 'AssetGod']))
     })
 
-    test('the six action items are buttons with a keyword list and an English label', () => {
-        expect(DATA_ACTION_ITEMS.map((item) => item.id)).toEqual(['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport'])
+    test('the seven action items are buttons with a keyword list and an English label', () => {
+        expect(DATA_ACTION_ITEMS.map((item) => item.id)).toEqual(['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.syncFolder', 'data.dataset', 'data.cleanUp', 'data.pluginImport'])
         for (const item of DATA_ACTION_ITEMS) {
             expect(item.type, item.id).toBe('button')
             expect(item.keywords?.length, item.id).toBeGreaterThan(0)

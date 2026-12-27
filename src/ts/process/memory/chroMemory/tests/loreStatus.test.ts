@@ -144,7 +144,7 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(loreStaticRefusal({ model: 'MiniLM', mobile: false, remoteEnabled: false, hasKey: true })).toBeNull()
     })
 
-    test('new rule (T8): the provider notice names OpenAI for three models and Voyage AI for one, and is null whenever the refusal is not', () => {
+    test('new rule (T8): the provider notice names OpenAI for three models and Voyage AI for the Voyage models, and is null whenever the refusal is not', () => {
         const on = { mobile: false, remoteEnabled: true, hasKey: true }
         for (const model of ['ada', 'openai3small', 'openai3large']) {
             expect(loreProviderNotice({ model, ...on }), model).toEqual({ key: 'lorePrivacyProvider', params: { provider: 'OpenAI' } })
@@ -159,12 +159,13 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(loreStatusText({ key: 'lorePrivacyProvider', params: { provider: 'OpenAI' } })).toBe('Lorebook entries and the latest chat message are sent to OpenAI for matching by meaning.')
     })
 
-    // regression reproducer: T18 (the base has no provider row), guard: T17 (an unmeasured model is refused before any notice)
-    test('voyageContext4 has a provider row but, with no floor, a keywords-only refusal and no notice', () => {
+    // regression reproducer: without a floor row voyageContext4 reads as keywords only and gets no provider notice
+    test('voyageContext4 with a key is not refused and its notice names Voyage AI; without a key it reads as no key', () => {
         expect(LORE_REMOTE_PROVIDERS.voyageContext4).toBe('Voyage AI')
         const on = { mobile: false, remoteEnabled: true, hasKey: true }
-        expect(loreStaticRefusal({ model: 'voyageContext4', ...on })).toBe('loreStatusKeywordsOnly')
-        expect(loreProviderNotice({ model: 'voyageContext4', ...on })).toBeNull()
+        expect(loreStaticRefusal({ model: 'voyageContext4', ...on })).toBeNull()
+        expect(loreProviderNotice({ model: 'voyageContext4', ...on })).toEqual({ key: 'lorePrivacyProvider', params: { provider: 'Voyage AI' } })
+        expect(loreStaticRefusal({ model: 'voyageContext4', ...on, hasKey: false })).toBe('loreStatusNoKey')
     })
 
     test('new rule (T9): every model that is not local and has a floor row has a provider and a key slot', () => {

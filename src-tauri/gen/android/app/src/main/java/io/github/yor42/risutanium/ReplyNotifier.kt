@@ -15,8 +15,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 // Posts the "a reply finished in a chat you were not looking at" notification. One notification
-// per chat: the page's key is the notification tag and the id is fixed, so a new reply in the same
-// chat replaces the old one, and the keep-alive notification (its own id, no tag) is never touched.
+// per chat or conversation: the page's key is the notification tag and the id is fixed, so a new reply
+// in the same one replaces the old notification, and the keep-alive notification (its own id, no tag) is
+// never touched.
 // A sounding post is always a fresh record (the old one is cancelled first, see postReply); a silent
 // one updates the existing record in place.
 // Everything here runs on the main thread. It holds the application context, never the activity.
@@ -92,7 +93,7 @@ class ReplyNotifier(private val context: Context) {
   // Contract v2. The title is the owner's name, the text a fixed line, and the large icon the owner's
   // avatar when the page sent one that decodes. A locked screen that hides sensitive content shows the
   // public version: its title only, with no icon, no tap target and no action. A tap opens the chat
-  // the notice names, and clears the notification.
+  // or conversation the notice names, and clears the notification.
   @SuppressLint("MissingPermission")
   fun notifyState(notice: ReplyNotice) {
     if (!optedIn(context)) return
@@ -126,7 +127,12 @@ class ReplyNotifier(private val context: Context) {
         builder.setSound(chimeUri())
       }
       val target = plan.target
-      val tapIntent = if (target != null) chatIntent(target) else context.packageManager.getLaunchIntentForPackage(context.packageName)
+      val conversationId = plan.conversationId
+      val tapIntent = when {
+        target != null -> chatIntent(target)
+        conversationId != null -> conversationIntent(conversationId)
+        else -> context.packageManager.getLaunchIntentForPackage(context.packageName)
+      }
       if (tapIntent != null) {
         builder.setContentIntent(
           PendingIntent.getActivity(context, 0, tapIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -146,6 +152,14 @@ class ReplyNotifier(private val context: Context) {
       .setData(Uri.parse(targetDataUri(target)))
       .putExtra(EXTRA_TARGET_CHA_ID, target.chaId)
       .putExtra(EXTRA_TARGET_CHAT_ID, target.chatId)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+  // The same for a notice that names a conversation.
+  private fun conversationIntent(id: String): Intent =
+    Intent(context, MainActivity::class.java)
+      .setAction(ACTION_OPEN_REPLY_CONVERSATION)
+      .setData(Uri.parse(conversationDataUri(id)))
+      .putExtra(EXTRA_CONVERSATION_ID, id)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
   // The one way a reply notification is posted: the key is the tag, so a sounding post first cancels the

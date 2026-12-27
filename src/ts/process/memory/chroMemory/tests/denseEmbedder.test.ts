@@ -171,7 +171,7 @@ describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
 
     test('regression reproducer (T2): by default a keyed hosted model gets an embedder on a desktop and on a phone, with one processor', () => {
         for (const mobile of [false, true]) {
-            for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3']) {
+            for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3', 'voyageContext4']) {
                 resetDenseEmbedderForTests()
                 h.mobile = mobile
                 h.db.hypaModel = model
@@ -206,17 +206,9 @@ describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
         expect(h.fetch).not.toHaveBeenCalled()
     })
 
-    test('guard (T17): voyageContext4 has no measured floor, so a keyed one is refused with no-floor before any processor is built', () => {
-        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
-        h.db.hypaModel = 'voyageContext4'
-        expect(loreEmbedder(true, make)).toEqual({ embedder: null, reason: 'no-floor' })
-        expect(make).not.toHaveBeenCalled()
-        expect(h.fetch).not.toHaveBeenCalled()
-    })
-
     test('regression reproducer: a hosted model with no key, a cleared key or a blank key is refused with no-key before any processor is built', () => {
         const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
-        for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3']) {
+        for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3', 'voyageContext4']) {
             for (const connections of [[], [{ id: 'c', name: 'x', provider: 'memory_openai', key: '' }, { id: 'v', name: 'y', provider: 'voyage', key: '' }], [{ id: 'c', name: 'x', provider: 'memory_openai', key: '   ' }, { id: 'v', name: 'y', provider: 'voyage', key: '   ' }]]) {
                 h.db.hypaModel = model
                 h.db.connections = connections

@@ -236,6 +236,28 @@ export function beginChokePoint(point: ChokePoint): () => void {
     }
 }
 
+/**
+ * Gives back one count of `point` until the returned function takes it again (once only), for a counted write that waits
+ * and has not begun to write. With no count to give back it does nothing, and so does the returned function.
+ *
+ * Only the plugin store gate (`plugins/pluginStoreGate.ts`) may call it. Every other caller of a choke point counts a
+ * write that is running, and hiding it would let a commit land beside it.
+ */
+export function pauseChokePoint(point: 'pluginBridge'): () => void {
+    if (inFlightByPoint[point] === 0) {
+        return () => { }
+    }
+    inFlightByPoint[point] -= 1
+    let resumed = false
+    return () => {
+        if (resumed) {
+            return
+        }
+        resumed = true
+        inFlightByPoint[point] += 1
+    }
+}
+
 export function chokePointInFlight(point: ChokePoint): number {
     return inFlightByPoint[point]
 }
