@@ -23,11 +23,13 @@
         renameWorkspace,
         WORKSPACE_LIMITS,
         type WorkspaceChangeError,
+        type WorkspaceLimits,
     } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+    import { readWorkspaceLimits } from 'src/ts/process/utility/workspace/workspaceLimits'
     import {
         exportWorkspaceZip,
         importZipIntoWorkspace,
-        ZIP_UNPACKED_LIMIT,
+        workspaceZipBounds,
         type CollisionChoice,
         type ZipArchiveRefusal,
         type ZipRefusedEntry,
@@ -62,6 +64,7 @@
     import LibrarySheet from './LibrarySheet.svelte'
     import McpServerSheet from './McpServerSheet.svelte'
     import WorkspaceHooks from './WorkspaceHooks.svelte'
+    import WorkspaceLimitsSetting from './WorkspaceLimitsSetting.svelte'
     import WorkspaceMemory from './WorkspaceMemory.svelte'
     import WorkspaceScripts from './WorkspaceScripts.svelte'
     import WorkspaceServers from './WorkspaceServers.svelte'
@@ -72,6 +75,7 @@
     const text = $derived(language.utility.workspaces)
     const lib = $derived(language.utility.library)
     const COLLISIONS_SHOWN = 10
+    const FILE_ROWS = 500
 
     // The picker module is loaded when a pick starts, so opening the screen does not pull in the whole app utility module.
     async function pickFiles(extensions: string[]): Promise<File[] | null> {
@@ -88,6 +92,9 @@
     let notice = $state('')
     let refused = $state<ZipRefusedEntry[]>([])
     let busy = $state(false)
+    // What the usage lines show; an import reads the limits again when it starts.
+    let limits = $state<WorkspaceLimits>(WORKSPACE_LIMITS)
+    let fileRows = $state(FILE_ROWS)
     let libraryView = $state<'none' | 'sheet' | 'page' | 'server-sheet' | 'server-page'>('none')
     let configNotice = $state('')
     let denyDraft = $state<Record<DenyListName, string>>({ tools: '', paths: '' })
@@ -249,7 +256,7 @@
                     files.push(...read.files)
                 }
                 const picked: PickedFile[] = files.map((file) => ({ name: `skills/${name}/${file.path}`, bytes: skillEncoder.encode(file.text) }))
-                const result = await importPickedFiles(workspaceId, picked, askCollision)
+                const result = await importPickedFiles(workspaceId, picked, askCollision, undefined, await readWorkspaceLimits())
                 if (result.ok === false) {
                     if (result.reason === 'cancelled') {
                         return null
@@ -270,8 +277,14 @@
         })
     }
 
+    $effect(() => {
+        let live = true
+        void readWorkspaceLimits().then((read) => { if (live) { limits = read } })
+        return () => { live = false }
+    })
+
     function usageLine(files: number, bytes: number): string {
-        return text.usage(files, WORKSPACE_LIMITS.workspaceFiles, formatBytes(bytes), formatBytes(WORKSPACE_LIMITS.workspaceBytes))
+        return text.usage(files, limits.workspaceFiles, formatBytes(bytes), formatBytes(limits.workspaceBytes))
     }
 
     function reasonLabel(reason: ZipRefusedEntry['reason']): string {
@@ -309,6 +322,7 @@
             const id = createWorkspace(newName.trim() || text.defaultName)
             newName = ''
             selectedId = id
+            fileRows = FILE_ROWS
             notice = ''
             refused = []
         })
@@ -321,6 +335,7 @@
         }
         afterScriptsLeave(() => {
             selectedId = id
+            fileRows = FILE_ROWS
             notice = ''
             refused = []
             libraryView = 'none'
@@ -699,25 +714,26 @@
             }
             // The caps are checked before any file is read, over the files that will be read: a file past the per-file
             // cap is only listed as refused, so it never counts and an oversized pick never fills memory.
-            const readableFiles = picked.filter((file) => file.size <= WORKSPACE_LIMITS.fileBytes)
-            if (readableFiles.length > WORKSPACE_LIMITS.workspaceFiles) {
+            const caps = await readWorkspaceLimits()
+            const readableFiles = picked.filter((file) => file.size <= caps.fileBytes)
+            if (readableFiles.length > caps.workspaceFiles) {
                 return { notice: text.capsRefused(text.caps['too-many-files']), refused: [] }
             }
-            if (readableFiles.reduce((sum, file) => sum + file.size, 0) > WORKSPACE_LIMITS.workspaceBytes) {
+            if (readableFiles.reduce((sum, file) => sum + file.size, 0) > caps.workspaceBytes) {
                 return { notice: text.capsRefused(text.caps['workspace-too-large']), refused: [] }
             }
             // A file past the cap is never read into memory; it is listed as refused like any other entry.
             const tooLarge: ZipRefusedEntry[] = []
             const readable: PickedFile[] = []
             for (const file of picked) {
-                if (file.size > WORKSPACE_LIMITS.fileBytes) {
+                if (file.size > caps.fileBytes) {
                     tooLarge.push({ name: file.name, reason: 'too-large', detail: '' })
                 }
                 else {
                     readable.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })
                 }
             }
-            const result = await importPickedFiles(id, readable, askCollision)
+            const result = await importPickedFiles(id, readable, askCollision, undefined, caps)
             if (result.ok === false) {
                 if (result.reason === 'cancelled') {
                     return null
@@ -740,10 +756,11 @@
             if (!file) {
                 return null
             }
-            if (file.size > ZIP_UNPACKED_LIMIT) {
+            const caps = await readWorkspaceLimits()
+            if (file.size > workspaceZipBounds(caps).unpackedBytes) {
                 return { notice: archiveNotice('unpacked-too-large'), refused: [] }
             }
-            const result = await importZipIntoWorkspace(id, new Uint8Array(await file.arrayBuffer()), askCollision)
+            const result = await importZipIntoWorkspace(id, new Uint8Array(await file.arrayBuffer()), askCollision, undefined, caps)
             if (result.ok === false) {
                 switch (result.reason) {
                     case 'cancelled':
@@ -817,8 +834,10 @@
                 </button>
             {/each}
         </div>
-        <p class="text-sm text-textcolor2" data-testid="workspace-total">{text.totalUsage(formatBytes(totalBytes), formatBytes(WORKSPACE_LIMITS.totalBytes))}</p>
+        <p class="text-sm text-textcolor2" data-testid="workspace-total">{text.totalUsage(formatBytes(totalBytes), formatBytes(limits.totalBytes))}</p>
     {/if}
+
+    <WorkspaceLimitsSetting onchange={(next) => { limits = next }} />
 
     {#if selected}
         <div class="flex flex-col gap-3 rounded-md border border-darkborderc bg-darkbg p-4" data-testid="workspace-detail">
@@ -1044,7 +1063,7 @@
                 <p class="text-textcolor2" data-testid="workspace-no-files">{text.noFiles}</p>
             {:else}
                 <ul class="flex flex-col gap-2" data-testid="workspace-files">
-                    {#each files as file (file.id)}
+                    {#each files.slice(0, fileRows) as file (file.id)}
                         <li class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 {file.placeholder ? 'border-draculared' : 'border-darkborderc'}" data-testid="workspace-file">
                             <div class="flex min-w-0 flex-1 flex-col">
                                 <span class="break-all" data-testid="workspace-file-path">{escapeBidiControls(file.path)}</span>
@@ -1059,6 +1078,11 @@
                         </li>
                     {/each}
                 </ul>
+                {#if files.length > fileRows}
+                    <div data-testid="workspace-files-more">
+                        <Button className="min-h-11" styled="outlined" onclick={() => { fileRows += FILE_ROWS }}>{text.showMoreFiles(Math.min(FILE_ROWS, files.length - fileRows))}</Button>
+                    </div>
+                {/if}
             {/if}
 
             <div>

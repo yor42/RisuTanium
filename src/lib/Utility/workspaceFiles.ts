@@ -2,7 +2,7 @@ import { normalizeWorkspacePath, workspacePathKey } from 'src/ts/process/utility
 import { decodeWorkspaceBytes } from 'src/ts/process/utility/workspace/textGuard'
 import {
     commitWorkspaceChange, hasWorkspace, listFiles, WORKSPACE_LIMITS,
-    type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceOp,
+    type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceLimits, type WorkspaceOp,
 } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
 import type { CollisionChoice, ZipRefusedEntry } from 'src/ts/process/utility/workspace/workspaceZip'
 
@@ -24,7 +24,7 @@ export interface FileImportPlan {
     collisions: string[]
 }
 
-export function planFileImport(files: readonly PickedFile[], existingPaths: readonly string[]): FileImportPlan {
+export function planFileImport(files: readonly PickedFile[], existingPaths: readonly string[], limits: WorkspaceLimits = WORKSPACE_LIMITS): FileImportPlan {
     const accepted: FileImportPlan['accepted'] = []
     const refused: ZipRefusedEntry[] = []
     const existingByKey = new Map<string, string>()
@@ -56,8 +56,8 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
             refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
             continue
         }
-        if (file.bytes.length > WORKSPACE_LIMITS.fileBytes) {
-            refuse('too-large', `The file holds ${file.bytes.length} bytes; a file holds at most ${WORKSPACE_LIMITS.fileBytes}.`)
+        if (file.bytes.length > limits.fileBytes) {
+            refuse('too-large', `The file holds ${file.bytes.length} bytes; a file holds at most ${limits.fileBytes}.`)
             continue
         }
         const decoded = decodeWorkspaceBytes(file.bytes)
@@ -89,11 +89,12 @@ export async function importPickedFiles(
     files: readonly PickedFile[],
     askCollision: (collisions: readonly string[]) => Promise<CollisionChoice>,
     env?: WorkspaceEnv,
+    limits: WorkspaceLimits = WORKSPACE_LIMITS,
 ): Promise<FileImportResult> {
     if (!hasWorkspace(workspaceId)) {
         return { ok: false, reason: 'no-workspace' }
     }
-    const plan = planFileImport(files, listFiles(workspaceId).map(file => file.path))
+    const plan = planFileImport(files, listFiles(workspaceId).map(file => file.path), limits)
     let choice: CollisionChoice = 'replace'
     let current = plan
     if (plan.collisions.length > 0) {
@@ -104,7 +105,7 @@ export async function importPickedFiles(
         if (!hasWorkspace(workspaceId)) {
             return { ok: false, reason: 'no-workspace' }
         }
-        current = planFileImport(files, listFiles(workspaceId).map(file => file.path))
+        current = planFileImport(files, listFiles(workspaceId).map(file => file.path), limits)
         const asked = new Set(plan.collisions)
         if (current.collisions.some(path => !asked.has(path))) {
             return { ok: false, reason: 'changed' }
@@ -115,7 +116,7 @@ export async function importPickedFiles(
     const writes = current.accepted.filter(file => !(choice === 'keep' && colliding.has(file.path)))
     if (writes.length > 0) {
         const ops: WorkspaceOp[] = writes.map(file => ({ kind: 'write', path: file.path, text: file.text }))
-        const result = commitWorkspaceChange(workspaceId, ops, env)
+        const result = commitWorkspaceChange(workspaceId, ops, env, limits)
         if (result.ok === false) {
             return { ok: false, reason: 'caps', error: result.error, refused: current.refused }
         }

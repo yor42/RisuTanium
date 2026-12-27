@@ -50,5 +50,26 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 
 ## For part 2b (L14) and part 3 (L15, L16)
 
-- L14: the plan passed Gate 1. Phone maximum: decided by a Note 9 run that has not been made.
+- L14: see part 2b below.
 - L15 and L16 are not started. Start only after the maintainer is asked (MC-3621, MC-3622).
+
+# Part 2b: workspace limits (L14)
+
+- Deliverable: the PR of branch `claude/limits3b`, "Refs #3057". Row L14 only. The issue stays open for part 3 (L15, L16).
+- Rulings: MC-17212, MC-17213 in `Agents/mc/limits3.md`; whether to lift the limits: MC-17083.
+
+## How it works
+
+- The user sets four limits in the workspace manager, "Workspace limits". They are in `consent/workspace-limits.json` on the device (`workspaceLimits.ts`), never in the database, `.bin` or `.rtb`. A file this build cannot read is never overwritten.
+- The limits only stop growth, in `commitWorkspaceChange`. Nothing that loads, restores, syncs or merges workspaces reads them, so larger data stays whole and an over-limit file, workspace or total can still shrink. Keep it that way: a check in a load path could stop the app from starting or lose data.
+- Callers read the limits and pass them in; a call without limits takes the starting values.
+- The save encoder's workspace memo has no cap. The pruning at each adoption bounds it to the text the database holds. A cap below the stored text makes every save hash the pushed-out files again.
+- A workspace can hold 10,000 files. Code that reads every file uses `readWorkspaceFiles`, never a lookup by path per file.
+- No saved format changed.
+
+## Phones
+
+- `WORKSPACE_PHONE_MAX_MIB` is the highest workspace size and total on a phone or tablet. It is 500, the largest size tried on a Note 9 (Android 10, 6 GB RAM, 2026-12-27, release build of 9d2bd5700). Change the wiki table with it.
+- 100, 250 and 500 MiB in workspaces of 25 MiB, and 100 MiB in one workspace of 10,000 files, each restored from an `.rtb` and then started 3 of 3 times without losing the app. At 500 MiB the restore took about 2 minutes, a start 33 to 36 s until the page answered, and the page's memory peaked at 1.8 GB.
+- That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
+- Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.

@@ -2,8 +2,8 @@ import { Inflate, zipSync } from 'fflate'
 import { normalizeWorkspacePath, workspacePathKey } from './paths'
 import { decodeWorkspaceBytes } from './textGuard'
 import {
-    commitWorkspaceChange, hasWorkspace, listFiles, readText, WORKSPACE_LIMITS,
-    type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceOp,
+    commitWorkspaceChange, hasWorkspace, listFiles, readWorkspaceFiles, WORKSPACE_LIMITS,
+    type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceLimits, type WorkspaceOp,
 } from './workspaceModel.svelte'
 
 /**
@@ -16,6 +16,25 @@ import {
 export const ZIP_UNPACKED_LIMIT = 100 * 1024 * 1024
 /** Entries (files and directories) one archive may list; the central directory is read in full, so this bounds that work. */
 export const ZIP_ENTRY_LIMIT = 10000
+
+/** What one archive may hold: its unpacked bytes and the entries its central directory lists. */
+export interface ZipBounds {
+    unpackedBytes: number
+    entries: number
+}
+
+const DEFAULT_ZIP_BOUNDS: ZipBounds = { unpackedBytes: ZIP_UNPACKED_LIMIT, entries: ZIP_ENTRY_LIMIT }
+
+/**
+ * The bounds of a workspace import, so a full workspace exports and imports again. The entry bound is twice the file cap
+ * because an archive can also list its directories.
+ */
+export function workspaceZipBounds(limits: WorkspaceLimits): ZipBounds {
+    return {
+        unpackedBytes: Math.max(ZIP_UNPACKED_LIMIT, limits.workspaceBytes),
+        entries: Math.max(ZIP_ENTRY_LIMIT, 2 * limits.workspaceFiles),
+    }
+}
 
 /** The compressed input is fed to the inflater in slices this size so one slice can only expand to a bounded amount. */
 const INFLATE_SLICE = 1024
@@ -97,7 +116,7 @@ function findEndRecord(view: DataView, length: number): number {
     return -1
 }
 
-function readCentralDirectory(bytes: Uint8Array): CentralEntry[] {
+function readCentralDirectory(bytes: Uint8Array, entryLimit: number): CentralEntry[] {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const end = findEndRecord(view, bytes.length)
     if (end === -1) {
@@ -114,8 +133,8 @@ function readCentralDirectory(bytes: Uint8Array): CentralEntry[] {
     if (diskNumber !== 0 || directoryDisk !== 0) {
         throw new ArchiveRefusal('damaged', 'Multi-part archives are not supported.')
     }
-    if (count > ZIP_ENTRY_LIMIT) {
-        throw new ArchiveRefusal('too-many-entries', `The archive lists ${count} entries; at most ${ZIP_ENTRY_LIMIT} are read.`)
+    if (count > entryLimit) {
+        throw new ArchiveRefusal('too-many-entries', `The archive lists ${count} entries; at most ${entryLimit} are read.`)
     }
     if (directoryOffset + directorySize > end) {
         throw new ArchiveRefusal('damaged', 'The central directory lies outside the archive.')
@@ -190,10 +209,11 @@ function isSymlink(entry: CentralEntry): boolean {
 /** One running count for the archive; every inflated byte is added, including those of an entry later refused. */
 class UnpackBudget {
     used = 0
+    constructor(private readonly limit: number) {}
     add(count: number): void {
         this.used += count
-        if (this.used > ZIP_UNPACKED_LIMIT) {
-            throw new ArchiveRefusal('unpacked-too-large', `The archive unpacks past ${ZIP_UNPACKED_LIMIT} bytes.`)
+        if (this.used > this.limit) {
+            throw new ArchiveRefusal('unpacked-too-large', `The archive unpacks past ${this.limit} bytes.`)
         }
     }
 }
@@ -260,10 +280,10 @@ function describeName(entry: CentralEntry): string {
  * a single bad entry is listed by name with its reason and the others stay accepted (MC-3410). `existingPaths` are the
  * workspace's current paths: an equal spelling is a collision to ask about once (MC-3411), a spelling that differs only by
  * case or normalization is refused. `fileLimit` is the most one file may hold, in bytes; a workspace import leaves it at the
- * workspace file cap, the skill library passes its own.
+ * workspace file cap, the skill library passes its own. `bounds` limits the archive as a whole.
  */
-export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[], fileLimit: number = WORKSPACE_LIMITS.fileBytes): ZipImportPlan {
-    const budget = new UnpackBudget()
+export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[], fileLimit: number = WORKSPACE_LIMITS.fileBytes, bounds: ZipBounds = DEFAULT_ZIP_BOUNDS): ZipImportPlan {
+    const budget = new UnpackBudget(bounds.unpackedBytes)
     const accepted: ZipAcceptedFile[] = []
     const refused: ZipRefusedEntry[] = []
     const existingByKey = new Map<string, string>()
@@ -274,7 +294,7 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
     const seen = new Map<string, string>()
     const collisions: string[] = []
     try {
-        const entries = readCentralDirectory(bytes)
+        const entries = readCentralDirectory(bytes, bounds.entries)
         for (const entry of entries) {
             let name: string
             try {
@@ -408,11 +428,13 @@ export async function importZipIntoWorkspace(
     bytes: Uint8Array,
     askCollision: (collisions: readonly string[]) => Promise<CollisionChoice>,
     env?: WorkspaceEnv,
+    limits: WorkspaceLimits = WORKSPACE_LIMITS,
 ): Promise<ZipImportResult> {
     if (!hasWorkspace(workspaceId)) {
         return { ok: false, reason: 'no-workspace', detail: 'The workspace does not exist.' }
     }
-    const plan = planZipImport(bytes, listFiles(workspaceId).map(file => file.path))
+    const bounds = workspaceZipBounds(limits)
+    const plan = planZipImport(bytes, listFiles(workspaceId).map(file => file.path), limits.fileBytes, bounds)
     if (plan.ok === false) {
         return { ok: false, reason: 'archive', archive: plan.reason, detail: plan.detail }
     }
@@ -428,7 +450,7 @@ export async function importZipIntoWorkspace(
         if (!hasWorkspace(workspaceId)) {
             return { ok: false, reason: 'no-workspace', detail: 'The workspace does not exist.' }
         }
-        const replanned = planZipImport(bytes, listFiles(workspaceId).map(file => file.path))
+        const replanned = planZipImport(bytes, listFiles(workspaceId).map(file => file.path), limits.fileBytes, bounds)
         if (replanned.ok === false) {
             return { ok: false, reason: 'archive', archive: replanned.reason, detail: replanned.detail }
         }
@@ -443,7 +465,7 @@ export async function importZipIntoWorkspace(
     const writes = current.accepted.filter(file => !(choice === 'keep' && colliding.has(file.path)))
     if (writes.length > 0) {
         const ops: WorkspaceOp[] = writes.map(file => ({ kind: 'write', path: file.path, text: file.text }))
-        const result = commitWorkspaceChange(workspaceId, ops, env)
+        const result = commitWorkspaceChange(workspaceId, ops, env, limits)
         if (result.ok === false) {
             return { ok: false, reason: 'caps', error: result.error, refused: current.refused }
         }
@@ -466,10 +488,9 @@ export function exportWorkspaceZip(workspaceId: string, options: { omitDamaged?:
     const encoder = new TextEncoder()
     const entries: Record<string, Uint8Array> = {}
     const omitted: string[] = []
-    for (const file of listFiles(workspaceId)) {
-        const read = readText(workspaceId, file.path)
-        if (read.state === 'ok') {
-            entries[file.path] = encoder.encode(read.text)
+    for (const file of readWorkspaceFiles(workspaceId)) {
+        if (file.text !== undefined) {
+            entries[file.path] = encoder.encode(file.text)
         } else {
             omitted.push(file.path)
         }

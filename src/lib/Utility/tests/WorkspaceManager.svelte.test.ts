@@ -458,3 +458,19 @@ describe('exporting a .zip', () => {
         await vi.waitFor(() => expect(h.download).toHaveBeenCalledTimes(1))
     })
 })
+
+describe('a workspace with many files', () => {
+    test('(R) 500 rows are shown, and a button adds 500 more', () => {
+        seed(Object.fromEntries(Array.from({ length: 1200 }, (_, index) => [`f${index}.md`, 'x'])))
+        const root = open()
+        selectWorkspace(root)
+        expect(all(root, 'workspace-file')).toHaveLength(500)
+        byId(root, 'workspace-files-more').querySelector('button')!.click()
+        flushSync()
+        expect(all(root, 'workspace-file')).toHaveLength(1000)
+        byId(root, 'workspace-files-more').querySelector('button')!.click()
+        flushSync()
+        expect(all(root, 'workspace-file')).toHaveLength(1200)
+        expect(root.querySelector('[data-testid="workspace-files-more"]')).toBeNull()
+    })
+})
