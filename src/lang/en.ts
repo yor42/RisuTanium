@@ -2501,7 +2501,7 @@ export const languageEnglish = {
         stoppedRow: "Stopped until the app restarts",
         keepAnswer: "Keep my answer",
         keepAnswerHint: "Access you allow stays allowed until the plugin's script changes.",
-        keepAnswerConfirm: "Stop asking again about access you allowed for \"{name}\"? The app won't ask again until its script changes or you turn this off.",
+        keepAnswerConfirm: "Stop asking again about access you allowed for \"{name}\"? The app won't ask again until the plugin's script changes or you turn this off.",
         stoppedReply: "The plugin that provides this model was stopped.",
         reloadEndedSend: "Couldn't finish sending because plugins reloaded. Try again.",
         bootLoadAskOne: "The app closed while the plugin \"{name}\" was loading. Turn it off?",
