@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
+import type { LLMFormat as Format } from '../../../model/types'
 import type { Database } from '../../../storage/database.svelte'
 import '../../../polyfill'
 
@@ -273,6 +274,44 @@ test('the Custom API names its own model to Mistral, in Utility and in Roleplay'
     expect(bodies()[0].model).toBe('proxy-m')
 })
 
+test('a custom model names its own model to Mistral', async () => {
+    const id = 'xcustom:::m1'
+    await send({ name: 'custom Mistral', model: id, db: {} }, {
+        customModels: [{ id, internalId: 'cm-internal', format: LLMFormat.Mistral, tokenizer: 0, name: 'C', params: '', flags: [], connectionId: 'conn-2' }],
+        connections: [{ id: 'conn-2', name: 'M', provider: 'custom', url: 'http://custom.test/v1/chat/completions', key: 'ck' }],
+    })
+
+    expect(h.sent).toHaveLength(1)
+    expect(bodies()[0].model).toBe('cm-internal')
+})
+
+describe('the preset sampler values reach the body', () => {
+    const preset = (model: string) => [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model, temperature: 0.3, topP: 0.25, topK: 7, frequencyPenalty: 0.5 }]
+
+    test('Ollama sends them in options', async () => {
+        await send(ROWS[1], { taskPresets: preset(ROWS[1].model) })
+
+        expect(bodies()[0].options).toMatchObject({ top_p: 0.25, top_k: 7, frequency_penalty: 0.5 })
+    })
+
+    test('Mistral sends them in the body', async () => {
+        const row = ROWS.find((row) => row.name === 'Mistral')!
+
+        await send(row, { taskPresets: preset(row.model) })
+
+        expect(bodies()[0]).toMatchObject({ top_p: 0.25, frequency_penalty: 0.5 })
+    })
+})
+
+test('Ollama Cloud in the Responses format carries no JSON schema in Utility', async () => {
+    const row = ROWS.find((row) => row.name === 'Ollama Cloud, Responses format')!
+
+    await send(row, { jsonSchemaEnabled: true, jsonSchema: 'interface Schema { answer: string }' })
+
+    expect(h.sent).toHaveLength(1)
+    expect(bodies()[0].text?.format).toBeUndefined()
+})
+
 describe('T3: Hybrid with a workspace and the built-in tools switched on', () => {
     test.each(TEXT_ONLY)('$name offers no tool and says so once', async (row) => {
         setBuiltinToolsEnabled(true)
@@ -362,14 +401,15 @@ test('T6: Stop aborts the signal the local Ollama fetch received', async () => {
 })
 
 test('T7: every format that was refused stays refused, a new one included', () => {
-    const accepted: number[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral]
-    const refused = Object.values(LLMFormat).filter((format): format is number => typeof format === 'number' && !accepted.includes(format))
+    const accepted: Format[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral]
+    const formats = Object.entries(LLMFormat)
+    const refused = formats.filter(([, format]) => !accepted.includes(format))
     expect(refused.length).toBeGreaterThan(5)
-    for (const format of refused) {
-        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), LLMFormat[format]).toBe(language.utility.refusalFormat)
+    for (const [name, format] of refused) {
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), name).toBe(language.utility.refusalFormat)
     }
-    for (const format of accepted) {
-        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), LLMFormat[format]).toBeNull()
+    for (const [name, format] of formats.filter(([, format]) => accepted.includes(format))) {
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), name).toBeNull()
     }
     expect(utility.utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: true })).toBe(language.utility.refusalOpenRouterInstruct)
 })
