@@ -321,6 +321,8 @@ export function registerClaudeObserver(arg:{
     lastClaudeObserverHeaders = arg.headers;
     lastClaudeObserverURL = arg.url;
     lastClaudeObserverPayload.max_tokens = 10;
+    // An event-stream reply is not JSON, so globalFetch would report it as failed and fetchIt would send it again.
+    delete lastClaudeObserverPayload.stream;
     claudeObserver()
 }
 
@@ -334,7 +336,8 @@ function claudeObserver(){
         const res = await globalFetch(lastClaudeObserverURL, {
             body: lastClaudeObserverPayload,
             headers: lastClaudeObserverHeaders,
-            method: "POST"
+            method: "POST",
+            withoutOrigin: true
         })
         if(res.status >= 400){
             if(tries < 3){

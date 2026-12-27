@@ -47,8 +47,9 @@ fun notificationPermissionResultScript(granted: Boolean): String =
 
 // The reply notice of contract v2, as the page sends it. The page owns every string and sends it
 // already localised, so native holds none of its own. key is the notification's tag: the page cancels
-// a notice by the same key. target is where a tap goes, null when the ids do not fit (the tap then
-// opens the app). avatar is a thumbnail data URL, never decoded here.
+// a notice by the same key. A tap goes to target, a chat, or to conversationId, a Hybrid or Utility
+// conversation; with neither (absent, or ids that do not fit) it opens the app. avatar is a thumbnail
+// data URL, never decoded here.
 data class ReplyNotice(
   val key: String,
   val name: String,
@@ -56,7 +57,8 @@ data class ReplyNotice(
   val publicTitle: String,
   val target: NoticeTarget?,
   val avatar: String?,
-  val silent: Boolean
+  val silent: Boolean,
+  val conversationId: String? = null
 )
 
 private const val REPLY_MAX_TITLE_LENGTH = 256
@@ -87,7 +89,8 @@ fun parseReplyNotice(map: Map<String, Any?>): ReplyNotice? {
     publicTitle = replyString(map["publicTitle"], REPLY_MAX_TITLE_LENGTH),
     target = chatTargetOf(ACTION_OPEN_CHAT, map["chaId"] as? String, map["chatId"] as? String),
     avatar = (map["avatar"] as? String)?.takeIf { it.isNotEmpty() },
-    silent = silent
+    silent = silent,
+    conversationId = conversationIdOf(map["conversationId"])
   )
 }
 
@@ -104,7 +107,8 @@ data class ReplyNoticePlan(
   val avatar: String?,
   val target: NoticeTarget?,
   val silent: Boolean,
-  val publicVersion: ReplyPublicPlan
+  val publicVersion: ReplyPublicPlan,
+  val conversationId: String? = null
 )
 
 fun replyNoticePlan(notice: ReplyNotice): ReplyNoticePlan = ReplyNoticePlan(
@@ -114,5 +118,6 @@ fun replyNoticePlan(notice: ReplyNotice): ReplyNoticePlan = ReplyNoticePlan(
   avatar = notice.avatar,
   target = notice.target,
   silent = notice.silent,
-  publicVersion = ReplyPublicPlan(notice.publicTitle)
+  publicVersion = ReplyPublicPlan(notice.publicTitle),
+  conversationId = notice.conversationId
 )

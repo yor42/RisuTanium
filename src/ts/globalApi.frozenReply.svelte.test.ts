@@ -241,6 +241,54 @@ describe('the route is Android only and opt-in', () => {
     })
 })
 
+describe('a request that must leave without an Origin header', () => {
+    const CORS_REFUSAL = JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'CORS requests must set a header' } })
+
+    // The plugin adds an Origin to every request, so the model answers its route as a server that refuses one does.
+    async function askRefusingServer(options: Parameters<typeof api.globalFetch>[1]) {
+        world.http.status = 401
+        world.http.setBody(CORS_REFUSAL)
+        const request = api.globalFetch(URL_CHAT, { body: { a: 1 }, ...options })
+        await flush()
+        const call = world.http.streamedCalls[0]
+        if (call) {
+            world.http.deliver(String(call.id), [encoder.encode('{"v":1}')])
+        }
+        return await request
+    }
+
+    test.each(['windows', 'macos', 'linux', 'android'])('%s: the reply arrives, over a request that names no Origin', async (os) => {
+        h.os.value = os
+        const result = await askRefusingServer({ withoutOrigin: true, deliverWhileFrozen: true, headers: { 'x-api-key': 'k' } })
+        expect(result).toEqual({ ok: true, data: { v: 1 }, headers: { 'content-type': 'application/json' }, status: 200 })
+        expect(world.http.commands).toEqual([])
+        const headers = JSON.parse(String(lastCall().headers)) as Record<string, string>
+        expect(headers['x-api-key']).toBe('k')
+        expect(Object.keys(headers).map((key) => key.toLowerCase())).not.toContain('origin')
+    })
+
+    test('guard: the same request without the flag meets the refusal on desktop', async () => {
+        h.os.value = 'windows'
+        const result = await askRefusingServer({ deliverWhileFrozen: true })
+        expect(result.ok).toBe(false)
+        expect(result.status).toBe(401)
+        expect(result.data).toEqual(JSON.parse(CORS_REFUSAL))
+    })
+
+    test('desktop: a stop cancels the native request', async () => {
+        h.os.value = 'windows'
+        const controller = new AbortController()
+        const request = api.globalFetch(URL_CHAT, { body: { a: 1 }, withoutOrigin: true, abortSignal: controller.signal })
+        await flush()
+        const id = String(lastCall().id)
+        controller.abort()
+        const result = await request
+        expect(result.ok).toBe(false)
+        expect(String(result.data)).toContain('aborted')
+        expect(world.http.cancelledIds).toEqual([id])
+    })
+})
+
 describe('the native event route returns what the plugin route returned', () => {
     async function run(options: Parameters<typeof api.globalFetch>[1], deliver: (id: string) => void) {
         const request = api.globalFetch(URL_CHAT, { body: { a: 1 }, deliverWhileFrozen: true, ...options })
