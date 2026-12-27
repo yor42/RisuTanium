@@ -32,4 +32,6 @@
 - The choice is a list of script hashes in localStorage (`pluginRequestEdits.svelte.ts`), like "Keep my answer"; both use `pluginScriptList.svelte.ts` and `PluginScriptCheckbox.svelte`. The host puts the hash on the interceptor entry; a plugin cannot set it.
 - Android: a prepared reply is refused with `needs-plugin` when an interceptor would edit it. Changing the switch, or a plugin adding or removing an interceptor, moves no save mark, so `onInterceptorsChanged` asks the content reconcile for a round.
 - The runner page of a self-hosted server has no plugins, so the replies it sends are never edited.
+- Gate 2 (`opus-reviewer`, commit d8de3feb8): `[EDITORIAL]`, behavior accepted. Fixed: comments that said no plugin sees these requests, and the tests of the approval judge and the emotion picks, which now ask for the closed guard.
+- Known limits, all rare: a reply Android prepared before the plugin has registered at app start can go out unedited; so can one whose key was unreadable when the switch was turned on; another browser tab sees a changed switch only after a reload.
 - Then part 3 (needs a phone lease) and part 4 (one PR per model type). Ask the maintainer before starting either.

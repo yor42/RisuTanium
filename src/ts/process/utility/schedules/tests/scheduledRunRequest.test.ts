@@ -250,7 +250,7 @@ describe('T24: interceptors', () => {
         expect(limitInterceptorsFor).not.toHaveBeenCalled()
     })
 
-    test('a Hybrid run suppresses them for its own signal', async () => {
+    test('a Hybrid run limits them for its own signal', async () => {
         h = await setup({ conversationExtra: { mode: 'hybrid' } })
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()

@@ -257,6 +257,7 @@ import type { EditFunction, PluginV2ProviderArgument } from '../plugins.svelte'
 import type { ScriptMode } from '../../process/scripts'
 import type { LLMModel } from '../../model/types'
 import { customV3ProviderMetaStore, executePluginV3, getV3PluginInstance, loadV3Plugins, makeRisuaiAPIV3 } from './v3.svelte'
+import { onInterceptorsChanged } from './pluginRequestEdits.svelte'
 import { get } from 'svelte/store'
 import { resetPluginWriteTurnsForTest, setPluginWriteYieldForTest, withWriteTurn, type CallGate } from '../pluginWriteTurns'
 
@@ -501,6 +502,25 @@ describe('registration after unload', () => {
 
         await loadV3Plugins([])
         expect(replacers.beforeRequest.has(replacer)).toBe(false)
+    })
+
+    test('unload removes a body interceptor and announces it', async () => {
+        const plugin = makePlugin()
+        await executePluginV3(plugin)
+        const api = makeApi(plugin)
+        const prompt = holdPrompt()
+        const pending = api.registerBodyIntercepter(async (body) => body)
+        await prompt.shown()
+        prompt.settle(true)
+        await pending
+        expect(bodyIntercepterStore).toHaveLength(1)
+        const left: number[] = []
+        const stop = onInterceptorsChanged(() => { left.push(bodyIntercepterStore.length) })
+
+        await loadV3Plugins([])
+
+        stop()
+        expect(left).toEqual([0])
     })
 })
 

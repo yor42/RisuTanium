@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 
-import { interceptorsSuppressed } from '../../request/interceptorSuppression'
+import { interceptorGuardOf } from '../../request/interceptorSuppression'
 import { runApprovalJudge, type JudgeDeps, type JudgeFetch, type JudgeOutcome, type JudgeRequestArgs } from '../approvalJudge'
 import { renderJudgeRequest, type JudgeCall } from '../approvalJudgeSpec'
 
@@ -215,20 +215,20 @@ describe('T13 the wire request', () => {
         expect(Object.keys(fetch.mock.calls[0][1]).sort()).toEqual(['abortSignal', 'body', 'headers', 'method'])
     })
 
-    test('the signal passed to the fetch is the one registered with the interceptor suppression (M18)', async () => {
-        let registered: boolean | undefined
+    test('the signal passed to the fetch is closed to every plugin interceptor (M18)', async () => {
+        let guard: ReturnType<typeof interceptorGuardOf> | undefined
         let args: JudgeRequestArgs | undefined
         const fetch = vi.fn<JudgeFetch>(async (_url, a) => {
             args = a
-            registered = interceptorsSuppressed(a.abortSignal)
+            guard = interceptorGuardOf(a.abortSignal)
             return answer('approve')
         })
         const controller = new AbortController()
         await runApprovalJudge(CALL, deps(fetch, { signal: controller.signal }))
-        expect(registered).toBe(true)
+        expect(guard).toBe('closed')
         // The caller's own signal is not the registered one: the module owns the signal it hands over.
         expect(args?.abortSignal).not.toBe(controller.signal)
-        expect(interceptorsSuppressed(controller.signal)).toBe(false)
+        expect(interceptorGuardOf(controller.signal)).toBeNull()
     })
 
     test('a live boundary is drawn per call when no fixed one is given', async () => {

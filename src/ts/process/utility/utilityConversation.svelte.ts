@@ -178,7 +178,8 @@ async function openRunGrants(subject: GrantSubject, conversationId: string, held
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks. A plugin model provider is accepted but its run is tool-free: no workspace, server, folder, built-in or
  * app-data tool is advertised or registered, and a notice says so when the run would otherwise have had them. V3 body interceptors with the replacer grant
- * still see and can replace the body of an unbound Utility run without a workspace, but never of a run with a workspace, of a run bound to an assistant or of a Hybrid run. Without a workspace, only the pure
+ * still see and can replace the body of an unbound Utility run without a workspace. The requests of a run with a workspace, of a run bound to an assistant and of a Hybrid run
+ * reach only the interceptors of plugins the user allowed (`limitInterceptorsFor`). Without a workspace, only the pure
  * built-in tools are advertised, and only when the device switch is on and the model's format carries tools (`pureToolsAllowed`);
  * otherwise `tools` is `[]`. A run that advertises any tool is not streamed, and a run that advertises none streams.
  * A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
