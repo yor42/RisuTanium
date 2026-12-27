@@ -1,6 +1,6 @@
 # #410 S7 rulings (ticket session syncui, 2026-12-26)
 
-Source: maintainer answers through AskUserQuestion in the syncui session, 2026-12-26, to the open questions of the independent ambiguity list (MC-778) and the sizing packet, before the plan was written. Ticket #2587 (#410 stage S7: sync folder pages, copy and locales). MC block 16930..16939. Quoted text is the option the maintainer picked. A draft of the screens was sent with the questions; its wording is not ruled.
+Source: maintainer answers through AskUserQuestion in the syncui session, 2026-12-26, to the open questions of the independent ambiguity list (MC-778) and the sizing packet, before the plan was written. Ticket #2587 (#410 stage S7: sync folder pages, copy and locales). MC blocks 16930..16939 and 16960..16969 (from the PC rows on, 2026-12-27). Quoted text is the option the maintainer picked. A draft of the screens was sent with the questions; its wording is not ruled.
 
 ### MC-16930 — #2587: S7 ships as three PRs and the row stays hidden until the last, 2026-12-26
 

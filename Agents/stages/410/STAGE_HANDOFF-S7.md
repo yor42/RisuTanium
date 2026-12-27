@@ -36,7 +36,13 @@ For the sessions of PR 2 and PR 3 of #2587. Read this file, `PLAN-S7.md` by sect
 
 Scope: clean-up, Check and repair, change of the password, change of the PC's name, forgetting the folder, saving the list of deletes. Still hidden by the gate. Plan: "7. Components" (PR 2 row), "8. The list of deletes", "Expected files" (2a to 2d), tests T2-*, rows P2-1 to P2-3, and obligations S6-3 to S6-5 in "6j". `Refs #2587`, no closing keyword.
 
-Optional there: name the PC and time in the result of a pull without a question. `SyncDid` carries neither today.
+The texts of PR 1 already name these controls, so they must carry exactly these names: "Forget this folder", "Check and repair", "Clean up". Forgetting is also the only way to another folder once one is set up, and the way out of the stops that say so.
+
+Small corrections from Gate 2 of PR 1, to make in PR 2:
+
+- The row keeps the last good result ("Up to date.") after a later Sync failed. Clear `hostState.lastResult` when a press starts (`S7-gate2-1b-r1.md` E4).
+- `syncFolder.background` is in all eight languages and nothing reads it: use it or remove it (E6).
+- The result of a pull names no PC when there was no question, and can name the wrong one when another sync arrived while the question was open. `SyncDid` should carry the device and time of the pulled sync (`S7-gate2-1a-r1.md`, finding 1).
 
 ## PR 3
 
@@ -54,7 +60,7 @@ From the first release with PR 3 on, every later build has to read the record an
 
 ## Evidence
 
-- Gate 1: `S7-gate1-r1.md` to `-r3.md`. Texts: `S7-copy-r1.md` to `-r3.md`. Connection of the engine: `S7-conn-r1.md`. Gate 2 of PR 1: `S7-gate2-1-r1.md`.
+- Gate 1: `S7-gate1-r1.md` to `-r3.md`. Texts: `S7-copy-r1.md` to `-r3.md`. Connection of the engine: `S7-conn-r1.md`. Gate 2 of PR 1, in two parts: `S7-gate2-1a-r1.md` (saved data and the data-loss dialogs), `S7-gate2-1b-r1.md` (pages, languages, records). Both EDITORIAL on `8df0eb252`; only records changed after it.
 - PC rows: `S7-pc-rows.md`, all rows of PR 1 passed.
 - Mutants after the connection review, all killed: `quietBusy` removed (the test fails by its 60 s limit, not by an assertion), a bare `syncRun` in the wiring, a hotkey that loads the flow, a drop guard that also keeps a pull that was committing at the start.
 
@@ -66,6 +72,7 @@ The list "Known limitations", PR 1, in the plan's "Risks and trade-offs", and:
 - Finishing an interrupted pull can cut off a reply that is still running (`S7-conn-r1.md` F4).
 - Another task's card can cover the card of an upload in the foreground (F5).
 - One store written back and then an unexpected error at the next (F6).
+- The three small corrections listed under "PR 2".
 - A power cut or a forced end within seconds after a pull can bring old browser-side values back, and the next Sync uploads them (MC-15734, #2806).
 
 ## Running the rows
