@@ -29,6 +29,18 @@ export function decidePlainFetch(input: PlainFetchInput): boolean {
         && !input.localNetworkRoute
 }
 
+/** Whether an absolute `http:` address is asked for on Android, where only the native route can reach it. */
+export function isAndroidHttp(url: string, android: boolean = isAndroidTransport()): boolean {
+    if (!android) {
+        return false
+    }
+    try {
+        return new URL(url).protocol === 'http:'
+    } catch {
+        return false
+    }
+}
+
 /**
  * The message naming why an `http:` request from Android failed in the WebView, or null when this failure is not that
  * case. Only a `TypeError` that says "Failed to fetch" for a parsable `http:` address on Android qualifies: an abort,

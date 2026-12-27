@@ -53,6 +53,7 @@ vi.mock('src/ts/platform', async (importOriginal) => {
 vi.mock('src/ts/android/ttsBridge', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/android/ttsBridge')>()),
     canOpenSpeechSettings: () => rig.channel,
+    onlineVoicesOffered: () => rig.channel,
     openSpeechSettings: rig.openSpeechSettings,
 }))
 vi.mock('src/ts/process/utility/speech/voiceStore', async (importOriginal) => {
@@ -797,6 +798,47 @@ describe('T15: the voice field of a voice form follows its connection kind', () 
         expect(groups.every((group) => group.label.length > 0)).toBe(true)
         expect(options[1].textContent?.trim()).toBe(t.deviceVoiceOption('Amy', 'en-US'))
         expect(field.value).toBe('')
+    })
+
+    test('L70: online voices are listed only after the warning is accepted, and the switch is there only where the phone speaks', async () => {
+        const { setOnlineVoicesAllowed, onlineVoicesAllowed } = await import('src/ts/process/utility/speech/onlineVoices')
+        installVoices(DEVICE_VOICES)
+        rig.channel = true
+        try {
+            const { root } = await openForm(null, 'dev')
+            const values = () => Array.from(byId(root, 'manager-voices-prof-voice')!.querySelectorAll('option')).map((option) => option.value)
+            const box = () => byId(root, 'manager-voices-prof-online') as HTMLInputElement
+            await vi.waitFor(() => expect(values()).toContain('Amy'))
+            expect(values()).not.toContain('Net')
+
+            await click(box())
+            expect(byId(root, 'manager-voice-confirm')!.textContent).toContain(t.onlineVoicesWarning)
+            await click(byId(root, 'manager-voice-confirm-cancel'))
+            expect(box().checked).toBe(false)
+            expect(onlineVoicesAllowed()).toBe(false)
+
+            await click(box())
+            expect(onlineVoicesAllowed()).toBe(false)
+            await click(byId(root, 'manager-voice-confirm-continue'))
+            expect(onlineVoicesAllowed()).toBe(true)
+            await vi.waitFor(() => expect(values()).toContain('Net'))
+            expect(box().checked).toBe(true)
+            const net = Array.from(byId(root, 'manager-voices-prof-voice')!.querySelectorAll('option')).find((option) => option.value === 'Net')
+            expect(net?.textContent?.trim()).toBe(t.deviceVoiceOnline(t.deviceVoiceOption('Net', 'en-GB')))
+
+            await click(box())
+            expect(onlineVoicesAllowed()).toBe(false)
+            await vi.waitFor(() => expect(values()).not.toContain('Net'))
+        } finally {
+            rig.channel = false
+            setOnlineVoicesAllowed(false)
+        }
+    })
+
+    test('a page without the phone\'s speech engine offers no switch for online voices', async () => {
+        installVoices(DEVICE_VOICES)
+        const { root } = await openForm(null, 'dev')
+        expect(byId(root, 'manager-voices-prof-online')).toBeNull()
     })
 
     test('a server connection keeps the free text input for the voice name the server expects', async () => {

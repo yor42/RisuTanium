@@ -1,7 +1,7 @@
 import { alertError } from "../alert";
 import { getCurrentCharacter, getDatabase, type character } from "../storage/database.svelte";
 import { runTranslator, translateVox } from "../translator/translator";
-import { globalFetch, loadAsset } from "../globalApi.svelte";
+import { fetchNative, globalFetch, loadAsset } from "../globalApi.svelte";
 import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import { runVITS } from "./transformers";
@@ -19,7 +19,7 @@ import {
 } from "./ttsHooks";
 import { createFishSpeechDefaults, createNovelAIVoiceDefaults, createVoicevoxDefaults } from "./ttsDefaults";
 import { SecretRefError, isSecretRef, resolveSecret, resolveSecretForProxy, secretRefName } from "../secretRef";
-import { AndroidHttpBlockedError, directFetch } from "../network/androidHttp";
+import { AndroidHttpBlockedError, directFetch, isAndroidHttp } from "../network/androidHttp";
 import { currentKey, currentServiceKey } from "./request/secretKey";
 
 /**
@@ -34,6 +34,18 @@ function isDefaultOpenAIHost(baseURL: string): boolean {
     } catch {
         return false
     }
+}
+
+/**
+ * A request to the VOICEVOX server. On Android an `http:` address takes the native route the AI requests use, since the
+ * WebView refuses it there; everywhere else, and for https, it stays the page's own fetch.
+ */
+function voicevoxFetch(url: string, init: { method: 'GET' | 'POST', headers?: Record<string, string>, body?: string, signal?: AbortSignal }): Promise<Response> {
+    if (!isAndroidHttp(url)) {
+        return directFetch(url, init)
+    }
+    // The native route wants a body for every POST, and the log would otherwise hold the spoken audio.
+    return fetchNative(url, init.method === 'POST' ? { ...init, body: init.body ?? '', logFetch: false } : { ...init, logFetch: false })
 }
 
 // The browser's own speech reports its end only through the utterance's events.
@@ -268,7 +280,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                 if(signal.aborted){
                     return
                 }
-                const query = await directFetch(`${db.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${character.ttsSpeech}`, {
+                const query = await voicevoxFetch(`${db.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${character.ttsSpeech}`, {
                     method: 'POST',
                     headers: { "Content-Type": "application/json"},
                     signal,
@@ -293,7 +305,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                         outputStereo: queryJson.outputStereo,
                         kana: queryJson.kana,
                     }
-                    const getVoice = await directFetch(`${db.voicevoxUrl}/synthesis?speaker=${character.ttsSpeech}`, {
+                    const getVoice = await voicevoxFetch(`${db.voicevoxUrl}/synthesis?speaker=${character.ttsSpeech}`, {
                         method: 'POST',
                         headers: { "Content-Type": "application/json"},
                         body: JSON.stringify(bodyData),
@@ -695,7 +707,7 @@ export async function fetchFishSpeechModels(fishSpeechKey: string): Promise<{ _i
 
 export async function getVOICEVOXVoices() {
     const db = getDatabase();
-    const speakerData = await fetch(`${db.voicevoxUrl}/speakers`)
+    const speakerData = await voicevoxFetch(`${db.voicevoxUrl}/speakers`, { method: 'GET' })
     const speakerList = await speakerData.json()
     const speakersInfo = speakerList.map((speaker) => {
       const styles = speaker.styles.map((style) => {

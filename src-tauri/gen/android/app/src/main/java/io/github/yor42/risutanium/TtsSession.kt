@@ -23,7 +23,7 @@ enum class TtsFocusChange { GAIN, LOSS, LOSS_TRANSIENT, LOSS_TRANSIENT_CAN_DUCK 
 // The two questions the session asks of the engine: whether a speak can be done in its language, and the
 // engine's input limit.
 interface TtsProbe {
-  fun verdict(voice: String?, locale: String?): TtsVerdict
+  fun verdict(voice: String?, locale: String?, online: Boolean): TtsVerdict
   fun maxInput(): Int
 
   // Whether the engine still answers. A host that cannot tell reports true.
@@ -52,7 +52,8 @@ sealed class TtsEffect {
     val voice: String?,
     val locale: String?,
     val rate: Double?,
-    val pitch: Double?
+    val pitch: Double?,
+    val online: Boolean = false
   ) : TtsEffect()
   object EngineStop : TtsEffect()
 }
@@ -69,7 +70,8 @@ class TtsSession(private val probe: TtsProbe) {
     val voice: String?,
     val locale: String?,
     val rate: Double?,
-    val pitch: Double?
+    val pitch: Double?,
+    val online: Boolean
   ) {
     var index = 0
     var started = false
@@ -330,7 +332,7 @@ class TtsSession(private val probe: TtsProbe) {
     if (hidden) return refuse("hidden")
     if (engine != Engine.READY) return refuse("not-ready")
     if (current != null) finish("stop", "superseded", out, abandon = false)
-    when (probe.verdict(command.voice, command.locale)) {
+    when (probe.verdict(command.voice, command.locale, command.online)) {
       TtsVerdict.VOICE_UNAVAILABLE -> return refuse("voice-unavailable")
       TtsVerdict.LANGUAGE_UNAVAILABLE -> return refuse("language-unavailable")
       TtsVerdict.ENGINE_LOST -> {
@@ -341,7 +343,9 @@ class TtsSession(private val probe: TtsProbe) {
     }
     val chunks = ttsChunks(command.text, probe.maxInput())
     if (chunks.isEmpty()) return refuse("invalid")
-    val utterance = Utterance(command.utterance, proxy, chunks, command.voice, command.locale, command.rate, command.pitch)
+    val utterance = Utterance(
+      command.utterance, proxy, chunks, command.voice, command.locale, command.rate, command.pitch, command.online
+    )
     current = utterance
     if (graceActive) {
       graceActive = false
@@ -365,7 +369,8 @@ class TtsSession(private val probe: TtsProbe) {
         utterance.voice,
         utterance.locale,
         utterance.rate,
-        utterance.pitch
+        utterance.pitch,
+        utterance.online
       )
     )
   }

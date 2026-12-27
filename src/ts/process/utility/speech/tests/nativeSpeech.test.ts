@@ -456,6 +456,22 @@ describe('device engines behind the bridge: failure kinds, readiness and voices'
         expect((await createNativeSpeechAdapter({ voiceId: 'local' }, { host: () => host }).start({ text: 'Hi.' }, live())).ok).toBe(true)
     })
 
+    it('L70: with online voices allowed they are listed, marked, and speak by name whatever the engine says of their data', async () => {
+        const host = fakeHost([
+            { name: 'Local', voiceURI: 'local', lang: 'en-US', installed: true, network: false },
+            { name: 'Absent', voiceURI: 'absent', lang: 'en-US', installed: false, network: false },
+            { name: 'Cloud', voiceURI: 'cloud', lang: 'en-US', installed: false, network: true },
+        ])
+        const adapter = createNativeSpeechAdapter({ voiceId: 'cloud', allowOnline: true }, { host: () => host })
+        expect(await adapter.listVoices!(live())).toEqual([
+            { id: 'local', label: 'Local', lang: 'en-US' },
+            { id: 'cloud', label: 'Cloud', lang: 'en-US', online: true },
+        ])
+        expect((await adapter.start({ text: 'Hi.' }, live())).ok).toBe(true)
+        const nodePage = createNativeSpeechAdapter({ voiceId: 'cloud', allowOnline: true, installedOnly: true }, { host: () => host })
+        expect((await nodePage.listVoices!(live())).map((voice) => voice.id)).toEqual(['local'])
+    })
+
     it('capabilities report the host availability when the host knows it', () => {
         const states = ['unknown', 'unavailable', 'available'] as const
         for (const state of states) {

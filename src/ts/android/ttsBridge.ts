@@ -272,6 +272,8 @@ const synth: NativeSynth = {
             utterance.lang !== '' ? utterance.lang : null,
             finiteOrNull(shim ? shim.rateValue : null),
             finiteOrNull(shim ? shim.pitchValue : null),
+            // The host speaks with an online voice only when the command says that the user allows it.
+            ...(utterance.voice?.network === true ? [true] : []),
         ])
         if (!posted && current?.id === id) {
             endCurrent('service')
@@ -361,6 +363,11 @@ export function androidTtsHost(): NativeHost | null {
 
 /** True when the host can open the system's text-to-speech settings. */
 export function canOpenSpeechSettings(): boolean {
+    return hostChannelPresent()
+}
+
+/** True where the phone's own speech engine speaks, whose online voices the user can allow. */
+export function onlineVoicesOffered(): boolean {
     return hostChannelPresent()
 }
 

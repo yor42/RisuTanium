@@ -85,6 +85,11 @@ export interface NativeSpeechConfig {
      * engine's own choice may then be an online one.
      */
     installedOnly?: boolean
+    /**
+     * The user allows the engine's online voices on this device: they are listed, marked, and speak when chosen by name. The
+     * default voice stays an on-device one.
+     */
+    allowOnline?: boolean
 }
 
 // A speech that never reports an end is released after a time that grows with the text.
@@ -111,9 +116,13 @@ function voiceIdOf(voice: NativeVoice): string {
     return voice.voiceURI ? voice.voiceURI : voice.name
 }
 
-/** A voice that is offered and chosen: its data is on the device and it needs no network; with `installedOnly`, nor an online voice service. */
-function usable(voice: NativeVoice, installedOnly: boolean): boolean {
-    return voice.installed !== false && voice.network !== true && !(installedOnly && voice.localService === false)
+/**
+ * A voice that is offered and chosen: its data is on the device and it needs no network; with `installedOnly`, nor an online
+ * voice service. A network voice needs no data on the device, so with `allowOnline` it is offered whatever `installed` says.
+ */
+function usable(voice: NativeVoice, installedOnly: boolean, allowOnline = false): boolean {
+    if (voice.network === true) return allowOnline && !installedOnly
+    return voice.installed !== false && !(installedOnly && voice.localService === false)
 }
 
 /** A voice that may send the text off this computer. */
@@ -192,6 +201,7 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
     const voiceId = config.voiceId
     const substitute = config.substitute
     const installedOnly = config.installedOnly === true
+    const allowOnline = config.allowOnline === true
     // Set once a wait ran its full time without what it waited for: this adapter does not wait for that again.
     let waitedInVain = false
 
@@ -211,7 +221,7 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
     }
 
     function findVoice(host: NativeHost, id: string): NativeVoice | null {
-        return host.synth.getVoices().find((candidate) => voiceIdOf(candidate) === id && usable(candidate, installedOnly)) ?? null
+        return host.synth.getVoices().find((candidate) => voiceIdOf(candidate) === id && usable(candidate, installedOnly, allowOnline)) ?? null
     }
 
     function lookupHost(): NativeHost | null {
@@ -253,8 +263,8 @@ export function createNativeSpeechAdapter(config: NativeSpeechConfig, seams: Nat
                 const listed = new Map<string, VoiceChoice>()
                 for (const voice of voices) {
                     const id = voiceIdOf(voice)
-                    if (!usable(voice, installedOnly) || listed.has(id)) continue
-                    listed.set(id, { id, label: voice.name, ...(voice.lang ? { lang: voice.lang } : {}) })
+                    if (!usable(voice, installedOnly, allowOnline) || listed.has(id)) continue
+                    listed.set(id, { id, label: voice.name, ...(voice.lang ? { lang: voice.lang } : {}), ...(voice.network === true ? { online: true as const } : {}) })
                 }
                 return [...listed.values()]
             } catch {

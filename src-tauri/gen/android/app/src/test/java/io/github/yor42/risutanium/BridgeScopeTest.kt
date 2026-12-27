@@ -827,6 +827,17 @@ class BridgeScopeTest {
   }
 
   @Test
+  fun theOnlineMarkIsAbsentOrTrue() {
+    val plain = toCommand("tts", "speak", speakArgs(voice = "v"), null) as BridgeCommand.TtsSpeak
+    assertEquals(false, plain.online)
+    val online = toCommand("tts", "speak", speakArgs(voice = "v") + true, null) as BridgeCommand.TtsSpeak
+    assertEquals(true, online.online)
+    assertNull(toCommand("tts", "speak", speakArgs(voice = "v") + false, null))
+    assertNull(toCommand("tts", "speak", speakArgs(voice = "v") + "true", null))
+    assertNull(toCommand("tts", "speak", speakArgs(voice = "v") + true + true, null))
+  }
+
+  @Test
   fun rateAndPitchAreFiniteAndClamped() {
     val low = toCommand("tts", "speak", speakArgs(rate = 0.01, pitch = -3), null) as BridgeCommand.TtsSpeak
     assertEquals(0.25, low.rate!!, 0.0)
