@@ -19,7 +19,7 @@ import '../../../polyfill'
 //#region module mocks
 
 const h = vi.hoisted(() => ({
-    interceptors: [] as Array<{ id: string, callback: (body: unknown, type: string) => Promise<unknown> }>,
+    interceptors: [] as Array<{ id: string, scriptHash?: string, callback: (body: unknown, type: string) => Promise<unknown> }>,
     seen: [] as string[],
     sent: [] as Array<{ url: string, body: string }>,
     replies: [] as Array<{ status: number, sse: string }>,
@@ -199,6 +199,24 @@ describe('a streamed Hybrid run without a workspace', () => {
         expect(reply).toBe('ahoy')
         expect(h.sent).toHaveLength(1)
         expect(h.seen).toEqual([])
+    })
+
+    test('a plugin the user allowed sees the request and the reply metadata; another plugin sees nothing', async () => {
+        const { setMayEditGuardedRequests } = await import('src/ts/plugins/apiV3/pluginRequestEdits.svelte')
+        const other: string[] = []
+        h.interceptors[0].scriptHash = 'allowed'
+        h.interceptors.push({ id: 'other', scriptHash: 'other', callback: async (body, type) => { other.push(type); return body } })
+        setMayEditGuardedRequests('allowed', true)
+        try {
+            utility.utilityConversation.mode = 'hybrid'
+            expect(await sendStreamed()).toBe('ahoy')
+        } finally {
+            setMayEditGuardedRequests('allowed', false)
+        }
+
+        expect(h.seen).toContain('gemini_base_stream')
+        expect(h.seen).toContain('meta_gemini_stream')
+        expect(other).toEqual([])
     })
 
     test('CG control: the same run in Utility without a workspace is intercepted, so the interceptor is reachable', async () => {

@@ -1,5 +1,6 @@
 import { localZone } from './remindRuntime'
 import { startOfNextLocalDay } from './scheduleDue'
+import { onInterceptorsChanged } from '../../../plugins/apiV3/pluginRequestEdits.svelte'
 import { prepareDueEntry } from './schedulePrepare'
 import { createReconciler, type ReconcileDeps, type Reconciler } from './scheduleReconcile'
 import { markMayHold, registerReconcile, revoke } from './scheduleRevoke'
@@ -13,7 +14,8 @@ import { activeClaimPort, registerNativeSync, startScheduledRunsIfOn } from './s
  *
  * Triggers, all in one list with the reconcile's one `owed` flag:
  * - boot: registered with the boot, which waits for its first answer before the runner's own start;
- * - visible, the intake settling and a command's `end()`: always;
+ * - visible, the intake settling, a command's `end()` and a change of the plugin interceptors that run, which moves no save
+ *   mark: always;
  * - the local-day rollover: a timer at the next local midnight, set only while visible;
  * - the save-mark timer: a 5 s tick, visible only; a round runs when the counter moved since the last round started and held
  *   still for one tick, or when it moved and 30 s have passed since the first move;
@@ -127,6 +129,9 @@ export async function startNativeSync(seams: NativeSyncSeams = {}): Promise<Nati
         onHostHidden(() => {
             stopVisibleTimers()
             void reconciler.onHide()
+        }),
+        onInterceptorsChanged(() => {
+            void reconciler.reconcileContent('interceptors')
         }),
         onIntakeSettled(() => {
             void reconciler.reconcileContent('intake-settled')

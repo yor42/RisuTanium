@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../request/interceptorSuppression', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../request/interceptorSuppression')>()),
-    suppressInterceptorsFor: h.suppress,
+    limitInterceptorsFor: h.suppress,
 }))
 vi.mock('../turnScope', async (importOriginal) => {
     const original = await importOriginal<typeof import('../turnScope')>()

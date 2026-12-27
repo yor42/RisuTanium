@@ -134,6 +134,25 @@ export function startClip(clip: Clip, buffer: AudioBuffer, signal: AbortSignal, 
     return true
 }
 
+/**
+ * Whether the sound of a started clip can be heard: true while its context is `running`, so a context that leaves it is not
+ * heard and one that comes back is. `report` is called at once and then at each change, until the returned function runs.
+ */
+export function watchAudible(context: AudioContext, report: (audible: boolean) => void): () => void {
+    let last: boolean | null = null
+    const read = (): void => {
+        const audible = context.state === 'running'
+        if (audible === last) return
+        last = audible
+        report(audible)
+    }
+    if (typeof context.addEventListener === 'function') context.addEventListener('statechange', read)
+    read()
+    return () => {
+        if (typeof context.removeEventListener === 'function') context.removeEventListener('statechange', read)
+    }
+}
+
 export async function playEncodedAudio(audio: ArrayBuffer, signal: AbortSignal, gain?: number): Promise<void> {
     if (signal.aborted) return
     const clip = beginClip(new AudioContext())

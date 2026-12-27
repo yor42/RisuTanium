@@ -107,10 +107,12 @@ export type SpeechPlayResult = { ok: true, failure?: undefined } | { ok: false, 
 /**
  * A native utterance that is created but not yet speaking. `play()` is idempotent (a second call
  * returns the same promise), asks for the player's slot, speaks, and settles when the utterance
- * ends, fails or is stopped. `stop()` silences it and settles `play()` as stopped.
+ * ends, fails or is stopped. `stop()` silences it and settles `play()` as stopped. `onStart`, taken from the first call, is
+ * called at most once, when the engine reports the start of this utterance while it owns the slot; an engine that reports
+ * no start never calls it.
  */
 export interface NativeSpeechHandle {
-    play(): Promise<SpeechPlayResult>
+    play(onStart?: () => void): Promise<SpeechPlayResult>
     stop(): void
 }
 

@@ -1,6 +1,6 @@
 /**
  * The OpenAI-compatible complete-clip adapter: one POST to `<base>/audio/speech` per `start()`, with
- * exactly `{model, voice, input, response_format}`. The destination is fixed when the adapter is built
+ * exactly `{model, voice, input, response_format}`, plus `instructions` when the request names a speaking style. The destination is fixed when the adapter is built
  * from an approved in-memory connection, and the only secret is the connection's own key. There is no
  * health or voice-list call, no retry, and no app-wide key, hook, translator or interceptor.
  */
@@ -110,7 +110,7 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
                 voices: 'manual',
                 locality,
                 maxInput: { value: limits.maxInputCodePoints, unit: 'codePoints' },
-                features: new Set(),
+                features: new Set(['style']),
                 availability: seams.transport || typeof window !== 'undefined' ? 'available' : 'unavailable',
             }
         },
@@ -166,11 +166,14 @@ export function createOpenAIClipAdapter(conn: ApprovedClipConnection, seams: Cli
                 const beforeSend = interrupted()
                 if (beforeSend) return { ok: false, failure: beforeSend }
 
+                const style = request.options?.style
+                const instructions = typeof style === 'string' && style !== '' ? { instructions: style } : {}
+
                 let response: Response
                 try {
                     response = await transport(url, {
                         headers,
-                        body: JSON.stringify({ model, voice, input: text, response_format: format }),
+                        body: JSON.stringify({ model, voice, input: text, response_format: format, ...instructions }),
                         signal: linked.signal,
                     })
                 } catch (error) {

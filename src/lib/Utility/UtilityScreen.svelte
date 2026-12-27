@@ -90,6 +90,7 @@
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
     import AssistantImage from './AssistantImage.svelte'
+    import SpeakingMark from './SpeakingMark.svelte'
     import ChecklistPanel from './ChecklistPanel.svelte'
     import ConversationHistory from './ConversationHistory.svelte'
     import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
@@ -614,8 +615,11 @@
             <ArrowLeft />
         </button>
         {#if faceKey !== null}
-            <div class="flex h-16 w-16 shrink-0 items-center justify-center" class:hidden={!faceAvailable} data-testid="utility-face">
+            <div class="relative flex h-16 w-16 shrink-0 items-center justify-center" class:hidden={!faceAvailable} data-testid="utility-face">
                 <AssistantImage imageKey={faceKey} mode="live" tier={1} fade size={64} alt={assistantStatusLabel(runStatus)} bind:available={faceAvailable} />
+                {#if faceAvailable}
+                    <SpeakingMark assistantId={boundAssistantId} overlay />
+                {/if}
             </div>
         {:else if iconKey !== null && boundView}
             <div class="flex h-8 w-8 shrink-0 items-center justify-center" class:hidden={!iconAvailable} data-testid="utility-icon">
@@ -623,6 +627,9 @@
             </div>
         {/if}
         <h1 class="text-2xl font-bold">{hybrid ? language.utility.titleHybrid : language.utility.title}</h1>
+        {#if hybrid && (faceKey === null || !faceAvailable)}
+            <SpeakingMark assistantId={boundAssistantId} />
+        {/if}
         <AllowanceChip />
     </div>
     <div class="flex min-h-0 w-full grow flex-col items-center overflow-y-auto" data-testid="utility-body">

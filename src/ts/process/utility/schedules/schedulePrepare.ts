@@ -13,6 +13,7 @@ import type { OpenAIChat } from '../../index.svelte'
 import { readServerList } from '../../mcp/library/mcpServerRecord'
 import { workspacesReferencing } from '../../mcp/library/mcpServerModel.svelte'
 import { geminiReadRuleOf } from '../../request/geminiStreamTransform'
+import { mayEditGuardedRequests } from '../../../plugins/apiV3/pluginRequestEdits.svelte'
 import { openAIParseContextOf } from '../../request/openAI/chatBodyParse'
 import { responsesReadRuleOf } from '../../request/openAI/responsesStreamTransform'
 import type { RequestDataArgumentExtended } from '../../request/request'
@@ -21,7 +22,7 @@ import { getSavedConversation, recordPresetOf } from '../conversations/conversat
 import { pinnedEntry } from '../presetConnection'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
-    estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, requestWithPreset, resolvePresetCopy, shownTurnOf, suppressesInterceptors,
+    estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, requestWithPreset, resolvePresetCopy, shownTurnOf, guardsRequests,
     type PresetCopy, type UtilityMode,
 } from '../utilityConversation.svelte'
 import { assembleUtilityPrompt } from '../utilityPrompt'
@@ -437,8 +438,9 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         }
     }
 
-    // 5.8 Plugins, 5.9 tools.
-    if (bodyIntercepterStore.length > 0 && !suppressesInterceptors(mode, null, assistant === undefined ? null : assistant.id)) {
+    // 5.8 Plugins, 5.9 tools. An interceptor that would edit this request runs only in the page.
+    const guarded = guardsRequests(mode, null, assistant === undefined ? null : assistant.id)
+    if (bodyIntercepterStore.some(({ scriptHash }) => !guarded || mayEditGuardedRequests(scriptHash))) {
         return refuse('needs-plugin')
     }
     if (bodyCarriesTools(captured.body) || mcpRouteEnabled()) {

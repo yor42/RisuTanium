@@ -12,7 +12,7 @@ import type { AdvertisedTool } from '../advertisedFor'
 import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from '../../../pluginImport/commitWait'
 import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
-import { suppressInterceptorsFor } from '../../request/interceptorSuppression'
+import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
@@ -25,7 +25,7 @@ import { assembleUtilityPrompt } from '../utilityPrompt'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
     addUsageTo, createPageRunKeepAlive, estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
-    shownTurnOf, suppressesInterceptors, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
+    guardsRequests, shownTurnOf, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
 } from '../utilityConversation.svelte'
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
@@ -81,7 +81,7 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
  * with neither `loopFor` nor the Node runner seams. A tool-free run offers no tool, its loop is exhausted before the first round
- * so a tool request ends the reply, and the reply streams; a Hybrid run suppresses plugin body interceptors like an attended one.
+ * so a tool request ends the reply, and the reply streams; a Hybrid run limits plugin body interceptors like an attended one.
  * A tool run takes its loop from `loopFor` (`unattendedRun.ts`): the reply is requested whole and a call that was dispatched is
  * never retried. The Node runner refuses plugin providers; the desktop runs them tool-free and opens no server.
  *
@@ -1763,8 +1763,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const usageSoFar = (): TokenUsage | null => sumReported([{ reported: part.usage }, ...reportedEntries, ...childEntries, { reported: inFlight }])
         ctx.usage = usageSoFar
         let approve: ToolLoopState['approve']
-        if (suppressesInterceptors(item.mode, null, item.assistantId)) {
-            suppressInterceptorsFor(run.signal)
+        if (guardsRequests(item.mode, null, item.assistantId)) {
+            limitInterceptorsFor(run.signal)
         }
 
         const schedLast = (): boolean => {
