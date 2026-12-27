@@ -18,3 +18,11 @@ Kind: scope cut
 
 - Ruling: "Build now with 11 GB": "A one-time exception. I use at most 4 build jobs and stop the build by itself if free memory drops below 3 GB."
 - Bounds: this one build of this ticket. The 14 GB rule of the shared build slot is unchanged for every other build. Nothing is deferred, so there is no follow-up issue.
+
+### MC-17172 — #2587: D13 runs with MEGA only, 2026-12-27
+
+Kind: product ruling
+
+- Ruling (typed by the maintainer in the session, not through AskUserQuestion): "Dropbox isn't installed, so I think we should only run mega."
+- Effect: replaces "Dropbox" in MC-17170 and the "one other real sync app" of MC-16930 as a condition of PR 3. The sync folder ships tested with MEGA only.
+- Known gap: how Dropbox, Google Drive, Syncthing or a network share carry a move, or files kept online only, is not tested. The records say so.
