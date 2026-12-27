@@ -37,6 +37,7 @@ mod native_rtb_restore;
 mod rtb_native;
 mod saf_tree;
 mod net_policy;
+mod own_programs;
 mod reply_notice;
 mod reply_store;
 mod store2_batch;
@@ -971,7 +972,8 @@ pub fn run() {
         .manage(folder_fs::grants::new_state())
         .manage(sync_folder::record::SyncState::new())
         .manage(sync_folder::session::SessionState::new())
-        .manage(desktop_shell::DesktopShell::new());
+        .manage(desktop_shell::DesktopShell::new())
+        .manage(own_programs::new_state());
 
     #[cfg(desktop)]
     {
@@ -1082,6 +1084,7 @@ pub fn run() {
             login_launch::desktop_login_get,
             login_launch::desktop_login_set,
             read_env_secret,
+            own_programs::mcp_own_program_allow,
             write_durable,
             put_assets_batch,
             put_assets_batch_b64,

@@ -9,9 +9,9 @@
  * listener, a pending start by the spawn body. Waiters and in-flight calls wait on the life, never on the start's
  * promise, so each of them returns at the end whatever the start is awaiting.
  *
- * Admission (binding, resolution, the `ws:<id>` + spawn hash consent, the rechecks including the restore seal) runs
- * before any entry is looked at, so a process is only ever handed to a run of its own workspace after that run's
- * admission, and only with an equal spawn hash.
+ * Admission (binding, resolution, the desktop's program list, the `ws:<id>` + spawn hash consent, the rechecks
+ * including the restore seal) runs before any entry is looked at, so a process is only ever handed to a run of its own
+ * workspace after that run's admission, and only with an equal spawn hash.
  *
  * No promise or callback here is left unobserved except through `detach` (abortRace.ts).
  */
@@ -25,6 +25,7 @@ import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeP
 import { commandEnvOf, consentViewOf, stdioSpecHash, type WorkspaceStdioSpec } from "./stdioSpec";
 import { spawnStdioClient, StdioStartCancelled, stdioSpawnRefusal, type ShellModule } from "./stdioSpawn";
 import { noteProgramStarted, programStartMs, readMcpLimits } from "./mcpLimits";
+import { programListed } from "./ownPrograms";
 import { parseWorkspaceServerUrl } from "./workspaceServerUrl";
 
 /** A still-enabled program with no call or listing in flight ends after this long; the next use starts it again under the stored approval. */
@@ -303,7 +304,8 @@ async function useEntry<T>(live: Live, run: Run, waitSignal: AbortSignal, budget
  * Runs `fn` on the program of the workspace server `url`, starting it when the run's workspace has none.
  * a. Off the desktop and off a Node server with programs on, nothing is asked or read. b. The run binding: a call needs the workspace of its run and the
  * advertised tool, a listing its own workspace. c. The record, the enable, the stamp and the secrets are resolved.
- * d. The workspace admits the spawn. e. The run, the stamp, the definition and the restore seal are rechecked in one
+ * d. On the desktop the program must be built in or on the user's list, asked before the workspace admits the spawn.
+ * e. The run, the stamp, the definition and the restore seal are rechecked in one
  * synchronous step with f, which hands out, joins or creates the entry. No entry is read before d.
  */
 async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, fn: (client: MCPClient) => Promise<T>): Promise<WorkspaceStdioUse<T>> {
@@ -339,6 +341,11 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
     });
     if (resolved.kind !== 'ready') {
         return fail(resolved.kind);
+    }
+
+    // Read on every run, so a program taken off the list is not used by a later one. The Node server decides for itself.
+    if (native && !await programListed(resolved.spec.command)) {
+        return fail(run.purpose === 'call' ? 'failed' : 'notAllowed');
     }
 
     // The Node server can compute only the hash of what it starts, so that hash is the admission key there.

@@ -659,7 +659,6 @@ describe('N9: the life of a module program', () => {
 
     test.each([
         ['not-installed', 409, () => language.utility.servers.notInstalled('Mod One', 'npx')],
-        ['not-allowed', 403, () => language.utility.servers.notAllowed('Mod One')],
         ['too-many', 429, () => language.utility.servers.hostBusy('Mod One')],
         ['start-failed', 502, () => 'Failed to parse MCP JSON: NodeProgramRefusal: The server did not start the program (start-failed).'],
     ])('the refusal %s gives its text, without an argument or a value', async (code, status, text) => {
@@ -672,5 +671,29 @@ describe('N9: the life of a module program', () => {
         expect(message).not.toMatch(/SECRET/)
         expect(lines.map((line) => line.map(String).join(' ')).join('\n')).not.toMatch(/SECRET/)
         expect(mcp.MCPs[URL]).toBeUndefined()
+    })
+
+    test('not-allowed beside another server: skipped and named once, and the other tools come back', async () => {
+        const { alertToast } = await import('../../alert')
+        vi.mocked(alertToast).mockClear()
+        server.refuseStart = { status: 403, code: 'not-allowed' }
+        install([mod('m1', 'Mod One'), mod('m2', 'Dice', 'internal:dice')])
+
+        const first = await listTools()
+        const second = await listTools()
+
+        expect(first.length).toBeGreaterThan(0)
+        expect(first.every((tool) => tool.mcpURL === 'internal:dice')).toBe(true)
+        expect(names(second)).toEqual(names(first))
+        expect(starts()).toHaveLength(2)
+        expect(vi.mocked(alertToast).mock.calls).toEqual([[language.utility.servers.notAllowed('Mod One')]])
+        expect(mcp.MCPs[URL]).toBeUndefined()
+    })
+
+    test('not-allowed: a direct call of the program gives the error', async () => {
+        server.refuseStart = { status: 403, code: 'not-allowed' }
+        install([mod('m1', 'Mod One')])
+
+        expect(await failureOf(mcp.callMCPToolByUser(URL, 'echo', {}))).toBe(language.utility.servers.notAllowed('Mod One'))
     })
 })

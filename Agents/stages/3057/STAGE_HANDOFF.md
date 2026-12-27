@@ -30,3 +30,25 @@
 ## Review
 
 One independent review of 221b9ef07 (reject with three small findings and two editorial ones, all fixed in one round; nothing on saved data, keys or outsiders). The five changes that broke no test at the review now each fail a test.
+
+# Part 2a: own programs (L29)
+
+- Deliverable: the PR of branch `claude/limits3`, "Refs #3057". Row L29 only. L14 follows in its own PR, because it touches how workspaces are saved (Tier 2). The issue stays open.
+- Rulings: MC-17210, MC-17211 in `Agents/mc/limits3.md` (L14: MC-17212, MC-17213); whether to lift the limits: MC-17083.
+
+## How it works
+
+- The user adds a program in Advanced Settings, "Own programs", after one warning. An entry is one bare name or one full path, never arguments, a `.cmd` or a `.bat`. Being listed is not consent: every question that existed before is still asked.
+- Desktop: the list is `consent/mcp-own-programs.json` on the device (`ownPrograms.ts`). `mcp_own_program_allow` (`src-tauri/src/own_programs.rs`) reads that file itself at every start and then adds one runtime `shell:allow-spawn` capability for exactly that program. No capability file changed. The permission lasts until the app ends; a removed program is refused at its next start.
+- Node server: the list is `save/__mcp-own-programs.json`, changed by the `own-*` routes of `/api/mcp-programs/`, only with `RISU_MCP_PROGRAMS=1`. `start` reads it every time (`mcpPrograms.cjs`, `mcpProgramLaunch.cjs`).
+- Backups leave both lists out. A restore neither changes nor clears them. A file that cannot be read admits nothing and is never overwritten.
+- The entry rules exist three times (page, native, server); `ownProgramVectors.json` holds the shared cases. Change all three together.
+
+## For #3047 (local programs in scheduled runs)
+
+- The check for "may this program start at all" is `programListed(command)` on the page and `mcp_own_program_allow` natively; `spawnStdioClient` already calls the native one. A scheduled run needs both, and its own consent on top.
+
+## For part 2b (L14) and part 3 (L15, L16)
+
+- L14: the plan passed Gate 1. Phone maximum: decided by a Note 9 run that has not been made.
+- L15 and L16 are not started. Start only after the maintainer is asked (MC-3621, MC-3622).

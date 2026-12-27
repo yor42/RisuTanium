@@ -684,7 +684,7 @@
                             type: 'none',
                             msg: 'no'
                         })
-                    }}>{language.alertComp.no}</button>
+                    }}>{a.labels?.no ?? language.alertComp.no}</button>
                     {#if a.stopLabel !== undefined}
                         <button type="button" class="pattern-button" onclick={() => {
                             alertStore.set({
@@ -714,7 +714,7 @@
                             type: 'none',
                             msg: 'yes'
                         })
-                    }}>{language.alertComp.yes}</button>
+                    }}>{a.labels?.yes ?? language.alertComp.yes}</button>
                 </div>
             {:else if a.type === 'tos' && import.meta.env.VITE_RISU_LEGAL_CONFIGURED}
                 <div data-part="pattern-warn-actions" data-count="2">
