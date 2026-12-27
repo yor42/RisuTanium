@@ -82,6 +82,7 @@ import type { RemindCanNotify } from './schedules/remindDue'
 import { registerDelegateSink, type PresetRequestRest } from '../mcp/delegateSink'
 import { subTasksEnabled } from './subTasksPref.svelte'
 import { readToolRounds } from './toolRounds'
+import { effectiveAutoApprove, runAutoApprove } from '../mcp/autoApprove.svelte'
 import {
     addUsage, capJson, capLimit, capReached, capTokens, continueCap, editCap, emptyUsage, hasEstimate, isEmptyUsage, readCap, readUsage, usageCost, usageJson, usedTokens,
     type CapField, type ConversationUsage, type UsageCost,
@@ -2210,7 +2211,7 @@ async function runSendWith(
             toolLoop.onToolCall = activity.toolCall
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
-            toolLoop.conversation = { key: `${mode}:${conversationId}`, mode, label: () => askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }
+            toolLoop.conversation = { key: `${mode}:${conversationId}`, mode, assistantId: prepared.assistantId, label: () => askingRunLines(conversationId, mode, workspaceId, prepared.assistantId) }
             // The checklist tool reaches this conversation only through this sink, bound to the run's own conversation id.
             registerChecklistSink(toolLoop, (items) => applyChecklist(conversationId, items))
             // The reminder tool reaches this run's proposals only through this sink, and only for a saved conversation.
@@ -2302,10 +2303,12 @@ async function runSendWith(
             const assistantId = prepared.assistantId
             const readsEpochAtStart = assistantId === null ? null : findAssistant(assistantId)?.readsEpoch ?? null
             const readsEpochHeld = (id: string): boolean => readsAppDataFor(id) && findAssistant(id)?.readsEpoch === readsEpochAtStart
+            const approvesEverything = async (loop: ToolLoopState): Promise<boolean> => await runAutoApprove(loop, undefined) === 'everything'
             const appDataInput: AppDataRunInput | null = !toolFree && assistantId !== null && readsEpochAtStart !== null && readsAppDataFor(assistantId)
                 ? {
                     target: appDataTargetAtStart,
-                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsEpochHeld(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true }),
+                    asker: createAppDataAsker({ signal: run.signal, onUserWait: keepAlive.wait, stillWanted: () => readsEpochHeld(assistantId), onStop: () => { abortUtilityRun(run.id) }, offerConversation: true, autoApproved: () => approvesEverything(toolLoop) }),
+                    autoApproved: () => approvesEverything(toolLoop),
                     allowed: () => readsEpochHeld(assistantId),
                     grantKey: { conversationId, assistantId, readsEpoch: readsEpochAtStart },
                     ...(readingEpochAtStart === null ? {} : { targetHeld: () => readingEpoch() === readingEpochAtStart }),
@@ -2741,6 +2744,17 @@ async function runSendWith(
             // After the settled write and before the run's token ends: a hidden page then holds the save before the
             // service could let go.
             keepAlive.settled()
+        }
+        // "Auto-approve everything" also applies the reply's suggestion cards (MC-17073), once the stored turn holds them and the
+        // run has ended. A stopped or failed reply leaves its cards for the user. Not awaited: the send has settled.
+        if (persisted && turn.state === 'done' && (irisSink?.items().length ?? 0) > 0) {
+            const everything = async (): Promise<boolean> => await effectiveAutoApprove(`${mode}:${conversationId}`, prepared.assistantId) === 'everything'
+            void everything().then(async (on) => {
+                if (on) {
+                    const { autoApplyTurnCards } = await import('../../iris/irisCardApply')
+                    await autoApplyTurnCards(conversationId, assistantMeta.id, everything)
+                }
+            }).catch((error: unknown) => { console.error('Iris: The suggestions could not be applied:', error) })
         }
     }
 }

@@ -18,7 +18,8 @@
 //! - `retention`: which roots the sweep lets go.
 //! - `clean`: the confirmed clean-up: the list of damaged and unused files, and what the user
 //!   chose from it.
-//! - `removed`: the local list of what this PC deleted or moved in the folder.
+//! - `removed`: the local list of what this PC deleted or moved in the folder, and the
+//!   command that saves it to a chosen file.
 //! - `check`: the native half of Check and repair: what to read, and what failed.
 //! - `view`: the fresh view of the folder, the index cache, locations, `read_objects`
 //!   and `need`.
@@ -49,7 +50,7 @@ pub(crate) mod policy;
 pub(crate) mod pull;
 pub(crate) mod push;
 pub(crate) mod record;
-mod removed;
+pub(crate) mod removed;
 mod retention;
 pub(crate) mod session;
 pub(crate) mod sink;
@@ -84,6 +85,8 @@ mod tests_pull;
 mod tests_push;
 #[cfg(test)]
 mod tests_record;
+#[cfg(test)]
+mod tests_removed;
 #[cfg(test)]
 mod tests_retention;
 #[cfg(test)]

@@ -26,7 +26,8 @@ import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import type { UnattendedReason } from '../request/toolLoop'
 import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance, type AllowanceKey } from './toolAllowance.svelte'
-import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
+import { snapshotArgs } from './approvalSlot'
+import { autoApproves, runAutoApprove } from './autoApprove.svelte'
 import { raceAbort } from '../abortRace'
 import { parseNodeWorkspaceScope } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
 
@@ -55,14 +56,14 @@ export type ToolCallInfo = {
     /** Called once, just before a call that needed an approval is let through, with how it was covered; the caller shows it on the `ran` step. */
     onVia?: (via: ToolStepVia) => void
     /**
-     * Called once, just before `onVia`, only for a call the approval slot approved, with the arguments snapshot that approval is
+     * Called once, just before `onVia`, only for a call the user's auto-approve choice let through, with the arguments snapshot that approval is
      * bound to. It is not wrapped: a throw ends the call before dispatch and reports no step. The caller compares the snapshot with
      * the arguments right before the handler runs.
      */
     onSlotApproval?: (approval: SlotApproval) => void
 }
 
-/** The arguments snapshot and class an approval slot approved a call for. */
+/** The arguments snapshot and class a call was approved automatically for. */
 export type SlotApproval = { readonly snapshot: string, readonly cap: CapabilityClass }
 
 function refused(text: string): RPCToolCallContent[] {
@@ -321,9 +322,9 @@ function goVia(via: ToolStepVia, audit?: DecisionAudit): ToolDecision {
     return audit === undefined ? { content: null, outcome: 'ran', via } : { content: null, outcome: 'ran', via, audit }
 }
 
-/** A call the approval slot approved, carrying the snapshot and class the approval is bound to; only the slot's approve exit builds it. */
-function goAuto(snapshot: string, cap: CapabilityClass): ToolDecision {
-    return { content: null, outcome: 'ran', via: 'auto', approved: Object.freeze({ snapshot, cap }) }
+/** A call the user's auto-approve choice let through, carrying the snapshot and class the approval is bound to. */
+function goAuto(snapshot: string, cap: CapabilityClass, audit?: DecisionAudit): ToolDecision {
+    return { content: null, outcome: 'ran', via: 'auto', approved: Object.freeze({ snapshot, cap }), ...(audit === undefined ? {} : { audit }) }
 }
 
 function stoppedBefore(name: string, cap: string | null): ToolDecision {
@@ -428,56 +429,6 @@ function hookRefusal(refused: HookToolRefusal, name: string, cap: CapabilityClas
     }
 }
 
-/**
- * Consults the approval slot for one eligible call. Returns the decision when the slot approved (the call runs, nothing is
- * granted or allowed) or denied, 'broken' when a verdict could not be recorded (the dialog asks, saying why), and null for
- * an abstain, an unusable verdict or arguments that changed meanwhile (the dialog asks). A verdict is recorded before it
- * takes effect; the slot never overrides anything the gate decided before this point, because an approval is void when the arguments differ from those the gate classified and checked.
- */
-async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap: CapabilityClass, workspaceId: string, signal: AbortSignal | null, snapshot: string | null): Promise<ToolDecision | 'broken' | null> {
-    const slot = activeApprovalSlot()
-    if(slot === NO_APPROVAL_SLOT) {
-        return null
-    }
-    // The snapshot was taken at classification, before any await: the refusals and the deny list were judged on those arguments,
-    // and the judge sees only a value built from it.
-    if(snapshot === null) {
-        return null
-    }
-    const descriptor = await buildSlotDescriptor({ cap, tool: name, ws: workspaceId, snapshot, mode: info.toolLoop?.conversation?.mode ?? 'rp' })
-    if(descriptor === null) {
-        return null
-    }
-    const stopped = () => signal?.aborted === true
-    const verdict = await consultApprovalSlot(slot, descriptor, { signal })
-    if(stopped()) {
-        return stoppedBefore(name, cap)
-    }
-    if(verdict === 'abstain') {
-        return null
-    }
-    // Compared synchronously, right where it matters: a call whose class or arguments differ from the snapshot is the dialog's.
-    const unchanged = () => classifyCapability(info.mcpURL ?? '', name, args) === cap && snapshotArgs(args) === snapshot
-    if(verdict === 'approve' && !unchanged()) {
-        return null
-    }
-    const written = await appendAuditAwaited({ dec: verdict === 'approve' ? 'auto' : 'deny', src: 'slot', cap, tool: name, url: info.mcpURL, args: JSON.parse(snapshot), toolLoop: info.toolLoop }, signal)
-    if(stopped()) {
-        return stoppedBefore(name, cap)
-    }
-    if(!written) {
-        return 'broken'
-    }
-    if(verdict === 'deny') {
-        return { content: refused(`Denied by the approval policy: ${name}`), outcome: 'denied' }
-    }
-    // The approval is bound to the arguments it was given for: arguments that changed meanwhile fall to the dialog.
-    if(!unchanged()) {
-        return null
-    }
-    return goAuto(snapshot, cap)
-}
-
 /** The parsed arguments with the granted folder's alias first, so the clipped summary of a grant call always names the folder. Display only. */
 function aliasFirst(parsed: unknown, alias: string): unknown {
     return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? { [FOLDER_GRANT_ARG]: alias, ...(parsed as Record<string, unknown>) } : parsed
@@ -512,24 +463,25 @@ async function askApprover(approve: NonNullable<ToolLoopState['approve']>, ask: 
 type UnattendedAsk = { readonly reason: UnattendedReason, readonly binding: FolderBinding }
 
 /**
- * Lets the call an unattended run's approver said `once` to go, only with its `once` entry on disk. A stop during the write
+ * Lets the call an unattended run's approver said `once` to go, only with its `once` entry on disk; with `auto` (the arguments
+ * snapshot) the user's auto-approve choice answered instead, and the entry says so. A stop during the write
  * takes the entry out of the queue. The arguments and the authority are judged again after the write; a call that does not go
  * then leaves a `revoked` entry, so the log never shows an approval alone for a call that did not go. Both entries name the
  * previewed value, which is what was approved.
  */
-async function letApprovedUnattended(name: string, args: unknown, previewed: unknown, info: ToolCallInfo, run: UnattendedRun, url: string, cap: CapabilityClass, binding: FolderBinding, folderTarget: FolderTarget | null): Promise<ToolDecision> {
+async function letApprovedUnattended(name: string, args: unknown, previewed: unknown, info: ToolCallInfo, run: UnattendedRun, url: string, cap: CapabilityClass, binding: FolderBinding, folderTarget: FolderTarget | null, auto: string | null = null): Promise<ToolDecision> {
     const signal = info.toolLoop?.signal ?? null
     const stopped = () => signal?.aborted === true
     const folderGrant = folderGrantAuditOf(info.toolLoop, folderTarget)
-    const entry = { src: 'dialog' as const, cap, tool: name, url, args: previewed, toolLoop: info.toolLoop, target: null, ...(folderGrant === undefined ? {} : { folderGrant }) }
-    if(!(await appendAuditAwaited({ dec: 'once', ...entry }, signal, { dropOnAbort: true }))) {
+    const entry = { src: auto === null ? 'dialog' as const : 'settings' as const, cap, tool: name, url, args: previewed, toolLoop: info.toolLoop, target: null, ...(folderGrant === undefined ? {} : { folderGrant }) }
+    if(!(await appendAuditAwaited({ dec: auto === null ? 'once' : 'auto', ...entry }, signal, { dropOnAbort: true }))) {
         return stopped() ? stoppedBefore(name, cap) : unattendedRefusal(name, cap, 'log-unwritable')
     }
     const gated = await gateUnattendedCall(run, url, cap)
     const changed = folderArgsJson(args) !== binding.argsJson
     if(gated === null && !changed && !stopped()) {
         recordFolderApproval(args, binding)
-        return goVia('dialog')
+        return auto === null ? goVia('dialog') : goAuto(auto, cap)
     }
     // Without the run's signal: a stop is one of the reasons the entry is written.
     await appendAuditAwaited({ dec: 'revoked', ...entry })
@@ -656,8 +608,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // Classified before anything that can refuse or look up; the class decides every later step.
     const cap = classifyCapability(url, name, args)
     const base = baseCapability(url, name)
-    // The arguments the class and the refusals below are judged on, snapshotted synchronously before the first await, so a slot approval can be bound to them.
-    const classifiedSnapshot = url === 'internal:workspace' && slotEligible(cap) && cap === base && activeApprovalSlot() !== NO_APPROVAL_SLOT ? snapshotArgs(args) : null
+    // The arguments the class and the refusals below are judged on, snapshotted synchronously before the first await, so an automatic approval can be bound to them.
+    const classifiedSnapshot = capabilityFlags(cap).prompt ? snapshotArgs(args) : null
     // A folder write is judged, previewed, carded and bound on this one value: the arguments as classified. It is taken here, before any await.
     const isFolderWrite = url === 'internal:folder' && FOLDER_WRITE_NAMES.has(name)
     const folderSnapshot = isFolderWrite && capabilityFlags(cap).prompt ? folderArgsJson(args) : null
@@ -1093,7 +1045,39 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             return result
         }
     }
-    // An unattended run never reaches the slot or the dialog: a folder write no saved row covered is refused with the tier's own
+    // The user's auto-approve choice (MC-17070) answers in place of the question, after every refusal and cover above, read fresh for
+    // each call. It creates no permission and has no count (MC-17072). In an unattended run it answers for a folder write only, within
+    // the run's own ceiling. In an attended run nothing awaits between the checks below and the recording.
+    if(classifiedSnapshot !== null && (unattendedRun === undefined || isFolderWrite) && autoApproves(await runAutoApprove(info.toolLoop, info.subject), cap)) {
+        if(stopped()) {
+            return stoppedBefore(name, cap)
+        }
+        if(folderPlan?.ok && folderArgsJson(args) !== folderPlan.binding.argsJson) {
+            return folderRefusal(refused(folderArgsChangedText(name)), cap)
+        }
+        if(folderPlan?.ok && !subjectHolds()) {
+            return folderStopDecision({ kind: 'code', code: 'grant-expired' }, name, cap)
+        }
+        if(serverStale()) {
+            return serverChangedRefusal(name, cap)
+        }
+        // Arguments that are not the ones the refusals above were judged on are never approved automatically.
+        if(classifyCapability(url, name, args) === cap && snapshotArgs(args) === classifiedSnapshot) {
+            if(unattendedRun === undefined) {
+                if(risuPlan?.ok) {
+                    recordApproval(args, risuPlan.binding)
+                }
+                if(folderPlan?.ok) {
+                    recordFolderApproval(args, folderPlan.binding)
+                }
+                return goAuto(classifiedSnapshot, cap, { dec: 'auto', src: 'settings', why: null, cap, target: planTarget })
+            }
+            if(folderPlan?.ok && tierBase !== null && ceilingAllows(info.toolLoop, { cap, url, ws: tierBase.ws, change: folderPlan.binding })) {
+                return await letApprovedUnattended(name, args, folderPlan.parsed, info, unattendedRun, url, cap, folderPlan.binding, folderTarget, classifiedSnapshot)
+            }
+        }
+    }
+    // An unattended run never reaches the dialog: a folder write no saved row covered is refused with the tier's own
     // miss, unless the root has an approver and the miss may be put to it.
     let unattendedAsk: UnattendedAsk | null = null
     if(unattendedRun !== undefined && isFolderWrite) {
@@ -1104,17 +1088,6 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
             return unattendedRefusal(name, cap, reason)
         }
         unattendedAsk = { reason, binding: folderPlan.binding }
-    }
-    // The approval slot (PLAN G) is consulted last before the dialog, only for a class the capability table marks auto-approvable
-    // in a bound workspace, and only after every refusal and cover above. The slot in this build never approves.
-    // An approval is void unless the arguments still equal those the refusals were judged on.
-    if(workspaceId !== undefined && risuPlan === null && url === 'internal:workspace' && slotEligible(cap) && cap === base && !auditBroken) {
-        const slotDecision = await consultSlot(name, args, info, cap, workspaceId, signal, classifiedSnapshot)
-        if(slotDecision === 'broken') {
-            auditBroken = true
-        } else if(slotDecision !== null) {
-            return slotDecision
-        }
     }
     const offerServer = serverKey !== null && (conversation ? isActiveConversation(serverKey) : isVisibleChat(serverKey))
     const offerRun = allowKey !== null

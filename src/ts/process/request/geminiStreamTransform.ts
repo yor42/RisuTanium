@@ -105,16 +105,79 @@ export function classifyGeminiLine(line:string):GeminiLineKind {
 
 /** The parts of a parsed Gemini data line that the reader uses. */
 export interface GeminiStreamData {
-    candidates?: { content?: { parts?: GeminiStreamPart[] }, finishReason?: unknown }[]
+    candidates?: { content?: { parts?: GeminiStreamPart[] }, finishReason?: unknown, finishMessage?: unknown }[]
+    promptFeedback?: unknown
     usageMetadata?: object
     modelStatus?: object
 }
 
-interface GeminiStreamPart {
+/** One part of a Gemini reply. A part is handed on as it was parsed, so it can hold members that are not listed here. */
+export interface GeminiStreamPart {
     text?: string
     thought?: boolean
     thoughtSignature?: string
-    functionCall?: { name: string, args?: unknown }
+    functionCall?: { name: string, args?: unknown, id?: string }
+}
+
+/** Why a reply ended, as far as the server said: the last value received of each member. */
+export interface GeminiStreamEnding {
+    promptFeedback?: object
+    finishReason?: string
+    finishMessage?: string
+}
+
+/** What a read gives its caller beside the emissions. The caller makes a new one for every response it reads. */
+export interface GeminiReceived {
+    /** The parts of the committed lines, in order; only the first `count` belong to the last emission. */
+    parts: GeminiStreamPart[]
+    count: number
+    /** The parts of the unterminated last line that the last emission also shows. */
+    tail: GeminiStreamPart[]
+    ending: GeminiStreamEnding
+}
+
+export function newGeminiReceived(): GeminiReceived {
+    return { parts: [], count: 0, tail: [], ending: {} }
+}
+
+/** The parts behind the last emission, in order. */
+export function partsOf(received: GeminiReceived): GeminiStreamPart[] {
+    return received.parts.slice(0, received.count).concat(received.tail)
+}
+
+/**
+ * The message of the server error a parsed payload carries, or null. A one-element array is unwrapped first. An `error`
+ * counts when it is a non-blank string, or an object with a non-blank `message`, a `status` other than `OK` or a `code`
+ * other than 0; an empty or all-clear `error` does not.
+ */
+export function geminiErrorMessage(payload: unknown): string | null {
+    const value: unknown = Array.isArray(payload) && payload.length === 1 ? payload[0] : payload
+    if (typeof value !== 'object' || value === null) return null
+    const { error } = value as { error?: unknown }
+    if (typeof error === 'string') return error.trim() === '' ? null : error
+    if (typeof error !== 'object' || error === null || Array.isArray(error)) return null
+    const { message, status, code } = error as { message?: unknown, status?: unknown, code?: unknown }
+    if (typeof message === 'string' && message.trim() !== '') return message
+    if ((typeof status === 'string' && status.trim() !== '' && status !== 'OK') || (typeof code === 'number' && code !== 0)) {
+        return JSON.stringify(error)
+    }
+    return null
+}
+
+function noteGeminiEnding(data: GeminiStreamData, ending: GeminiStreamEnding): void {
+    const feedback = data.promptFeedback
+    if (typeof feedback === 'object' && feedback !== null && !Array.isArray(feedback)) {
+        ending.promptFeedback = feedback
+    }
+    const candidate = data.candidates?.[0]
+    const finishReason = finishReasonOf(candidate?.finishReason)
+    if (finishReason !== undefined) {
+        ending.finishReason = finishReason
+    }
+    const finishMessage = finishReasonOf(candidate?.finishMessage)
+    if (finishMessage !== undefined) {
+        ending.finishMessage = finishMessage
+    }
 }
 
 /**
@@ -202,29 +265,80 @@ export interface GeminiStreamIo {
     /** Called once at flush with the usage of the committed lines, when it parses. */
     onUsage?: (usage: TokenUsage) => void
     onSignature?: (record: GeminiSignatureRecord) => void
+    /**
+     * Called once when a payload or a bare JSON body carries a server error. The stream then delivers the text it holds,
+     * reports usage and ends, and later bytes are ignored. Without this member an error is read like any other content.
+     */
+    onServerError?: (message: string) => void
+    /** Filled with the parts behind each emission and with why the reply ended. */
+    received?: GeminiReceived
 }
 
-/** The unparsed `data:` payload a stream holds: at most one, joined by newline with the next data line. */
-type HeldLine = { payload: string | null }
+/**
+ * The unparsed text a stream holds: at most one `data:` payload, joined by newline with the next data line, and the bare
+ * JSON (lines without `data:`, opened by a `{` in column 0) that has not parsed yet.
+ */
+type HeldLine = { payload: string | null, bare: string | null }
+
+/** Where one line's side results go. Every member is optional: without it that result is not collected. */
+interface LineSinks {
+    onSignature?: (record: GeminiSignatureRecord) => void
+    /** Whether server errors are looked for. */
+    findError: boolean
+    parts?: GeminiStreamPart[]
+    ending?: GeminiStreamEnding
+}
+
+type LineResult = 'end' | 'line' | { serverError: string }
+
+/**
+ * Holds a line that is not a `data:` line as bare JSON and returns the server error of the held text once it parses. The
+ * held text is parsed only when its newest line ends with `}`, and is dropped as soon as it parses.
+ */
+function readBareLine(line: string, held: HeldLine): string | null {
+    if (held.bare === null) {
+        if (!line.startsWith('{')) return null
+        held.bare = line
+    } else {
+        held.bare += '\n' + line
+    }
+    if (!line.trim().endsWith('}')) return null
+    let payload: unknown
+    try {
+        payload = JSON.parse(held.bare)
+    } catch (error) {
+        return null
+    }
+    held.bare = null
+    return geminiErrorMessage(payload)
+}
 
 /**
  * Folds one line into `readed`. Returns 'end' when the stream ends there: a `[DONE]` line, a held line that still fails to
  * parse when the next data line is joined to it, a blank line while a line is held, or a throw while applying a parsed line.
- * A data line that does not parse alone is held, and the caller decides what a held line means.
+ * A data line that does not parse alone is held, and the caller decides what a held line means. A server error, found after
+ * the parts and usage of its own payload are applied, is returned as such.
  */
 function readGeminiLine(
     line:string,
     readed:{[key:string]:string},
     sig:GeminiSignatureRule,
     held:HeldLine,
-    onSignature?:(record:GeminiSignatureRecord) => void,
-):'end'|'line' {
+    sinks:LineSinks,
+):LineResult {
     const classified = classifyGeminiLine(line);
     if (classified.kind === 'done') return 'end';
     if (classified.kind === 'other') {
         if (held.payload !== null && (line === '' || line === '\r')) return 'end';
+        if (line.startsWith('data:')) {
+            held.bare = null;
+        } else if (sinks.findError) {
+            const message = readBareLine(line, held);
+            if (message !== null) return { serverError: message };
+        }
         return 'line';
     }
+    held.bare = null;
     let jsonData:GeminiStreamData;
     if (held.payload !== null) {
         try {
@@ -243,9 +357,21 @@ function readGeminiLine(
         }
     }
     try {
-        applyGeminiData(jsonData, readed, sig, onSignature);
+        if (sinks.ending) {
+            noteGeminiEnding(jsonData, sinks.ending);
+        }
+        applyGeminiData(jsonData, readed, sig, sinks.onSignature);
+        if (sinks.parts) {
+            for (const part of jsonData.candidates?.[0]?.content?.parts ?? []) {
+                sinks.parts.push(part);
+            }
+        }
     } catch (error) {
         return 'end';
+    }
+    if (sinks.findError) {
+        const message = geminiErrorMessage(jsonData);
+        if (message !== null) return { serverError: message };
     }
     return 'line';
 }
@@ -257,13 +383,55 @@ export function geminiStreamTransform(
     // Only the incomplete last line is kept between reads: each complete line is folded into `committed`
     // once, and the tail is applied to a copy so it never changes what later reads see.
     let carry = '';
-    // A committed `[DONE]`, a failed join, a blank line while a line is held or a throw while applying ends all emission
-    // for good.
+    // A committed `[DONE]`, a failed join, a blank line while a line is held, a throw while applying or a server error ends
+    // all emission for good.
     let halted = false;
-    const held:HeldLine = { payload: null };
+    const held:HeldLine = { payload: null, bare: null };
     const committed = initGeminiStreamState();
     // One decoder per stream, so a character split across chunks is joined instead of replaced.
     const decoder = new TextDecoder();
+    const findError = io.onServerError !== undefined;
+    const sinks = (parts: GeminiStreamPart[] | undefined):LineSinks => (
+        { onSignature: io.onSignature, findError, parts, ending: io.received?.ending }
+    );
+
+    // The cumulative usage of `state`, parsed once per report.
+    const reportUsage = (state:{[key:string]:string}) => {
+        const rawUsage = state['__usageMetadata']
+        if(rawUsage){
+            try {
+                const usage = parseGoogleUsage(JSON.parse(rawUsage))
+                if(usage){
+                    io.onUsage?.(usage)
+                }
+            } catch (error) {}
+        }
+    };
+
+    // Records which parts stand behind the emission about to leave, then sends it.
+    const emit = (state:{[key:string]:string}, tail:GeminiStreamPart[], control:TransformStreamDefaultController<StreamResponseChunk>) => {
+        if (io.received) {
+            io.received.count = io.received.parts.length;
+            io.received.tail = tail;
+        }
+        control.enqueue(state);
+    };
+
+    // Delivers the text of `state`, reports its usage (no flush follows) and the error, and ends the stream.
+    const endOnServerError = (
+        state:{[key:string]:string},
+        tail:GeminiStreamPart[],
+        message:string,
+        control:TransformStreamDefaultController<StreamResponseChunk>,
+    ) => {
+        try {
+            emit(state, tail, control);
+        } catch (error) {}
+        reportUsage(state);
+        io.onServerError?.(message);
+        halted = true;
+        control.terminate();
+    };
     return new TransformStream<Uint8Array, StreamResponseChunk>({
         transform(chunk, control) {
             if (halted) return;
@@ -273,8 +441,13 @@ export function geminiStreamTransform(
                 const complete = carry.slice(0, lineEnd.termStart).split(LINE_END);
                 carry = carry.slice(lineEnd.end);
                 for (const line of complete) {
-                    if (readGeminiLine(line, committed, rule, held, io.onSignature) === 'end') {
+                    const result = readGeminiLine(line, committed, rule, held, sinks(io.received?.parts));
+                    if (result === 'end') {
                         halted = true;
+                        return;
+                    }
+                    if (result !== 'line') {
+                        endOnServerError({...committed}, [], result.serverError, control);
                         return;
                     }
                 }
@@ -283,11 +456,19 @@ export function geminiStreamTransform(
             // The enqueued object is fresh: `wrapToolStream` mutates what it receives. A read that leaves a line held
             // enqueues nothing.
             const readed = {...committed};
-            const tailHeld:HeldLine = { payload: held.payload };
+            const tailHeld:HeldLine = { payload: held.payload, bare: held.bare };
+            const tailParts:GeminiStreamPart[] = [];
             try {
-                if (carry !== '' && readGeminiLine(carry, readed, rule, tailHeld, io.onSignature) === 'end') return;
+                if (carry !== '') {
+                    const result = readGeminiLine(carry, readed, rule, tailHeld, sinks(io.received ? tailParts : undefined));
+                    if (result === 'end') return;
+                    if (result !== 'line') {
+                        endOnServerError(readed, tailParts, result.serverError, control);
+                        return;
+                    }
+                }
                 if (tailHeld.payload !== null) return;
-                control.enqueue(readed)
+                emit(readed, tailParts, control)
             } catch (error) {
 
             }
@@ -295,21 +476,14 @@ export function geminiStreamTransform(
         flush() {
             carry += decoder.decode();
             // A carry that is a line plus the held-back CR is a complete line now that no byte can follow. It is committed
-            // without `onSignature`: the last read's tail copy already saved the signature of its token.
+            // without `onSignature`: the last read's tail copy already saved the signature of its token. Nothing is collected
+            // or looked for here, for the same reason.
             const lineEnd = halted ? null : lastLineEnd(carry, true);
             if (lineEnd) {
-                readGeminiLine(carry.slice(0, lineEnd.termStart), committed, rule, held);
+                readGeminiLine(carry.slice(0, lineEnd.termStart), committed, rule, held, { findError: false });
             }
-            // The cumulative usage of the committed lines only, parsed once.
-            const rawUsage = committed['__usageMetadata']
-            if(rawUsage){
-                try {
-                    const usage = parseGoogleUsage(JSON.parse(rawUsage))
-                    if(usage){
-                        io.onUsage?.(usage)
-                    }
-                } catch (error) {}
-            }
+            // The usage of the committed lines only.
+            reportUsage(committed);
         }
     });
 }

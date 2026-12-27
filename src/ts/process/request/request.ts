@@ -88,9 +88,10 @@ interface requestDataArgument{
     // Set only by a Utility run. Keeps the global JSON schema out of the request body.
     noJsonSchema?: boolean
     // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: the
-    // OpenAI-compatible and Claude tool loops keep the text already shown unchanged and mark their tool rounds, Claude
-    // retries an overload without its notice, taking the unfinished part away, and OpenAI's own refused answers are read
-    // for their message. Never handed to a plugin: the plugin provider builds its own argument.
+    // OpenAI-compatible, Claude and Gemini tool loops keep the text already shown unchanged and mark their tool rounds,
+    // Claude retries an overload without its notice, taking the unfinished part away, OpenAI's and Gemini's refused
+    // answers are read for their message, and a Gemini reply without any text fails. Never handed to a plugin: the plugin
+    // provider builds its own argument.
     liveRunStream?: boolean
     // One per user turn: shared by every tool round, retry, fallback and nested internal:aiaccess call of the turn.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.

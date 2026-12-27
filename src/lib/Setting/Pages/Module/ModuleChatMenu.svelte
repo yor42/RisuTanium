@@ -13,6 +13,8 @@
     import { onDestroy } from "svelte";
     import { createWindowHost } from "src/ts/windowing/windowHost.svelte";
     import WindowedSegment from "src/lib/UI/Windowed/WindowedSegment.svelte";
+    import ToolApprovalChoice from "src/lib/Utility/ToolApprovalChoice.svelte";
+    import { plainChatKey } from "src/ts/process/mcp/autoApprove.svelte";
     import { matchingModulePositions, moduleRowKeys } from "./moduleListWindow";
 
     interface Props {
@@ -23,6 +25,13 @@
     let { close = (i:string) => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
     const uid = $props.id()
+
+    // The tools of an ordinary chat come from its modules, so the chat's approval choice sits here. Null in the picker and without ids.
+    const chatKey = $derived.by(() => {
+        const owner = alertMode ? undefined : DBState.db.characters?.[$selectedCharID]
+        const chat = owner?.chats?.[owner.chatPage]
+        return owner?.chaId && chat?.id ? plainChatKey(owner.chaId, chat.id) : null
+    })
 
     // Rows follow the order of db.modules; the search only filters. Only the rows near the dialog's
     // view are mounted (the dialog box is the scroller); a row is keyed by its module.
@@ -53,6 +62,10 @@
         </div>
 
         <span class="text-sm text-textcolor2">{language.chatModulesInfo}</span>
+
+        {#if chatKey !== null}
+            <div class="mt-4">{#key chatKey}<ToolApprovalChoice {chatKey} assistantId={null} />{/key}</div>
+        {/if}
 
         <TextInput className="mt-4" placeholder={language.search} label={language.search} bind:value={moduleSearch} />
 

@@ -70,7 +70,17 @@ describe('T19: a stored body that ended in a server error settles as failed in t
     const data = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
     const chat = { kind: 'openai-chat-stream', deepSeekThinkingOutput: false, extractJson: null, jsonSchema: false, multiGen: false }
 
+    const gemini = {
+        kind: 'gemini-stream', extractJson: null, jsonSchema: false, streamThoughts: false, saveSignatures: false,
+        signatureSource: 'gemini-x', signatureFormat: LLMFormat.GoogleCloud,
+    }
+    const geminiError = { error: { code: 503, message: 'overloaded', status: 'UNAVAILABLE' } }
+
     test.each([
+        ['Gemini, error only', gemini, data(geminiError)],
+        ['Gemini, text then error', gemini, data({ candidates: [{ content: { parts: [{ text: 'half' }] } }] }) + data(geminiError)],
+        ['Gemini, text then bare error', gemini, data({ candidates: [{ content: { parts: [{ text: 'half' }] } }] }) + JSON.stringify(geminiError, null, 2)],
+        ['Gemini, bare error only', gemini, JSON.stringify(geminiError, null, 2)],
         ['chat, error only', chat, data({ error: { message: 'overloaded', code: 503 } })],
         ['chat, text then error', chat, data({ choices: [{ index: 0, delta: { content: 'half' } }] }) + data({ error: { message: 'overloaded' } })],
         ['Responses, error only', { kind: 'openai-responses-stream', extractJson: null, jsonSchema: false },

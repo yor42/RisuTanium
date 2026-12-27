@@ -537,7 +537,7 @@ describe('OpenAI, a JSON extraction in a tool round without content', () => {
     })
 })
 
-describe.each(STREAMING.filter((provider) => provider.name !== 'Google'))('$name, a streamed reply that nobody reads any more', (provider) => {
+describe.each(STREAMING)('$name, a streamed reply that nobody reads any more', (provider) => {
     test('a reader cancelled without a Stop during a call leaves that call unremembered and runs nothing more', async () => {
         install(provider, { useStreaming: true })
         const held = gate()

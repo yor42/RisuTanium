@@ -16,7 +16,6 @@ import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/m
 import { newToolLoop, advertisedToolKey, type ToolLoopState, type ToolStep, type ToolStepVia } from '../../request/toolLoop'
 import type { RPCToolCallContent } from '../mcplib'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
-import type { ApprovalSlot } from '../approvalSlot'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -24,7 +23,6 @@ const h = vi.hoisted(() => ({
     answer: 'once' as ToolDecision,
     /** Runs while the dialog is open, before it answers. */
     onAsk: null as null | ((request: ToolApprovalRequest) => void | Promise<void>),
-    slot: null as ApprovalSlot | null,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -42,10 +40,6 @@ vi.mock('../toolApproval', () => ({
         return h.answer
     }),
 }))
-vi.mock('../approvalSlot', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../approvalSlot')>()
-    return { ...actual, activeApprovalSlot: () => h.slot ?? actual.NO_APPROVAL_SLOT }
-})
 
 import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
@@ -59,7 +53,7 @@ import type { McpServerRecord } from '../library/mcpServerRecord'
 import { addDenyEntry, addHookRule, enableMcpServer, removeMcpServer } from '../../utility/workspace/workspaceConfig'
 import { deleteWorkspace } from '../../utility/workspace/workspaceModel.svelte'
 import { beginRunServerClients, endRunServerClients } from '../runServerClients'
-import { createApprovalSlot } from '../approvalSlot'
+import { resetAutoApproveForTests, setAutoApprove, type AutoApproveMode } from '../autoApprove.svelte'
 
 const WS = 'internal:workspace'
 const THIRD = 'https://srv.example/mcp'
@@ -196,7 +190,7 @@ beforeEach(() => {
     h.asked.length = 0
     h.answer = 'once'
     h.onAsk = null
-    h.slot = null
+    resetAutoApproveForTests()
     vias.length = 0
     steps = []
     runs = []
@@ -806,17 +800,37 @@ describe('a server changed while a question or a save is pending (T85)', () => {
     })
 })
 
-describe('an approving slot is never consulted for a workspace server (T69)', () => {
-    test('(G) an armed approve-everything slot leaves the dialog in charge of a workspace server call', async () => {
+describe('the auto-approve choice and a workspace server (T69)', () => {
+    test.each<[AutoApproveMode, number, string]>([['ask', 1, 'dialog'], ['files', 1, 'dialog'], ['everything', 0, 'auto']])('with %s a server call asks %i time(s)', async (mode, asked, via) => {
         addRecord('srv')
-        const advisor = vi.fn(() => 'approve' as const)
-        h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
+        const loop = startRun()
+        loop.conversation = { key: 'utility:c1', mode: 'utility' }
+        await setAutoApprove({ kind: 'chat', id: 'utility:c1' }, mode)
 
-        expect(await call(startRun(), 'echo', {}, urlOf())).toBeNull()
+        expect(await call(loop, 'echo', {}, urlOf())).toBeNull()
 
-        expect(advisor).not.toHaveBeenCalled()
-        expect(h.asked).toHaveLength(1)
-        expect(vias).toEqual(['dialog'])
+        expect(h.asked).toHaveLength(asked)
+        expect(vias).toEqual([via])
+    })
+
+    test('a server edited while the choice is being read is not run', async () => {
+        addRecord('srv')
+        const url = urlOf()
+        const loop = startRun()
+        loop.conversation = { key: 'utility:c1', mode: 'utility' }
+        await setAutoApprove({ kind: 'chat', id: 'utility:c1' }, 'everything')
+        const store = h.store!
+        const read = store.read.bind(store)
+        vi.spyOn(store, 'read').mockImplementation(async (key) => {
+            if (key === 'consent/auto-approve.json') {
+                editServer()
+            }
+            return await read(key)
+        })
+
+        expect(textOf(await call(loop, 'echo', {}, url))).toBe(SERVER_CHANGED('echo'))
+        expect(h.asked).toHaveLength(0)
+        expect(vias).toEqual([])
     })
 })
 

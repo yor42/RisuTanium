@@ -2,11 +2,12 @@
 
 /**
  * A Utility or Hybrid send whose reply streams while it runs tools. Test ids are the plan's (T1, T4, T5, T19, T28, T29,
- * T37, T39; A-T2 to A-T4, A-T11 and A-T12 for an Anthropic reply). (RR) reproduces a fault of the engine that sends such a reply unstreamed; NEW checks a rule that has no base;
+ * T37, T39; A-T2 to A-T4, A-T11 and A-T12 for an Anthropic reply; G-T24, G-T29 and G-T37 for a Google reply). (RR) reproduces a fault of the engine that sends such a reply unstreamed; NEW checks a rule that has no base;
  * `guard:` passes with or without the change.
  *
- * REAL: the conversation engine and writer, the Utility screen, the request code with its OpenAI and Claude tool loops,
- * `callTool` and the gate. MOCKED: the network (`fetchNative`, with bodies in the shape of OpenAI's or Anthropic's stream;
+ * REAL: the conversation engine and writer, the Utility screen, the request code with its OpenAI, Claude and Gemini tool
+ * loops, `callTool` and the gate. MOCKED: the network (`fetchNative`, with bodies in the shape of OpenAI's, Anthropic's or
+ * Google's stream; a Google request for a whole reply gets the same round as one JSON answer;
  * `globalFetch`, which answers a request for a whole reply with the same round as one JSON answer), the pure tool client's
  * `callTool`, the tokenizer, the model context limit, alerts, platform packages and `DBState` (a `$state` object).
  */
@@ -152,6 +153,7 @@ vi.mock('../../../../lib/UI/ModelList.svelte', () => ({ default: (_anchor: unkno
 
 //#endregion
 
+import { alertError } from '../../../alert'
 import { language } from '../../../../lang'
 import { fillLang } from '../../../../lang/fill'
 import { assistantStatusLabel } from '../../../manager/assistantImageText'
@@ -224,7 +226,10 @@ function answer(...replies: Array<string | (() => unknown)>): void {
     h.script = replies.map((reply) => typeof reply === 'string' ? reply : '')
     h.responder = (index) => {
         const reply = replies[Math.min(index, replies.length - 1)]
-        return typeof reply === 'string' ? sse(reply) : reply()
+        if (typeof reply !== 'string') {
+            return reply()
+        }
+        return h.urls[index].includes(':generateContent') ? geminiWhole(reply) : sse(reply)
     }
 }
 const gate = <T = void>() => {
@@ -234,10 +239,39 @@ const gate = <T = void>() => {
 }
 const toolOutput = [{ type: 'text', text: '2' }]
 
+type GeminiPart = { text?: string, thought?: boolean, functionCall?: { name: string, args: unknown, id: string } }
+type GeminiFields = { finishReason?: string, promptFeedback?: object }
+type GeminiPayload = { promptFeedback?: object, candidates?: Array<{ content?: { role: string, parts: GeminiPart[] }, finishReason?: string }>, usageMetadata: object }
+/** One event of Google's stream. `parts` null leaves the candidate without content; a prompt block leaves no candidate. */
+function gemini(parts: GeminiPart[] | null, fields: GeminiFields = {}): string {
+    const payload: GeminiPayload = {
+        ...(fields.promptFeedback ? { promptFeedback: fields.promptFeedback } : {}),
+        ...(fields.promptFeedback ? {} : { candidates: [{ ...(parts === null ? {} : { content: { role: 'model', parts } }), ...(fields.finishReason ? { finishReason: fields.finishReason } : {}) }] }),
+        usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 3, totalTokenCount: 10 },
+    }
+    return line(payload)
+}
+/** The same round as one JSON answer. */
+function geminiWhole(body: string): Response {
+    const events = body.split('\n\n').filter((value) => value.startsWith('data: ')).map((value) => JSON.parse(value.slice(6)) as GeminiPayload)
+    const parts = events.flatMap((value) => value.candidates?.[0]?.content?.parts ?? [])
+    const merged = events.reduce((all, value) => ({ ...all, ...value }), events[0])
+    const candidate = merged.candidates?.[0]
+    return new Response(JSON.stringify({ ...merged, ...(candidate === undefined ? {} : { candidates: [{ ...candidate, ...(candidate.content ? { content: { role: 'model', parts } } : {}) }] }) }), { status: 200 })
+}
+const geminiCall = () => ({ functionCall: { name: 'calculate', args: { expression: '1+1' }, id: `g-${++callIds}` } })
+const geminiToolRound = (said: string) => gemini([...(said ? [{ text: said }] : []), geminiCall()], { finishReason: 'STOP' })
+const geminiTextRound = (said: string) => gemini([{ text: said }], { finishReason: 'STOP' })
+const geminiFailure = line({ error: { code: 503, message: 'overloaded', status: 'UNAVAILABLE' } })
+const blockedPrompt = () => gemini(null, { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } })
+const emptyStop = () => gemini(null, { finishReason: 'STOP' })
+const emptyMessage = (ending: object) => fillLang(language.errors.googleEmptyResponse, { response: JSON.stringify(ending) })
+
 const PRESETS = [
     { id: 'p1', name: 'OpenAI', instructions: 'Fix it.', model: 'gpt4o' },
     { id: 'p2', name: 'Custom', instructions: 'Fix it.', model: 'reverse_proxy' },
     { id: 'p3', name: 'Claude', instructions: 'Fix it.', model: 'claude-3-5-sonnet-latest' },
+    { id: 'p4', name: 'Gemini', instructions: 'Fix it.', model: 'gemini-2.5-flash' },
 ]
 function seed(extra: Record<string, unknown> = {}): void {
     DBState.db = {
@@ -248,6 +282,7 @@ function seed(extra: Record<string, unknown> = {}): void {
         seperateModelsForAxModels: false, seperateModels: {}, globalChatVariables: {}, additionalParams: [],
         customModels: [],
         cipherChat: false, newOAIHandle: false, useStreaming: true, openAIKey: 'k', claudeAPIKey: 'k', thinkingType: 'off', useInstructPrompt: false, customAPIFormat: 0,
+        google: { accessToken: 'k', projectId: 'proj' }, vertexRegion: 'us-central1', streamGeminiThoughts: false,
         taskPresets: PRESETS, utilityWorkspaces: [], hideAllImages: false,
         ...extra,
     } as unknown as Database
@@ -395,14 +430,20 @@ describe('a streamed reply with tools', () => {
         const allowed = LLMModels.filter((model) => streamsWithTools({ pin: null, model }))
         expect(allowed.map((model) => model.id)).toContain('gpt4o')
         expect(allowed.map((model) => model.id)).toContain('claude-3-5-sonnet-latest')
-        const hosts: Partial<Record<LLMProvider, string>> = { [LLMProvider.OpenAI]: 'api.openai.com', [LLMProvider.Anthropic]: 'api.anthropic.com' }
+        expect(allowed.map((model) => model.id)).toContain('gemini-2.5-flash')
+        expect(allowed.map((model) => model.id)).toContain('gemini-2.5-flash-vertex')
+        // Vertex puts the region in front of its host, or none for a model served only globally.
+        const hosts: Partial<Record<LLMProvider, RegExp>> = {
+            [LLMProvider.OpenAI]: /^api\.openai\.com$/, [LLMProvider.Anthropic]: /^api\.anthropic\.com$/,
+            [LLMProvider.GoogleCloud]: /^generativelanguage\.googleapis\.com$/, [LLMProvider.VertexAI]: /^(us-central1-)?aiplatform\.googleapis\.com$/,
+        }
 
         for (const model of allowed) {
             expect(getModelInfo(model.id).id).toBe(model.id)
             const result = await requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: true, noMultiGen: true, previewBody: true, staticModel: model.id }, 'model', null)
             expect(result.type).toBe('success')
             const url = (JSON.parse(result.result as string) as { url: string }).url
-            expect(new URL(url).host, model.id).toBe(hosts[model.provider])
+            expect(new URL(url).host, model.id).toMatch(hosts[model.provider]!)
         }
     })
 })
@@ -555,5 +596,116 @@ describe('a streamed Anthropic reply with tools', () => {
         expect(last().content).toContain('A')
         expect(last().error).toContain('refused')
         expect(h.toolCalls).toHaveLength(1)
+    })
+})
+
+describe('a streamed Google reply with tools', () => {
+    test('G-T24 (RR) the text is on screen while the tool runs, and the reply goes on in the same text', async () => {
+        const held = gate<unknown>()
+        h.tool = () => held.promise
+        answer(geminiToolRound('A'), geminiTextRound('B'))
+
+        const sending = sendUtility('p4', 'go')
+        await vi.waitFor(() => expect(h.toolCalls).toHaveLength(1))
+        await vi.waitFor(() => expect(last().content).toBe('A'))
+        expect(last().state).toBe('streaming')
+        expect(h.urls[0]).toContain(':streamGenerateContent')
+
+        held.release(toolOutput)
+        await sending
+
+        expect(last()).toMatchObject({ state: 'done', content: 'A\n\nB' })
+        expect(h.bodies).toHaveLength(2)
+        expect(stored()).toMatchObject({ state: 'done', content: 'A\n\nB' })
+        expect(stored().steps).toHaveLength(1)
+    })
+
+    test('G-T24 (RR) Stop while the tool runs stores the text and the stopped step', async () => {
+        h.tool = () => new Promise(() => {})
+        answer(geminiToolRound('A'), geminiTextRound('B'))
+
+        const sending = sendUtility('p4', 'go')
+        await vi.waitFor(() => expect(h.toolCalls).toHaveLength(1))
+        await vi.waitFor(() => expect(last().content).toBe('A'))
+        stopUtility()
+        await sending
+
+        expect(stored()).toMatchObject({ state: 'stopped', content: 'A' })
+        expect(stored().steps).toEqual([expect.objectContaining({ outcome: 'stopped' })])
+        expect(h.bodies).toHaveLength(1)
+    })
+
+    test('G-T24 (RR) a server error in round 2 fails the reply with its text and the message', async () => {
+        answer(geminiToolRound('A'), gemini([{ text: 'B' }]) + geminiFailure)
+
+        await sendUtility('p4', 'go')
+
+        expect(last()).toMatchObject({ state: 'failed', content: 'A\n\nB' })
+        expect(last().error).toContain('overloaded')
+        expect(h.toolCalls).toHaveLength(1)
+    })
+
+    test.each<[string, () => string, object]>([
+        ['a blocked prompt', blockedPrompt, { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }],
+        ['an empty candidate', emptyStop, { finishReason: 'STOP' }],
+    ])('G-T29 (RR) without tools, %s is a failed turn that names the reason', async (_name, body, ending) => {
+        setBuiltinToolsEnabled(false)
+        answer(body())
+
+        await sendUtility('p4', 'go')
+
+        expect(last()).toMatchObject({ state: 'failed', error: emptyMessage(ending) })
+        expect(stored()).toMatchObject({ state: 'failed', error: emptyMessage(ending) })
+    })
+
+    test.each<[string, () => string, object]>([
+        ['a blocked prompt', blockedPrompt, { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }],
+        ['an empty candidate', emptyStop, { finishReason: 'STOP' }],
+    ])('G-T29 (RR) with tools offered, %s is a failed turn after one streamed request', async (_name, body, ending) => {
+        answer(body())
+
+        await sendUtility('p4', 'go')
+
+        expect(h.urls).toHaveLength(1)
+        expect(h.urls[0]).toContain(':streamGenerateContent')
+        expect(last()).toMatchObject({ state: 'failed', error: emptyMessage(ending) })
+    })
+
+    test('G-T37 (RR) text, a tool and a normal end without another word is a finished reply', async () => {
+        answer(geminiToolRound('A'), emptyStop())
+
+        await sendUtility('p4', 'go')
+
+        expect(last(), last().error).toMatchObject({ state: 'done', content: 'A\n\n' })
+        expect(last().error ?? null).toBeNull()
+        expect(stored()).toMatchObject({ state: 'done', content: 'A\n\n' })
+        expect(stored().steps).toHaveLength(1)
+        expect(h.bodies).toHaveLength(2)
+        expect(alertError).not.toHaveBeenCalled()
+        expect(replyLineOf(last(), utilityConversation.activity)).toBeNull()
+    })
+
+    test('G-T37 (RR) a tool and a normal end without any text is a failed reply that names STOP', async () => {
+        answer(geminiToolRound(''), emptyStop())
+
+        await sendUtility('p4', 'go')
+
+        expect(last()).toMatchObject({ state: 'failed', error: emptyMessage({ finishReason: 'STOP' }) })
+        expect(h.bodies).toHaveLength(2)
+        expect(alertError).not.toHaveBeenCalled()
+    })
+
+    test('guard: G-T31 a Stop before any text is a stopped turn without an error', async () => {
+        setBuiltinToolsEnabled(false)
+        const held = written()
+        answer(() => held.response)
+
+        const sending = sendUtility('p4', 'go')
+        await vi.waitFor(() => expect(h.bodies).toHaveLength(1))
+        stopUtility()
+        await sending
+
+        expect(stored()).toMatchObject({ state: 'stopped' })
+        expect(stored().error ?? null).toBeNull()
     })
 })

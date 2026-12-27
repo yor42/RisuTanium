@@ -115,6 +115,7 @@
     import { pageRunIdsFor } from 'src/ts/process/utility/schedules/pageRunMirror.svelte'
     import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
     import AppDataReadingChip from './AppDataReadingChip.svelte'
+    import ToolApprovalChoice from './ToolApprovalChoice.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { assistantHoldsFolderAccess, refreshFolderGrants } from 'src/ts/manager/assistantFolders.svelte'
@@ -732,6 +733,7 @@
             <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
             <ConversationLimits />
             <ToolRoundsSetting />
+            <ToolApprovalChoice chatKey={`${mode}:${conversationId}`} assistantId={boundAssistantId} />
             <BuiltinToolsToggle />
         {/if}
 

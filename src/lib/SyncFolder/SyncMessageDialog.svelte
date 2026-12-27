@@ -7,8 +7,8 @@
     import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
 
     /**
-     * The result of a Sync and the messages that end a press. The first line names the dialog. A message that offers a folder
-     * answers `ok` on its button and `cancel` on Cancel, Escape and Back; every other one closes on each.
+     * The result of a press and the messages that end one. The first line names the dialog. A message that offers to choose or
+     * to forget a folder answers `ok` on that button and `cancel` on Cancel, Escape and Back; every other one closes on each.
      */
     interface Props {
         screen: Extract<HostScreen, { kind: 'result' | 'message' }>
@@ -24,7 +24,9 @@
     const restId = `${uid}-rest`
     const lines = held.kind === 'result' ? held.lines : [held.text]
     const rest = lines.slice(1)
-    const offersFolder = held.kind === 'message' && held.action === 'choose-folder'
+    const offered = held.kind !== 'message' ? null
+        : held.action === 'choose-folder' ? language.syncFolder.chooseFolder
+            : held.action === 'forget' ? language.syncFolder.tools.forgetFolder : null
     let answered = false
 
     function answer(reply: ScreenAnswer): void {
@@ -33,7 +35,7 @@
         onanswer(reply)
     }
 
-    const dismiss = (): void => answer(offersFolder ? { kind: 'cancel' } : { kind: 'ok' })
+    const dismiss = (): void => answer(offered !== null ? { kind: 'cancel' } : { kind: 'ok' })
 
     $effect(() => registerBackHandler(backCloseHandler({
         isOpen: () => !answered,
@@ -53,9 +55,9 @@
             </div>
         {/if}
         <div data-part="sync-folder-actions">
-            {#if offersFolder}
+            {#if offered !== null}
                 <button type="button" class="pattern-button" data-part="sync-folder-cancel" data-pattern-initial onclick={dismiss}>{language.cancel}</button>
-                <button type="button" class="pattern-button" data-part="sync-folder-choose" data-variant="confirm" onclick={() => answer({ kind: 'ok' })}>{language.syncFolder.chooseFolder}</button>
+                <button type="button" class="pattern-button" data-part="sync-folder-choose" data-variant="confirm" onclick={() => answer({ kind: 'ok' })}>{offered}</button>
             {:else}
                 <button type="button" class="pattern-button" data-part="sync-folder-ok" data-variant="confirm" data-pattern-initial onclick={() => answer({ kind: 'ok' })}>{language.alertComp.ok}</button>
             {/if}

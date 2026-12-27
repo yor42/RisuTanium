@@ -13,13 +13,11 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 import { newToolLoop, advertisedToolKey, type ToolLoopState, type ToolStep, type ToolStepVia } from '../../request/toolLoop'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
-import type { ApprovalSlot } from '../approvalSlot'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
     asked: [] as ToolApprovalRequest[],
     answer: 'once' as ToolDecision,
-    slot: null as ApprovalSlot | null,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
@@ -33,16 +31,6 @@ vi.mock('../toolApproval', () => ({
         return h.answer
     }),
 }))
-// The slot is replaced in the test only; the spies replace the bindings the gate imports, not the module-internal ones.
-vi.mock('../approvalSlot', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../approvalSlot')>()
-    return {
-        ...actual,
-        activeApprovalSlot: () => h.slot ?? actual.NO_APPROVAL_SLOT,
-        consultApprovalSlot: vi.fn(actual.consultApprovalSlot),
-        slotEligible: vi.fn(actual.slotEligible),
-    }
-})
 // A pass-through spy on the binding the workspace client reads files through.
 vi.mock('../../utility/workspace/workspaceModel.svelte', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../utility/workspace/workspaceModel.svelte')>()
@@ -53,10 +41,9 @@ import { DBState } from 'src/ts/stores.svelte'
 import * as authorize from '../toolAuthorize'
 import { authorizeToolCall } from '../toolAuthorize'
 import { WorkspaceClient } from '../workspaceclient'
-import { consultApprovalSlot, createApprovalSlot, slotEligible } from '../approvalSlot'
+import { resetAutoApproveForTests, setAutoApprove } from '../autoApprove.svelte'
 import { readText } from '../../utility/workspace/workspaceModel.svelte'
-import { capabilityFlags } from '../toolCapability'
-import { flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
+import { flushAudit, resetToolAuditForTests } from '../toolAudit'
 import { resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
@@ -99,14 +86,11 @@ beforeEach(() => {
     h.store = createMemoryByteStore()
     h.asked.length = 0
     h.answer = 'once'
-    h.slot = null
+    resetAutoApproveForTests()
     resetToolGrantsForTests()
     resetToolAuditForTests()
     resetServerChatGrantsForTests()
     vi.mocked(readText).mockClear()
-    vi.mocked(consultApprovalSlot).mockClear()
-    // Back to the pass-through implementation given to vi.fn above.
-    vi.mocked(slotEligible).mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => { })
 })
 
@@ -198,115 +182,65 @@ describe('V4 the path-rule urls', () => {
     })
 })
 
-describe('V5 a folder call never reaches the approval slot', () => {
+describe('V5 auto-approve everything keeps the deny rules and the blocked places', () => {
     const vias: ToolStepVia[] = []
-    const FOLDER_WRITE = { path: 'a.txt', text: 'x' }
     const CANON = 'C:\\work\\canon-root'
-    const FOLDER_TOOLS: Array<[string, string]> = [
-        ['folder_write', FOLDER], ['folder_edit', FOLDER], ['folder_move', FOLDER], ['folder_delete', FOLDER], ['folder_read', FOLDER], ['write_file', WS],
+    const TOOLS: Array<[string, string]> = [
+        ['folder_write', FOLDER], ['folder_edit', FOLDER], ['folder_move', FOLDER], ['folder_delete', FOLDER], ['folder_read', FOLDER],
+        ['write_file', WS], ['delete_file', WS], ['read_file', WS],
     ]
     let fw: FolderWire
 
-    function folderLoop(): ToolLoopState {
-        const loop = loopFor([], FOLDER_TOOLS)
+    const steps: ToolStep[] = []
+    function loop(): ToolLoopState {
+        const loop = loopFor(steps, TOOLS)
         loop.folder = { workspaceId: 'ws1', canon: CANON }
+        loop.conversation = { key: 'utility:c1', mode: 'utility' }
         return loop
     }
-    const call = (loop: ToolLoopState, name: string, args: unknown, url: string) => authorizeToolCall(name, args, { mcpURL: url, toolLoop: loop, onVia: (via) => { vias.push(via) } })
-    const slotEntries = async () => { await flushAudit(); return (await listAudit()).filter(entry => entry.src === 'slot') }
+    const call = (name: string, args: unknown, url: string) => authorizeToolCall(name, args, { mcpURL: url, toolLoop: loop(), onVia: (via) => { vias.push(via) } })
 
     beforeEach(async () => {
         vias.length = 0
-        seed(undefined)
+        steps.length = 0
+        seed({ v: 1, denyPaths: ['secret'] })
         resetFolderConsentForTests()
         fw = installFolderWire('windows')
-        // The preview of a folder write reads the target, so every row reaches the dialog over a seeded folder.
         new FolderWriteFake(CANON).file('a.txt', 'x\n').attach(fw)
         await bindFolder('ws1', CANON)
+        expect(await setAutoApprove({ kind: 'chat', id: 'utility:c1' }, 'everything')).toBe('saved')
     })
 
-    afterEach(() => {
+    afterEach(async () => {
+        await flushAudit()
         fw.uninstall()
     })
 
-    // The real folder rows, so a slot approval cannot cover any of them under either eligibility.
-    const FOLDER_ROWS: Array<[string, unknown]> = [
-        ['folder_write', FOLDER_WRITE],
-        ['folder_edit', { path: 'a.txt', old_text: 'x', new_text: 'y' }],
-        ['folder_move', { from: 'a.txt', to: 'b.txt' }],
-        ['folder_delete', { path: 'a.txt' }],
-        ['folder_write', { path: 'AGENTS.md', text: 'x' }],
-    ]
-
-    test.each(FOLDER_ROWS)('(CG) %s %j with an armed slot and the real eligibility asks once and consults nothing', async (name, args) => {
-        const advisor = vi.fn(() => 'approve')
-        h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
-        expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
-        expect(h.asked).toHaveLength(1)
-        expect(h.asked[0].view?.folder).toBeDefined()
-        expect(advisor).not.toHaveBeenCalled()
-        expect(consultApprovalSlot).not.toHaveBeenCalled()
-        expect(vias).toEqual(['dialog'])
-        expect(await slotEntries()).toEqual([])
-    })
-
-    test.each(FOLDER_ROWS)('(CG) %s %j with eligibility forced true and a raw slot is kept out by the url and workspace layers (kills M146)', async (name, args) => {
-        vi.mocked(slotEligible).mockImplementation(() => true)
-        const consult = vi.fn(() => 'approve' as const)
-        h.slot = { consult }
-        expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
-        expect(h.asked).toHaveLength(1)
-        expect(h.asked[0].view?.folder).toBeDefined()
-        expect(consult).not.toHaveBeenCalled()
-        expect(consultApprovalSlot).not.toHaveBeenCalled()
-        expect(vias).toEqual(['dialog'])
-        expect(await slotEntries()).toEqual([])
-    })
-
-    test('(CG) a folder read goes without a dialog and without the slot, and no folder class is auto-approvable', async () => {
-        vi.mocked(slotEligible).mockImplementation(() => true)
-        const consult = vi.fn(() => 'approve' as const)
-        h.slot = { consult }
-        expect(await call(folderLoop(), 'folder_read', { path: 'a.txt' }, FOLDER)).toBeNull()
+    test.each([
+        ['write_file', { path: 'secret/new.txt', text: 'x' }, WS],
+        ['delete_file', { path: 'secret/k.txt' }, WS],
+        ['read_file', { path: 'secret/k.txt' }, WS],
+        ['folder_write', { path: 'secret/new.txt', text: 'x' }, FOLDER],
+        ['folder_delete', { path: 'secret/k.txt' }, FOLDER],
+        ['folder_move', { from: 'a.txt', to: 'secret/a.txt' }, FOLDER],
+    ] as Array<[string, unknown, string]>)('%s %j on a denied path (%s) is refused with no question', async (name, args, url) => {
+        expect(await call(name, args, url)).not.toBeNull()
+        expect(steps.map((step) => [step.outcome, step.reason])).toEqual([['refused', 'deny-list']])
+        expect(vias).toEqual([])
         expect(h.asked).toHaveLength(0)
-        expect(consult).not.toHaveBeenCalled()
-        for (const cls of ['folder-read', 'folder-write', 'folder-delete'] as const) {
-            expect(capabilityFlags(cls).autoApprove, cls).toBe(false)
-        }
     })
 
-    test('(CG) (a) an armed slot with the real eligibility is not consulted and the dialog asks once', async () => {
-        const advisor = vi.fn(() => 'approve')
-        h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
-        expect(await call(folderLoop(), 'folder_write', FOLDER_WRITE, FOLDER)).toBeNull()
-        expect(h.asked).toHaveLength(1)
-        expect(h.asked[0].view?.folder).toBeDefined()
-        expect(advisor).not.toHaveBeenCalled()
-        expect(consultApprovalSlot).not.toHaveBeenCalled()
-        expect(vias).toEqual(['dialog'])
-        expect(await slotEntries()).toEqual([])
-    })
-
-    test('(CG) (b) with eligibility forced true and a raw approve-everything slot, only the url and workspace layers keep the slot out', async () => {
-        vi.mocked(slotEligible).mockImplementation(() => true)
-        const consult = vi.fn(() => 'approve' as const)
-        h.slot = { consult }
-        expect(await call(folderLoop(), 'folder_write', FOLDER_WRITE, FOLDER)).toBeNull()
-        expect(h.asked).toHaveLength(1)
-        expect(h.asked[0].view?.folder).toBeDefined()
-        expect(consult).not.toHaveBeenCalled()
-        expect(consultApprovalSlot).not.toHaveBeenCalled()
-        expect(vias).toEqual(['dialog'])
-        expect(await slotEntries()).toEqual([])
-    })
-
-    test('(CG) (c) control: a workspace write on the same fixture reaches the advisor', async () => {
-        const advisor = vi.fn(() => 'approve')
-        h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
-        expect(await call(folderLoop(), 'write_file', { path: 'notes.md', text: 'x' }, WS)).toBeNull()
-        expect(advisor).toHaveBeenCalledTimes(1)
-        expect(consultApprovalSlot).toHaveBeenCalledTimes(1)
+    test.each(['.env', '.git/config', 'id_rsa'])('a folder write to the blocked place %s is refused with no question', async (path) => {
+        expect(await call('folder_write', { path, text: 'x' }, FOLDER)).not.toBeNull()
+        expect(steps.map((step) => step.outcome)).toEqual(['refused'])
+        expect(vias).toEqual([])
         expect(h.asked).toHaveLength(0)
-        expect(vias).toEqual(['auto'])
+    })
+
+    test('control: the same calls on allowed paths run with no question', async () => {
+        expect(await call('write_file', { path: 'notes.md', text: 'x' }, WS)).toBeNull()
+        expect(await call('folder_write', { path: 'a.txt', text: 'x' }, FOLDER)).toBeNull()
+        expect(vias).toEqual(['auto', 'auto'])
+        expect(h.asked).toHaveLength(0)
     })
 })
