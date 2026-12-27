@@ -2,7 +2,7 @@
     import { language } from '../../lang'
     import { fillLang } from '../../lang/fill'
     import { alertConfirm } from '../../ts/alert'
-    import { hasher } from '../../ts/parser/parser.svelte'
+    import { sha256Hex } from '../../ts/assetHash'
     import { keepsPluginAnswer, setKeepsPluginAnswer } from '../../ts/plugins/apiV3/pluginKeepAnswer.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
 
@@ -13,10 +13,9 @@
     interface Props {
         name: string
         script: string
-        hintClass?: string
     }
 
-    let { name, script, hintClass = 'text-textcolor2' }: Props = $props()
+    let { name, script }: Props = $props()
 
     let hash = $state('')
     // Shows the pressed state while the question is open; null follows what is stored.
@@ -27,7 +26,7 @@
         const source = script
         let current = true
         hash = ''
-        void hasher(new TextEncoder().encode(source)).then((value) => {
+        void sha256Hex(new TextEncoder().encode(source)).then((value) => {
             if (current) hash = value
         })
         return () => { current = false }
@@ -48,7 +47,7 @@
     }
 </script>
 
-<div class="flex flex-col gap-1" data-part="plugin-keep-answer">
+<div class="flex flex-col gap-1">
     <CheckInput check={checked} disabled={hash === '' || pending !== null} onChange={change} name={language.pluginsPage.keepAnswer} />
-    <span class="text-xs {hintClass}">{language.pluginsPage.keepAnswerHint}</span>
+    <span class="text-xs text-[var(--settings-text-2,var(--risu-theme-textcolor2))]">{language.pluginsPage.keepAnswerHint}</span>
 </div>

@@ -24,7 +24,7 @@ async function toastOnce(key: string, text: () => string): Promise<void> {
 }
 
 /** Says that the tools of this main chat request are not sent, when `format`, the one it goes out in, cannot carry them. */
-export async function noticeToolsLeftOut(request: { aiModel: string, mainSend?: boolean, previewBody?: boolean, tools?: readonly unknown[] }, format: LLMFormat): Promise<void> {
+export async function noticeToolsLeftOut(request: { aiModel?: string, mainSend?: boolean, previewBody?: boolean, tools?: readonly unknown[] }, format: LLMFormat): Promise<void> {
     if (request.mainSend === true && !request.previewBody && (request.tools?.length ?? 0) > 0 && FORMATS_WITHOUT_TOOLS.has(format)) {
         await toastOnce(`tools\n${request.aiModel}`, () => language.modelTypeNoTools)
     }

@@ -29,7 +29,7 @@
 </script>
 
 {#if formatTakesOwnReasoning(format)}
-    <div class="flex flex-col gap-1 mt-4 mb-2" role="group" aria-labelledby="{uid}-heading" aria-describedby="{uid}-hint" data-part="own-server-reasoning">
+    <div class="flex flex-col gap-1 mt-4 mb-2" role="group" aria-labelledby="{uid}-heading" aria-describedby="{uid}-hint">
         <span class="text-textcolor" id="{uid}-heading">{language.ownServerReasoning.heading}</span>
         <span class="text-textcolor2 text-sm" id="{uid}-hint">{language.ownServerReasoning.hint}</span>
         {#each OWN_SERVER_REASONING as parameter (parameter)}

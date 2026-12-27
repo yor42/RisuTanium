@@ -226,7 +226,7 @@
     </div>
 
     {#if !arranging && runnable}
-        <PluginKeepAnswer name={label} script={plugin.script} hintClass="text-(--settings-text-2)" />
+        <PluginKeepAnswer name={label} script={plugin.script} />
     {/if}
 
     {#if !arranging}

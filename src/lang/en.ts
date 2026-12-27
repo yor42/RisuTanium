@@ -7036,7 +7036,7 @@ export const languageEnglish = {
         builtinTools: "Use built-in tools in chat",
         builtinToolsHelp: "Lets the model keep a checklist and, in conversations without a workspace, check the time, calculate, roll dice and convert units. Replies arrive all at once, except with OpenAI and Anthropic models used directly when response streaming is on and \"Simplified tool usage\" is off. Turn this off if your model doesn't support tools.",
         ownServerTools: "Also use with my own servers",
-        ownServerToolsHelp: "Also offers the built-in tools to the Custom API and custom models. A server that doesn't support tools may reject the request. Scheduled tasks don't use this.",
+        ownServerToolsHelp: "Also offers the built-in tools to the Custom API and custom models. A server that doesn't support tools may reject the request. Scheduled runs don't use this.",
         subTasks: "Allow sub-tasks",
         subTasksHelp: "In conversations without a workspace, the model can hand part of a task to a helper. Requires built-in tools.",
         toolRounds: {

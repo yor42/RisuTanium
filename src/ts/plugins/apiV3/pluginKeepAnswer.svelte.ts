@@ -13,19 +13,24 @@ function readStored(): string[] {
     }
 }
 
-const state = $state({ hashes: readStored() })
+// Read at first use, not when the module loads. `changes` is what makes the plain list reactive.
+let hashes: string[] | null = null
+const state = $state({ changes: 0 })
 
 /** Whether access allowed to the plugin with this script hash stays allowed. Reactive. */
 export function keepsPluginAnswer(scriptHash: string): boolean {
-    return state.hashes.includes(scriptHash)
+    void state.changes
+    hashes ??= readStored()
+    return hashes.includes(scriptHash)
 }
 
 export function setKeepsPluginAnswer(scriptHash: string, keep: boolean): void {
     // Read again before the write, so a choice made in another tab is not lost.
     const others = readStored().filter((hash) => hash !== scriptHash)
-    state.hashes = keep ? [...others, scriptHash] : others
+    hashes = keep ? [...others, scriptHash] : others
+    state.changes++
     try {
-        localStorage.setItem(PLUGIN_KEEP_ANSWER_KEY, JSON.stringify(state.hashes))
+        localStorage.setItem(PLUGIN_KEEP_ANSWER_KEY, JSON.stringify(hashes))
     } catch {
         // The choice holds for this session only.
     }
@@ -33,5 +38,6 @@ export function setKeepsPluginAnswer(scriptHash: string, keep: boolean): void {
 
 /** Re-reads the stored list; tests call it after changing storage behind the module's back. */
 export function reloadPluginKeepAnswer(): void {
-    state.hashes = readStored()
+    hashes = null
+    state.changes++
 }

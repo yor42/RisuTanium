@@ -1,4 +1,5 @@
-import { LLMFormat, type LLMParameter } from './types'
+import type { LLMParameter } from '../process/request/shared'
+import { LLMFormat } from './types'
 
 /**
  * The reasoning settings a user can tick for a server of their own (the Custom API or a custom model). The app cannot know
