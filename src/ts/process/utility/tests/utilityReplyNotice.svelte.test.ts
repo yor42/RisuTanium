@@ -134,6 +134,19 @@ describe('R7: when the notice is posted', () => {
         expectPosted(0)
     })
 
+    // Both layers lie above whatever covers the chat view, so the cover must not count against them.
+    test.each<[string, () => void]>([
+        ['the compact view', () => { world.compact = true }],
+        ['the side-chat layer', () => { showSideChatLayer() }],
+    ])('nothing while %s is shown over a covered chat view', (_name, arrange) => {
+        arrange()
+        chatSurface.hidden = true
+
+        noteUtilityReplyEnd(end())
+
+        expectPosted(0)
+    })
+
     test.each<[string, () => void]>([
         ['Settings lies over the screen', () => { utilityOpen.set(true); chatSurface.hidden = true }],
         ['Home is shown', () => { }],

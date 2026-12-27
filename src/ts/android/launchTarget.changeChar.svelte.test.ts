@@ -13,7 +13,7 @@
  * fake `Notification`.
  */
 
-import { get, writable } from 'svelte/store'
+import { get, writable, type Writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database, character } from 'src/ts/storage/database.svelte'
 
@@ -231,8 +231,11 @@ import { installLaunchTarget, openNoticeChat, resetLaunchTargetForTests, startLa
 import { announceReply, setReplyNoticeChatOpener } from 'src/ts/process/replyNotice'
 import * as composerDrafts from 'src/ts/process/composerDrafts.svelte'
 import { publishUnit, releaseUnit } from 'src/ts/process/generationOwnership.svelte'
-import { doingChat } from 'src/ts/process/index.svelte'
+import { doingChat as doingChatStore } from 'src/ts/process/index.svelte'
 import { resetToastHostForTests } from 'src/ts/toast/toastHost.svelte'
+
+/** The app exports the store read-only; these tests set a running reply through the store itself. */
+const doingChat = doingChatStore as Writable<boolean>
 
 //#region fixtures
 

@@ -476,6 +476,7 @@ const leaf: OnScreenLeaf = (await import(/* @vite-ignore */ LEAF_PATH).catch(() 
     resetChatOnScreenForTests: () => {},
     isChatOnScreen: missing('isChatOnScreen'),
     isPageVisible: missing('isPageVisible'),
+    chatViewShowing: missing('chatViewShowing'),
 }
 const { holdChatView, installChatOnScreen, resetChatOnScreenForTests } = leaf
 const marks: ReplyMarkModule = (await import(/* @vite-ignore */ MARKS_PATH).catch(() => null) as ReplyMarkModule | null) ?? {
