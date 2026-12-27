@@ -31,6 +31,18 @@ describe('pureToolsAllowed', () => {
         expect(pureToolsAllowed(id, true)).toBe(false)
     })
 
+    test('the user\'s switch for own servers admits the Custom API in a format that carries tools, and a custom model', () => {
+        const own = (proxyFormat: number | undefined) => ({ proxyFormat })
+        expect(pureToolsAllowed('reverse_proxy', true, own(LLMFormat.OpenAICompatible))).toBe(true)
+        expect(pureToolsAllowed('reverse_proxy', true, own(LLMFormat.Anthropic))).toBe(true)
+        expect(pureToolsAllowed('reverse_proxy', true, own(LLMFormat.Ollama))).toBe(false)
+        expect(pureToolsAllowed('reverse_proxy', true, own(undefined))).toBe(false)
+        expect(pureToolsAllowed('xcustom:::m1', true, own(undefined))).toBe(true)
+        expect(pureToolsAllowed('xcustom:::none', true, own(undefined))).toBe(false)
+        expect(pureToolsAllowed('pluginmodel:::p', true, own(LLMFormat.OpenAICompatible))).toBe(false)
+        expect(pureToolsAllowed('reverse_proxy', false, own(LLMFormat.OpenAICompatible))).toBe(false)
+    })
+
     test('the switch off refuses an otherwise allowed model', () => {
         expect(pureToolsAllowed('gpt4o', false)).toBe(false)
     })

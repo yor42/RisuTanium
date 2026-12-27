@@ -76,6 +76,10 @@ export function memoryNoticeText(notice: MemoryNotice): string {
             const max = bound(notice, 'max')
             return min === null || max === null ? failed() : text.recallInvalid(min, max)
         }
+        case 'recallTooSmall': {
+            const min = bound(notice, 'min')
+            return min === null ? failed() : text.recallTooSmall(min)
+        }
         default: {
             const unknownKey: never = notice.key
             console.error(`memoryNotice: unknown key ${String(unknownKey)}`)

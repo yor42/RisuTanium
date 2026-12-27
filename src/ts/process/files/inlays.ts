@@ -44,6 +44,20 @@ const inlayImageExts = [
     'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'
 ]
 
+/** The pixels one attached image may keep, by the stored choice; an unknown or missing choice counts as '1024'. */
+const attachedImagePixels: Readonly<Record<string, number>> = {
+    '1024': 1024 * 1024,
+    '1536': 1536 * 1536,
+    '2048': 2048 * 2048,
+    '4096': 4096 * 4096,
+    'original': Infinity,
+}
+
+function attachedImageMaxPixels(): number {
+    const choice = getDatabase()?.attachedImageSize ?? ''
+    return Object.hasOwn(attachedImagePixels, choice) ? attachedImagePixels[choice] : attachedImagePixels['1024']
+}
+
 const inlayAudioExts = [
     'wav', 'mp3', 'ogg', 'flac'
 ]
@@ -117,7 +131,8 @@ export async function postInlayAsset(img:{
 
         return await writeInlayImage(imgObj, {
             name: img.name,
-            ext: extention
+            ext: extention,
+            maxPixels: attachedImageMaxPixels()
         })
     }
 
@@ -150,7 +165,8 @@ export async function postInlayAsset(img:{
     return null
 }
 
-export async function writeInlayImage(imgObj:HTMLImageElement, arg:{name?:string, ext?:string, id?:string} = {}) {
+/** Stores the image as a PNG, scaled down when it has more than `maxPixels` pixels in total (1024 x 1024 unless given). */
+export async function writeInlayImage(imgObj:HTMLImageElement, arg:{name?:string, ext?:string, id?:string, maxPixels?:number} = {}) {
 
     let drawHeight = 0
     let drawWidth = 0
@@ -161,8 +177,8 @@ export async function writeInlayImage(imgObj:HTMLImageElement, arg:{name?:string
             drawHeight = imgObj.height
             drawWidth = imgObj.width
 
-            //resize image to fit inlay, if total pixels exceed 1024*1024
-            const maxPixels = 1024 * 1024
+            //resize image to fit inlay, if total pixels exceed the maximum
+            const maxPixels = arg.maxPixels ?? 1024 * 1024
             const currentPixels = drawHeight * drawWidth
 
             if(currentPixels > maxPixels){

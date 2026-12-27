@@ -26,6 +26,7 @@ import type { PromptItem, PromptSettings } from '../process/prompt';
 import type { OobaChatCompletionRequestParams } from '../model/ooba';
 import { type HypaV3Settings, type HypaV3Preset, createHypaV3Preset, normalizeHypaV3Presets } from '../process/memory/hypaV3Presets'
 import { normalizeTranslatorPresetState, type TranslatorPreset } from '../translator/presets'
+import type { OwnServerReasoning } from '../model/ownServerReasoning'
 import type { TaskPreset } from '../process/utility/taskPreset'
 import type { UtilityWorkspaceConfig } from '../process/utility/workspace/workspaceConfig'
 import type { SavedConversation } from '../process/utility/conversations/conversationModel'
@@ -498,6 +499,7 @@ export function prepareDatabase(data:StoredDatabase){
         data.localNetworkTimeoutSec = 600
     }
     data.gptVisionQuality ??= 'low'
+    data.attachedImageSize ??= '1024'
     data.huggingfaceKey ??= ''
     data.fishSpeechKey ??= ''
     data.presetRegex ??= []
@@ -1050,7 +1052,7 @@ export interface Database{
     /** The id of the assistant side chats use. Absent for the built-in; a value that is not a known id reads as the built-in and is kept as stored. Carried like `defaultUtilityAssistantId`: not in a `.bin` export, left out of a settings-only `.rtb`, carried by the full `.rtb`, and kept on a `.bin` import. */
     sideChatAssistantId?:string
     /**
-     * The assistant memory: one open-JSON container `{v: 1, notes?, suppressed?, legacyChats?, recallCount?}`. Absent
+     * The assistant memory: one open-JSON container `{v: 1, notes?, suppressed?, legacyChats?, recallCount?, ...}`. Absent
      * until the first write; a config-root field (not partitioned) that no `.bin` and no settings-only `.rtb` carries, and that
      * the full `.rtb` does. A container this build cannot read (a newer `v`, a non-array member) and an entry it cannot read are
      * kept as stored and never rebuilt (format note in `memoryModel.ts`).
@@ -1221,6 +1223,10 @@ export interface Database{
     generationSeed:number
     newOAIHandle:boolean
     gptVisionQuality:string
+    /** The most pixels an attached image keeps: '1024', '1536', '2048' or '4096' per side of a square, or 'original'. Anything else reads as '1024'. */
+    attachedImageSize?:string
+    /** The reasoning settings the Custom API's server understands, ticked by the user. Absent means none. */
+    customApiReasoning?:OwnServerReasoning[]
     reverseProxyOobaMode:boolean
     reverseProxyOobaArgs: OobaChatCompletionRequestParams
     huggingfaceKey:string
@@ -1434,6 +1440,8 @@ export interface Database{
         params: string
         flags: LLMFlags[]
         connectionId?: string
+        /** The reasoning settings this model's server understands, ticked by the user. Absent means none. */
+        reasoning?: OwnServerReasoning[]
     }[]
     igpPrompt:string
     useTokenizerCaching:boolean

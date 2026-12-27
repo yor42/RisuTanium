@@ -11,6 +11,7 @@ import { resolveSecretForProxy } from "../secretRef";
 import { language } from "../../lang";
 import { fillLang } from "../../lang/fill";
 import { alertError, alertToast } from "../alert";
+import { noticeImageDescribed } from "./leftOutNotices";
 import { parseChatML } from "../parser/chatML";
 import { promptViewAt, promptViewOf, splitSentMessages, type PromptView, type SentMessages } from "../cbs";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
@@ -65,7 +66,7 @@ import { loreDenseFloor } from "./memory/chroMemory/loreDense";
 import { createLoreVectorCache } from "./memory/chroMemory/loreVectors";
 import { createLoreVectorFill } from "./memory/chroMemory/loreVectorFill";
 import { loreFillOwnerOn } from "./memory/chroMemory/loreSettingsGate";
-import { readLtmSettings } from "./memory/chroMemory/settings";
+import { queryWaitMsOf, readLtmSettings } from "./memory/chroMemory/settings";
 import { createLoreIndexStore, defaultLoreIndexScheduler } from "./memory/chroMemory/loreIndex";
 import { clearLoreRecallTrace, createLoreRecallStep, loreQueryOf, markLoreRecallTrimmed, type LoreRecallTap } from "./memory/chroMemory/loreRecall";
 import { recheckToContext } from "./recheck";
@@ -1685,7 +1686,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 query: loreQueryOf(currentChat.message, splitSentMessages),
                 ownerKey: nowChatroom.chaId,
                 chatKey: loreChatKey,
-                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: loreVectors, denseFloor: loreDenseFloor, maxPicks: lorePicksOf(nowChatroom) },
+                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: loreVectors, denseFloor: loreDenseFloor, maxPicks: lorePicksOf(nowChatroom), queryTimeoutMs: queryWaitMsOf(DBState.db.ltmSettings) },
             })
         }
     }
@@ -2279,6 +2280,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     else{
                         const captionResult = await runImageEmbedding(inlayData.data) 
                         formatedChat += `[${captionResult[0].generated_text}]`
+                        void noticeImageDescribed(DBState.db.aiModel)
                     }
                 }
                 if(inlayData?.type === 'video' || inlayData?.type === 'audio'){
