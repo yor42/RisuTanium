@@ -79,7 +79,7 @@ describe('clip request', () => {
         expect(result.ok && result.output.kind === 'clip' && Array.from(new Uint8Array(result.output.bytes))).toEqual([1, 2, 3, 4])
     })
 
-    it('never lets optional options, extra properties or URL-like text reach the body or URL', async () => {
+    it('lets no option but the style, no extra property and no URL-like text reach the body or URL', async () => {
         const { calls, transport } = capture()
         const request = {
             text: 'Visit https://evil.example/steal now',
@@ -91,7 +91,7 @@ describe('clip request', () => {
         } as SpeechRequest
         await build({}, transport).start(request, live())
         const body = JSON.parse(calls[0].request.body)
-        expect(body).toEqual({ model: 'tts-1', voice: 'alloy', input: 'Visit https://evil.example/steal now', response_format: 'mp3' })
+        expect(body).toEqual({ model: 'tts-1', voice: 'alloy', input: 'Visit https://evil.example/steal now', response_format: 'mp3', instructions: 'angry' })
         expect(calls[0].url).toBe('https://tts.example.com/v1/audio/speech')
         expect(JSON.stringify(calls[0].request.headers)).not.toContain('stolen')
     })
@@ -100,7 +100,7 @@ describe('clip request', () => {
         const { calls, transport } = capture()
         const adapter = build({}, transport)
         expect(adapter.listVoices).toBeUndefined()
-        expect(adapter.capabilities().features.size).toBe(0)
+        expect([...adapter.capabilities().features]).toEqual(['style'])
         await adapter.start({ text: 'One.' }, live())
         expect(calls).toHaveLength(1)
         await adapter.start({ text: 'Two.' }, live())

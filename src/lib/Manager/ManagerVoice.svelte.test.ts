@@ -1665,3 +1665,64 @@ describe('a server voice without a voice name in the app', () => {
         await vi.waitFor(() => expect(fileJson().defaultProfileId).toBe('bare'))
     })
 })
+
+describe('the speaking style and the mark\'s movement (#2925)', () => {
+    const styleSelect = (root: HTMLElement) => byId(root, 'manager-voice-style') as HTMLSelectElement | null
+    const styleText = (root: HTMLElement) => byId(root, 'manager-voice-style-text') as HTMLInputElement | null
+    const motion = (root: HTMLElement) => byId(root, 'manager-voice-motion') as HTMLInputElement | null
+
+    async function open(selection: Parameters<typeof setBinding>[1]): Promise<{ id: string, root: HTMLElement }> {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, selection)
+        return { id, root: await openDetail(id) }
+    }
+
+    test('a server voice offers the styles and Custom shows its text field; each is written', async () => {
+        const { id, root } = await open({ selection: 'profile', profileId: 'SA' })
+        expect(Array.from(styleSelect(root)!.options).map((option) => option.textContent)).toEqual(
+            [t.styleNone, t.styleCalm, t.styleWarm, t.styleLively, t.styleSerious, t.styleCustom])
+        expect(styleSelect(root)!.value).toBe('')
+        expect(styleText(root)).toBeNull()
+        await setValue(styleSelect(root), 'calm')
+        await vi.waitFor(() => expect(fileJson().bindings[id].style).toBe('calm'))
+        expect(styleText(root)).toBeNull()
+        await setValue(styleSelect(root), 'custom')
+        await vi.waitFor(() => expect(styleText(root)).not.toBeNull())
+        expect(styleText(root)!.maxLength).toBe(500)
+        await setValue(styleText(root), 'Slow and soft.')
+        await vi.waitFor(() => expect(fileJson().bindings[id].styleText).toBe('Slow and soft.'))
+        await setValue(styleSelect(root), '')
+        await vi.waitFor(() => expect(fileJson().bindings[id]).not.toHaveProperty('style'))
+    })
+
+    test('a device voice has no style, and the switch is on by default and writes only false', async () => {
+        const { id, root } = await open({ selection: 'profile', profileId: 'V' })
+        expect(styleSelect(root)).toBeNull()
+        expect(styleText(root)).toBeNull()
+        expect(motion(root)!.checked).toBe(true)
+        expect(motion(root)!.closest('label')!.textContent).toContain(t.speakingMotion)
+        await click(motion(root))
+        await vi.waitFor(() => expect(fileJson().bindings[id].speakingMotion).toBe(false))
+        await tick()
+        expect(motion(root)!.checked).toBe(false)
+        await click(motion(root))
+        await vi.waitFor(() => expect(fileJson().bindings[id]).not.toHaveProperty('speakingMotion'))
+    })
+
+    test('with no voice chosen neither control shows', async () => {
+        const { root } = await open({ selection: 'off' })
+        expect(styleSelect(root)).toBeNull()
+        expect(motion(root)).toBeNull()
+    })
+
+    test('Test voice sends the chosen style', async () => {
+        const fetcher = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+        vi.stubGlobal('fetch', fetcher)
+        const { root } = await open({ selection: 'profile', profileId: 'SA', style: 'lively' })
+        await click(byId(root, 'manager-voice-test-play'))
+        await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+        const body = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>
+        expect(body.instructions).toBe('Speak in a lively, upbeat and energetic tone.')
+    })
+})

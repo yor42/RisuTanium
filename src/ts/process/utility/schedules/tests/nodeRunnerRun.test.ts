@@ -525,6 +525,18 @@ function modelWantingTools(r: Rig, text = 'done with tools'): void {
 const lastRunRest = (r: Rig): ToolRunRequest => r.request.mock.calls.filter((call) => (call[1] as ToolRunRequest).previewBody !== true).at(-1)![1] as ToolRunRequest
 
 describe('T3b-31: a Node tools item runs a tool loop', () => {
+    test('the usage of a sub-task counts for the day and travels in the record, and is not added to the conversation here', async () => {
+        const loop = fakeToolLoop({ rows: [ROW], ran: 1, onRun: (run) => { run.usage(usageEntry(7)) } })
+        const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })
+        modelWantingTools(r)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect((h.file().day as { tokens: number }).tokens).toBeGreaterThanOrEqual(7)
+        const header = JSON.parse(r.appends[0].headerLine) as { blob: { readRule: { usage: { input: number } | null } } }
+        expect(header.blob.readRule.usage?.input).toBeGreaterThanOrEqual(7)
+        expect(getSavedConversation(CONVERSATION_ID)!.record.usage).toBeUndefined()
+    })
+
     test('the request advertises the loop\'s tools unstreamed, the run is told what it needs, and the record carries the tools member', async () => {
         const loop = fakeToolLoop({ rows: [ROW], ran: 2 })
         const r = await nodeRig({ itemExtra: { tools: true }, auth: { tools: true, files: false } }, { loopFor: loop.loopFor })

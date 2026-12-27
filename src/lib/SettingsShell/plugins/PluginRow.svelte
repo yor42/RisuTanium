@@ -15,6 +15,7 @@
     import { DBState, hotReloading } from '../../../ts/stores.svelte'
     import { postToast, postUndoToast } from '../../../ts/toast/toastHost.svelte'
     import PluginKeepAnswer from '../../Setting/PluginKeepAnswer.svelte'
+    import PluginRequestEdits from '../../Setting/PluginRequestEdits.svelte'
     import PluginArgsPanel from './PluginArgsPanel.svelte'
 
     /**
@@ -227,6 +228,7 @@
 
     {#if !arranging && runnable}
         <PluginKeepAnswer name={label} script={plugin.script} />
+        <PluginRequestEdits name={label} script={plugin.script} />
     {/if}
 
     {#if !arranging}

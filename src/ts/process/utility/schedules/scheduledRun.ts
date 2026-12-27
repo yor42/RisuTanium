@@ -12,7 +12,7 @@ import type { AdvertisedTool } from '../advertisedFor'
 import { productionRunCommitDeps, saveAndWait, type RunCommitDeps } from '../../../pluginImport/commitWait'
 import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
-import { suppressInterceptorsFor } from '../../request/interceptorSuppression'
+import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
@@ -25,7 +25,7 @@ import { assembleUtilityPrompt } from '../utilityPrompt'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
     addUsageTo, createPageRunKeepAlive, estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
-    shownTurnOf, suppressesInterceptors, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
+    guardsRequests, shownTurnOf, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
 } from '../utilityConversation.svelte'
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
@@ -35,10 +35,11 @@ import {
     continuationNote, continuedCreateNeedsYes, groupRows, isCalledRow, readStoredRun, runFormatGoesOn, type FileRow, type RunRow, type StoredRun,
 } from './runContinuation'
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
-import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
-import { fitExternalHeader, mergeExternalMembers, type ExternalMember } from './schedExternal'
+import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+import { fitExternalHeader, fitExternalMember, mergeExternalMembers, type ExternalMember } from './schedExternal'
 import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './waitingReplies'
-import { addSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
+import { addSteps, fitTurnSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
+import { noticeName } from './runCopy'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -67,8 +68,9 @@ import type { TokenUsage } from '../../../usage/usageTypes'
 
 /**
  * The page runner of scheduled runs: a due slot of an armed `run` item sends its text to the item's Utility conversation as an
- * ordinary user turn (marked `sched`), requests one reply with no tools and stores it, and records how it ended in the schedule
- * ledger. It runs only on the Tauri store and only while the page is visible, one scheduled run at a time page-wide.
+ * ordinary user turn (marked `sched`), requests one reply (tool-free unless the item is a tool item, below) and stores it, and
+ * records how it ended in the schedule ledger. It runs only on the Tauri store and only while the page is visible, one scheduled
+ * run at a time page-wide.
  *
  * Every write decision is made by the claim port; this module reaches the state file through that port only, apart from the
  * synchronous seal read. Order of one slot: static preconditions (`skipped`, once, whatever the lateness), the grace (`missed`),
@@ -76,14 +78,17 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * re-checks everything the claim could not and starts the run and appends the turn. The reply is stored, its commit confirmed
  * by the save loop and only then is the ledger written `done`, so a `done` entry never precedes a committed reply.
  *
- * A run is tool-free unless it is an item marked `tools` on the Node runner whose arm holds the tool authority: an item marked `tools`
- * is skipped as `tools-marked` before the claim on every page without the server runner, no tool is offered, the tool loop is
- * exhausted before the first round so a tool request ends the reply, the reply streams, plugin providers are refused, and a
- * Hybrid run suppresses plugin body interceptors like an attended one. The Node runner's tool run takes its loop from `loopFor`
- * (`unattendedRun.ts`): the reply is requested whole, a call that was dispatched is never retried, and the record carries what the
- * run did (`tools`) and what went to the picked servers (`external`). A run that ends without a reply reports, in an
- * `exception-report` record, best effort, the calls it refused under a `deny` or `notify` policy and, whatever the policy, its
- * picked servers.
+ * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
+ * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
+ * with neither `loopFor` nor the Node runner seams. A tool-free run offers no tool, its loop is exhausted before the first round
+ * so a tool request ends the reply, and the reply streams; a Hybrid run limits plugin body interceptors like an attended one.
+ * A tool run takes its loop from `loopFor` (`unattendedRun.ts`): the reply is requested whole and a call that was dispatched is
+ * never retried. The Node runner refuses plugin providers; the desktop runs them tool-free and opens no server.
+ *
+ * On the Node runner the record carries what the run did (`tools`) and what went to the picked servers (`external`), and a run
+ * that ends without a reply reports, in an `exception-report` record, best effort, the calls it refused under a `deny` or
+ * `notify` policy and, whatever the policy, its picked servers. On the desktop the reply turn holds the servers and steps, and
+ * `pageReport` is handed the refused calls and, for a run without a stored reply, the servers.
  *
  * On a runner that can hold a call (`NodeRunnerSeams.pauses`), an entry that says `pause` may end a run at a folder write no
  * saved permission covers: the call is stored on the server as a waiting call (`pausedCall.ts`), the run ends `failed: paused`
@@ -133,11 +138,32 @@ export interface ScheduledRunSeams {
     estimate: (messages: readonly OpenAIChat[], localOnly: boolean) => Promise<number>
     /**
      * The tool loop of one run of an item marked `tools`, or null for the tool-free one (`newToolFreeLoop`, which never executes a
-     * tool). Present only on the Node runner page; asked once per run, after the claim. A rejection ends the run `failed` at once.
+     * tool). Present on the Node runner page and the desktop app; asked once per run, after the claim. A rejection ends the run
+     * `failed` at once.
      */
     loopFor?: (run: LoopRun) => Promise<RunLoop | null>
     /** Present only on the Node runner page: the run takes the delivery path of `NodeRunnerSeams` instead of writing the conversation. */
     nodeRunner?: NodeRunnerSeams
+    /**
+     * Present only on the desktop app: told once per claimed run of an item marked `tools`, before the run settles, what the page
+     * has to show. Best effort: a rejection is logged and never changes how the run ends.
+     */
+    pageReport?: (report: PageRunReport) => Promise<void>
+}
+
+/** What a run on the page hands `pageReport`. */
+export type PageRunReport = {
+    /** The journal and audit run id. */
+    run: string
+    id: string
+    name: string
+    conversationId: string
+    /** The refused calls; null under the `skip` policy or without one. */
+    tools: ToolsMember | null
+    /** The picked servers; null when none were picked or the stored reply holds them. */
+    external: ExternalMember | null
+    /** Whether the run ended with a stored reply. */
+    replied: boolean
 }
 
 /** What `loopFor` is given for one run. */
@@ -291,6 +317,8 @@ type RunContext = {
     attempt: number
     /** Whether the run reached the delivery of its reply, so an `exception-report` is never added to a delivered reply. */
     reachedDelivery: boolean
+    /** Page: the stored reply turn holds the servers' report. */
+    replyHoldsServers?: boolean
     /** What the run's tool loop reports, once the loop exists. */
     report: (() => ToolsReport) | null
     /** The steps of the run's tool loop, once the loop exists. */
@@ -1386,7 +1414,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return 'preset'
         }
         // A page with no tool runner never runs a tools-marked item, armed or not: the remedy is the same after confirming.
-        if (item.tools && seams.nodeRunner === undefined) {
+        if (item.tools && seams.loopFor === undefined && seams.nodeRunner === undefined) {
             return 'tools-marked'
         }
         if (!armed) {
@@ -1570,6 +1598,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     /** Everything after a granted claim. The first stretch up to `startUtilityRun` and the append has no await. */
     async function runClaimed(item: Item, due: { slot: string, slotAt: number }, ticket: ScheduleClaimTicket, caps: ScheduleCaps, ctx: RunContext): Promise<void> {
         const settle = async (verdict: Verdict): Promise<void> => {
+            await tellPage(item, due, ctx, verdict)
             const settleOnce = (): ReturnType<typeof port.settle> => port.settle(ticket, ({ sealed, owned }) => (sealed || !owned ? null : verdict))
             let result = await settleOnce()
             let failed = result.ok === false && result.reason === 'failed'
@@ -1732,8 +1761,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const usageSoFar = (): TokenUsage | null => sumReported([{ reported: part.usage }, ...reportedEntries, ...childEntries, { reported: inFlight }])
         ctx.usage = usageSoFar
         let approve: ToolLoopState['approve']
-        if (suppressesInterceptors(item.mode, null, item.assistantId)) {
-            suppressInterceptorsFor(run.signal)
+        if (guardsRequests(item.mode, null, item.assistantId)) {
+            limitInterceptorsFor(run.signal)
         }
 
         const schedLast = (): boolean => {
@@ -1797,7 +1826,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     request: (rest, signal) => seams.request(copy, rest, signal),
                     readAuth,
                     services,
-                    usage: (entry) => { childEntries.push(entry) },
+                    usage: (entry) => {
+                        childEntries.push(entry)
+                        if (node === undefined) {
+                            addUsageTo(item.conversationId, entry)
+                        }
+                    },
                     end: (cause) => {
                         ctx.cause ??= cause
                         abortUtilityRun(run.id)
@@ -1811,7 +1845,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
                     }),
                 }
-                runLoop = await seams.loopFor(loopRun)
+                // A plugin model takes the tool-free loop on the page: no server is opened, and the report says it was not tried.
+                runLoop = node === undefined && isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
                 if (runLoop !== null && part.seed !== null) {
                     const { seedFolderCovers } = await import('../../mcp/folder/folderTier')
                     runLoop.state.rounds = part.seed.rounds
@@ -2016,11 +2051,26 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const limits = readUtilityLimits(db)
         const before = seams.commitDeps.getMarkCount()
-        const stored = settleAssistantTurn(item.conversationId, { id: randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }, limits.turnBytes)
+        let reply: Turn = { id: randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }
+        if (item.tools) {
+            // The turn holds what an imported Node reply holds: the servers' report and the steps, the steps giving way to the text.
+            const servers = ctx.services?.report() ?? null
+            const external = servers === null ? null : fitExternalMember(servers)
+            const steps = ctx.steps?.() ?? NO_STEPS
+            reply = fitTurnSteps({
+                ...reply,
+                ...(external === null ? {} : { external }),
+                ...(steps.rows.length === 0 ? {} : { steps: steps.rows }),
+                ...(steps.omitted === 0 ? {} : { stepsOmitted: steps.omitted }),
+            }, limits.turnBytes)
+        }
+        const stored = settleAssistantTurn(item.conversationId, reply, limits.turnBytes)
         if (!stored.ok) {
             return { state: 'failed', reason: 'not-stored', tokens }
         }
+        ctx.replyHoldsServers = reply.external !== undefined
         reloadOpenConversation(item.conversationId)
+        ctx.services?.close()
         run.end()
         keepAlive.settled()
         clearMinutes()
@@ -2101,6 +2151,29 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         return { state: 'failed', reason: 'not-delivered', tokens }
+    }
+
+    /** The page's report of a claimed run of a tools item; does nothing where `pageReport` is not supplied. */
+    async function tellPage(item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, verdict: Verdict): Promise<void> {
+        if (seams.pageReport === undefined || seams.nodeRunner !== undefined || !item.tools) {
+            return
+        }
+        try {
+            const report = ctx.report?.() ?? null
+            const replied = verdict.state === 'done'
+            const refused = report !== null && report.policy !== 'skip' && report.rows.length > 0
+            await seams.pageReport({
+                run: schedRunId(item.id, due.slot, due.slotAt),
+                id: item.id,
+                name: noticeName(item.text),
+                conversationId: item.conversationId,
+                tools: refused ? toolsMember(report, ctx.cause === 'day-tokens' ? 'day-tokens' : undefined) : null,
+                external: replied && ctx.replyHoldsServers === true ? null : ctx.services?.report() ?? null,
+                replied,
+            })
+        } catch (error) {
+            console.error('Schedules: A scheduled run could not be reported on the page:', error)
+        }
     }
 
     /**

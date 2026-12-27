@@ -28,6 +28,7 @@ fn facts() -> Facts {
         newest: Some(T0),
         head_named: true,
         vanished: false,
+        root_gone: false,
         end: WalkEnd::Whole,
         unknown: false,
         live_packs: BTreeSet::new(),
@@ -111,6 +112,10 @@ fn s6_age_an_entry_goes_when_its_file_is_no_longer_the_same_unused_candidate() {
         ("other sizes", Box::new(|facts: &mut Facts, _: &mut Ages| facts.candidates.get_mut(PACK).unwrap().sizes = [Some(101), Some(50)]), vec![HALF]),
         ("in use again", Box::new(|facts: &mut Facts, _: &mut Ages| facts.live_packs = keys(&[PACK])), vec![HALF]),
         ("in use cannot be named", Box::new(|facts: &mut Facts, _: &mut Ages| facts.unknown = true), vec![HALF]),
+        ("a read failed", Box::new(|facts: &mut Facts, _: &mut Ages| facts.end = WalkEnd::Io), vec![HALF]),
+        ("a file was gone", Box::new(|facts: &mut Facts, _: &mut Ages| facts.end = WalkEnd::Vanished), vec![HALF]),
+        ("the page reloaded", Box::new(|facts: &mut Facts, _: &mut Ages| facts.end = WalkEnd::Reload), vec![HALF]),
+        ("a root left unread", Box::new(|facts: &mut Facts, _: &mut Ages| facts.root_gone = true), vec![HALF]),
         ("a first sight in the future", Box::new(move |_: &mut Facts, ages: &mut Ages| ages.entries.get_mut(PACK).unwrap().first_seen = now + 1), vec![HALF]),
         ("a finding in the future", Box::new(move |_: &mut Facts, ages: &mut Ages| ages.entries.get_mut(PACK).unwrap().ripe_at = Some(now + 1)), vec![HALF]),
     ];

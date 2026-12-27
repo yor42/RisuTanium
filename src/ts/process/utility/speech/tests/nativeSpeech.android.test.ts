@@ -210,3 +210,36 @@ describe('hidden', () => {
         expect(!result.ok && result.failure.kind).toBe('hidden')
     })
 })
+
+describe('the bridge reports the start of an utterance (#2925)', () => {
+    async function handle() {
+        const adapter = adapters.createNativeSpeechAdapter({ voiceId: null })
+        const starting = adapter.start({ text: 'Hello.' }, live())
+        await flush()
+        if (tts('init').length > 0 && adapter.capabilities().availability === 'unknown') answerInit(true)
+        const started = await starting
+        if (!started.ok || started.output.kind !== 'native') throw new Error('expected a native handle')
+        return started.output.handle
+    }
+
+    it('calls onStart for the current id once; an id of a replaced utterance changes nothing', async () => {
+        const first = vi.fn()
+        const second = vi.fn()
+        void (await handle()).play(first)
+        void (await handle()).play(second)
+        fake.deliver(event(1, 'start'))
+        expect(first).not.toHaveBeenCalled()
+        expect(second).not.toHaveBeenCalled()
+        fake.deliver(event(2, 'start'))
+        fake.deliver(event(2, 'start'))
+        expect(second).toHaveBeenCalledTimes(1)
+    })
+
+    it('with no start event, onStart is never called', async () => {
+        const onStart = vi.fn()
+        const playing = (await handle()).play(onStart)
+        fake.deliver(event(1, 'done'))
+        expect(await playing).toEqual({ ok: true })
+        expect(onStart).not.toHaveBeenCalled()
+    })
+})

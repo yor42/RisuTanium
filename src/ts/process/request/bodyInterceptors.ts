@@ -1,6 +1,7 @@
 import { bodyIntercepterStore } from "src/ts/stores.svelte"
 import { raceAbort, type RaceOutcome } from "../abortRace"
-import { interceptorsSuppressed } from "./interceptorSuppression"
+import { interceptorGuardOf } from "./interceptorSuppression"
+import { mayEditGuardedRequests } from "../../plugins/apiV3/pluginRequestEdits.svelte"
 import { PluginsReloadedError, assertSendNotEnded, blockSendForReload, endSendForReload, watchPluginReload } from "../../plugins/pluginReload"
 
 type InterceptorCallback = (typeof bodyIntercepterStore)[number]['callback']
@@ -8,9 +9,9 @@ type InterceptorCallback = (typeof bodyIntercepterStore)[number]['callback']
 /**
  * The one loop that calls the registered body interceptors, in registration order. Each call is raced on
  * `signal`: an interceptor that never settles cannot hold the caller after a Stop, and no later interceptor
- * is called once one is abandoned. A throw is logged and the next interceptor runs. A signal registered through
- * `suppressInterceptorsFor` calls none: every entry point inherits the check, so no entry point calls an interceptor
- * for a request that carries a registered signal. The loop runs over the list as it was, so removing the entry being
+ * is called once one is abandoned. A throw is logged and the next interceptor runs. A signal closed through
+ * `suppressInterceptorsFor` calls none, and one limited through `limitInterceptorsFor` calls only those of plugins the user
+ * allowed, asked again before each call, so turning it off holds for the rest of the run. Every entry point inherits the check. The loop runs over the list as it was, so removing the entry being
  * awaited does not skip the next one. A reload during a call blocks the later requests of the send; with
  * `throwOnReload` it also ends the send, so this request does not go out.
  */
@@ -19,10 +20,14 @@ async function forEachBodyInterceptor(
     call: (callback: InterceptorCallback) => Promise<unknown>,
     throwOnReload: boolean,
 ): Promise<{ settled: boolean }> {
-    if (interceptorsSuppressed(signal)) {
+    const guard = interceptorGuardOf(signal)
+    if (guard === 'closed') {
         return { settled: true }
     }
     for (const interceptor of [...bodyIntercepterStore]) {
+        if (guard === 'allowed-only' && !mayEditGuardedRequests(interceptor.scriptHash)) {
+            continue
+        }
         const reloaded = watchPluginReload()
         try {
             const raced = await raceAbort(signal, () => call(interceptor.callback), { label: 'A body interceptor' })

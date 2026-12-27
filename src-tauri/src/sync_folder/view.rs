@@ -41,6 +41,7 @@ use super::envelope::{
     body_len, check_chunk_size, chunk_count, chunk_nonce, open_in_pack, open_self, pack_chunk_span, parse_header, Class, Entry, EnvErr,
     Header, ObjKeys, HEADER_LEN, KIND_ROOT, SALT_LEN,
 };
+use super::gc::adopt_view;
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::keys::hkdf32;
 use super::pack::{classify_pair, read_object, PackIndex, Pair, ReadErr};
@@ -1183,7 +1184,8 @@ fn reply_of(view: &ViewData, seen: &SeenMap) -> ViewReply {
 }
 
 /// `view`: lists the folder anew, takes the view for the run's later calls and answers its
-/// summary. A newer view writes nothing to the base record.
+/// summary. A view after the first one may cost files their age, which writes the base record. A
+/// newer view writes nothing to it.
 pub(crate) fn run_view<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now_ms: u64) -> Result<ViewReply, SessionCode> {
     lease.checkpoint()?;
     lease.session_mut().load_view_state(ops);
@@ -1209,8 +1211,8 @@ pub(crate) fn run_view<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now_ms: u64) 
             return Err(code);
         }
     };
+    adopt_view(lease, ops, data, now_ms, None);
     let session = lease.session_mut();
-    session.run_view_mut().adopt(data, now_ms);
     session.persist_view_state(ops);
     let run = session.run_view();
     Ok(reply_of(run.data().expect("the view was just taken"), run.seen()))

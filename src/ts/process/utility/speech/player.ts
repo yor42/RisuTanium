@@ -21,7 +21,7 @@
 import { detach, linkedAbort, raceAbort } from '../../abortRace'
 import { beginInFlight } from '../../inFlightWork'
 import {
-    beginOutputClip, beginSharedOutput, currentTTSSignal, releaseSharedOutput, startClip, stopClip,
+    beginOutputClip, beginSharedOutput, currentTTSSignal, releaseSharedOutput, startClip, stopClip, watchAudible,
     type Clip, type SharedOutput,
 } from '../../ttsPlayback'
 import { failure } from './clipPolicy'
@@ -53,6 +53,11 @@ export interface SpeechSessionOptions {
     /** Bounds one adapter `start()`; a longer configured adapter timeout should be passed here plus a margin. */
     startTimeoutMs?: number
     onChange?: (snapshot: SpeechSessionSnapshot) => void
+    /**
+     * Called once per change, outside any dispatch: true while the current item can be heard. A native utterance is heard
+     * from the start its engine reports, a clip while its audio context runs. It is false between two items.
+     */
+    onAudible?: (audible: boolean) => void
 }
 
 export interface SpeechSession {
@@ -93,6 +98,10 @@ interface Job {
     bytes: ArrayBuffer | null
     buffer: AudioBuffer | null
     clip: Clip | null
+    /** Whether this job's sound can be heard now. */
+    audible: boolean
+    /** Ends the watching of the clip's context. */
+    unwatch: (() => void) | null
 }
 
 type StepResult<T> =
@@ -163,6 +172,7 @@ function createSession(
     const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
     const caller = options.signal
     const onChange = options.onChange
+    const onAudible = options.onAudible
 
     let output: SpeechOutputType
     try {
@@ -185,6 +195,7 @@ function createSession(
     let endToken: (() => void) | null = null
     let shared: SharedOutput | null = null
     let delivered: SpeechSessionSnapshot | null = null
+    let deliveredAudible = false
     let resolveIdle: () => void = () => {}
     const idlePromise = new Promise<void>((resolve) => {
         resolveIdle = resolve
@@ -206,6 +217,23 @@ function createSession(
         if (delivered && sameSnapshot(delivered, current)) return
         delivered = current
         detach('The speech player change listener', () => onChange(current))
+    }
+
+    /** Tells the listener when what can be heard changed; during a dispatch the drain does it at its end. */
+    function notifyAudible(): void {
+        if (!onAudible || dispatching) return
+        const audible = [...jobs.values()].some((job) => job.audible)
+        if (audible === deliveredAudible) return
+        deliveredAudible = audible
+        detach('The speech player audible listener', () => onAudible(audible))
+    }
+
+    /** The job's sound is over, though the job may live on. */
+    function silence(job: Job): void {
+        job.unwatch?.()
+        job.unwatch = null
+        job.audible = false
+        notifyAudible()
     }
 
     function reconcileToken(): void {
@@ -245,6 +273,7 @@ function createSession(
             dispatching = false
         }
         notify()
+        notifyAudible()
         return reply
     }
 
@@ -261,7 +290,7 @@ function createSession(
         const jobLink = linkedAbort(jobController.signal, sessionSignal)
         const job: Job = {
             id, index, controller: jobController, signal: jobLink.signal, disposers: [jobLink.dispose],
-            handle: null, bytes: null, buffer: null, clip: null,
+            handle: null, bytes: null, buffer: null, clip: null, audible: false, unwatch: null,
         }
         jobs.set(id, job)
         return job
@@ -270,6 +299,8 @@ function createSession(
     /** Ends a job that completed on its own; nothing is aborted. */
     function finishJob(job: Job): void {
         jobs.delete(job.id)
+        job.unwatch?.()
+        job.unwatch = null
         job.handle = null
         job.bytes = null
         job.buffer = null
@@ -281,6 +312,8 @@ function createSession(
     function teardown(job: Job | undefined): void {
         if (!job) return
         jobs.delete(job.id)
+        job.unwatch?.()
+        job.unwatch = null
         job.controller.abort()
         const clip = job.clip
         job.clip = null
@@ -401,12 +434,20 @@ function createSession(
         }
         begunCount += 1
         send({ type: 'playing', job: job.id })
+        // A change listener may have torn the job down during the send.
+        if (jobs.get(job.id) === job) {
+            job.unwatch = watchAudible(context.context, (audible) => {
+                job.audible = audible
+                notifyAudible()
+            })
+        }
         const durationMs = Number.isFinite(buffer.duration) ? buffer.duration * 1000 : 0
         const watchdog = setTimeout(() => detach('The speech clip watchdog', () => stopClip(clip)), durationMs + CLIP_WATCHDOG_SLACK_MS)
         await released
         clearTimeout(watchdog)
         if (job.signal.aborted) return
         job.clip = null
+        silence(job)
         send({ type: 'audibleEnded', job: job.id })
         finishJob(job)
     }
@@ -416,8 +457,13 @@ function createSession(
         if (!handle) return playFailed(job, failure('unavailable'), false)
         begunCount += 1
         send({ type: 'playing', job: job.id })
-        const played = await step(job, () => handle.play(), { label: 'The speech utterance' })
+        const played = await step(job, () => handle.play(() => {
+            if (jobs.get(job.id) !== job || job.signal.aborted) return
+            job.audible = true
+            notifyAudible()
+        }), { label: 'The speech utterance' })
         if (played.kind === 'dead') return
+        silence(job)
         if (played.kind === 'abandoned') return playFailed(job, failure('timeout'), false)
         if (played.kind === 'rejected') return playFailed(job, failure('malformed'), false)
         if (played.value.ok) {
@@ -530,6 +576,7 @@ function createSession(
             dispatching = false
         }
         notify()
+        notifyAudible()
     }
     return { session, controls }
 }

@@ -2,6 +2,7 @@ import {
     VOICE_CONTENTS, VOICE_FORMAT_VERSION, VOICE_LEVELS, VOICE_LIMITS,
     type VoiceBinding, type VoiceConnection, type VoiceContent, type VoiceLevel, type VoiceProfile, type VoiceRaw,
 } from './voiceTypes'
+import { styleChoiceOf } from './voiceStyles'
 
 /**
  * Pure decode, encode and shape reading of the voice file. Nothing here touches a store or the page.
@@ -259,6 +260,18 @@ export function fieldsWithinBounds(kind: 'connection' | 'profile' | 'binding', f
             }
         } else if (kind === 'binding' && name === 'selection') {
             if (value !== 'off' && value !== 'device-default' && value !== 'profile') {
+                return false
+            }
+        } else if (kind === 'binding' && name === 'style') {
+            if (styleChoiceOf(value) === null) {
+                return false
+            }
+        } else if (kind === 'binding' && name === 'styleText') {
+            if (!boundedString(value, VOICE_LIMITS.styleText)) {
+                return false
+            }
+        } else if (kind === 'binding' && name === 'speakingMotion') {
+            if (typeof value !== 'boolean') {
                 return false
             }
         } else if (!isJson(value)) {

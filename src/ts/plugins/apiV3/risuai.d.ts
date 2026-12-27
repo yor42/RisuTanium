@@ -2457,6 +2457,7 @@ interface RisuaiPluginAPI {
      * Registers a body interceptor that can read and replace HTTP request bodies on LLM requests.
      * Sensitive fields like API keys are excluded from the body passed to the callback.
      * Requires 'replacer' permission.
+     * Hybrid, workspace and assistant requests reach the callback only if the user allowed it for this plugin in Settings.
      *
      * @param callback - Function that receives the request body and request type, and returns the modified body
      * @returns Object with an `id` for later unregistration, or null if permission was denied

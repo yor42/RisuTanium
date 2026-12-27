@@ -38,6 +38,10 @@ import type { ScheduledRunner, ScheduledRunSeams } from './scheduledRun'
  * On the native path the drain also asks the intake for a `report` pass, since a runner outcome of the host reaches the page only
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
+ * The desktop app (the Tauri store off Android) takes the state-file path with tool seams: its runner builds the tool loop of a
+ * tool item through `unattendedRun` and reports on the page through `scheduleToolReport`. Android gets neither, whatever its
+ * host answers.
+ *
  * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
  * takes a state-file claim port and starts the runner, which builds the tool loop of a tool item through `unattendedRun`.
@@ -61,7 +65,7 @@ let stopRunnerWork: Array<() => void> = []
 let runnerStopped = false
 /** Set once the runner page's own boot start finished without error; the heartbeat then starts a runner that booted switched off. */
 let switchWatch = false
-/** The Node runner page's seams (delivery, visibility, notices); null on every other page, which runs as it always did. */
+/** The seams of the Node runner page (delivery, visibility, notices) or of the desktop app (tools and their report); null elsewhere. */
 let runnerSeams: Partial<ScheduledRunSeams> | null = null
 
 /** What the runner is doing now; see the header for the values. The state itself lives in `scheduleRunnerStatus`. */
@@ -541,6 +545,11 @@ async function bootPage(): Promise<void> {
     const owner = await pageScheduleOwner()
     const { transportKind } = await import('src/ts/storage/tauriByteTransport')
     if (transportKind() !== 'android') {
+        // Set before the boot, which starts the runner. Both load when a tool run needs them.
+        runnerSeams = {
+            loopFor: async (run) => (await import('./unattendedRun')).unattendedLoopFor(run),
+            pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
+        }
         await bootStateFile(owner)
         return
     }

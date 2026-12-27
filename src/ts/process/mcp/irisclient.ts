@@ -189,8 +189,8 @@ export class IrisClient extends MCPClientLike {
     }
 
     /**
-     * A call on an app-data run: one admission for every Iris tool. The run must skip plugin interceptors and still be
-     * allowed, and the tool must be one a Hybrid run is offered (so `risu-get-*` and the creator-notes read are refused).
+     * A call on an app-data run: one admission for every Iris tool. The run's requests must be guarded from plugin
+     * interceptors and the run still be allowed, and the tool must be one a Hybrid run is offered (so `risu-get-*` and the creator-notes read are refused).
      * The run's target is read through its latch once, and the run's character lookup is registered, before the tool runs.
      * The text of the reads and the propose results passes through the run's redactor; a private character is not read.
      */

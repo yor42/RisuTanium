@@ -37,7 +37,7 @@ vi.mock('src/ts/util', () => ({ appendLastPath: (a: string, b: string) => `${a}/
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: async () => null, setItem: async () => {} }) } }))
 
 import { emotionAdapters, EMOTION_PICK_LIMIT_MS, pickAssistantEmotion, type EmotionAdapter, type EmotionOutcome } from '../assistantEmotionPick'
-import { interceptorsSuppressed } from '../../../request/interceptorSuppression'
+import { interceptorGuardOf } from '../../../request/interceptorSuppression'
 import { DECISION_URL, resetDecisionNotices, shouldNotify } from '../../../emotionDecision'
 
 const KEY = 'assets/probe.png'
@@ -211,11 +211,25 @@ describe('T11 the device adapter', () => {
     })
 })
 
+describe('T12 the model adapter', () => {
+    test('sends its request under a signal closed to every plugin', async () => {
+        const requestChatDataMain = vi.fn(async (_arg: unknown, _model: string, _signal: AbortSignal) => ({ type: 'success', result: '{"emotion":"happy"}' }))
+        vi.doMock('../../../request/request', () => ({ requestChatDataMain }))
+        try {
+            await pickAssistantEmotion(viewOf('model', 'happy', 'sad'), 'Great news.', new AbortController().signal)
+        } finally {
+            vi.doUnmock('../../../request/request')
+        }
+        expect(requestChatDataMain).toHaveBeenCalledTimes(1)
+        expect(interceptorGuardOf(requestChatDataMain.mock.calls[0][2])).toBe('closed')
+    })
+})
+
 describe('T13 the decision adapter', () => {
     const view = viewOf('decision', 'Very Happy', '嬉しい')
     const pick = () => pickAssistantEmotion(view, 'Great news.', new AbortController().signal)
 
-    test('sends the labels byte for byte with the key, under a signal plugin interceptors skip', async () => {
+    test('sends the labels byte for byte with the key, under a signal closed to every plugin', async () => {
         h.fetchReply = { ok: true, status: 200, data: { answers: { emotion: { type: 'choice', choice: '嬉しい' } } } }
 
         expect(await pick()).toEqual({ kind: 'pick', name: '嬉しい' })
@@ -226,7 +240,7 @@ describe('T13 the decision adapter', () => {
         expect(args.headers.Authorization).toBe('Bearer synthetic-key')
         expect(Object.keys(args.body.questions.emotion.criteria)).toEqual(['Very Happy', '嬉しい'])
         expect(args.body.state).toBe('Great news.')
-        expect(interceptorsSuppressed(args.abortSignal)).toBe(true)
+        expect(interceptorGuardOf(args.abortSignal)).toBe('closed')
     })
 
     test('no key gives no-key and no request', async () => {

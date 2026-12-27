@@ -36,7 +36,7 @@ import type { PrepareDueEntry, PrepareItem, PrepareRefusal } from './scheduledRe
  * for an id the host may hold revokes it under the same claimed check as step 3.
  */
 
-export type ReconcileTrigger = 'boot' | 'visible' | 'command' | 'intake-settled' | 'day' | 'marks' | 'hide' | 'backoff'
+export type ReconcileTrigger = 'boot' | 'visible' | 'command' | 'interceptors' | 'intake-settled' | 'day' | 'marks' | 'hide' | 'backoff'
 
 export type ReconcileTimers = {
     set: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>

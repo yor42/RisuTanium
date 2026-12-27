@@ -47,6 +47,8 @@ const ALL: [u8; 6] = [U, C, UC, H, T, TC];
 const WHOLE: u8 = 0;
 const BEFORE: u8 = 2;
 const FAULTS: [u8; 3] = [WHOLE, 1, BEFORE];
+/// No walk at all: a later view that lists a root nobody has read.
+const LISTED: u8 = 3;
 
 /// Which views the checker counts as having shown P in use or possibly in use.
 const PARTIAL: u8 = 1;
@@ -69,6 +71,7 @@ macro_rules! state {
         /// The whole world. `me`, `mlc`, `mz` are the ages in memory, `de`, `dlc`, `dz` those on
         /// disk, as codes (an entry is `1 + 3 * days since firstSeen (0..7) + ripe` with ripe
         /// none, today or a day or more ago; a `lastCount` is `1 + days (0..9)`; 0 is absent).
+        /// `cov` says that a whole walk of this session read the root that is there.
         /// `gz`, `gyl`, `gyo`, `gu`, `gl`, `gr`, `gsz` and `gok` are the checker's memory.
         #[derive(Clone, Copy, Default)]
         struct S {
@@ -94,7 +97,7 @@ macro_rules! state {
 }
 
 state!(head: 1, r: 3, a: 1, p: 1, de: 5, dlc: 4, dz: 1, ph: 3, me: 5, mlc: 4, mz: 1, dirty: 1, due: 1, owed: 1,
-    gok: 1, waited: 1, gz: 4, gyl: 4, gyo: 4, gu: 4, gl: 4, gr: 1, sz: 1, gsz: 1, fl: 1);
+    gok: 1, waited: 1, gz: 4, gyl: 4, gyo: 4, gu: 4, gl: 4, gr: 1, sz: 1, gsz: 1, fl: 1, cov: 1);
 
 fn sizes(bit: u8) -> Sizes {
     [Some(100 + u64::from(bit)), Some(50)]
@@ -153,9 +156,10 @@ fn facts_of(r: u8, head: u8, sz: u8, fault: u8) -> Facts {
         newest: (r != NONE).then(|| if ahead(r) { NOW + DAY } else { NOW - DAY }),
         head_named: head == 1,
         vanished: false,
-        end: if fault == WHOLE { WalkEnd::Whole } else { WalkEnd::Io },
-        unknown: tree_gone(r),
-        live_packs: if fault != BEFORE && names_p(r) { BTreeSet::from([KEY.to_owned()]) } else { BTreeSet::new() },
+        root_gone: false,
+        end: if matches!(fault, WHOLE | LISTED) { WalkEnd::Whole } else { WalkEnd::Io },
+        unknown: tree_gone(r) || fault == LISTED,
+        live_packs: if !matches!(fault, BEFORE | LISTED) && names_p(r) { BTreeSet::from([KEY.to_owned()]) } else { BTreeSet::new() },
     }
 }
 
@@ -173,6 +177,8 @@ enum NoTake {
     Clean,
     View1,
     View2,
+    /// A view after the first one that no walk follows.
+    Later,
 }
 
 #[derive(Clone, Copy)]
@@ -205,12 +211,13 @@ struct Run {
 const ONE_FAIL: u8 = 1;
 const ANY_FAIL: u8 = 2;
 
-/// Run (i): one root of all six kinds, every event but failing writes and changing sizes, views
-/// that count: whole walks, walks that ended early after the trees, clean-up and Check.
+/// Run (i): one root of all six kinds, every event but failing writes and changing sizes. Every
+/// view counts: whole walks, walks that ended early before or after the trees, clean-up, Check and
+/// the later views without a walk.
 const BASE: Run = Run {
     kinds: &ALL,
     faults: &FAULTS,
-    level: PARTIAL | CLEAN,
+    level: PARTIAL | CLEAN | NOWALK | EARLY,
     spec: Spec::Finding,
     own: true,
     leave: true,
@@ -228,8 +235,8 @@ const BASE: Run = Run {
 };
 
 /// Run (iii): two PCs. A root leaves only through this PC's own retention, Keep mine also works
-/// over a root that came after `recover`, any write may fail and every view counts.
-const TWO: Run = Run { leave: false, strict_keep: false, level: PARTIAL | CLEAN | NOWALK | EARLY, wfail: ANY_FAIL, spec: Spec::Recent, ..BASE };
+/// over a root that came after `recover` and any write may fail.
+const TWO: Run = Run { leave: false, strict_keep: false, wfail: ANY_FAIL, spec: Spec::Recent, ..BASE };
 
 /// Run (v): as (i), at most one failing write, no kill and no `discard`.
 const ONCE: Run = Run { wfail: ONE_FAIL, kill: false, discard: false, ..BASE };
@@ -262,7 +269,7 @@ struct Rules {
 
 fn key_of(s: &S, fault: u8) -> usize {
     let mut at = 0usize;
-    for (value, range) in [(s.me, 25), (s.mlc, 11), (s.mz, 2), (s.r, 7), (s.head, 2), (s.sz, 2), (fault, 3)] {
+    for (value, range) in [(s.me, 25), (s.mlc, 11), (s.mz, 2), (s.r, 7), (s.head, 2), (s.sz, 2), (fault, 4)] {
         at = at * range + usize::from(value);
     }
     at
@@ -274,18 +281,18 @@ impl Rules {
         for r in 0..7 {
             for head in 0..2 {
                 for sz in 0..2 {
-                    for fault in 0..3 {
+                    for fault in 0..4 {
                         facts.push(facts_of(r, head, sz, fault));
                     }
                 }
             }
         }
-        let keys = 25 * 11 * 2 * 7 * 2 * 2 * 3;
+        let keys = 25 * 11 * 2 * 7 * 2 * 2 * 4;
         Rules { facts, steps: vec![None; keys * 2], gives: vec![None; keys] }
     }
 
     fn facts(&self, s: &S, fault: u8) -> &Facts {
-        &self.facts[((usize::from(s.r) * 2 + usize::from(s.head)) * 2 + usize::from(s.sz)) * 3 + usize::from(fault)]
+        &self.facts[((usize::from(s.r) * 2 + usize::from(s.head)) * 2 + usize::from(s.sz)) * 4 + usize::from(fault)]
     }
 
     fn step(&mut self, s: &S, fault: u8, fail: bool) -> Stepped {
@@ -420,7 +427,7 @@ fn write_disk(s: &mut S) {
 }
 
 fn end_session(s: &mut S) {
-    for field in [&mut s.ph, &mut s.me, &mut s.mlc, &mut s.mz, &mut s.dirty, &mut s.due, &mut s.owed, &mut s.gok, &mut s.waited, &mut s.a, &mut s.p, &mut s.gr] {
+    for field in [&mut s.ph, &mut s.me, &mut s.mlc, &mut s.mz, &mut s.dirty, &mut s.due, &mut s.owed, &mut s.gok, &mut s.waited, &mut s.a, &mut s.p, &mut s.gr, &mut s.cov] {
         *field = 0;
     }
 }
@@ -466,6 +473,23 @@ fn view(rules: &mut Rules, s: &mut S, fault: u8, fail: bool, run: &Run, at: NoTa
     (done.answer, done.failed)
 }
 
+/// A view after the first one, without a walk: a root no whole walk of the session has read costs
+/// the age. Answers one state for each way the write of a loss may end.
+fn later(rules: &mut Rules, mut s: S, fails: &[bool], run: &Run) -> Vec<(bool, S)> {
+    checker_sees(&mut s, Look::NoWalk, WHOLE, run);
+    if s.r == NONE || s.cov == 1 {
+        return vec![(false, s)];
+    }
+    fails
+        .iter()
+        .map(|&x| {
+            let mut s = s;
+            view(rules, &mut s, LISTED, x, run, NoTake::Later);
+            (x, s)
+        })
+        .collect()
+}
+
 /// Whether the clean-up lists P: a count without a gap over a walk that named everything, and an
 /// age that `is_due`.
 fn offers(rules: &Rules, s: &S, fault: u8, answer: Answer) -> bool {
@@ -501,11 +525,11 @@ fn describe(code: u32) -> String {
         10 => format!("clean list{walk}{failed}"),
         11 => format!("clean apply{walk}"),
         12 => "the process is killed".to_owned(),
-        13 => "second look, no walk".to_owned(),
+        13 => format!("second look, no walk{failed}"),
         14 => "the Sync ends without a push; the close writes".to_owned(),
         15 => "the close write FAILS".to_owned(),
         16 => "the Sync ends with discard".to_owned(),
-        17 => format!("publish, Keep mine {}", rest == 1),
+        17 => format!("publish and verify, Keep mine {}{failed}", fault == 1),
         18 => format!("sweep view 1 and retention{walk}{failed}"),
         19 => "nothing is due".to_owned(),
         20 => format!("sweep view 2{walk}{failed}"),
@@ -531,7 +555,7 @@ fn successors(rules: &mut Rules, run: &Run, from: S, out: &mut Vec<(u32, Next)>)
     } else {
         if run.leave {
             let mut s = from;
-            (s.r, s.a, s.p) = (NONE, 0, 0);
+            (s.r, s.a, s.p, s.cov) = (NONE, 0, 0, 0);
             out.push((200, Next::State(s)));
         }
         if tree_gone(from.r) {
@@ -581,6 +605,7 @@ fn successors(rules: &mut Rules, run: &Run, from: S, out: &mut Vec<(u32, Next)>)
                 open(&mut s, 1, run);
                 checker_sees(&mut s, Look::Walk, f, run);
                 s.a = u8::from(s.r != NONE);
+                s.cov = u8::from(s.r != NONE && f == WHOLE);
                 let counting = f == WHOLE && s.head == 1 && !ahead(s.r) && s.r != H;
                 s.gr = u8::from(counting);
                 if run.spec == Spec::Recent && counting {
@@ -645,10 +670,10 @@ fn successors(rules: &mut Rules, run: &Run, from: S, out: &mut Vec<(u32, Next)>)
         out.push((1200, Next::State(s)));
     }
     if from.ph == 1 {
-        let mut s = from;
-        s.ph = 2;
-        checker_sees(&mut s, Look::NoWalk, WHOLE, run);
-        out.push((1300, Next::State(s)));
+        for (x, mut s) in later(rules, from, fails, run) {
+            s.ph = 2;
+            out.push((code(13, 0, x), Next::State(s)));
+        }
     }
     if from.ph == 1 || from.ph == 2 {
         let mut s = from;
@@ -676,8 +701,11 @@ fn successors(rules: &mut Rules, run: &Run, from: S, out: &mut Vec<(u32, Next)>)
             if s.dirty == 1 {
                 write_disk(&mut s);
             }
-            (s.ph, s.head) = (3, 1);
-            out.push((1700 + u32::from(keep), Next::State(s)));
+            // The verify lists the folder too. After it every view of the session walks.
+            for (x, mut s) in later(rules, s, fails, run) {
+                (s.ph, s.head, s.cov) = (3, 1, 0);
+                out.push((code(17, u8::from(keep), x), Next::State(s)));
+            }
         }
         return;
     }
@@ -877,6 +905,7 @@ fn s6_age_seq_v_one_failing_write_recent_use() {
 #[test]
 fn s6_age_seq_every_broken_caller_rule_is_seen() {
     breaks("no take in view 1", &Run { skip_take: NoTake::View1, ..BASE });
+    breaks("no take in a later view without a walk", &Run { skip_take: NoTake::Later, ..BASE });
     breaks("no take in view 2", &Run { skip_take: NoTake::View2, ..BASE });
     breaks("no take in the clean-up", &Run { skip_take: NoTake::Clean, ..BASE });
     breaks("no take in Check's begin", &Run { skip_take: NoTake::Check, ..BASE });

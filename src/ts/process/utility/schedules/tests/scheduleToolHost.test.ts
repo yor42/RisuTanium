@@ -16,6 +16,10 @@ vi.mock('src/ts/storage/store/appStore', () => ({
     },
 }))
 
+const transport = vi.hoisted(() => ({ kind: 'desktop' as string }))
+
+vi.mock('src/ts/storage/tauriByteTransport', () => ({ transportKind: (): string => transport.kind }))
+
 const workspace = vi.hoisted(() => ({ available: false, fail: false }))
 
 vi.mock('src/ts/process/mcp/folder/folderBackendNode', () => ({
@@ -51,13 +55,14 @@ vi.mock('../nodeRunnerTransport', () => ({
 }))
 
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleToolHost } from '../scheduleToolHost'
+import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from '../scheduleToolHost'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
 
 beforeEach(() => {
     store.kind = 'node'
     store.fail = false
+    transport.kind = 'desktop'
     workspace.available = false
     workspace.fail = false
     library.caps = null
@@ -80,9 +85,40 @@ describe('scheduleToolHost', () => {
         expect(await scheduleToolHost()).toBe(true)
     })
 
-    test('is false on a Tauri page', async () => {
+    test('is true on the desktop app, also with the Node commands closed, and offers servers there', async () => {
         store.kind = 'tauri'
+        setNodeCommandsOpenForTests(false)
+        expect(await scheduleHostKind()).toBe('desktop')
+        expect(await scheduleToolHost()).toBe(true)
+        expect(await libraryServersAvailable()).toBe(true)
+        expect(await libraryPrivateAllowed()).toBe(false)
+        expect(await fileOperationsAvailable()).toBe(false)
+        expect(await pauseAvailable()).toBe(false)
+    })
+
+    test('is false on Android, a web page and a read-only desktop page', async () => {
+        store.kind = 'tauri'
+        transport.kind = 'android'
+        expect(await scheduleHostKind()).toBeNull()
         expect(await scheduleToolHost()).toBe(false)
+        expect(await libraryServersAvailable()).toBe(false)
+        transport.kind = 'other'
+        store.kind = 'web'
+        expect(await scheduleHostKind()).toBeNull()
+        expect(await scheduleToolHost()).toBe(false)
+        expect(await libraryServersAvailable()).toBe(false)
+        transport.kind = 'desktop'
+        store.kind = 'tauri'
+        setPageStorageMode({ kind: 'read-only', reason: 'backend-unavailable' })
+        expect(await scheduleHostKind()).toBeNull()
+        expect(await scheduleToolHost()).toBe(false)
+        expect(await libraryServersAvailable()).toBe(false)
+    })
+
+    test('names a Node page, and nothing when the store cannot answer', async () => {
+        expect(await scheduleHostKind()).toBe('node')
+        store.fail = true
+        expect(await scheduleHostKind()).toBeNull()
     })
 
     test('is false on a read-only or undecided page', async () => {

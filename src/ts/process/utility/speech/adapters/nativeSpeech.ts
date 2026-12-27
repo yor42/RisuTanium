@@ -41,6 +41,7 @@ export interface NativeUtterance {
     lang: string
     rate: number
     pitch: number
+    onstart?: (() => void) | null
     onend: (() => void) | null
     onerror: ((event: { error?: string }) => void) | null
 }
@@ -377,7 +378,7 @@ function createHandle(
     const onAbort = () => stop()
     linked.signal.addEventListener('abort', onAbort, { once: true })
 
-    function play(): Promise<SpeechPlayResult> {
+    function play(onStart?: () => void): Promise<SpeechPlayResult> {
         if (playing) return playing
         playing = new Promise<SpeechPlayResult>((resolve) => {
             resolvePlay = resolve
@@ -421,6 +422,12 @@ function createHandle(
             if (options?.rate !== undefined) utterance.rate = options.rate
             if (options?.pitch !== undefined) utterance.pitch = options.pitch
             if (options?.locale !== undefined) utterance.lang = options.locale
+            let started = false
+            utterance.onstart = () => {
+                if (activeOwner !== owner || started) return
+                started = true
+                onStart?.()
+            }
             utterance.onend = () => {
                 if (activeOwner !== owner) return
                 settle({ ok: true })

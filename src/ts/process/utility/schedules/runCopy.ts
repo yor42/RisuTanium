@@ -174,16 +174,25 @@ export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reaso
     return outcomeHeadline(state)
 }
 
-/** The line under the last line of a row for a skip a person can act on: why, and what to do. Null for every other entry. */
+/** The line under the last line of a row for a skip or a failure with words of its own: why, and what to do if anything. Null for every other entry. */
 export function lastReasonText(entry: Pick<ScheduleRunEntry, 'state' | 'reason'>): string | null {
-    if (entry.state !== 'skipped') {
-        return null
+    if (entry.state === 'skipped') {
+        switch (entry.reason) {
+            case 'conversation-cap': return language.scheduledRuns.lastReasonCap
+            case 'prompt-too-long': return language.scheduledRuns.lastReasonTooLong
+            case 'tools-marked': return language.scheduledRuns.lastReasonTools
+        }
     }
-    switch (entry.reason) {
-        case 'conversation-cap': return language.scheduledRuns.lastReasonCap
-        case 'prompt-too-long': return language.scheduledRuns.lastReasonTooLong
-        default: return null
+    if (entry.state === 'failed') {
+        switch (entry.reason) {
+            case 'rounds': return language.scheduledRuns.lastReasonRounds
+            case 'tool errors': return language.scheduledRuns.lastReasonToolErrors
+            case 'cap-tokens': return language.scheduledRuns.lastReasonDayLimit
+            case 'interrupted': return language.scheduledRuns.lastReasonInterrupted
+            case 'timeout': return language.scheduledRuns.lastReasonTimeout
+        }
     }
+    return null
 }
 
 /** One toast for a burst of outcomes of the same state. */
