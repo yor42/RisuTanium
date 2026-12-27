@@ -9,7 +9,7 @@ import { describe, expect, test } from 'vitest'
 import { turnBytes, type Step, type Turn } from '../../conversations/conversationModel'
 import { buildPauseEntry, landingHeader, type PauseEntry, type PauseEntryInput } from '../pausedCall'
 import {
-    CREATE_REQUEST_BYTES, ENTRY_GROUP_BYTES, fitTurnSteps, readStepsMember, STEPS_MEMBER_BYTES, withEntrySteps, withSteps, type RunSteps,
+    addSteps, CREATE_REQUEST_BYTES, ENTRY_GROUP_BYTES, fitTurnSteps, readStepsMember, STEPS_MEMBER_BYTES, withEntrySteps, withSteps, type RunSteps,
 } from '../schedSteps'
 import { fitExternalHeader, type ExternalMember } from '../schedExternal'
 import { fitHeader, HEADER_LINE_BYTES, recordNeeds, type ToolsMember } from '../schedTools'
@@ -113,6 +113,30 @@ describe('T5 the member of a record header', () => {
         expect(bytes(out)).toBeLessThanOrEqual(HEADER_LINE_BYTES)
         expect(withoutSteps(out)).toBe(line)
     })
+
+    test('a landing record names the steps of its entry and then those made after it, fitted after everything else', () => {
+        const servers: ExternalMember = { v: 1, servers: Array.from({ length: 30 }, (_value, at) => ({ name: `server-${at}-${'s'.repeat(50)}`, calls: 1, failed: 1, bytes: 1 })) }
+        const report = { ran: 3, policy: 'deny' as const, exceptions: Array.from({ length: 15 }, (_value, at) => ({ tool: `tool-${at}-${'n'.repeat(60)}`, cap: null, outcome: 'denied' as const, reason: 'class' as const, n: 1 })) }
+        const plain: PauseEntry = { ...pauseEntry({ pad: 24 * 1024, external: servers }), tools: report }
+        const carrying: PauseEntry = { ...plain, blob: { ...plain.blob, steps: { rows: many(60).rows, omitted: 4 } } }
+        const land = (entry: PauseEntry, steps?: RunSteps) => landingHeader({ key: 'k', restoreGen: 0, at: 1, stamp: 's1', entry, outcome: 'ran', ...(steps === undefined ? {} : { steps }) })
+
+        const without = land(plain)
+        const out = land(carrying, many(60, short, 1))
+
+        expect(withoutSteps(out)).toBe(without)
+        expect(bytes(out)).toBeLessThanOrEqual(HEADER_LINE_BYTES)
+        const member = headerOf(out).blob.steps!
+        expect(member.rows).toEqual(many(60).rows.slice(0, member.rows.length))
+        expect(member.rows.length + member.omitted!).toBe(125)
+        expect(headerOf(land(plain, many(2, short))).blob.steps).toEqual({ rows: many(2, short).rows })
+        expect(headerOf(land({ ...plain, blob: { ...plain.blob, steps: { rows: [short(9)] } } }, many(2, short))).blob.steps)
+            .toEqual({ rows: [short(9), ...many(2, short).rows] })
+    })
+
+    test('the steps of two parts are the first 100 of both, the rest counted', () => {
+        expect(addSteps(many(90, short, 1), many(30, short, 2))).toEqual({ rows: [...many(90, short).rows, ...many(10, short).rows], omitted: 23 })
+    })
 })
 
 function pauseEntry(over: { pad?: number, content?: string, viewText?: string, external?: ExternalMember, run?: PauseEntryInput['run'] } = {}): PauseEntry {
@@ -178,6 +202,21 @@ describe('T6 the member of a waiting call', () => {
 
         const over = pauseEntry({ content, viewText: 'v'.repeat(CREATE_REQUEST_BYTES - 100 - base) })
         expect(withEntrySteps(over, many(100))).toBe(over)
+    })
+})
+
+describe('T6 the builder', () => {
+    test('steps are added after the members have been fitted, so the largest blob still waits', () => {
+        // The longest message that still leaves a landing line its room.
+        const pad = 28 * 1024 - 900
+        const entry = pauseEntry({ pad })
+        const stepped = buildPauseEntry({
+            blob: entry.blob, arm: entry.arm, itemAt: entry.itemAt, assistant: entry.assistant,
+            call: { name: 'folder_write', url: 'internal:folder', args: { path: 'notes/a.txt', content: 'c' }, pre: 'absent' },
+            request: { summary: 'write', kind: 'mutating', view: entry.ask.view },
+            report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null }, external: null, steps: many(100),
+        })
+        expect(stepped).toEqual(entry)
     })
 })
 

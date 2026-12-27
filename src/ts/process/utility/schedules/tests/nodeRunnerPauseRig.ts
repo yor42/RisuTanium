@@ -106,6 +106,8 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
     let stopCounting = () => { }
     let providerRequests = 0
     let steps: ToolStep[] = []
+    /** The loops whose step hook already also feeds `steps`; one loop serves every request of a run. */
+    const hooked = new WeakSet<ToolLoopState>()
     let round: Round = oneWrite
     /** The prompt of each request the model was sent, previews not counted. */
     let prompts: OpenAIChat[][] = []
@@ -136,7 +138,14 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         if (scripted !== undefined && scripted !== null) {
             return scripted
         }
-        rest.toolLoop.onStep = (step) => { steps.push(step) }
+        if (!hooked.has(rest.toolLoop)) {
+            hooked.add(rest.toolLoop)
+            const earlier = rest.toolLoop.onStep
+            rest.toolLoop.onStep = (step) => {
+                steps.push(step)
+                earlier?.(step)
+            }
+        }
         await round(rest.toolLoop)
         return rest.toolLoop.signal?.aborted === true ? { type: 'fail', result: 'stopped' } : { type: 'success', result: 'Good morning!' }
     })

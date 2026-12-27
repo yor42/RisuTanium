@@ -12,6 +12,8 @@ import { HEADER_LINE_BYTES } from './schedTools'
 /** What a run collected: the stored rows and the calls that have none. */
 export type RunSteps = { rows: Step[], omitted: number }
 
+export const NO_STEPS: RunSteps = { rows: [], omitted: 0 }
+
 /** The member as a record holds it. */
 export type StepsMember = { rows: Step[], omitted?: number }
 
@@ -37,6 +39,12 @@ function byteLength(text: string): number {
 }
 
 const jsonBytes = (value: unknown): number => byteLength(JSON.stringify(value))
+
+/** The steps of a run's earlier parts followed by a later part's: the first `STEPS_MAX` kept and the rest counted. */
+export function addSteps(earlier: RunSteps, later: RunSteps): RunSteps {
+    const rows = [...earlier.rows, ...later.rows]
+    return { rows: rows.slice(0, STEPS_MAX), omitted: earlier.omitted + later.omitted + Math.max(0, rows.length - STEPS_MAX) }
+}
 
 /**
  * The longest start of the rows, with the others counted, whose member takes at most `budget` bytes; the count alone when no

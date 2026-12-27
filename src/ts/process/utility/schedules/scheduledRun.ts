@@ -37,6 +37,7 @@ import {
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
 import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, mergeExternalMembers, type ExternalMember } from './schedExternal'
+import { addSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -173,6 +174,8 @@ export type RunLoop = {
     executedTool: () => boolean
     tools?: AdvertisedTool[]
     report?: () => ToolsReport
+    /** The steps of the loop's calls so far, as a turn stores them. */
+    steps?: () => RunSteps
     /** The request's running token total, for the day check between rounds. */
     usageProgress?: PresetRequestRest['usageProgress']
 }
@@ -280,6 +283,8 @@ type RunContext = {
     reachedDelivery: boolean
     /** What the run's tool loop reports, once the loop exists. */
     report: (() => ToolsReport) | null
+    /** The steps of the run's tool loop, once the loop exists. */
+    steps: (() => RunSteps) | null
     /** The run's server connections; kept here so a loop that cannot be built never loses them. */
     services: RunServices | null
     /** Whether a call of the run is being stored or is stored: at most one is, and such a run sends no `exception-report`. */
@@ -391,6 +396,8 @@ type Further = {
     /** What the earlier parts reported, the change that was asked about included. */
     tools: ToolsMember
     external: ExternalMember | null
+    /** The steps of the earlier parts. */
+    steps: RunSteps
 }
 
 /** The usage a waiting call's blob carries; null when it holds none. */
@@ -577,6 +584,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             entryStamp = stamp.stamp
             const external = ctx.services?.report() ?? null
+            // The call being asked about is not among them: its step is reported only after this approver answers.
+            const made = ctx.steps?.() ?? NO_STEPS
             const entry = buildPauseEntry({
                 blob: schedBlob(item, due, stamp.stamp, copy, usageSoFar()),
                 arm: { hash: ctx.armHash, at: ctx.armAt },
@@ -588,6 +597,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 external: further === undefined ? external : mergeExternalMembers(further.external, external),
                 ...(further === undefined ? {} : { earlierTools: further.tools }),
                 run: stored,
+                steps: further === undefined ? made : addSteps(further.steps, made),
             })
             return entry === null ? null : { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause: entry }
         }
@@ -983,6 +993,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 },
                 ...(noReply === null ? {} : { noReply }),
                 ...(body === null ? {} : { bodyBytes: body.length }),
+                steps: ctx.steps?.(),
             })
             // Kept before the first try, so a try that fails is repeated by later passes.
             pendingFinishes.set(key, { claim, header, ...(body === null ? {} : { body64: utf8ToBase64(body) }) })
@@ -1047,7 +1058,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
                 const { folderCoversUsed } = await import('../../mcp/folder/folderTier')
                 return pauseApprover(node, pauses, pause.hours, item, { slot: live.slot, slotAt: live.slotAt }, ctx, run, copy, usageSoFar, folderCoversUsed, {
-                    claim, asked: stored.asked, tools, external: entry.external ?? null,
+                    claim, asked: stored.asked, tools, external: entry.external ?? null, steps: readStepsMember(entry.blob.steps) ?? NO_STEPS,
                 })
             },
             seed: { rounds: stored.rounds, covers: stored.covers + on.covers, earlier: rows },
@@ -1116,7 +1127,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         // One context for the whole step, so a Stop, the minutes limit and a restore reach a request made after the change.
         const ctx: RunContext = {
             cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash: live.arm.hash,
-            armAt: live.arm.at, tokensLeft: null, attempt: 1, reachedDelivery: false, report: null, services: null, pausePosted: false,
+            armAt: live.arm.at, tokensLeft: null, attempt: 1, reachedDelivery: false, report: null, steps: null, services: null, pausePosted: false,
             pauseWork: null, loop: null, usage: null,
         }
         // Held before the claim is sent, so no reload comes between a stored claim and its answer.
@@ -1468,7 +1479,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const ctx: RunContext = {
             cause: null, run: null, settleWait: new AbortController(), windowEnd: null, restoreGen, armHash, armAt, tokensLeft: null, attempt: 1,
-            reachedDelivery: false, report: null, services: null, pausePosted: false, pauseWork: null, loop: null, usage: null,
+            reachedDelivery: false, report: null, steps: null, services: null, pausePosted: false, pauseWork: null, loop: null, usage: null,
         }
         const claim = await port.claim({
             id: item.id, slot: due.slot, slotAt: due.slotAt, armHash,
@@ -1768,6 +1779,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const toolLoop: ToolLoopState = runLoop.state
         const toolRun = runLoop
         ctx.report = runLoop.report ?? null
+        ctx.steps = runLoop.steps ?? null
         ctx.loop = runLoop
 
         const attemptOnce = async (): Promise<Attempt> => {
@@ -1989,9 +2001,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             })
         }
         // A run that dispatched or refused a call, or had picked servers, says so in the record; any other run's record is the
-        // tool-free one, byte for byte. The reply is sent whatever the servers' report weighs.
-        const headerLine = (external === null ? null : fitExternalHeader(replyLine, tools, external))
+        // tool-free one, byte for byte. The reply is sent whatever the servers' report weighs, and the steps are fitted last.
+        const fitted = (external === null ? null : fitExternalHeader(replyLine, tools, external))
             ?? fitHeader((member) => replyLine(member), tools)
+        const headerLine = withSteps(fitted, ctx.steps?.() ?? NO_STEPS)
         const body64 = utf8ToBase64(body)
         const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + caps.minutes * 60_000)
         ctx.windowEnd = windowEnd
