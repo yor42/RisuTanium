@@ -367,7 +367,7 @@ describe('binding errors (T3-B2)', () => {
         }, 60_000)
     }
 
-    test('T3-B2. a directory in place of the binding: caps stay 200 with false, every runner or viewer route answers 500 schedule-runner-io and does nothing', async () => {
+    test('T3-B2. a directory in place of the binding: caps stay 200 with false and the outbox list still answers, every other runner or viewer route answers 500 schedule-runner-io and does nothing', async () => {
         const fixture = await seeded(null)
         const runner = await createKeyPair()
         await loginWithKey(fixture.baseUrl, runner)
@@ -376,7 +376,6 @@ describe('binding errors (T3-B2)', () => {
         expect(await caps.json()).toMatchObject({ scheduleRunner: false })
         for (const [method, path, body] of [
             ['GET', '/api/schedule/runner', undefined],
-            ['GET', '/api/schedule/outbox', undefined],
             ['DELETE', '/api/schedule/runner', undefined],
             ['POST', '/api/schedule/outbox', replyRequest(KEY_A, 0, 'x')],
             ['POST', '/api/schedule/runner/heartbeat', { zone: 'UTC' }],
@@ -385,6 +384,8 @@ describe('binding errors (T3-B2)', () => {
             expect(reply.status, `${method} ${path}`).toBe(500)
             expect(await reply.json(), `${method} ${path}`).toMatchObject({ code: 'schedule-runner-io' })
         }
+        // Reading the outbox takes any signed-in key, so it does not ask the binding.
+        expect((await viewerFetch(fixture, 'GET', '/api/schedule/outbox')).status).toBe(200)
         expect((await readdir(fixture.saveDir)).filter((name) => name.startsWith('__schedule-outbox'))).toEqual([])
         expect((await heartbeat(fixture, runner)).status).toBe(500)
     }, 60_000)

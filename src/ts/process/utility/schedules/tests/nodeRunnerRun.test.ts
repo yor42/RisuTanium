@@ -44,10 +44,19 @@ vi.mock('../../../../network/untrustedFetch', async (importOriginal) => ({
     nodeLibraryAvailable: async () => true,
 }))
 
+// The catalog is not loaded here; a window the runner knows lets a row find a request too long.
+vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../model/modelData/modelDataService.svelte')>()),
+    getModelContextLimit: () => 128_000,
+}))
+
 import { LLMFormat, LLMProvider, LLMTokenizer } from '../../../../model/modellist'
 import { customV3ProviderMetaStore } from '../../../../plugins/apiV3/v3.svelte'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { getSavedConversation } from '../../conversations/conversationStore'
+import { getSavedConversation, importScheduledPair } from '../../conversations/conversationStore'
+import { addUsageTo } from '../../utilityConversation.svelte'
+import { readBlob, scheduledPairOf } from '../scheduleIntake'
+import { createWaitingReplies, type WaitingSeams } from '../waitingReplies'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { createScheduledRunner, SCHEDULE_GRACE_MS, type NodeAppendAnswer, type NodeRunnerSeams, type RunLoop, type ScheduledRunSeams } from '../scheduledRun'
 import { abortScheduledRuns } from '../scheduleClaimRegistry'
@@ -104,6 +113,7 @@ async function nodeRig(options: SetupOptions = {}, config: {
     text?: string, previewHeaders?: Record<string, string>, stamp?: boolean, full?: boolean | null, restoreGen?: number | null, loopFor?: ScheduledRunSeams['loopFor'],
     failFirst?: number, settleFailures?: number, onRequest?: () => void, onAppend?: (call: number) => void,
     noteAttemptFails?: boolean, armUnreadableAfterClaim?: boolean,
+    waiting?: NodeRunnerSeams['waitingReplies'], estimate?: ScheduledRunSeams['estimate'], onClaim?: () => void, restoreGenNow?: () => number,
 } = {}): Promise<Rig> {
     h = await setup(options)
     const appends: Rig['appends'] = []
@@ -134,13 +144,15 @@ async function nodeRig(options: SetupOptions = {}, config: {
             return answer
         },
         outboxFull: async () => (config.full === undefined ? false : config.full),
-        restoreGen: async () => (config.restoreGen === undefined ? 0 : config.restoreGen),
+        restoreGen: async () => config.restoreGenNow?.() ?? (config.restoreGen === undefined ? 0 : config.restoreGen),
+        ...(config.waiting === undefined ? {} : { waitingReplies: config.waiting }),
         baselineStamp: () => (config.stamp === false ? { known: false } : { known: true, stamp: 'stamp-1' }),
     }
     let claimed = false
     const claims = vi.fn(async (...args: Parameters<ScheduledRunSeams['port']['claim']>) => {
         const answer = await h.port.claim(...args)
         claimed = true
+        config.onClaim?.()
         return answer
     })
     let settleFailures = config.settleFailures ?? 0
@@ -154,6 +166,7 @@ async function nodeRig(options: SetupOptions = {}, config: {
     }
     const seams: ScheduledRunSeams = {
         ...h.seams,
+        ...(config.estimate === undefined ? {} : { estimate: config.estimate }),
         port: {
             ...h.port, claim: claims, settle,
             snapshot: async (...args) => config.armUnreadableAfterClaim && claimed ? { ok: false, reason: 'failed' } as Awaited<ReturnType<ScheduledRunSeams['port']['snapshot']>> : h.port.snapshot(...args),
@@ -1179,5 +1192,197 @@ describe('the row of a run whose folder could not be had at its start (real loop
         expect(header.kind).toBe('reply')
         expect(header.blob.tools).toEqual({ ran: 0, policy: 'deny', exceptions: [START_ROW] })
         expect(asked.filter((route) => route === 'bound')).toHaveLength(2)
+    })
+})
+
+const DAY = 86_400_000
+const bytesOf = (text: string): Buffer => Buffer.from(text, 'utf8')
+
+type Waiting = { key: string, header: Record<string, unknown> & { bodyBytes: number, blob: Record<string, unknown> }, text: string }
+
+/** A reply that waits since `n` days before the slot under test, from the line `deliverNode` posts. */
+function waitingRecord(n: number, usage: number, text = `reply ${n}`): Waiting {
+    const base = JSON.parse(DELIVERED_HEADER_LINE) as Waiting['header']
+    const slot = `2026-12-${19 - n}T11:55`
+    const key = schedRecordKey(ITEM_ID, slot, SLOT_AT - n * DAY, 1)
+    const readRule = { kind: 'node-text', v: 1, usage: { input: usage, output: 0, cacheRead: 0, cacheWrite: 0 } }
+    return { key, text, header: { ...base, key, bodyBytes: bytesOf(text).length, blob: { ...base.blob, slot, slotAt: SLOT_AT - n * DAY, text: `message ${n}`, readRule } } }
+}
+
+/** The real reader over a scripted server; `faults` break one of its three steps. */
+function waitingServer(records: Waiting[] = []) {
+    const faults: { list?: number | 'throw', body?: number, tree?: boolean, onBody?: (record: Waiting) => number | undefined, onProof?: () => void } = {}
+    const count = { lists: 0, proofs: 0 }
+    const seams: WaitingSeams = {
+        list: async () => {
+            count.lists += 1
+            if (faults.list === 'throw') {
+                throw new Error('timeout')
+            }
+            if (faults.list !== undefined) {
+                return { status: faults.list, body: faults.list === 403 ? { code: 'schedule-runner-refused' } : null }
+            }
+            return { status: 200, body: { restoreGen: 0, next: null, items: records.map(({ key, header }) => ({ key, class: 'deliver', header })) } }
+        },
+        body: async (key) => {
+            const record = records.find((each) => each.key === key)!
+            const status = faults.onBody?.(record) ?? faults.body
+            const bytes = bytesOf(record.text)
+            return status === undefined ? { status: 200, body: { b64: bytes.toString('base64'), total: bytes.length } } : { status, body: null }
+        },
+        stamp: () => ({ known: true, stamp: 'stamp-1' }),
+        runIds: () => new Set([ITEM_ID]),
+        currentTree: async (judge) => {
+            count.proofs += 1
+            faults.onProof?.()
+            return faults.tree === false ? { current: false } : { current: true, value: judge() }
+        },
+        sleep: async () => { },
+        now: () => 0,
+    }
+    return { faults, count, read: createWaitingReplies(seams) }
+}
+
+const usageEntry = (input: number) => ({ modelKey: 'm', reported: { input, output: 0, cacheRead: 0, cacheWrite: 0 }, estimated: null })
+const spend = (input: number): void => { addUsageTo(CONVERSATION_ID, usageEntry(input)) }
+const capAt = (tokens: number): void => { (getSavedConversation(CONVERSATION_ID)!.record as Record<string, unknown>).cap = { tokens } }
+
+/** What a page's import does to the conversation: the two turns and the usage, in one step. */
+function importRecord(record: Waiting, usage: number): void {
+    const { user, assistant } = scheduledPairOf(record.key, readBlob(JSON.stringify(record.header.blob))!, record.text, 0)
+    expect(importScheduledPair(CONVERSATION_ID, user, assistant, null, 100_000)).toEqual({ ok: true })
+    spend(usage)
+}
+
+const sentContents = (r: Rig): string[][] => r.request.mock.calls
+    .map((call) => call[1] as { previewBody?: boolean, formated: Array<{ content: string }> })
+    .filter((rest) => rest.previewBody !== true)
+    .map((rest) => rest.formated.slice(1).map((message) => message.content))
+
+describe('T19 no clear answer about the waiting replies: the slot waits', () => {
+    const faults = [
+        ['the list answers 500', { list: 500 }], ['the list times out', { list: 'throw' }], ['a body answers 500', { body: 500 }], ['the tree is not current', { tree: false }],
+    ] as const
+
+    test.each(faults)('%s: no claim and no request, and a later pass runs it', async (_name, fault) => {
+        const server = waitingServer([waitingRecord(1, 0)])
+        Object.assign(server.faults, fault)
+        const r = await nodeRig({}, { waiting: server.read })
+        await r.runner.trigger()
+        expect(r.claims).not.toHaveBeenCalled()
+        expect(runRequests(r)).toBe(0)
+        expect(h.ledger()).toBeUndefined()
+        Object.assign(server.faults, { list: undefined, body: undefined, tree: undefined })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+
+    test('after the grace it reads missed', async () => {
+        const server = waitingServer()
+        server.faults.list = 500
+        const r = await nodeRig({}, { waiting: server.read })
+        await r.runner.trigger()
+        h.clock.now = SLOT_AT + SCHEDULE_GRACE_MS + 60_000
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'missed', reason: 'late' })
+        expect(r.claims).not.toHaveBeenCalled()
+    })
+
+    test('T20 a server that refuses the runner the list: the run goes ahead with no proof asked', async () => {
+        const server = waitingServer()
+        server.faults.list = 403
+        const r = await nodeRig({}, { waiting: server.read })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(server.count.proofs).toBe(0)
+    })
+
+    test('a restore while the replies are read leaves the record on the generation before it', async () => {
+        let gen = 0
+        const server = waitingServer()
+        server.faults.onProof = () => { gen = 1 }
+        const r = await nodeRig({}, { waiting: server.read, restoreGenNow: () => gen })
+        await r.runner.trigger()
+        expect(JSON.parse(r.appends[0].headerLine).restoreGen).toBe(0)
+    })
+})
+
+describe('T21 waiting replies too long for the model together', () => {
+    const tooMany: ScheduledRunSeams['estimate'] = async (messages) => (messages.filter((message) => message.content.startsWith('reply ')).length > 2 ? 10_000_000 : 0)
+
+    test('the newest stay, nothing in the request says so, and every attempt sends the same', async () => {
+        const server = waitingServer([1, 2, 3, 4, 5].map((n) => waitingRecord(n, 0)))
+        const r = await nodeRig({}, { waiting: server.read, estimate: tooMany, failFirst: 1 })
+        await r.runner.trigger()
+        const expected = ['earlier question', 'earlier answer', 'message 2', 'reply 2', 'message 1', 'reply 1', 'good morning']
+        expect(sentContents(r)).toEqual([expected, expected])
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+
+    test('saved turns that are too long by themselves skip the slot before any list read', async () => {
+        const server = waitingServer([waitingRecord(1, 0)])
+        const r = await nodeRig({}, { waiting: server.read, estimate: async () => 10_000_000 })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'prompt-too-long' })
+        expect(server.count.lists).toBe(0)
+    })
+})
+
+describe('the token cap counts waiting replies', () => {
+    test('T22 saved usage under the cap and waiting usage that reaches it: skipped conversation-cap with no claim', async () => {
+        const server = waitingServer([waitingRecord(1, 600)])
+        const r = await nodeRig({}, { waiting: server.read })
+        spend(400)
+        capAt(1000)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'conversation-cap' })
+        expect(r.claims).not.toHaveBeenCalled()
+        expect(runRequests(r)).toBe(0)
+    })
+
+    test('T27 a reply whose text is left unread counts', async () => {
+        const server = waitingServer([waitingRecord(1, 0, 'x'.repeat(2 * 1024 * 1024)), waitingRecord(2, 1000)])
+        const r = await nodeRig({}, { waiting: server.read })
+        capAt(1000)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'conversation-cap' })
+        expect(r.claims).not.toHaveBeenCalled()
+    })
+
+    test('T28a a page imported the reply that reaches the cap while its body was read: skipped with no claim', async () => {
+        const record = waitingRecord(1, 600)
+        const server = waitingServer([record])
+        const r = await nodeRig({}, { waiting: server.read })
+        spend(400)
+        capAt(1000)
+        server.faults.onBody = () => {
+            importRecord(record, 600)
+            capAt(1000)
+            return 404
+        }
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'conversation-cap' })
+        expect(r.claims).not.toHaveBeenCalled()
+    })
+
+    test('T28b usage that lands during the claim on top of a waiting reply: the stretch skips', async () => {
+        const server = waitingServer([waitingRecord(1, 500)])
+        const r = await nodeRig({}, { waiting: server.read, onClaim: () => { spend(500) } })
+        capAt(1000)
+        await r.runner.trigger()
+        expect(r.claims).toHaveBeenCalled()
+        expect(runRequests(r)).toBe(0)
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'conversation-cap' })
+    })
+
+    test('T28c a reply imported during the claim is counted once: just under the cap the run goes ahead', async () => {
+        const record = waitingRecord(1, 600)
+        const server = waitingServer([record])
+        const r = await nodeRig({}, { waiting: server.read, onClaim: () => { importRecord(record, 600); capAt(1001) } })
+        spend(400)
+        capAt(1001)
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(sentContents(r)[0]).toEqual(['earlier question', 'earlier answer', 'message 1', 'reply 1', 'good morning'])
     })
 })

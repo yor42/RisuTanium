@@ -8,6 +8,7 @@ import type { RunCommitDeps } from 'src/ts/storage/commitWait'
 import { nodeIntakeSeams } from 'src/ts/process/utility/schedules/nodeIntakeHost'
 import { buildPauseEntry, landingHeader, type PausedCallOutcome } from 'src/ts/process/utility/schedules/pausedCall'
 import { createScheduleIntake } from 'src/ts/process/utility/schedules/scheduleIntake'
+import type { RunSteps } from 'src/ts/process/utility/schedules/schedSteps'
 import { schedRecordKey } from 'src/ts/process/utility/schedules/scheduleRecordKey'
 
 export const LANDED_SLOT = '2026-12-22T08:00'
@@ -20,6 +21,8 @@ export type LandedCall = {
     path: string
     outcome: PausedCallOutcome
     reason?: string
+    /** The steps of the part of the run that asked, as the record names them after the asked call. */
+    steps?: RunSteps
 }
 
 /** The run item the intake finds the record's schedule by. */
@@ -50,6 +53,7 @@ export async function landCall(call: LandedCall): Promise<string> {
     const header = JSON.parse(landingHeader({
         key, restoreGen: 0, at: LANDED_SLOT_AT + 2000, stamp: 's1', entry, outcome: call.outcome,
         ...(call.reason === undefined ? {} : { reason: call.reason }),
+        ...(call.steps === undefined ? {} : { steps: call.steps }),
     })) as { needs: string[], blob: Record<string, unknown> }
     let records = [{ claimKey: key, state: 'terminal' as const, outcome: 'done' as const, status: 200, blob: JSON.stringify(header.blob), needs: header.needs }]
     const ok = <T,>(value: T): SchedAnswer<T> => ({ kind: 'ok', value })

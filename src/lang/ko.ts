@@ -5021,6 +5021,8 @@ export const languageKorean = {
         "outcomeSkippedPluginRunner": "예약 실행 건너뜀: 플러그인 모델은 아직 서버 러너에서 실행할 수 없습니다",
         "outcomeSkippedOutboxFull": "예약 실행 건너뜀: 대기 중인 답장이 너무 많습니다",
         "outcomeSkippedTools": `예약 실행 건너뜀: 이 기기에서는 도구를 실행할 수 없습니다. 실행에서 "도구 사용"을 끄세요.`,
+        "outcomeSkippedCap": "예약 실행 건너뜀: 대화가 토큰 한도에 도달했습니다",
+        "outcomeSkippedTooLong": "예약 실행 건너뜀: 대화가 너무 깁니다",
         "outcomeFailedNotDelivered": "예약된 답장이 전달되지 않았습니다",
         "replyDroppedRestore": "복원이 시작되어 예약된 답장이 전달되지 않았을 수 있습니다",
         "pauseDroppedRestore": "복원이 시작되어 예약 실행의 질문이 삭제되었습니다",
@@ -5172,6 +5174,8 @@ export const languageKorean = {
         "lastFailed": (when: string) => `지난 실행: ${when} 실패`,
         "lastPaused": (when: string) => `지난 실행: ${when} 확인 요청 후 멈춤`,
         "lastSkipped": (when: string) => `지난 실행: ${when} 건너뜀`,
+        "lastReasonCap": "대화가 토큰 한도에 도달했습니다. 계속하려면 한도를 높이세요.",
+        "lastReasonTooLong": '대화가 예약 실행을 하기에는 너무 깁니다. 대화를 열고 "지금 압축"을 선택하세요.',
         "lastMissed": (when: string) => `지난 실행: ${when} 놓침`,
         "lastRunning": (when: string) => `지난 실행: ${when} 시작`,
         "lastDoneByYou": (when: string) => `지난 실행: ${when} 직접 완료`,
@@ -8582,6 +8586,9 @@ export const languageKorean = {
         },
         steps: {
             heading: "이번 실행의 도구 단계",
+            savedHeading: (count: number) => `도구 단계 (${count})`,
+            savedOtherHeading: (count: number) => `그 밖의 도구 단계 (${count})`,
+            savedOmitted: (count: number) => `보관하지 않은 단계: ${count}`,
             outcome: {
                 ran: "실행됨",
                 denied: "거부됨",

@@ -5162,6 +5162,8 @@ export const languageJapanese = {
         outcomeSkippedPluginRunner: "スケジュール実行をスキップしました: プラグインモデルはまだサーバーランナーで実行できません",
         outcomeSkippedOutboxFull: "スケジュール実行をスキップしました: 待機中の返信が多すぎます",
         outcomeSkippedTools: `スケジュール実行をスキップしました: このデバイスではツールを実行できません。この実行の「ツールを使用」をオフにしてください。`,
+        outcomeSkippedCap: "スケジュール実行をスキップしました: 会話がトークン上限に達しました",
+        outcomeSkippedTooLong: "スケジュール実行をスキップしました: 会話が長すぎます",
         outcomeFailedNotDelivered: "予約返信が配信されませんでした",
         replyDroppedRestore: "復元が開始されたため、予約返信が配信されなかった可能性があります",
         pauseDroppedRestore: "復元が開始されたため、スケジュール実行からの質問が削除されました",
@@ -5313,6 +5315,8 @@ export const languageJapanese = {
         lastFailed: (when: string) => `前回: ${when} に失敗`,
         lastPaused: (when: string) => `前回: ${when} に確認のため停止`,
         lastSkipped: (when: string) => `前回: ${when} にスキップ`,
+        lastReasonCap: "会話がトークン上限に達しました。続行するには上限を引き上げてください。",
+        lastReasonTooLong: "会話が長すぎるため、スケジュール実行できません。会話を開いて「今すぐ圧縮」を選んでください。",
         lastMissed: (when: string) => `前回: ${when} に見逃し`,
         lastRunning: (when: string) => `前回: ${when} に開始`,
         lastDoneByYou: (when: string) => `前回: ${when} にあなたが完了`,
@@ -8736,6 +8740,9 @@ export const languageJapanese = {
         },
         steps: {
             heading: "この実行のツールステップ",
+            savedHeading: (count: number) => `ツールステップ (${count})`,
+            savedOtherHeading: (count: number) => `その他のツールステップ (${count})`,
+            savedOmitted: (count: number) => `保持されなかったステップ: ${count}`,
             outcome: {
                 ran: "実行済み",
                 denied: "拒否",

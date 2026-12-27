@@ -1,4 +1,5 @@
 import type { PresetRequestRest } from '../../mcp/delegateSink'
+import type { Step } from '../conversations/conversationModel'
 import type { UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
 import type { RunRow } from './runContinuation'
 import type { LoopRun, RunLoop } from './scheduledRun'
@@ -15,6 +16,9 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * from the run's `services`, opened before the scope is assembled. The day's remaining tokens end the run between
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
  * A run that may use files and got no folder reports it, unless the server says the assistant's switch is off.
+ *
+ * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; a sub-task's own
+ * calls stay with the sub-task.
  *
  * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
  * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.
@@ -116,7 +120,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     if (auth === null || !auth.tools) {
         return null
     }
-    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { readToolRounds }, { DBState }] = await Promise.all([
+    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }, { readToolRounds }, { DBState }] = await Promise.all([
         import('../../request/toolLoop'),
         import('../turnScope'),
         import('../runScope'),
@@ -124,6 +128,8 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
         import('../../mcp/delegateSink'),
         import('../../mcp/folderclient'),
         import('../pureToolsGate'),
+        import('../conversations/conversationStore'),
+        import('../conversations/conversationModel'),
         import('../toolRounds'),
         import('../../../stores.svelte'),
     ])
@@ -158,6 +164,15 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     let childDone = 0
     const rows = new Map<string, ToolExceptionRow>()
     let overflow = 0
+    const stepRows: Step[] = []
+    let stepsOmitted = 0
+    loop.onStep = (step) => {
+        if (stepRows.length < STEPS_MAX) {
+            stepRows.push(storedStep(step))
+        } else {
+            stepsOmitted += 1
+        }
+    }
 
     const record = run.approve !== undefined || run.earlier !== undefined ? await recordRun(run) : null
 
@@ -233,5 +248,6 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
         mainReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
     }
     const report = (): ToolsReport => ({ ran: dispatched, policy: run.policy, rows: [...rows.values()].map((row) => ({ ...row })), overflow, undo })
-    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, usageProgress, ...(record === null ? {} : { rows: record.rows }) }
+    const steps = () => ({ rows: [...stepRows], omitted: stepsOmitted })
+    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, steps, usageProgress, ...(record === null ? {} : { rows: record.rows }) }
 }

@@ -4,6 +4,7 @@ import { redactedStepSummary, type LoopAnswer, type LoopAsk, type ToolLoopState,
 import type { RunnerAnswer } from './nodeRunnerTransport'
 import type { FileRow, StoredRun } from './runContinuation'
 import { fitExternalHeader, type ExternalMember } from './schedExternal'
+import { addSteps, NO_STEPS, readStepsMember, withEntrySteps, withSteps, type RunSteps } from './schedSteps'
 import { clipToolName, fitHeader, mergeToolsMembers, recordNeeds, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 
 /**
@@ -72,6 +73,8 @@ export type PauseEntryInput = {
     external: ExternalMember | null
     /** The calls to outside servers are already grouped (`groupRows`). */
     run?: StoredRun
+    /** The steps of every part of the run before this question; they give way to everything else of the entry. */
+    steps?: RunSteps
 }
 
 function byteLength(text: string): number {
@@ -113,15 +116,18 @@ export function buildPauseEntry(input: PauseEntryInput): PauseEntry | null {
     const view = request.view
     const own = toolsMember(input.report)
     const tools = input.earlierTools === undefined ? own : mergeToolsMembers(input.earlierTools, own)
-    const entryOf = (members: { tools: ToolsMember, external?: ExternalMember }, run?: StoredRun): PauseEntry => ({
-        blob,
-        arm: { hash: arm.hash, at: arm.at },
-        itemAt,
-        assistant,
-        ask: { tool: call.name, url: 'internal:folder', args, pre: call.pre, summary: request.summary, kind: request.kind, view },
-        ...members,
-        ...(run === undefined ? {} : { run }),
-    })
+    const entryOf = (members: { tools: ToolsMember, external?: ExternalMember }, run?: StoredRun): PauseEntry => {
+        const entry: PauseEntry = {
+            blob,
+            arm: { hash: arm.hash, at: arm.at },
+            itemAt,
+            assistant,
+            ask: { tool: call.name, url: 'internal:folder', args, pre: call.pre, summary: request.summary, kind: request.kind, view },
+            ...members,
+            ...(run === undefined ? {} : { run }),
+        }
+        return input.steps === undefined ? entry : withEntrySteps(entry, input.steps)
+    }
     const { run } = input
     if (run !== undefined) {
         const fitted = byteLength(JSON.stringify(run)) <= PAUSE_RUN_BYTES ? fitMembers(blob, tools, input.external, RUN_CALL_PLACEHOLDER_BYTES) : null
@@ -159,6 +165,8 @@ export type LandingInput = {
     noReply?: NoReply
     /** The bytes of the reply that goes with the record; absent means none. */
     bodyBytes?: number
+    /** The steps made after the entry was stored; the record names the entry's and then these. */
+    steps?: RunSteps
 }
 
 type AskedRow = Pick<FileRow, 'tool' | 'path' | 'to' | 'outcome'>
@@ -184,11 +192,14 @@ function earlierCalls(run: unknown): Array<{ name: string, summary: string, outc
 /**
  * The header line of the landing record of a waiting call: the record the entry ends with. Its `call` names the tool and, for a
  * folder call, the file path only; the arguments, the card summary and the card view never leave the entry. A record of a run
- * that went on (earlier calls, a reason for no reply, or a reply) also needs `paused-run`.
+ * that went on (earlier calls, a reason for no reply, or a reply) also needs `paused-run`. The steps are fitted last and give
+ * way to everything else.
  */
 export function landingHeader(input: LandingInput): string {
     const { key, restoreGen, at, stamp, entry, outcome, reason } = input
-    const { ask, blob } = entry
+    const { ask } = entry
+    const { steps: stored, ...blob } = entry.blob
+    const before = readStepsMember(stored) ?? NO_STEPS
     const args: unknown = JSON.parse(ask.args)
     const earlier = earlierCalls(entry.run)
     const bodyBytes = input.bodyBytes ?? 0
@@ -208,7 +219,8 @@ export function landingHeader(input: LandingInput): string {
             ...(earlier.length === 0 ? {} : { earlier }),
         },
     })
-    return (external === null ? null : fitExternalHeader(line, report, external)) ?? fitHeader((member) => line(member), report)
+    const fitted = (external === null ? null : fitExternalHeader(line, report, external)) ?? fitHeader((member) => line(member), report)
+    return withSteps(fitted, input.steps === undefined ? before : addSteps(before, input.steps))
 }
 
 /** A live waiting call as the listing gives it, without its arguments and card view. */

@@ -219,7 +219,10 @@ describe('T6: three questions, then the call is skipped', () => {
         expect(header.blob.tools?.exceptions).toMatchObject([{ tool: 'folder_write' }])
         expect(header.bodyBytes).toBeGreaterThan(0)
         await rig.importRecords()
-        expect(rig.turns().at(-1)?.steps?.map((step) => step.summary)).toEqual(['a.txt', 'b.txt', 'c.txt'])
+        // The asked changes, then the refused fourth one as an ordinary step.
+        expect(rig.turns().at(-1)?.steps?.map((step) => [step.summary, step.outcome, step.asked === true])).toEqual([
+            ['a.txt', 'ran', true], ['b.txt', 'ran', true], ['c.txt', 'ran', true], ['d.txt', 'denied', false],
+        ])
     })
 
     test('T10 row 8: a new runner leaves the second question to wait, and its deadline lands every step', async () => {

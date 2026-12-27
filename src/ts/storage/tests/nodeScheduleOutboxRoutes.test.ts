@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * The schedule outbox routes of the real `server/node/server.cjs` (append by the
- * paired runner, list, ranged body read and consume by the other keys) over a
+ * paired runner, list and ranged body read by every key, consume by the others) over a
  * real child process and a real save directory. Every row is a new rule proven
  * by a mutant: the base has no outbox route. Records are produced by the real
  * route or by the module's own `encodeRecord`; state files by the real PUT.
@@ -269,13 +269,29 @@ describe('caps (T3-17, T3-F3)', () => {
 })
 
 describe('list, body read and consume (T3-18)', () => {
-    test('T3-18. the runner key is refused on list, body and consume; the viewer reads ranges and consumes once', async () => {
+    test('T3-18. the runner key lists and reads but is refused on consume; the viewer reads ranges and consumes once', async () => {
         const r = await rig()
         await append(r, KEY_A, 0, 'hello world')
-        for (const [method, path] of [['GET', '/api/schedule/outbox'], ['GET', `/api/schedule/outbox/${KEY_A}/body?offset=0&len=5`], ['DELETE', `/api/schedule/outbox/${KEY_A}?as=deliver&restoreGen=0`]] as const) {
-            const reply = await r.asRunner(method, path)
-            expect(reply.status, path).toBe(403)
-            expect(await reply.json(), path).toMatchObject({ code: 'schedule-runner-refused' })
+        const listed = await r.asRunner('GET', '/api/schedule/outbox')
+        expect(listed.status, 'runner list').toBe(200)
+        expect(await listed.json()).toMatchObject({ items: [{ key: KEY_A, class: 'deliver' }] })
+        const read = await r.asRunner('GET', `/api/schedule/outbox/${KEY_A}/body?offset=0&len=5`)
+        expect(read.status, 'runner body').toBe(200)
+        expect(await read.json()).toEqual({ b64: Buffer.from('hello').toString('base64'), total: 11 })
+        for (const as of ['deliver&restoreGen=0', 'dropped']) {
+            const refused = await r.asRunner('DELETE', `/api/schedule/outbox/${KEY_A}?as=${as}`)
+            expect(refused.status, as).toBe(403)
+            expect(await refused.json(), as).toMatchObject({ code: 'schedule-runner-refused' })
+        }
+        expect(existsSync(recordPath(r, KEY_A))).toBe(true)
+        for (const path of ['/api/schedule/outbox', `/api/schedule/outbox/${KEY_A}/body?offset=0&len=5`]) {
+            expect((await fetch(`${r.fixture.baseUrl}${path}`)).status, path).toBe(400)
+        }
+        const stranger = await createKeyPair()
+        for (const path of ['/api/schedule/outbox', `/api/schedule/outbox/${KEY_A}/body?offset=0&len=5`]) {
+            const unknown = await authedFetch(r.fixture.baseUrl, stranger, 'GET', path)
+            expect(unknown.status, path).toBeGreaterThanOrEqual(400)
+            expect(unknown.status, path).toBeLessThan(500)
         }
         expect(await listItems(r)).toMatchObject([{ key: KEY_A, class: 'deliver' }])
         const range = await r.viewer('GET', `/api/schedule/outbox/${KEY_A}/body?offset=6&len=5`)

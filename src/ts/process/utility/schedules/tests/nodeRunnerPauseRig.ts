@@ -26,6 +26,8 @@ import { createConversation, getSavedConversation, newConversationRecord } from 
 import { createNodeIntakeHost, nodeIntakeSeams } from '../nodeIntakeHost'
 import { createScheduleIntake } from '../scheduleIntake'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunner, type ScheduledRunSeams } from '../scheduledRun'
+import { createWaitingReplies } from '../waitingReplies'
+import { runIdsOf } from '../scheduleList'
 import { createNodePauseSeams, type NodePauseSeams } from '../nodePauses'
 import { unattendedLoopFor } from '../unattendedRun'
 import { createSchedule } from '../scheduleStore'
@@ -33,7 +35,7 @@ import { makeArm, scheduleArmHash } from '../scheduleArmHash'
 import { scheduleRunModel } from '../scheduleRunTarget'
 import { isInFlight, type ScheduleClaimTicket } from '../scheduleClaimRegistry'
 import { schedRecordKey } from '../scheduleRecordKey'
-import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { outboxAppend, outboxBody, outboxList, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { startNodeServer, type NodeServerFixture } from '../../../../storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair, type TestKeyPair } from '../../../../storage/tests/nodeScheduleKeys'
 import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT, setup, type Harness } from './scheduledRunHarness'
@@ -106,6 +108,8 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
     let stopCounting = () => { }
     let providerRequests = 0
     let steps: ToolStep[] = []
+    /** The loops whose step hook already also feeds `steps`; one loop serves every request of a run. */
+    const hooked = new WeakSet<ToolLoopState>()
     let round: Round = oneWrite
     /** The prompt of each request the model was sent, previews not counted. */
     let prompts: OpenAIChat[][] = []
@@ -136,7 +140,14 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         if (scripted !== undefined && scripted !== null) {
             return scripted
         }
-        rest.toolLoop.onStep = (step) => { steps.push(step) }
+        if (!hooked.has(rest.toolLoop)) {
+            hooked.add(rest.toolLoop)
+            const earlier = rest.toolLoop.onStep
+            rest.toolLoop.onStep = (step) => {
+                steps.push(step)
+                earlier?.(step)
+            }
+        }
         await round(rest.toolLoop)
         return rest.toolLoop.signal?.aborted === true ? { type: 'fail', result: 'stopped' } : { type: 'success', result: 'Good morning!' }
     })
@@ -157,6 +168,30 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
 
     let seams: ScheduledRunSeams
 
+    /** The reader as the runner page's boot builds it, over the page's own database, whose tree is current here. */
+    const waitingReader = (): NonNullable<NodeRunnerSeams['waitingReplies']> => createWaitingReplies({
+        list: (cursor) => outboxList({ ...(cursor === undefined ? {} : { cursor }), limit: 64, cls: 'deliver' }),
+        body: outboxBody,
+        stamp: () => node.baselineStamp(),
+        runIds: () => runIdsOf(DBState.db),
+        currentTree: async (judge) => ({ current: true, value: judge() }),
+        sleep: async () => { },
+        now: () => Date.now(),
+    })
+
+    /** The runner's own requests: its key, the row's hook and the request log. */
+    const useRunnerTransport = (): void => {
+        setNodeRunnerTransportForTests({
+            fetch: (url, init) => {
+                requests.push({ method: init.method ?? 'GET', url })
+                load += 1
+                return hook(url, init, () => fetch(`${server.baseUrl}${url}`, { ...init, signal: undefined }))
+            },
+            authHeader: () => runnerKey.token(),
+            sleep: async () => { },
+        })
+    }
+
     const rig = {
         stamp: 'stamp-1',
         outboxFull: false,
@@ -165,6 +200,7 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         tickets,
         held,
         viewer,
+        useRunnerTransport,
         get server() { return server },
         get harness() { return harness },
         get folder() { return folder as FolderRig },
@@ -236,15 +272,8 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
             rig.loopFor = unattendedLoopFor
             tickets.clear()
             stopCounting = onUtilityRunStarted(() => { started += 1 })
-            setNodeRunnerTransportForTests({
-                fetch: (url, init) => {
-                    requests.push({ method: init.method ?? 'GET', url })
-                    load += 1
-                    return hook(url, init, () => fetch(`${server.baseUrl}${url}`, { ...init, signal: undefined }))
-                },
-                authHeader: () => runnerKey.token(),
-                sleep: async () => { },
-            })
+            node.waitingReplies = waitingReader()
+            useRunnerTransport()
         },
         async afterEach() {
             seams && rig.runner?.stop()
