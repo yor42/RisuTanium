@@ -8,9 +8,12 @@
  *
  * Fixtures are built like the real producer: the stub comes from `buildColdStub(full, key, [])` and the unit
  * value is `{ character: coldUnitCharacter(full) }`; a failed read has the producer's `{ status: 'error', error }`.
+ *
+ * The same pick is reached by a click on a Windows or Node reply notice, posted here by the real `announceReply` to a
+ * fake `Notification`.
  */
 
-import { get, writable } from 'svelte/store'
+import { get, writable, type Writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database, character } from 'src/ts/storage/database.svelte'
 
@@ -224,7 +227,15 @@ import { studioOpen } from 'src/ts/studio/studioOpen'
 import { utilityOpen } from 'src/lib/Utility/utilityGate'
 import { showHomeLanding } from 'src/lib/UI/Home/homeView.svelte'
 import { LAST_CHARACTER_KEY, writeLastChaId } from 'src/ts/lastCharacterMemory'
-import { installLaunchTarget, resetLaunchTargetForTests, startLaunchNavigation } from './launchTarget'
+import { installLaunchTarget, openNoticeChat, resetLaunchTargetForTests, startLaunchNavigation } from './launchTarget'
+import { announceReply, setReplyNoticeChatOpener } from 'src/ts/process/replyNotice'
+import * as composerDrafts from 'src/ts/process/composerDrafts.svelte'
+import { publishUnit, releaseUnit } from 'src/ts/process/generationOwnership.svelte'
+import { doingChat as doingChatStore } from 'src/ts/process/index.svelte'
+import { resetToastHostForTests } from 'src/ts/toast/toastHost.svelte'
+
+/** The app exports the store read-only; these tests set a running reply through the store itself. */
+const doingChat = doingChatStore as Writable<boolean>
 
 //#region fixtures
 
@@ -584,5 +595,122 @@ describe('a tap that names another chat than the current one, through the real c
         expect(slot(0).chatPage).toBe(0)
         expect(changeChatToMock).not.toHaveBeenCalled()
         warn.mockRestore()
+    })
+})
+
+describe('a click on a Windows or Node reply notice, through the real changeChar', () => {
+    class FakeNotification {
+        static permission = 'granted'
+        static posted: FakeNotification[] = []
+        onclick: (() => void) | null = null
+        constructor(public title: string, public options: { body: string }) {
+            FakeNotification.posted.push(this)
+        }
+    }
+
+    beforeEach(() => {
+        FakeNotification.posted = []
+        vi.stubGlobal('Notification', FakeNotification)
+        vi.stubGlobal('Audio', class { play(): Promise<void> { return Promise.resolve() } })
+        vi.spyOn(window, 'focus').mockImplementation(() => { })
+        setReplyNoticeChatOpener(async (chaId, chatId) => openNoticeChat(chaId, chatId))
+        doingChat.set(false)
+        installArchive()
+        DBState.db.notification = true
+        DBState.db.characters.push(fullCharacter('beta'))
+        DBState.db.characters.push(fullCharacter('group', { type: 'group', characters: ['zero', 'beta'] }))
+    })
+
+    afterEach(() => {
+        setReplyNoticeChatOpener(null)
+        resetToastHostForTests()
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+    })
+
+    /** Posts the notice of a finished reply of this chat and returns the click on it. */
+    function noticeOf(chaId: string, chatId: string): () => Promise<void> {
+        announceReply({ origin: { chaId, chatId }, outcome: 'reply' }, undefined)
+        const notice = FakeNotification.posted.at(-1)
+        expect(notice, 'a system notification was posted').toBeDefined()
+        return async () => {
+            notice!.onclick!()
+            await drain()
+        }
+    }
+
+    test('R1: another chat of the open character opens', async () => {
+        selectedCharID.set(0)
+        const click = noticeOf('zero', 'zero-chat2')
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(0)
+        expect(changeChatToMock).toHaveBeenCalledWith(1)
+    })
+
+    test('R1: another character opens on the chat that replied', async () => {
+        selectedCharID.set(0)
+        const click = noticeOf('beta', 'beta-chat2')
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(2)
+        expect(slot(2).chatPage).toBe(1)
+    })
+
+    test('R1: a group opens on the chat that replied, from Home', async () => {
+        const click = noticeOf('group', 'group-chat2')
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(3)
+        expect(slot(3).chatPage).toBe(1)
+    })
+
+    test('G3: a chat deleted since opens the current chat of its character', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { })
+        const click = noticeOf('zero', 'zero-chat2')
+        slot(0).chats.splice(1, 1)
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(0)
+        expect(slot(0).chatPage).toBe(0)
+        expect(changeChatToMock).not.toHaveBeenCalled()
+        warn.mockRestore()
+    })
+
+    test('G3: a character deleted since opens nothing and raises nothing', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { })
+        const error = vi.spyOn(console, 'error')
+        const click = noticeOf('beta', 'beta-chat')
+        DBState.db.characters.splice(2, 1)
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(-1)
+        expect(changeChatToMock).not.toHaveBeenCalled()
+        expect(alertError).not.toHaveBeenCalled()
+        expect(error).not.toHaveBeenCalled()
+        warn.mockRestore()
+    })
+
+    test('G4: a click while another chat generates leaves its send running and the typed text of the chat left', async () => {
+        selectedCharID.set(0)
+        const running = new AbortController()
+        publishUnit(running, { chaId: 'zero', chatId: 'zero-chat' })
+        doingChat.set(true)
+        composerDrafts.write({ chaId: 'zero', chatId: 'zero-chat' }, (record) => { record.messageInput = 'half a sentence' })
+        const click = noticeOf('beta', 'beta-chat')
+
+        await click()
+
+        expect(get(selectedCharID)).toBe(2)
+        expect(running.signal.aborted).toBe(false)
+        expect(get(doingChat)).toBe(true)
+        expect(composerDrafts.peek({ chaId: 'zero', chatId: 'zero-chat' }).messageInput).toBe('half a sentence')
+        releaseUnit(running)
+        doingChat.set(false)
     })
 })

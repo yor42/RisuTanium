@@ -6,7 +6,8 @@
  * non-hidden character through the ordinary pick, and only a chat that exists exactly once in it. A
  * conversation target opens that conversation on the Utility screen with its ordinary leave question, or
  * Settings > Reminders when that is not possible; it writes no reminder state and starts no run. Anything
- * else is treated as no tap.
+ * else is treated as no tap. A click on a Windows or Node reply notice opens its chat by the same rules
+ * (`openNoticeChat`).
  *
  * Launch order (`startLaunchNavigation`, the boot's last step): the target, when it resolves, is opened as
  * the user's own pick and the last-character restore is told the launch is claimed, so a cold tap shows
@@ -159,6 +160,11 @@ function openLater(target: LaunchTarget): void {
     } catch (error) {
         console.error(error)
     }
+}
+
+/** A click on a Windows or Node reply notice: the chat opens as for a warm tap on it. Never throws. */
+export function openNoticeChat(chaId: string, chatId: string): void {
+    openLater({ kind: 'chat', chaId, chatId })
 }
 
 /** The host's answer. It never throws: the host calls it through the page's script evaluation. */

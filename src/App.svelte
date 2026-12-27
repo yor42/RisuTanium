@@ -41,6 +41,8 @@
     import { installReplyNotifications } from './ts/android/replyNotifications.svelte';
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import { installRunNotices } from './ts/process/utility/schedules/runNotices';
+    import { installUtilityReplyNotices } from './ts/process/utility/utilityReplyNotice';
+    import { setReplyNoticeChatOpener } from './ts/process/replyNotice';
     import { closeHeldRuns, heldRuns } from './ts/process/utility/schedules/heldRunChanges.svelte';
     import { closeHeldServices, heldServices } from './ts/process/utility/schedules/heldRunServices.svelte';
     import { closeOnboardingModal, onboardingModalStore } from './ts/onboardingModal.svelte';
@@ -61,6 +63,12 @@
     installSettingsOrigin()
     installReplyNotifications()
     installRunNotices()
+    installUtilityReplyNotices()
+    // Loaded on the click: the launch module carries the chat pick.
+    setReplyNoticeChatOpener(async (chaId, chatId) => {
+        const { openNoticeChat } = await import('./ts/android/launchTarget')
+        openNoticeChat(chaId, chatId)
+    })
     startVisibleChatWatcher()
 
     // The tracker lives as long as App, so the step survives a boot question covering the screen.
