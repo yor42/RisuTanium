@@ -1,10 +1,10 @@
-import { isMobile } from 'src/ts/platform'
 import { getDatabase } from 'src/ts/storage/database.svelte'
 import { HypaProcesser, localModels } from '../hypamemory'
 import { DEFAULT_HYPA_MODEL, recipeCacheTag, type HypaModel } from '../embeddingModels'
 import { currentServiceKey } from '../../request/secretKey'
 import type { DenseEmbedder, DenseEmbedderResult } from './dense'
 import { LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, loreFloorOf } from './loreDense'
+import { localModelsBlocked } from './localModelsOnPhone.svelte'
 import { loreHasKey, loreKeySlot } from './loreSettingsGate'
 import { customLoreFloorOf } from './settings'
 
@@ -25,12 +25,12 @@ function toFloat32(v: ArrayLike<number> | undefined): Float32Array {
  * The embedding model of the current settings as a DenseEmbedder, or why there
  * is none. It reads the settings at call time, caches one processor per model
  * key, and never uses the processor's text cache or forage: vectors stay in memory.
- * A local model is refused on a phone, where loading it would stall the app.
+ * On a phone a local model is refused until the user allows it there, since loading one freezes the app.
  */
 export function chroMemoryEmbedder(make: () => DenseProcessor = () => new HypaProcesser('auto')): DenseEmbedderResult {
     const db = getDatabase()
     const model: HypaModel = db.hypaModel || DEFAULT_HYPA_MODEL
-    if (isMobile && Object.keys(localModels.models).includes(model)) {
+    if (localModelsBlocked() && Object.keys(localModels.models).includes(model)) {
         return { embedder: null, reason: 'local-model-on-phone' }
     }
     const url = model === 'custom' ? db.hypaCustomSettings?.url?.trim() ?? '' : ''
@@ -80,7 +80,7 @@ function cutLoreDocument(text: string): string {
 
 /**
  * The embedder lore recall uses: the shared ChroMemory model, hosted models only while `remote` is true. Every refusal
- * (switch off, local model on a phone, no floor, no key) comes before any processor is built, so no provider call
+ * (switch off, local model on a phone whose user has not allowed it, no floor, no key) comes before any processor is built, so no provider call
  * can follow from a refused lore. A hosted model is wrapped: each call first checks that its key is non-empty
  * (the custom model's key is optional, so it is not checked), and documents are cut to `LORE_REMOTE_DOC_CHARS` code points. A local model embeds the whole text.
  */
@@ -89,7 +89,7 @@ export function loreEmbedder(remote: boolean = LORE_REMOTE_DENSE, make?: () => D
     const model: HypaModel = db.hypaModel || DEFAULT_HYPA_MODEL
     const local = isLocalHypaModel(model)
     if (!remote && !local) return { embedder: null, reason: 'remote-not-enabled' }
-    if (isMobile && local) return { embedder: null, reason: 'local-model-on-phone' }
+    if (localModelsBlocked() && local) return { embedder: null, reason: 'local-model-on-phone' }
     if (loreFloorOf(model, customLoreFloorOf(db.ltmSettings)) === null) return { embedder: null, reason: 'no-floor' }
     if (!loreHasKey(model, db)) return { embedder: null, reason: 'no-key' }
     const result = chroMemoryEmbedder(make)

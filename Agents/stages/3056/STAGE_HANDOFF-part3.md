@@ -38,3 +38,28 @@
 
 - A VOICEVOX speaker without a chosen style sends an empty speaker number, and a refused `/audio_query` shows nothing. This was so before and on every platform; no issue filed.
 - Next: the L82 PR. The refusals are in `denseEmbedder.ts` (`chroMemoryEmbedder`, `loreEmbedder`) and `loreStatus.ts` (`loreStaticRefusal`); HypaMemory, the Playground and the emotion pick already run local models on phones without a switch.
+
+# Stage handoff: #3056 part 3, second PR (L82)
+
+- Deliverable: PR #3100 from `claude/limits5b`, "Closes #3056" (L82 was its last open row). Decision: MC-17250.
+- `localModelsOnPhone.svelte.ts` holds the switch, one localStorage value of the device. `localModelsBlocked()` is the one question to ask: true only on a phone whose user has not allowed local models. `denseEmbedder.ts` (ChroMemory and lore) and the two lorebook status lines use it.
+- The checkbox (`LocalModelsOnPhone.svelte`) sits under the embedding model in `OtherBotSettings.svelte`, only on a phone, with a local model, where ChroMemory or LoreBook+ can run.
+- A model loads only on a send or in the idle time after one. `prefetchChroMemoryVectors` reads saved vectors and embeds nothing, so a load that kills the app cannot repeat at the next start.
+- The first messages after an app start match by keywords only: loading takes longer than the default wait of 1.5 s (`queryWaitMs`), and in ChroMemory a timeout also pauses matching by meaning for 60 s, as for any slow provider.
+- Turning the switch off does not stop an indexing job that is already running; the loaded model stays in memory until a restart.
+- Gate 2 (`adversarial-reviewer`, commit a0fa60169): `[EDITORIAL]`, nothing blocks. Fixed in the one round: a test row for a user who has only ChroMemory on, and the warning now names the freeze of about 25 s that larger models showed in the older measurement.
+- Ten deliberate breaks: a test fails for each.
+
+## Note 9 run of the switch, 2026-12-28 (SM-N960N, Android 10, release measurement build of dc4032336, LoreBook+ with five made-up entries)
+
+| Row | Seen |
+|---|---|
+| Switch | Off at first; "No" to the warning keeps it off; still on after an app restart; turning it off asks nothing |
+| On, no model, no network | The reply arrived normally; no error dialog, no freeze |
+| Download over Wi-Fi (approved for one time) | All four files, 135 MB in total, were there 29 s after the message was sent; the app could be used meanwhile; longest freeze 5.1 s, while the model loaded |
+| Next message | "Matching by keywords and meaning." |
+| After a restart, no network | The model came from the phone; the first two messages, 70 s apart, matched by keywords only; longest freeze 3.7 s |
+| Switch off again | "Keywords only: local embedding models are turned off on this phone." |
+
+- No process was lost in the run.
+- Not tested: a third message after the restart, ChroMemory with a local model on a phone, the larger models in this build, a phone browser on a self-hosted server (over plain http the model can't load there, as in a desktop browser; read from the code).

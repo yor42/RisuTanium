@@ -27,6 +27,7 @@ import { HypaProcesser } from '../../hypamemory'
 import { rawHash } from '../records'
 import { chroMemoryEmbedder, isEnglishOnlyHypaModel, isLocalHypaModel, LORE_REMOTE_DENSE, LoreKeyMissingError, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
 import { LORE_DENSE_FLOORS, LORE_REMOTE_DOC_CHARS } from '../loreDense'
+import { setLocalModelsOnPhoneAllowed } from '../localModelsOnPhone.svelte'
 
 beforeEach(() => {
     resetDenseEmbedderForTests()
@@ -81,6 +82,20 @@ describe('G-adapter the production adapter', () => {
         expect(chroMemoryEmbedder(() => fakeProcessor() as unknown as DenseProcessor)).toEqual({ embedder: null, reason: 'local-model-on-phone' })
         h.db.hypaModel = 'openai3small'
         expect(chroMemoryEmbedder(() => fakeProcessor() as unknown as DenseProcessor).embedder).not.toBeNull()
+    })
+
+    test('a local model on a phone is used by ChroMemory and by lore once the user allows it there', () => {
+        h.mobile = true
+        h.db.hypaModel = 'multiE5Small'
+        const make = () => fakeProcessor() as unknown as DenseProcessor
+        try {
+            setLocalModelsOnPhoneAllowed(true)
+            expect(chroMemoryEmbedder(make).embedder).not.toBeNull()
+            expect(loreEmbedder(false, make).embedder).not.toBeNull()
+        } finally {
+            setLocalModelsOnPhoneAllowed(false)
+        }
+        expect(chroMemoryEmbedder(make).reason).toBe('local-model-on-phone')
     })
 
     test('guard: a local model on a desktop is allowed', () => {
