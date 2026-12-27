@@ -43,7 +43,7 @@ export async function openConversationTarget(conversationId: string | null): Pro
 }
 
 /**
- * What a click on a finished-reply notice does: the open conversation (saved or not) is shown as it is, and a saved one is
+ * What a click or a tap on a finished-reply notice does: the open conversation (saved or not) is shown as it is, and a saved one is
  * opened with its ordinary leave question. A conversation that cannot be opened leaves the app where it was: never
  * Settings > Reminders. Nothing while a restore or an import runs. Never rejects.
  */
