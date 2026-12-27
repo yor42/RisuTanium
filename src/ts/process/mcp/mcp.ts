@@ -4,7 +4,7 @@ import { DBState } from "src/ts/stores.svelte";
 import { getModuleMcpEntries, getModuleMcps } from "../modules";
 import { parseMcpUrl, type StdioSpec } from "./stdioSpec";
 import { admitStdio, type StdioOwner } from "./stdioApproval";
-import { alertError, alertInput, alertNormal } from "src/ts/alert";
+import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/alert";
 import { ALERT_INPUT_CANCEL } from "src/ts/alertCancel";
 import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
@@ -25,6 +25,9 @@ import { linkedAbort, raceAbort } from "../abortRace";
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "./workspaceServerUrl";
 import { getRunServerClient } from "./runServerClients";
 import { capResult } from "./serverToolText";
+import { mcpResultBytes, noteProgramStarted, programStartMs, readMcpLimits } from "./mcpLimits";
+import { beginModuleImport, moduleAddressNeedsConsent, moduleConsentId, moduleSend } from "./moduleAddress";
+import { grantServerLanConsent, plainHttpWarning, revokeServerLanConsent } from "../../network/mcpServerNetworkConsent";
 import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
 import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink, type NodeProgramState } from "./nodePrograms";
 import { SCRIPT_URL } from "./toolCapability";
@@ -69,8 +72,6 @@ const modulePrograms = new WeakMap<MCPClientInstance, ModuleProgram>();
 /** A program address on a build that cannot start programs itself: what its server does, and the modules that name it. */
 type HostProgram = { state: NodeProgramState, owners: StdioOwner[] };
 
-/** A module program on a Node server that has not answered its start by then is left. */
-const NODE_PROGRAM_START_MS = 20_000;
 /** A live module program on a Node server not heard from for this long is asked about before it is used. */
 const NODE_PROGRAM_QUIET_MS = 15_000;
 
@@ -145,7 +146,9 @@ async function startModuleProgram(mcp:string, spec:StdioSpec, owners:StdioOwner[
     const link = createNodeProgramLink({ owners: owners.map((owner) => `mod:${owner.moduleId}`), endForAll: () => false });
     const program:ModuleProgram = { link, ended: false };
     const start = new AbortController();
-    const bound = setTimeout(() => start.abort(), NODE_PROGRAM_START_MS);
+    // A program that has not answered its start by then is left.
+    const startMs = programStartMs(mcp, await readMcpLimits());
+    const bound = setTimeout(() => start.abort(), startMs);
     let client:MCPClient | undefined;
     try {
         client = await spawnStdioClient(mcp, spec.command, spec.args, spec.env, {
@@ -161,8 +164,9 @@ async function startModuleProgram(mcp:string, spec:StdioSpec, owners:StdioOwner[
                     registry.delete(mcp);
                 }
             },
-        });
+        }, startMs);
         modulePrograms.set(client, program);
+        noteProgramStarted(mcp);
         return client;
     } catch (error) {
         const refusal = error instanceof NodeProgramRefusal ? moduleRefusalText(error.code, owners[0].moduleName, spec.command) : null;
@@ -302,7 +306,9 @@ async function createMCPClient(mcp:string, host?:HostProgram):Promise<MCPClientI
                     throw new Error(refusal);
                 }
 
-                return await spawnStdioClient(mcp, command, args, env);
+                const client = await spawnStdioClient(mcp, command, args, env, undefined, programStartMs(mcp, await readMcpLimits()));
+                noteProgramStarted(mcp);
+                return client;
             }
             else {
                 throw new Error(parsed.kind === 'stdio-invalid' ? parsed.reason : 'MCP JSON does not contain a valid URL');
@@ -333,7 +339,7 @@ async function createMCPClient(mcp:string, host?:HostProgram):Promise<MCPClientI
             throw new Error('Invalid MCP URL');
         }
 
-        const mcpClient = new MCPClient(mcpUrl);
+        const mcpClient = new MCPClient(mcpUrl, { send: moduleSend(mcp, mcpUrl) });
         mcpClient.registerRefreshToken = registerRefresh;
         mcpClient.getRefreshToken = getRefresh;
         await mcpClient.checkHandshake()
@@ -706,7 +712,7 @@ async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, t
                 ? stoppedBeforeText(methodName)
                 : `Error calling ${methodName}: the server connection was closed.` }];
         }
-        return capResult(raced.value ?? []);
+        return capResult(raced.value ?? [], await mcpResultBytes());
     } catch {
         if(stopped()) {
             return [{ type: 'text', text: stoppedBeforeText(methodName) }];
@@ -739,7 +745,7 @@ async function callPickedServer(run:UnattendedRun, mcpURL:string, methodName:str
     }
     let content:RPCToolCallContent[];
     try {
-        content = capResult(answer.content);
+        content = capResult(answer.content, await mcpResultBytes());
     } catch {
         return [{ type: 'text', text: `Error calling ${methodName}: the server did not answer.` }];
     }
@@ -761,7 +767,7 @@ async function callWorkspaceStdioServer(mcpURL:string, methodName:string, args:a
     const { callWorkspaceStdio } = await import('./workspaceStdio');
     const used = await callWorkspaceStdio(mcpURL, methodName, args, toolLoop);
     if(used.ok === true) {
-        return capResult(used.value ?? []);
+        return capResult(used.value ?? [], await mcpResultBytes());
     }
     switch(used.why) {
         case 'declined':
@@ -903,6 +909,14 @@ export function admitMcpImportUrl(text: string): boolean {
     }
     return admitHttpUrl(text)
 }
+
+/** The http address of an Import MCP entry that works once the user confirmed it, or null when there is none. */
+function importAddressToConfirm(text: string): string | null {
+    const parsed = text.startsWith('stdio:') ? parseMcpUrl(text) : null
+    const address = parsed === null ? text : parsed.kind === 'stdio-url' ? parsed.url : null
+    return typeof address === 'string' && moduleAddressNeedsConsent(address) ? address : null
+}
+
 export async function importMCPModule(){
     const x = await alertInput(language.alerts.mcpEnterModuleUrl, [
         ['internal:aiaccess', 'LLM Call Client (internal:aiaccess)'],
@@ -922,12 +936,23 @@ export async function importMCPModule(){
         return
     }
 
+    const id = v4()
+    let confirmedHere = false
     if(!admitMcpImportUrl(x)){
-        alertError(language.errors.invalidUrl);
-        return;
+        const address = importAddressToConfirm(x)
+        if(address === null){
+            alertError(language.errors.invalidUrl);
+            return;
+        }
+        // The address is the user's own entry, so their yes covers it: for this module and this origin, on this device.
+        confirmedHere = (await grantServerLanConsent(moduleConsentId(id), x, address, alertConfirm, plainHttpWarning(address))).granted
+        if(!confirmedHere){
+            return
+        }
     }
+    const endImport = beginModuleImport(x, id)
+    let added = false
     try {
-        const id = v4()
         // A client that declined the sign-in stays quiet for automatic activity; this explicit import asks again.
         const existing = MCPs[x]
         if(existing instanceof MCPClient && existing.oauthDeclined){
@@ -966,10 +991,16 @@ export async function importMCPModule(){
                 selective: false
             }]
         })
+        added = true
         alertNormal(fillLang(language.alerts.mcpModuleImported, { name: meta.serverInfo.name }));
 
     } catch (error) {
         alertError(error)
+    } finally {
+        endImport()
+        if(confirmedHere && !added){
+            await revokeServerLanConsent(moduleConsentId(id))
+        }
     }
 }
 

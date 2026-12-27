@@ -405,7 +405,7 @@ export const languageVietnamese = {
         unreadable > 0 ? `${unreadable} cuộc trò chuyện tiện ích và kết hợp đã lưu không thể đọc được` : '',
         limits ? 'giới hạn bạn đã đặt cho các cuộc trò chuyện tiện ích và kết hợp đã lưu' : '',
     ].filter((part) => part !== '').join(' và '),
-    settingsShellDataLeaveOutToolRounds: "số lượt công cụ mỗi phản hồi bạn đã đặt cho tiện ích và kết hợp",
+    settingsShellDataLeaveOutToolRounds: "số lượt công cụ mỗi phản hồi bạn đã đặt",
     settingsShellDataLeaveOutIrisLimits: "các giới hạn Iris bạn đã đặt",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `${count} mục trong thư viện kỹ năng` : '',
@@ -431,7 +431,7 @@ export const languageVietnamese = {
     settingsShellDataKindIrisHistory: "Các cuộc trò chuyện Iris",
     settingsShellDataKindIrisLimits: "Giới hạn Iris",
     settingsShellDataKindConversations: "Các cuộc trò chuyện tiện ích và kết hợp đã lưu và giới hạn của chúng",
-    settingsShellDataKindToolRounds: "Số lượt công cụ mỗi phản hồi của tiện ích và kết hợp",
+    settingsShellDataKindToolRounds: "Số lượt công cụ mỗi phản hồi",
     settingsShellDataKindSkillLibrary: "Thư viện kỹ năng và giới hạn của nó",
     settingsShellDataKindMcpServers: "Máy chủ MCP",
     settingsShellDataKindSlashCommands: "Lệnh gạch chéo tùy chỉnh",
@@ -4883,7 +4883,7 @@ export const languageVietnamese = {
         `${count} không gian làm việc tiện ích chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count} gói chủ đề chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
-    "backupToolRoundsConfirm": "Bản sao lưu .bin không có chỗ chứa số lượt công cụ mỗi phản hồi bạn đã đặt cho tiện ích và kết hợp, nên bản sao lưu này sẽ bỏ qua cài đặt đó. Thiết bị này vẫn giữ nó, và các bản sao lưu .rtb có bao gồm nó. Tạo bản sao lưu không có cài đặt đó?",
+    "backupToolRoundsConfirm": "Bản sao lưu .bin không có chỗ chứa số lượt công cụ mỗi phản hồi bạn đã đặt, nên bản sao lưu này sẽ bỏ qua cài đặt đó. Thiết bị này vẫn giữ nó, và các bản sao lưu .rtb có bao gồm nó. Tạo bản sao lưu không có cài đặt đó?",
     "backupConversationsConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện tiện ích và kết hợp đã lưu hay giới hạn của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa trợ lý, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa lời nhắc và lượt chạy theo lịch, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
@@ -6837,10 +6837,20 @@ export const languageVietnamese = {
         subTasksHelp: "Trong các cuộc trò chuyện không có không gian làm việc, mô hình có thể giao một phần tác vụ cho một trợ lý phụ. Yêu cầu công cụ tích hợp.",
         toolRounds: {
             label: "Số lượt công cụ mỗi phản hồi",
-            help: "Tác vụ con dùng các lượt từ cùng một giới hạn.",
+            help: "Áp dụng cho các cuộc trò chuyện, tiện ích, kết hợp và lượt chạy theo lịch. Tác vụ con dùng các lượt từ cùng một giới hạn.",
             outOfRange: (min: number, max: number) => `Hãy nhập một số nguyên từ ${min} đến ${max}.`,
             restoring: "Đang khôi phục. Hãy thử lại khi quá trình đó xong.",
             readOnly: "Trang này hiện không thể lưu thay đổi.",
+        },
+        mcpLimits: {
+            heading: "Máy chủ MCP",
+            toolsPerServer: "Số công cụ mỗi máy chủ không gian làm việc",
+            toolsPerReply: "Số công cụ của máy chủ không gian làm việc mỗi phản hồi",
+            resultKiB: "Kết quả công cụ lớn nhất (KiB)",
+            startSeconds: "Thời gian chờ máy chủ khởi chạy (giây)",
+            help: "Phần mô tả của mọi công cụ được gửi kèm mỗi yêu cầu, và một số mô hình từ chối yêu cầu có nhiều công cụ. Một chương trình cục bộ được ít nhất 2 phút cho đến khi nó đã khởi chạy một lần kể từ khi mở ứng dụng. Các cài đặt này chỉ nằm trên thiết bị này và không có trong bản sao lưu.",
+            outOfRange: (min: number, max: number) => `Hãy nhập một số nguyên từ ${min} đến ${max}.`,
+            notSaved: "Thay đổi có hiệu lực cho đến khi ứng dụng khởi động lại. Không thể lưu cài đặt.",
         },
         checklist: {
             title: "Danh sách kiểm tra",
@@ -7702,7 +7712,8 @@ export const languageVietnamese = {
             unreachable: (server: string) => `Không thể kết nối với ${server}. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             redirectRefused: (server: string) => `${server} đã chuyển hướng sang địa chỉ khác. Hãy nhập URL cuối cùng trong phần cài đặt của máy chủ.`,
             needsLan: (server: string) => `${server} nằm trong mạng cục bộ của bạn. Hãy cho phép máy chủ này truy cập mạng cục bộ để dùng các công cụ của nó.`,
-            publicHttp: (server: string) => `${server} dùng địa chỉ http:// không phải là thiết bị này hay địa chỉ IP cục bộ. Hãy dùng URL https:// hoặc địa chỉ IP cục bộ của máy chủ.`,
+            publicHttp: (server: string) => `${server} dùng địa chỉ http:// trên internet công cộng. Hãy dùng URL https://.`,
+            needsConsent: (server: string) => `${server} dùng địa chỉ http:// không mã hóa. Hãy cho phép địa chỉ này trong phần cài đặt của máy chủ để dùng các công cụ của nó.`,
             invalidAddress: (server: string) => `${server} có địa chỉ mà ứng dụng không thể dùng. Hãy nhập URL https:// trong phần cài đặt của máy chủ.`,
             needsSignIn: (server: string) => `${server} yêu cầu đăng nhập. Hãy đăng nhập từ trang của máy chủ.`,
             needsSecret: (server: string) => `${server} thiếu giá trị bí mật. Hãy nhập giá trị này trong phần cài đặt của máy chủ.`,
@@ -7712,7 +7723,7 @@ export const languageVietnamese = {
             needsServerLan: (server: string) => `${server} nằm trong mạng cục bộ. Máy chủ chỉ truy cập được khi người vận hành đặt RISU_PROXY_ALLOW_PRIVATE=1.`,
             keyRejected: (server: string) => `${server} không chấp nhận khóa đã lưu cho nó. Hãy kiểm tra khóa trong phần cài đặt của ${server}. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             serverChanged: (server: string) => `${server} đã thay đổi trong lúc câu trả lời này đang bắt đầu. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
-            timedOut: (server: string) => `${server} không phản hồi trong vòng 20 giây.`,
+            timedOut: (server: string, seconds: number) => `${server} không phản hồi trong vòng ${seconds} giây.`,
             notInstalled: (server: string, program: string) => `${server} cần ${program}, nhưng chương trình này chưa được cài đặt trên máy tính đang chạy RisuTanium.`,
             notAllowed: (server: string) => `Không thể khởi chạy ${server} tại đây. Máy host chỉ chạy node, npm, npx, uvx và docker.`,
             hostBusy: (server: string) => `${server} không được khởi chạy vì máy host đang chạy 16 chương trình. Hãy thử lại khi một chương trình đã kết thúc.`,
@@ -7721,13 +7732,14 @@ export const languageVietnamese = {
             skippedTools: (server: string, count: number) => count === 1
                 ? `Đã bỏ qua 1 công cụ từ ${server}: tên không hợp lệ hoặc trùng lặp.`
                 : `Đã bỏ qua ${count} công cụ từ ${server}: tên không hợp lệ hoặc trùng lặp.`,
-            serverCap: (server: string, count: number) => count === 1
-                ? `${server} cung cấp hơn 64 công cụ; 1 công cụ đã bị loại.`
-                : `${server} cung cấp hơn 64 công cụ; ${count} công cụ đã bị loại.`,
-            runCap: (count: number) => count === 1
-                ? "Một câu trả lời chỉ chứa được 128 công cụ máy chủ; 1 công cụ đã bị loại."
-                : `Một câu trả lời chỉ chứa được 128 công cụ máy chủ; ${count} công cụ đã bị loại.`,
+            serverCap: (server: string, count: number, limit: number) => count === 1
+                ? `${server} cung cấp nhiều công cụ hơn giới hạn ${limit} của bạn; 1 công cụ đã bị loại.`
+                : `${server} cung cấp nhiều công cụ hơn giới hạn ${limit} của bạn; ${count} công cụ đã bị loại.`,
+            runCap: (count: number, limit: number) => count === 1
+                ? `Giới hạn của bạn là ${limit} công cụ máy chủ mỗi phản hồi; 1 công cụ đã bị loại.`
+                : `Giới hạn của bạn là ${limit} công cụ máy chủ mỗi phản hồi; ${count} công cụ đã bị loại.`,
             lanWarning: (server: string, host: string) => `Cho phép ${server} kết nối với ${host} trong mạng cục bộ của bạn? Các yêu cầu của máy chủ này và mọi giá trị bí mật đã lưu cho nó sẽ được gửi đến ${host}.`,
+            plainHttpWarning: (address: string) => `Kết nối với ${address} mà không mã hóa?\n\nBất kỳ ai trên đường truyền mạng đều có thể đọc hoặc thay đổi nội dung được gửi, bao gồm khóa và dữ liệu trò chuyện của bạn.\n\nViệc này thường ổn trên mạng gia đình hoặc VPN như Tailscale. Đừng cho phép nếu tên này dẫn ra internet.\n\nChỉ địa chỉ này được cho phép.`,
             signIn: {
                 otherHosts: (server: string, hosts: string) => `Đăng nhập vào ${server} cũng sẽ kết nối đến ${hosts}. Tiếp tục?`,
                 clearText: (server: string) => `${server} dùng kết nối không mã hóa nên mã thông báo đăng nhập được gửi đi mà không mã hóa. Tiếp tục?`,
@@ -7810,8 +7822,9 @@ export const languageVietnamese = {
                 cancel: "Hủy",
                 saved: "Đã lưu.",
                 lan: "Truy cập mạng cục bộ",
+                plainHttp: "Cho phép địa chỉ http:// không mã hóa này",
                 lanNotSaved: "Thay đổi có hiệu lực cho đến khi ứng dụng khởi động lại. Không thể lưu cài đặt.",
-                saveFirst: "Hãy lưu thay đổi trước khi đăng nhập hoặc đổi quyền truy cập mạng cục bộ.",
+                saveFirst: "Hãy lưu thay đổi trước khi đăng nhập hoặc đổi quyền truy cập vào địa chỉ này.",
                 signIn: "Đăng nhập",
                 signOut: "Đăng xuất",
                 signedOut: (server: string) => `Đã đăng xuất khỏi ${server}.`,
@@ -7831,7 +7844,7 @@ export const languageVietnamese = {
                 'reference-only': "Hãy nhập chính bí mật. Không thể dùng tham chiếu ${NAME} ở đây.",
                 'name': "Hãy nhập tên dài từ 1 đến 64 ký tự.",
                 'url': "URL quá dài.",
-                'not-admitted': "Hãy dùng URL https://, hoặc http:// với thiết bị này hoặc địa chỉ IP cục bộ.",
+                'not-admitted': "Hãy dùng URL https://, hoặc http:// với thiết bị này, địa chỉ IP cục bộ hoặc tên máy chủ.",
                 'command': "Hãy nhập lệnh dài tối đa 256 ký tự.",
                 'args': "Dùng tối đa 64 đối số, mỗi đối số tối đa 1.024 ký tự.",
                 'env': "Dùng tối đa 64 biến. Tên gồm chữ cái, chữ số và dấu gạch dưới, không bắt đầu bằng chữ số; giá trị tối đa 4.096 ký tự.",
@@ -7865,6 +7878,7 @@ export const languageVietnamese = {
                 run: {
                     needsLan: "Cần truy cập mạng cục bộ",
                     needsServerLan: "Máy host phải cho phép địa chỉ cục bộ",
+                    needsConsent: "Chưa cho phép địa chỉ không mã hóa",
                     needsSecret: "Thiếu bí mật",
                     needsSignIn: "Cần đăng nhập",
                     desktopOnly: "Chỉ có trên ứng dụng máy tính",

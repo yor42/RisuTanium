@@ -409,7 +409,7 @@ export const languageSpanish = {
         unreadable > 0 ? (unreadable === 1 ? '1 conversación de utilidad o híbrida guardada que no se pudo leer' : `${unreadable} conversaciones de utilidad e híbridas guardadas que no se pudieron leer`) : '',
         limits ? 'los límites que estableciste para las conversaciones de utilidad e híbridas guardadas' : '',
     ].filter((part) => part !== '').join(' y '),
-    settingsShellDataLeaveOutToolRounds: "las rondas de herramientas por respuesta que estableciste para utilidad e híbrido",
+    settingsShellDataLeaveOutToolRounds: "las rondas de herramientas por respuesta que estableciste",
     settingsShellDataLeaveOutIrisLimits: "los límites de Iris que estableciste",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 entrada de la biblioteca de skills' : `${count} entradas de la biblioteca de skills`) : '',
@@ -435,7 +435,7 @@ export const languageSpanish = {
     settingsShellDataKindIrisHistory: "Conversaciones con Iris",
     settingsShellDataKindIrisLimits: "Límites de Iris",
     settingsShellDataKindConversations: "Conversaciones de utilidad e híbridas guardadas y sus límites",
-    settingsShellDataKindToolRounds: "Rondas de herramientas por respuesta de utilidad e híbrido",
+    settingsShellDataKindToolRounds: "Rondas de herramientas por respuesta",
     settingsShellDataKindSkillLibrary: "Biblioteca de skills y sus límites",
     settingsShellDataKindMcpServers: "Servidores MCP",
     settingsShellDataKindSlashCommands: "Comandos con barra personalizados",
@@ -4889,7 +4889,7 @@ export const languageSpanish = {
         `${count === 1 ? '1 espacio de trabajo de utilidad se guarda' : `${count} espacios de trabajo de utilidad se guardan`} solo en este dispositivo y en las copias .rtb, y un archivo de copia de seguridad .bin no tiene lugar para ${count === 1 ? 'él' : 'ellos'}, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 paquete de tema se guarda' : `${count} paquetes de tema se guardan`} solo en este dispositivo y en las copias .rtb, y un archivo de copia de seguridad .bin no tiene lugar para ${count === 1 ? 'él' : 'ellos'} ni para sus archivos, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
-    "backupToolRoundsConfirm": "Una copia de seguridad .bin no tiene dónde guardar las rondas de herramientas por respuesta que estableciste para utilidad e híbrido, así que esta copia deja fuera ese ajuste. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin él?",
+    "backupToolRoundsConfirm": "Una copia de seguridad .bin no tiene dónde guardar las rondas de herramientas por respuesta que estableciste, así que esta copia deja fuera ese ajuste. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin él?",
     "backupConversationsConfirm": (what: string) => `Una copia de seguridad .bin no tiene dónde guardar las conversaciones de utilidad e híbridas guardadas ni sus límites, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Una copia de seguridad .bin no tiene dónde guardar los asistentes, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...y ${more} más` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `Una copia de seguridad .bin no tiene dónde guardar los recordatorios y las ejecuciones programadas, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?`,
@@ -6849,10 +6849,20 @@ export const languageSpanish = {
         subTasksHelp: "En conversaciones sin espacio de trabajo, el modelo puede pasar una parte de una tarea a un ayudante. Requiere herramientas integradas.",
         toolRounds: {
             label: "Rondas de herramientas por respuesta",
-            help: "Las subtareas usan rondas del mismo límite.",
+            help: "Se aplica a los chats, Utilidad, Híbrido y las ejecuciones programadas. Las subtareas usan rondas del mismo límite.",
             outOfRange: (min: number, max: number) => `Introduce un número entero de ${min} a ${max}.`,
             restoring: "Se está ejecutando una restauración. Inténtalo de nuevo cuando termine.",
             readOnly: "Esta página no puede guardar cambios ahora mismo.",
+        },
+        mcpLimits: {
+            heading: "Servidores MCP",
+            toolsPerServer: "Herramientas por servidor de espacio de trabajo",
+            toolsPerReply: "Herramientas de servidores de espacio de trabajo por respuesta",
+            resultKiB: "Resultado de herramienta más grande (KiB)",
+            startSeconds: "Espera para que se inicie un servidor (segundos)",
+            help: "La descripción de cada herramienta se envía con cada solicitud, y algunos modelos rechazan las solicitudes con muchas herramientas. Un programa local dispone de al menos 2 minutos hasta que se haya iniciado una vez desde que se abrió la aplicación. Estos ajustes permanecen en este dispositivo y no se incluyen en las copias de seguridad.",
+            outOfRange: (min: number, max: number) => `Introduce un número entero de ${min} a ${max}.`,
+            notSaved: "El cambio se aplica hasta que se reinicie la aplicación. No se pudo guardar el ajuste.",
         },
         checklist: {
             title: "Lista de tareas",
@@ -7718,7 +7728,8 @@ export const languageSpanish = {
             unreachable: (server: string) => `No se pudo conectar con ${server}. Sus herramientas no están disponibles en esta respuesta.`,
             redirectRefused: (server: string) => `${server} redirigió a otra dirección. Introduce su URL final en los ajustes del servidor.`,
             needsLan: (server: string) => `${server} está en tu red local. Permite el acceso a la red local para que use sus herramientas.`,
-            publicHttp: (server: string) => `${server} usa una dirección http:// que no es este dispositivo ni una dirección IP local. Usa una URL https:// o la dirección IP local del servidor.`,
+            publicHttp: (server: string) => `${server} usa una dirección http:// en la internet pública. Usa una URL https://.`,
+            needsConsent: (server: string) => `${server} usa una dirección http:// sin cifrar. Permítela en los ajustes del servidor para usar sus herramientas.`,
             invalidAddress: (server: string) => `${server} tiene una dirección que la aplicación no puede usar. Introduce una URL https:// en los ajustes del servidor.`,
             needsSignIn: (server: string) => `${server} requiere iniciar sesión. Inicia sesión desde la página del servidor.`,
             needsSecret: (server: string) => `A ${server} le falta un valor secreto. Introdúcelo en los ajustes del servidor.`,
@@ -7728,7 +7739,7 @@ export const languageSpanish = {
             needsServerLan: (server: string) => `${server} está en una red local. El servidor solo puede acceder a él si su operador establece RISU_PROXY_ALLOW_PRIVATE=1.`,
             keyRejected: (server: string) => `${server} no aceptó la clave guardada para él. Revisa la clave en los ajustes de ${server}. Sus herramientas no están disponibles en esta respuesta.`,
             serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
-            timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
+            timedOut: (server: string, seconds: number) => `${server} no respondió en ${seconds} segundos.`,
             notInstalled: (server: string, program: string) => `${server} necesita ${program}, que no está instalado en el equipo que aloja RisuTanium.`,
             notAllowed: (server: string) => `${server} no se puede iniciar aquí. El host solo ejecuta node, npm, npx, uvx y docker.`,
             hostBusy: (server: string) => `No se inició ${server} porque el host ya está ejecutando 16 programas. Vuelve a intentarlo cuando uno haya terminado.`,
@@ -7737,13 +7748,14 @@ export const languageSpanish = {
             skippedTools: (server: string, count: number) => count === 1
                 ? `Se omitió 1 herramienta de ${server}: nombre no válido o duplicado.`
                 : `Se omitieron ${count} herramientas de ${server}: nombres no válidos o duplicados.`,
-            serverCap: (server: string, count: number) => count === 1
-                ? `${server} ofrece más de 64 herramientas; se excluyó 1.`
-                : `${server} ofrece más de 64 herramientas; se excluyeron ${count}.`,
-            runCap: (count: number) => count === 1
-                ? "En una respuesta solo caben 128 herramientas de servidor; se excluyó 1."
-                : `En una respuesta solo caben 128 herramientas de servidor; se excluyeron ${count}.`,
+            serverCap: (server: string, count: number, limit: number) => count === 1
+                ? `${server} ofrece más herramientas que tu límite de ${limit}; se excluyó 1.`
+                : `${server} ofrece más herramientas que tu límite de ${limit}; se excluyeron ${count}.`,
+            runCap: (count: number, limit: number) => count === 1
+                ? `Tu límite es de ${limit} herramientas de servidor por respuesta; se excluyó 1.`
+                : `Tu límite es de ${limit} herramientas de servidor por respuesta; se excluyeron ${count}.`,
             lanWarning: (server: string, host: string) => `¿Permitir que ${server} se conecte a ${host} en tu red local? Sus solicitudes y los valores secretos guardados para él se envían a ${host}.`,
+            plainHttpWarning: (address: string) => `¿Conectar con ${address} sin cifrado?\n\nCualquiera en la ruta de red puede leer o modificar lo que se envía, incluidas tus claves y los datos del chat.\n\nNormalmente no hay problema en tu red doméstica o en una VPN como Tailscale. No lo permitas si este nombre lleva a internet.\n\nSolo se permite esta dirección.`,
             signIn: {
                 otherHosts: (server: string, hosts: string) => `Iniciar sesión en ${server} también se conecta a ${hosts}. ¿Continuar?`,
                 clearText: (server: string) => `${server} usa una conexión sin cifrar, por lo que los tokens de inicio de sesión se envían sin cifrado. ¿Continuar?`,
@@ -7826,8 +7838,9 @@ export const languageSpanish = {
                 cancel: "Cancelar",
                 saved: "Guardado.",
                 lan: "Acceso a la red local",
+                plainHttp: "Permitir esta dirección http:// sin cifrar",
                 lanNotSaved: "El cambio se aplica hasta que se reinicie la aplicación. No se pudo guardar el ajuste.",
-                saveFirst: "Guarda los cambios antes de iniciar sesión o cambiar el acceso a la red local.",
+                saveFirst: "Guarda los cambios antes de iniciar sesión o cambiar el acceso a esta dirección.",
                 signIn: "Iniciar sesión",
                 signOut: "Cerrar sesión",
                 signedOut: (server: string) => `Sesión cerrada en ${server}.`,
@@ -7847,7 +7860,7 @@ export const languageSpanish = {
                 'reference-only': "Introduce el secreto en sí. Aquí no se puede usar una referencia ${NAME}.",
                 'name': "Introduce un nombre de 1 a 64 caracteres.",
                 'url': "La URL es demasiado larga.",
-                'not-admitted': "Usa una URL https://, o http:// con este dispositivo o una dirección IP local.",
+                'not-admitted': "Usa una URL https://, o http:// con este dispositivo, una dirección IP local o un nombre de host.",
                 'command': "Introduce un comando de 256 caracteres como máximo.",
                 'args': "Usa como máximo 64 argumentos de hasta 1.024 caracteres cada uno.",
                 'env': "Usa como máximo 64 variables. Los nombres usan letras, dígitos y guiones bajos y no empiezan por un dígito; los valores admiten hasta 4.096 caracteres.",
@@ -7881,6 +7894,7 @@ export const languageSpanish = {
                 run: {
                     needsLan: "Requiere acceso a la red local",
                     needsServerLan: "El host debe permitir direcciones locales",
+                    needsConsent: "Dirección sin cifrar aún no permitida",
                     needsSecret: "Falta un secreto",
                     needsSignIn: "Requiere iniciar sesión",
                     desktopOnly: "Solo en la aplicación de escritorio",

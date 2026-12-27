@@ -224,7 +224,7 @@ describe('F10b the client sends what the gate judged', () => {
         await call('folder_read', { path: 'e\u0301.txt' })
 
         expect(fw.callsOf('folder_read_many').map((entry) => (entry.args as { rels: string[] }).rels)).toEqual([['sub/a.txt'], ['sub/a.txt'], ['é.txt']])
-        expect(fw.callsOf('folder_read_many')[0].args).toMatchObject({ root: CANON, options: { perFile: 1048576, total: 1048576 } })
+        expect(fw.callsOf('folder_read_many')[0].args).toMatchObject({ root: CANON, options: { perFile: 5242880, total: 5242880 } })
     })
 
     test('(NR) a path the normalizer refuses, or a missing or non-string one, is refused with no wire call', async () => {

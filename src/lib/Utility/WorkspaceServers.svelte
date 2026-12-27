@@ -70,6 +70,19 @@
         return admission.ok === false && admission.reason === 'needs-lan'
     }
 
+    /** Whether the record's http host name works only after the user confirmed it, whatever this page's local network access is. */
+    function needsConsentCheck(record: McpServerRecord | null): record is McpServerRecord & { http: { url: string } } {
+        if (record === null || record.kind !== 'http' || record.http === undefined) {
+            return false
+        }
+        const admission = admitServerUrl(record.http.url, false)
+        return admission.ok === false && admission.reason === 'needs-consent'
+    }
+
+    async function checkConsent(id: string, url: string) {
+        lanKnown[lanKey(id, url)] = await hasServerLanConsent(id, url)
+    }
+
     const lanKey = (id: string, url: string): string => `${id}\n${url}`
 
     async function checkLan(id: string, url: string) {
@@ -87,6 +100,15 @@
             .then((caps) => { if (live) { serverLan = caps.privateProxy } })
             .catch(() => { if (live) { serverLan = false } })
         return () => { live = false }
+    })
+
+    $effect(() => {
+        for (const row of resolved) {
+            const record = recordOf(row)
+            if (needsConsentCheck(record)) {
+                void checkConsent(record.id, record.http.url)
+            }
+        }
     })
 
     $effect(() => {
@@ -113,10 +135,11 @@
         const state = rowRunState(record, {
             desktop: runsPrograms,
             lanAllowed: !needsLanCheck(record) || (nodePage ? (serverLan ?? true) : (lanKnown[lanKey(record.id, record.http.url)] ?? true)),
+            confirmed: !needsConsentCheck(record) || (lanKnown[lanKey(record.id, record.http.url)] ?? true),
             hasKey,
             onNodePage: nodePage,
         })
-        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsServerLan' || state === 'needsSignIn' ? text.run[state] : ''
+        return state === 'desktopOnly' || state === 'needsSecret' || state === 'needsLan' || state === 'needsServerLan' || state === 'needsConsent' || state === 'needsSignIn' ? text.run[state] : ''
     }
 
     function changedNoteOf(record: McpServerRecord | null): string {

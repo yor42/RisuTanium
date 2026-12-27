@@ -520,7 +520,7 @@ describe('a stdio program starts only with consent', () => {
 })
 
 describe('the module spawn keeps its behaviour after the workspace spawn shares its body', () => {
-    test('T63s guard: same create arguments, ping and handshake, no close listener and no abort listener; passes before and after', async () => {
+    test('T63s guard: same create arguments, ping and handshake, one close listener and no abort listener', async () => {
         install([['m1']], [mod('m1', 'Mod One', 'stdio:{"command":"npx","args":["-y","@x/server"],"env":{"K":"v"}}')])
         const added: string[] = []
         const original = EventTarget.prototype.addEventListener
@@ -534,12 +534,12 @@ describe('the module spawn keeps its behaviour after the workspace spawn shares 
 
         expect(shell.created).toEqual([{ command: 'npx', args: ['-y', '@x/server'], env: { K: 'v' } }])
         expect(names(tools)).toEqual(['tool'])
-        expect(shell.listened).toEqual([])
+        expect(shell.listened).toEqual(['close'])
         expect(added).not.toContain('abort')
         expect(shell.kills).toBe(0)
     })
 
-    test('T63s guard: a failing ping keeps the module text and does not kill the child (today\'s behaviour); passes before and after', async () => {
+    test('T63s guard: a failing ping keeps the module text and does not kill the child', async () => {
         install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
         shell.pong = false
 
@@ -547,7 +547,7 @@ describe('the module spawn keeps its behaviour after the workspace spawn shares 
 
         expect(shell.created).toHaveLength(1)
         expect(shell.kills).toBe(0)
-        expect(shell.listened).toEqual([])
+        expect(shell.listened).toEqual(['close'])
     })
 })
 

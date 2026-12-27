@@ -18,13 +18,30 @@ const h = vi.hoisted(() => ({
     alertInput: vi.fn(),
     alertError: vi.fn(),
     alertNormal: vi.fn(),
+    alertConfirm: vi.fn(async (_message: string) => false),
     clientBuilt: vi.fn(),
+    grants: new Set<string>(),
+    revoked: [] as string[],
 }))
 
 vi.mock('src/ts/alert', () => ({
     alertInput: h.alertInput,
     alertError: h.alertError,
     alertNormal: h.alertNormal,
+    alertConfirm: h.alertConfirm,
+}))
+vi.mock('src/ts/network/untrustedFetch', () => ({ libraryNativeFetch: vi.fn(), untrustedNativeFetch: vi.fn() }))
+vi.mock('src/ts/network/mcpServerNetworkConsent', () => ({
+    plainHttpWarning: (url: string) => `warning ${new URL(url).origin}`,
+    grantServerLanConsent: async (id: string, _name: string, url: string, confirm: (message: string) => Promise<boolean>, message: string) => {
+        const granted = await confirm(message)
+        if (granted) {
+            h.grants.add(`${id} ${new URL(url).origin}`)
+        }
+        return { granted, persisted: granted }
+    },
+    hasServerLanConsent: async (id: string, url: string) => h.grants.has(`${id} ${new URL(url).origin}`),
+    revokeServerLanConsent: async (id: string) => { h.revoked.push(id) },
 }))
 vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: vi.fn(() => ({ modules: [] })) }))
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} } }))
@@ -48,16 +65,22 @@ type Row = { url: string, label: 'R' | 'C' }
 
 /** Refused: the old prefix check lets every R row through except `xlocalhost`, which it refuses as well. */
 const REFUSED: Row[] = [
-    { url: 'http://localhost.invalid/', label: 'R' },
-    { url: 'http://127.invalid/', label: 'R' },
-    { url: 'http://localhostx.invalid:1/', label: 'R' },
+    { url: 'http://8.8.8.8/', label: 'R' },
     { url: 'http://localhost@evil.invalid/', label: 'R' },
     { url: 'http://127.0.0.1@evil.invalid/', label: 'R' },
-    { url: 'stdio:{"url":"http://evil.invalid/"}', label: 'R' },
+    { url: 'stdio:{"url":"http://8.8.8.8/"}', label: 'R' },
     { url: 'stdio:{"url":"http://localhost@evil.invalid/"}', label: 'R' },
     { url: 'stdio:{"url":5}', label: 'R' },
-    { url: 'http://127.0.0.invalid/', label: 'R' },
-    { url: 'http://xlocalhost/', label: 'C' },
+]
+
+/** Works after one warning that names the origin: a host name, a Tailscale address or a private address over http. */
+const ASKED: { url: string, origin: string }[] = [
+    { url: 'http://localhost.invalid/', origin: 'http://localhost.invalid' },
+    { url: 'http://127.0.0.invalid/', origin: 'http://127.0.0.invalid' },
+    { url: 'http://nas.local:3000/mcp', origin: 'http://nas.local:3000' },
+    { url: 'http://100.101.102.103/mcp', origin: 'http://100.101.102.103' },
+    { url: 'http://192.168.1.9:8000/mcp', origin: 'http://192.168.1.9:8000' },
+    { url: 'stdio:{"url":"http://nas.local/"}', origin: 'http://nas.local' },
 ]
 
 /** Admitted: all C but `[::1]`, which no old prefix matches. */
@@ -79,6 +102,10 @@ beforeEach(() => {
     h.alertError.mockReset()
     h.alertNormal.mockReset()
     h.clientBuilt.mockReset()
+    h.alertConfirm.mockReset()
+    h.alertConfirm.mockResolvedValue(false)
+    h.grants.clear()
+    h.revoked = []
 })
 
 describe('T9-MCP-URL: the real importMCPModule', () => {
@@ -89,6 +116,32 @@ describe('T9-MCP-URL: the real importMCPModule', () => {
 
         expect(h.alertError).toHaveBeenCalledWith(language.errors.invalidUrl)
         expect(h.clientBuilt).not.toHaveBeenCalled()
+    })
+
+    test.each(ASKED)('$url: a no builds no client, stores nothing and shows no error', async ({ url, origin }) => {
+        h.alertInput.mockResolvedValue(url)
+
+        await importMCPModule()
+
+        expect(h.alertConfirm.mock.calls).toEqual([[`warning ${origin}`]])
+        expect(h.clientBuilt).not.toHaveBeenCalled()
+        expect(h.alertError).not.toHaveBeenCalled()
+        expect(h.grants.size).toBe(0)
+    })
+
+    test.each(ASKED)('$url: a yes is kept for this module and origin only, and is dropped when the import fails', async ({ url, origin }) => {
+        h.alertInput.mockResolvedValue(url)
+        h.alertConfirm.mockResolvedValue(true)
+
+        await importMCPModule()
+
+        expect(h.clientBuilt).toHaveBeenCalled()
+        expect(h.alertError).not.toHaveBeenCalledWith(language.errors.invalidUrl)
+        const [grant] = [...h.grants]
+        expect(h.grants.size).toBe(1)
+        expect(grant).toMatch(/^module:[0-9a-f-]{36} /)
+        expect(grant.split(' ')[1]).toBe(origin)
+        expect(h.revoked).toEqual([grant.split(' ')[0]])
     })
 
     test.each(ADMITTED)('admits $url ($label): never says invalidUrl', async ({ url }) => {
@@ -122,7 +175,7 @@ const PARITY_ONLY: string[] = [
 
 describe('T24p parity: admitServerUrl and admitMcpImportUrl agree', () => {
     const withoutUserinfo = (url: string): boolean => /^https?:/.test(url) && !/^https?:\/\/[^/]*@/.test(url)
-    const rows = [...REFUSED, ...ADMITTED].map((row) => row.url).filter(withoutUserinfo).concat(PARITY_ONLY)
+    const rows = [...REFUSED, ...ASKED, ...ADMITTED].map((row) => row.url).filter(withoutUserinfo).concat(PARITY_ONLY)
 
     test.each(rows)('agree on %s with LAN off', (url) => {
         expect(admitServerUrl(url, false).ok).toBe(admitMcpImportUrl(url))

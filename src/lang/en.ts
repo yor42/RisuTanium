@@ -410,7 +410,7 @@ export const languageEnglish = {
         unreadable > 0 ? (unreadable === 1 ? '1 saved Utility or Hybrid conversation that could not be read' : `${unreadable} saved Utility and Hybrid conversations that could not be read`) : '',
         limits ? 'the limits you set for saved Utility and Hybrid conversations' : '',
     ].filter((part) => part !== '').join(' and '),
-    settingsShellDataLeaveOutToolRounds: 'the tool rounds per reply you set for Utility and Hybrid',
+    settingsShellDataLeaveOutToolRounds: 'the tool rounds per reply you set',
     settingsShellDataLeaveOutIrisLimits: 'the Iris limits you set',
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 skill library entry' : `${count} skill library entries`) : '',
@@ -436,7 +436,7 @@ export const languageEnglish = {
     settingsShellDataKindIrisHistory: 'Iris conversations',
     settingsShellDataKindIrisLimits: 'Iris limits',
     settingsShellDataKindConversations: 'Saved Utility and Hybrid conversations and their limits',
-    settingsShellDataKindToolRounds: 'Utility and Hybrid tool rounds per reply',
+    settingsShellDataKindToolRounds: 'Tool rounds per reply',
     settingsShellDataKindSkillLibrary: 'Skill library and its limits',
     settingsShellDataKindMcpServers: 'MCP servers',
     settingsShellDataKindSlashCommands: 'Custom slash commands',
@@ -5043,7 +5043,7 @@ export const languageEnglish = {
         `${count === 1 ? '1 utility workspace is' : `${count} utility workspaces are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
-    backupToolRoundsConfirm: "A .bin backup has no place for the tool rounds per reply you set for Utility and Hybrid, so this backup leaves that setting out. This device keeps it, and .rtb backups include it. Create the backup without it?",
+    backupToolRoundsConfirm: "A .bin backup has no place for the tool rounds per reply you set, so this backup leaves that setting out. This device keeps it, and .rtb backups include it. Create the backup without it?",
     backupConversationsConfirm: (what: string) => `A .bin backup has no place for saved Utility and Hybrid conversations or their limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupAssistantsConfirm: (what: string, names: string[], more: number) => `A .bin backup has no place for assistants, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...and ${more} more` : ''}` : ''}`,
     backupSchedulesConfirm: (what: string) => `A .bin backup has no place for reminders and scheduled runs, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
@@ -7019,10 +7019,20 @@ export const languageEnglish = {
         subTasksHelp: "In conversations without a workspace, the model can hand part of a task to a helper. Requires built-in tools.",
         toolRounds: {
             label: "Tool rounds per reply",
-            help: "Sub-tasks use rounds from the same limit.",
+            help: "Applies to chats, Utility, Hybrid and scheduled runs. Sub-tasks use rounds from the same limit.",
             outOfRange: (min: number, max: number) => `Enter a whole number from ${min} to ${max}.`,
             restoring: "A restore is running. Try again when it has finished.",
             readOnly: "This page can't save changes right now.",
+        },
+        mcpLimits: {
+            heading: "MCP servers",
+            toolsPerServer: "Tools per workspace server",
+            toolsPerReply: "Workspace server tools per reply",
+            resultKiB: "Largest tool result (KiB)",
+            startSeconds: "Wait for a server to start (seconds)",
+            help: "Every tool's description is sent with each request, and some models refuse requests with many tools. A local program gets at least 2 minutes until it has started once since the app opened. These settings stay on this device and aren't in backups.",
+            outOfRange: (min: number, max: number) => `Enter a whole number from ${min} to ${max}.`,
+            notSaved: "The change applies until the app restarts. The setting could not be saved.",
         },
         checklist: {
             title: "Checklist",
@@ -7887,7 +7897,8 @@ export const languageEnglish = {
             unreachable: (server: string) => `Could not connect to ${server}. Its tools are unavailable in this reply.`,
             redirectRefused: (server: string) => `${server} redirected to another address. Enter its final URL in the server's settings.`,
             needsLan: (server: string) => `${server} is on your local network. Allow local network access for it to use its tools.`,
-            publicHttp: (server: string) => `${server} uses an http:// address that is not this device or a local IP address. Use an https:// URL or the server's local IP address.`,
+            publicHttp: (server: string) => `${server} uses an http:// address on the public internet. Use an https:// URL.`,
+            needsConsent: (server: string) => `${server} uses an unencrypted http:// address. Allow it in the server's settings to use its tools.`,
             invalidAddress: (server: string) => `${server} has an address the app can't use. Enter an https:// URL in the server's settings.`,
             needsSignIn: (server: string) => `${server} requires sign-in. Sign in from the server's page.`,
             needsSecret: (server: string) => `${server} is missing a secret. Enter it in the server's settings.`,
@@ -7897,7 +7908,7 @@ export const languageEnglish = {
             needsServerLan: (server: string) => `${server} is on a local network. The server reaches it only when its operator sets RISU_PROXY_ALLOW_PRIVATE=1.`,
             keyRejected: (server: string) => `${server} didn't accept the key saved for it. Check the key in ${server}'s settings. Its tools are unavailable in this reply.`,
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
-            timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
+            timedOut: (server: string, seconds: number) => `${server} did not respond within ${seconds} seconds.`,
             notInstalled: (server: string, program: string) => `${server} needs ${program}, which isn't installed on the computer that hosts RisuTanium.`,
             notAllowed: (server: string) => `${server} can't start here. The host runs only node, npm, npx, uvx and docker.`,
             hostBusy: (server: string) => `${server} wasn't started because the host is already running 16 programs. Try again when one has finished.`,
@@ -7906,13 +7917,14 @@ export const languageEnglish = {
             skippedTools: (server: string, count: number) => count === 1
                 ? `Skipped 1 tool from ${server}: invalid or duplicate name.`
                 : `Skipped ${count} tools from ${server}: invalid or duplicate names.`,
-            serverCap: (server: string, count: number) => count === 1
-                ? `${server} offers more than 64 tools; 1 was left out.`
-                : `${server} offers more than 64 tools; ${count} were left out.`,
-            runCap: (count: number) => count === 1
-                ? "Only 128 server tools fit in one reply; 1 was left out."
-                : `Only 128 server tools fit in one reply; ${count} were left out.`,
+            serverCap: (server: string, count: number, limit: number) => count === 1
+                ? `${server} offers more tools than your limit of ${limit}; 1 was left out.`
+                : `${server} offers more tools than your limit of ${limit}; ${count} were left out.`,
+            runCap: (count: number, limit: number) => count === 1
+                ? `Your limit is ${limit} server tools per reply; 1 was left out.`
+                : `Your limit is ${limit} server tools per reply; ${count} were left out.`,
             lanWarning: (server: string, host: string) => `Let ${server} connect to ${host} on your local network? Its requests, and any secrets saved for it, are sent to ${host}.`,
+            plainHttpWarning: (address: string) => `Connect to ${address} without encryption?\n\nAnyone on the network path can read or change what is sent, including your keys and chat data.\n\nThis is usually fine on your home network or a VPN such as Tailscale. Don't allow it if this name leads to the internet.\n\nOnly this address is allowed.`,
             signIn: {
                 otherHosts: (server: string, hosts: string) => `Signing in to ${server} also contacts ${hosts}. Continue?`,
                 clearText: (server: string) => `${server} uses an unencrypted connection, so sign-in tokens are sent without encryption. Continue?`,
@@ -7995,8 +8007,9 @@ export const languageEnglish = {
                 cancel: "Cancel",
                 saved: "Saved.",
                 lan: "Local network access",
+                plainHttp: "Allow this unencrypted http:// address",
                 lanNotSaved: "The change applies until the app restarts. The setting could not be saved.",
-                saveFirst: "Save your changes before you sign in or change local network access.",
+                saveFirst: "Save your changes before you sign in or change access to this address.",
                 signIn: "Sign in",
                 signOut: "Sign out",
                 signedOut: (server: string) => `Signed out of ${server}.`,
@@ -8016,7 +8029,7 @@ export const languageEnglish = {
                 'reference-only': "Enter the secret itself. A ${NAME} reference can't be used here.",
                 'name': "Enter a name of 1 to 64 characters.",
                 'url': "The URL is too long.",
-                'not-admitted': "Use an https:// URL, or http:// with this device or a local IP address.",
+                'not-admitted': "Use an https:// URL, or http:// with this device, a local IP address or a host name.",
                 'command': "Enter a command of at most 256 characters.",
                 'args': "Use at most 64 arguments of up to 1,024 characters each.",
                 'env': "Use at most 64 variables. Names use letters, digits and underscores and don't start with a digit; values hold at most 4,096 characters.",
@@ -8050,6 +8063,7 @@ export const languageEnglish = {
                 run: {
                     needsLan: "Needs local network access",
                     needsServerLan: "Host must allow local addresses",
+                    needsConsent: "Unencrypted address not allowed yet",
                     needsSecret: "Missing a secret",
                     needsSignIn: "Sign-in needed",
                     desktopOnly: "Desktop app only",

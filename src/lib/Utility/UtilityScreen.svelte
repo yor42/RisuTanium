@@ -113,6 +113,7 @@
     import { appDataReadingEntry, clearAppDataReading, readingChaId } from 'src/ts/process/utility/appDataReading.svelte'
     import AppDataReadingChip from './AppDataReadingChip.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
+    import McpLimitsSetting from './McpLimitsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { assistantHoldsFolderAccess, refreshFolderGrants } from 'src/ts/manager/assistantFolders.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -723,6 +724,7 @@
             <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
             <ConversationLimits />
             <ToolRoundsSetting />
+            <McpLimitsSetting />
             <BuiltinToolsToggle />
         {/if}
 

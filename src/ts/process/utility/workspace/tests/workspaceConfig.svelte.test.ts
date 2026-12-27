@@ -320,7 +320,7 @@ describe('T10 the MCP enable, remove and accept mutators', () => {
         expect(reason(enableMcpServer('w', SERVER_ID))).toBe('unreadable-entry')
         seed(undefined, [cloned(WRITER_SHAPED), { ...cloned(WRITER_SHAPED), v: 2 }])
         expect(reason(enableMcpServer('w', SERVER_ID))).toBe('unreadable-entry')
-        seed(undefined, [{ ...cloned(WRITER_SHAPED), http: { url: 'http://public.example/mcp' } }])
+        seed(undefined, [{ ...cloned(WRITER_SHAPED), http: { url: 'http://8.8.8.8/mcp' } }])
         expect(reason(enableMcpServer('w', SERVER_ID))).toBe('not-admitted')
         expect(configOf()).toBeUndefined()
         seed()
@@ -384,7 +384,7 @@ describe('T10 the MCP enable, remove and accept mutators', () => {
         expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('list-unreadable')
         db().utilityMcpServers = [{ ...cloned(WRITER_SHAPED), v: 2 }] as unknown as Database['utilityMcpServers']
         expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('unreadable-entry')
-        db().utilityMcpServers = [{ ...cloned(WRITER_SHAPED), http: { url: 'http://public.example/mcp' } }]
+        db().utilityMcpServers = [{ ...cloned(WRITER_SHAPED), http: { url: 'http://8.8.8.8/mcp' } }]
         expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('not-admitted')
         expect(JSON.stringify(plain())).toBe(before)
     })

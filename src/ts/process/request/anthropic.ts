@@ -1225,7 +1225,7 @@ async function requestClaudeUnstreamed(replacerURL:string, headers:{[key:string]
     let retries = 0
     // A spent budget keeps the text of the rounds that ran. A Stop's text is noted in `keptRounds` as it grows.
     const ended = (gate: 'aborted' | 'cap'):requestDataResponse => {
-        const result = gateResult(gate)
+        const result = gateResult(gate, arg.toolLoop)
         return gate === 'cap' && toolRan && result.type === 'fail' ? { ...result, keptText: kept } : result
     }
 
