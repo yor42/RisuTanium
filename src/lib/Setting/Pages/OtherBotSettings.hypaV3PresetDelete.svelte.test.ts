@@ -52,6 +52,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/platform'), () => ({
+    isMobile: false,
     isTauri: false,
     isNodeServer: false,
 }) as unknown as typeof import('src/ts/platform'))

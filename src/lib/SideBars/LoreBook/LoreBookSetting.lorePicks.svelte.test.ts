@@ -39,6 +39,7 @@ vi.mock('src/ts/alert', () => ({ alertMd: vi.fn() }))
 import { language } from 'src/lang'
 import { setServiceKey } from 'src/ts/connections/serviceKeys'
 import { LORE_PICKS_RANGE } from 'src/ts/process/memory/chroMemory/lorePicks'
+import { setLocalModelsOnPhoneAllowed } from 'src/ts/process/memory/chroMemory/localModelsOnPhone.svelte'
 import { chroLoreTrace } from 'src/ts/process/memory/chroMemory/traceStore'
 import type { ChroLoreTrace } from 'src/ts/process/memory/chroMemory/loreRecall'
 import { selectedCharID, DBState } from 'src/ts/stores.svelte'
@@ -145,7 +146,16 @@ describe('T12 classic Lore Plus picks input and status line', () => {
     test('regression reproducer: on a phone with a local model the line names the refusal before any send', async () => {
         h.mobile = true
         install()
-        expect(lineOf(await show())).toBe(language.loreStatusPhone)
+        const target = await show()
+        expect(lineOf(target)).toBe(language.loreStatusPhone)
+        // The line follows the switch for local models on this phone.
+        try {
+            setLocalModelsOnPhoneAllowed(true)
+            flushSync()
+            expect(lineOf(target)).toBe(language.loreStatusNoSend)
+        } finally {
+            setLocalModelsOnPhoneAllowed(false)
+        }
     })
 
     test('regression reproducer (T12): a hosted model with a key names its provider and reads as ready to check; Voyage names Voyage AI', async () => {

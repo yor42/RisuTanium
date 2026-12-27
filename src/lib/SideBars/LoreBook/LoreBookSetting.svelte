@@ -16,7 +16,7 @@
     import { customLoreFloorOf } from "src/ts/process/memory/chroMemory/settings";
     import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
     import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
-    import { isMobile } from "src/ts/platform";
+    import { localModelsBlocked } from "src/ts/process/memory/chroMemory/localModelsOnPhone.svelte";
 
     let submenu = $state(0)
     const uid = $props.id()
@@ -37,7 +37,7 @@
 
     const loreDenseSettings = $derived({
         model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
-        mobile: isMobile,
+        mobile: localModelsBlocked(),
         remoteEnabled: LORE_REMOTE_DENSE,
         hasKey: loreHasKey(DBState.db.hypaModel || DEFAULT_HYPA_MODEL, DBState.db),
         customFloor: customLoreFloorOf(DBState.db.ltmSettings),

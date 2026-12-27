@@ -40,7 +40,9 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     globalFetch: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
+const device = vi.hoisted(() => ({ mobile: false }))
 vi.mock(import('src/ts/platform'), () => ({
+    get isMobile() { return device.mobile },
     isTauri: false,
     isNodeServer: false,
 }) as unknown as typeof import('src/ts/platform'))
@@ -69,6 +71,7 @@ vi.mock('src/lib/UI/GUI/TextAreaInput.svelte', () => ({ default: () => {} }))
 
 import { DBState } from 'src/ts/stores.svelte'
 import OtherBotSettings from './OtherBotSettings.svelte'
+import { language } from 'src/lang'
 
 
 //#region helpers
@@ -127,6 +130,7 @@ afterEach(async () => {
         m.target.remove()
     }
     mounted = []
+    device.mobile = false
     Reflect.deleteProperty(navigator, 'gpu')
 })
 
@@ -156,6 +160,21 @@ describe('the embedding model dropdown', () => {
 
         await choose(select, 'voyageContext4')
         expect(DBState.db.hypaModel).toBe('voyageContext4')
+    })
+
+    test.each([
+        ['a phone with a local model', true, 'multiE5Small', true, true],
+        ['a phone with no model chosen, which means the local default', true, '', true, true],
+        ['a phone with a hosted model', true, 'openai3small', true, false],
+        ['a phone where neither ChroMemory nor LoreBook+ can run', true, 'multiE5Small', false, false],
+        ['another device', false, 'multiE5Small', true, false],
+    ])('the switch for local models on a phone: %s', async (_name, mobile, model, experimental, shown) => {
+        device.mobile = mobile
+        installDb(model)
+        DBState.db.useExperimental = experimental
+        await embeddingSelect()
+        const names = Array.from(document.querySelectorAll('input[type=checkbox]')).map((box) => box.getAttribute('aria-label'))
+        expect(names.includes(language.localModelsOnPhone)).toBe(shown)
     })
 
     // compatibility guard (post-fix only: the lists do not exist before): T10b

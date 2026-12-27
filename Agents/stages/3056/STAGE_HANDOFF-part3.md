@@ -38,3 +38,13 @@
 
 - A VOICEVOX speaker without a chosen style sends an empty speaker number, and a refused `/audio_query` shows nothing. This was so before and on every platform; no issue filed.
 - Next: the L82 PR. The refusals are in `denseEmbedder.ts` (`chroMemoryEmbedder`, `loreEmbedder`) and `loreStatus.ts` (`loreStaticRefusal`); HypaMemory, the Playground and the emotion pick already run local models on phones without a switch.
+
+# Stage handoff: #3056 part 3, second PR (L82)
+
+- Deliverable: PR from `claude/limits5b`, "Refs #3056", on top of #3088. Decision: MC-17250.
+- `localModelsOnPhone.svelte.ts` holds the switch, one localStorage value of the device. `localModelsBlocked()` is the one question to ask: true only on a phone whose user has not allowed local models. `denseEmbedder.ts` (ChroMemory and lore) and the two lorebook status lines use it.
+- The checkbox (`LocalModelsOnPhone.svelte`) sits under the embedding model in `OtherBotSettings.svelte`, only on a phone, with a local model, where ChroMemory or LoreBook+ can run.
+- A model loads only on a send. `prefetchChroMemoryVectors` reads saved vectors and embeds nothing, so a load that kills the app cannot repeat at the next start.
+- The first message after an app start usually matches by keywords only, because loading takes longer than the default wait of 1.5 s (`queryWaitMs`).
+- Nine deliberate breaks: a test fails for each.
+- Not tested: the switch itself on a phone, the download from huggingface.co on a phone, and the larger models in this build.
