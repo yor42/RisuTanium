@@ -12,7 +12,7 @@ The current-state paragraphs and governance follow-ups replaced on 2026-12-28 ar
 
 ## Current state
 
-All statements below were observed on 2026-12-28 between about 00:07 and 00:30 KST, from the worktree `claude/records17`. Each names its source; a fresh read supersedes it.
+All statements below were observed on 2026-12-28 between about 00:00 and 00:15 KST, from the worktree `claude/records17`. Each names its source; a fresh read supersedes it.
 
 - **Latest release: 0.1.6**, published 2026-12-27T11:27:46Z, marked Latest, tag `v0.1.6` = `85fd31b75` (`gh release list`). Checked before publishing on Windows, a Note 9 and a Node server, and by both update offers afterwards: [ROW-W1-N1](stages/3041/ROW-W1-N1.md), [ROW-A1](stages/3041/ROW-A1.md). The server image `ghcr.io/yor42/risutanium:v0.1.6` is published for amd64 and arm64 and is `latest` (run 52101618254); nobody has started it. 0.1.5 is `038304591`.
 
@@ -30,11 +30,11 @@ All statements below were observed on 2026-12-28 between about 00:07 and 00:30 K
 
 - **Upstream:** 0 commits ahead (`git rev-list --count origin/main..upstream/main`); `upstream/main` is `d7eba8929`. Dependabot: 0 open alerts.
 
-- **Sessions in flight** (`git worktree list`, `gh pr list`; ticket mapping from lane A's untracked handoff): `limits3` (draft #3085, #3057 L14), `limits5` (draft #3088, #3056 part 3), `limits6` (#3056 L2 group 2, branch `claude/limits6b`, no pull request yet), `schedpause` (#3046), `syncrevert` (#2806), `syncandroid` (#2588 sizing), `records17` (this change). `styleperf` (#2875) stays parked until about 2027-01-15, with an unpushed local branch to keep (MC-16390, whose entry is only on that branch).
+- **Sessions in flight** (`git worktree list`, `gh pr list`; ticket mapping from lane A's untracked handoff): `limits3` (#3085, #3057 L14), `limits5` (draft #3088, #3056 part 3), `limits6` (#3056 L2 group 2, branch `claude/limits6b`, no pull request yet), `schedpause` (#3046), `syncrevert` (#2806), `syncandroid` (#2588 sizing), `records17` (this change). `styleperf` (#2875) stays parked until about 2027-01-15, with an unpushed local branch to keep (MC-16390, whose entry is only on that branch).
 
 - **Waiting outside the project:** #2964 and #2911 need a RapidCBS version with the fix asked for in panpka/rapidcbs#43.
 
-- **Open pull requests** (`gh pr list`): the drafts #3085 and #3088. **Open issues:** 22 (`gh issue list --state open`).
+- **Open pull requests** (`gh pr list`): #3085 (ready for review since about 00:10) and the draft #3088. **Open issues:** 22 (`gh issue list --state open`).
 
 - **Records:** this change folds the 24 `Agents/mc` files that were on `main` (106 entries). Later entries of the `limits3` and `limits6` sessions go into new `-s2` files (lane A's handoff) and wait for the next fold.
 
@@ -42,7 +42,7 @@ All statements below were observed on 2026-12-28 between about 00:07 and 00:30 K
 
 - **Devices:** the standing permission for the Tab S9 test-folder checks is active since #3032 merged (MC-16441, [live checks](../docs/workflow/live-checks.md)); every other tablet run is asked (MC-2776). The Fold 7 is never touched by agents.
 
-- **Owed rows and checks:** a sync folder pull of a converted chat between two PCs (#2961); a real Linux Node server on a disk that ignores letter case, and the changed-files panel on a phone (#2951); rows DR-9 and DR-10 of #2192; the device rows of #2555 and #2305; starting an added MCP program in the real desktop app (PR #3080); the waiting-dialog notice on a real Windows and Android build (PR #3076); the release check of #3081 with a real provider, which needs the maintainer's consent and key (PR #3081). The sync folder rows D4, D4b, D10, D15 to D18 and D13 that were listed as owed have been run or waived ([PC rows](stages/410/S7-pc-rows-3.md), [D13](stages/410/S7-D13.md), MC-17173), and D1 to D4 of #2923 passed on a Note 9 ([rows](stages/2924/ROWS.md); its 25 ms reading-cost mark is not confirmed).
+- **Owed rows and checks:** a sync folder pull of a converted chat between two PCs (#2961); a real Linux Node server on a disk that ignores letter case, and the changed-files panel on a phone (#2951); rows DR-9 and DR-10 of #2192; the device rows of #2555 and #2305; starting an added MCP program in the real desktop app (PR #3080); the waiting-dialog notice on a real Windows and Android build (PR #3076); the release check of #3066 (Google and Vertex, seven rows in [its handoff](stages/3001/STAGE_HANDOFF.md)) and of #3081 with real providers, which needs the maintainer's consent and key (PR #3081). The sync folder rows D4, D4b, D10, D15 to D18 and D13 that were listed as owed have been run or waived ([PC rows](stages/410/S7-pc-rows-3.md), [D13](stages/410/S7-D13.md), MC-17173), and D1 to D4 of #2923 passed on a Note 9 ([rows](stages/2924/ROWS.md); its 25 ms reading-cost mark is not confirmed).
 
 ## Open governance follow-ups
 
