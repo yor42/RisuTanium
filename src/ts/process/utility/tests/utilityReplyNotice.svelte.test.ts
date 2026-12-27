@@ -4,8 +4,10 @@
  * The notice of a finished Hybrid or Utility reply: when it is posted, what it says and what a click does. REAL: the notice
  * module, the reply end door, the shared notice of `replyNotice`, the on-screen leaf, the chat surface state, the Utility
  * screen rule, the assistant and title readers and the toast host. STUBBED: the stores, the compact layer's controller, the
- * saved conversation lookup, the platform and the browser's `Notification` and `Audio`.
+ * saved conversation lookup, the module that holds the open conversation, the platform, the Android host object and the
+ * browser's `Notification` and `Audio`.
  */
+import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const world = vi.hoisted(() => ({
@@ -29,6 +31,7 @@ vi.mock('src/ts/stores.svelte', async () => {
 vi.mock('src/ts/quickChat/compactController.svelte', () => ({ quickChatCompact: { view: { get shown() { return world.compact } } } }))
 vi.mock('src/ts/storage/tauriByteTransport', () => ({ isAndroidTransport: () => world.android, isDesktopTransport: () => true }))
 vi.mock('../conversations/conversationStore', () => ({ getSavedConversation: () => world.saved, titleOf: (text: string) => text }))
+vi.mock('../utilityConversation.svelte', async () => (await import('./utilityReplyNoticeEngine.svelte')))
 vi.mock('../schedules/conversationOpen', () => ({ openReplyConversation: openReply }))
 
 import { language } from 'src/lang'
@@ -42,6 +45,8 @@ import { DBState, PlaygroundStore, selectedCharID } from 'src/ts/stores.svelte'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
 import { noteUtilityReplyEnd, type UtilityReplyEnd } from '../utilityReplyEnd'
 import { installUtilityReplyNotices } from '../utilityReplyNotice'
+import { installReplyNotifications, state as replyNotificationState } from 'src/ts/android/replyNotifications.svelte'
+import { utilityConversation } from './utilityReplyNoticeEngine.svelte'
 
 class FakeNotification {
     static permission = 'granted'
@@ -187,14 +192,6 @@ describe('R7: when the notice is posted', () => {
         expect(FakeNotification.posted).toEqual([])
     })
 
-    test('nothing on Android', () => {
-        world.android = true
-
-        noteUtilityReplyEnd(end())
-
-        expectPosted(0)
-    })
-
     test('installing twice posts one notice, and the remover stops it', () => {
         expect(installUtilityReplyNotices()).toBe(remove)
         noteUtilityReplyEnd(end())
@@ -214,6 +211,157 @@ describe('R7: when the notice is posted', () => {
 
         expect(focus).toHaveBeenCalledTimes(1)
         expect(openReply).toHaveBeenCalledWith('conv-9')
+    })
+})
+
+describe('#3042: the notice on Android', () => {
+    const host = { refresh: vi.fn(), notifyState: vi.fn(), cancel: vi.fn() }
+    const key = 'utility:reply:open'
+
+    const switchOn = (optedIn: boolean, enabled = true): void => {
+        window.__risuTaniumReplyNotificationsState!({ optedIn, enabled })
+    }
+
+    beforeEach(() => {
+        remove()
+        world.android = true
+        utilityConversation.conversationId = 'open'
+        for (const call of Object.values(host)) {
+            call.mockReset()
+        }
+        window.__risuTaniumReplyNotificationsHost = host
+        installReplyNotifications()
+        switchOn(true)
+        remove = installUtilityReplyNotices()
+    })
+
+    afterEach(() => {
+        delete window.__risuTaniumReplyNotificationsHost
+        replyNotificationState.known = false
+        replyNotificationState.optedIn = false
+        replyNotificationState.enabled = false
+    })
+
+    const notices = () => host.notifyState.mock.calls.map(([json]) => JSON.parse(json as string) as Record<string, unknown>)
+
+    test('one sounding notification from a hidden page, with the conversation as its target and not its title', () => {
+        utilityOpen.set(true)
+        visibility = 'hidden'
+
+        noteUtilityReplyEnd(end())
+
+        expect(notices()).toEqual([{
+            v: 2,
+            key,
+            name: language.utility.title,
+            text: language.replyNoticeText,
+            publicTitle: language.replyNoticePublicTitle,
+            conversationId: 'open',
+            avatar: null,
+            silent: false,
+        }])
+        expect(JSON.stringify(notices())).not.toContain('Trip plan')
+        expect(chimes.count).toBe(0)
+        expect(chips()).toHaveLength(1)
+        expect(FakeNotification.posted).toEqual([])
+    })
+
+    test('a visible page on another screen chimes itself, so the notification is silent', () => {
+        noteUtilityReplyEnd(end())
+
+        expect(notices()).toMatchObject([{ key, silent: true }])
+        expect(chimes.count).toBe(1)
+    })
+
+    test('nothing at all while the conversation is on screen', () => {
+        utilityOpen.set(true)
+
+        noteUtilityReplyEnd(end())
+
+        expect(notices()).toEqual([])
+        expect(chips()).toEqual([])
+        expect(chimes.count).toBe(0)
+    })
+
+    test.each([
+        ['the switch is off', false, true],
+        ['Android does not show notifications', true, false],
+    ])('chip and chime but no notification while %s', (_name, optedIn, enabled) => {
+        switchOn(optedIn, enabled)
+        visibility = 'hidden'
+
+        noteUtilityReplyEnd(end())
+
+        expect(notices()).toEqual([])
+        expect(chips()).toHaveLength(1)
+        expect(chimes.count).toBe(1)
+    })
+
+    describe('goes away', () => {
+        const comeBack = (): void => {
+            visibility = 'visible'
+            document.dispatchEvent(new Event('visibilitychange'))
+            flushSync()
+        }
+        const goAway = (): void => {
+            visibility = 'hidden'
+            document.dispatchEvent(new Event('visibilitychange'))
+            flushSync()
+        }
+
+        test('when the app comes back to the conversation', async () => {
+            utilityOpen.set(true)
+            goAway()
+            host.cancel.mockClear()
+
+            comeBack()
+
+            await vi.waitFor(() => { flushSync(); expect(host.cancel).toHaveBeenCalledWith(key) })
+        })
+
+        test.each<[string, () => void]>([
+            ['the Utility screen', () => { utilityOpen.set(true) }],
+            ['the side-chat layer', () => { showSideChatLayer() }],
+        ])('when %s opens on the conversation', async (_name, arrange) => {
+            flushSync()
+            expect(host.cancel).not.toHaveBeenCalled()
+
+            arrange()
+            flushSync()
+
+            await vi.waitFor(() => { flushSync(); expect(host.cancel).toHaveBeenCalledWith(key) })
+        })
+
+        test('only for the conversation that is shown', async () => {
+            utilityConversation.conversationId = 'other'
+            utilityOpen.set(true)
+            flushSync()
+            await vi.waitFor(() => { flushSync(); expect(host.cancel).toHaveBeenCalledWith('utility:reply:other') })
+            expect(host.cancel).not.toHaveBeenCalledWith(key)
+
+            utilityConversation.conversationId = 'open'
+            flushSync()
+
+            expect(host.cancel).toHaveBeenCalledWith(key)
+        })
+
+        test('not while Settings covers the screen, and not after the notices were stopped', async () => {
+            utilityOpen.set(true)
+            flushSync()
+            await vi.waitFor(() => { flushSync(); expect(host.cancel).toHaveBeenCalled() })
+            chatSurface.hidden = true
+            flushSync()
+            host.cancel.mockClear()
+
+            goAway()
+            comeBack()
+            expect(host.cancel).not.toHaveBeenCalled()
+
+            remove()
+            chatSurface.hidden = false
+            flushSync()
+            expect(host.cancel).not.toHaveBeenCalled()
+        })
     })
 })
 

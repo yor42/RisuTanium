@@ -197,6 +197,20 @@ export function announceFinished({ title, sub, body, open }: FinishedNotice): vo
 }
 
 /**
+ * The chip, the one sound and the system notification of a finished reply on Android. The page chime plays while the page is
+ * visible or when the system notification will not sound; `post` is told whether its notification must be silent.
+ */
+export function announceFinishedOnAndroid(title: string, sub: string | undefined, post: (silent: boolean) => void): void {
+    const visible = isPageVisible()
+    const systemSounds = replyNotificationState.optedIn && replyNotificationState.enabled
+    if (visible || !systemSounds) {
+        playPageChime()
+    }
+    postToast({ kind: 'info', text: title, sub, cue: null })
+    post(visible)
+}
+
+/**
  * The v2 notice of a finished reply. The v2 notice names the owner and says nothing of the chat. The avatar is only what
  * the thumbnail memo already holds (undefined, not yet looked up, is no icon): nothing is looked up or waited for here.
  */
@@ -275,19 +289,14 @@ export function announceReply(announcement: ReplyAnnouncement | null, callerSign
     }
     const body = names.chat || names.owner
     if (isAndroidTransport()) {
-        const visible = isPageVisible()
-        const systemSounds = replyNotificationState.optedIn && replyNotificationState.enabled
-        if (visible || !systemSounds) {
-            playPageChime()
-        }
-        postToast({ kind: 'info', text: title, sub, cue: null })
-        const key = replyNotificationKey(announcement.origin)
         void prepareReplyNoticeAvatar()
-        if (hasReplyStateHost()) {
-            notifyReplyState(doneNoticeOf(announcement.origin, names, visible))
-        } else {
-            notifyReply(key, title, body, visible)
-        }
+        announceFinishedOnAndroid(title, sub, (silent) => {
+            if (hasReplyStateHost()) {
+                notifyReplyState(doneNoticeOf(announcement.origin, names, silent))
+            } else {
+                notifyReply(replyNotificationKey(announcement.origin), title, body, silent)
+            }
+        })
     } else {
         const { chaId, chatId } = announcement.origin
         announceFinished({
