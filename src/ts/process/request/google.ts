@@ -1301,10 +1301,11 @@ function wrapToolStream(
 
                 reader = next.transtream.readable.getReader()
                 source = reader
+                // The calls of the round are read from here: the old object would run them again.
                 received = next.received
                 serverError = next.serverError
                 endSource = undefined
-                // A follow-up stream that yields no chunk must end the reply, not replay this round's calls.
+                // A follow-up that yields no chunk has no text: this round's text must not count as its own.
                 lastValue = initGeminiStreamState()
 
                 const marks = callCodes.join('\n\n')

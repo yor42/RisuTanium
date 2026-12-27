@@ -679,6 +679,30 @@ describe('a live reply without any text', () => {
         expect(seen).toHaveLength(0)
     })
 
+    test('a follow-up of zero bytes after a tool fails: the text of the round before is not its text', async () => {
+        answer(event([X('A'), C('c1')], { finishReason: 'STOP' }), () => sse())
+
+        const out = await drain(await live({ rememberToolUsage: false }))
+
+        expect(out.error?.message).toBe(emptyMessage({}))
+        expect(out.last).toBe('A\n\n')
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(h.bodies).toHaveLength(2)
+    })
+
+    test('without liveRunStream a follow-up of zero bytes ends normally and the hook gets an empty text', async () => {
+        const seen = hooks()
+        answer(event([X('A'), C('c1')], { finishReason: 'STOP' }), () => sse())
+
+        const out = await drain(await send({ rememberToolUsage: false }))
+
+        expect(out.error).toBeNull()
+        expect(seen).toHaveLength(1)
+        expect(seen[0]['0']).toBe('')
+        expect(m.callTool).toHaveBeenCalledTimes(1)
+        expect(h.bodies).toHaveLength(2)
+    })
+
     test('T30 (RR) a blocked follow-up after thoughts and no text fails too', async () => {
         answer(event([T('t'), C('c1')], { finishReason: 'STOP' }), event(null, { usageOnly: true, ...blocked }))
 
