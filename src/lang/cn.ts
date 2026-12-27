@@ -6028,7 +6028,7 @@ export const languageChinese = {
             slotsArriving: "密钥文件尚未到达。请让你的同步软件完成同步，然后重试。",
         },
         folder: {
-            appData: "此文件夹包含应用自身的数据，或位于应用数据之内。请选择其他文件夹。",
+            insideAppData: "此文件夹包含应用自身的数据，或位于应用数据之内。请选择其他文件夹。",
             unusable: "无法使用此文件夹。请选择其他文件夹。",
             saveFailed: "无法保存文件夹选择。请重试。",
             desktopOnly: "同步文件夹仅适用于桌面版应用。",

@@ -6051,7 +6051,7 @@ export const languageGerman = {
             slotsArriving: "Die Schlüsseldateien sind noch nicht angekommen. Lassen Sie Ihre Sync-App fertig werden und versuchen Sie es dann erneut.",
         },
         folder: {
-            appData: "Dieser Ordner enthält die eigenen Daten der App oder liegt darin. Wählen Sie einen anderen Ordner.",
+            insideAppData: "Dieser Ordner enthält die eigenen Daten der App oder liegt darin. Wählen Sie einen anderen Ordner.",
             unusable: "Dieser Ordner kann nicht verwendet werden. Wählen Sie einen anderen Ordner.",
             saveFailed: "Die Ordnerauswahl konnte nicht gespeichert werden. Versuchen Sie es erneut.",
             desktopOnly: "Der Sync-Ordner funktioniert nur in der Desktop-App.",

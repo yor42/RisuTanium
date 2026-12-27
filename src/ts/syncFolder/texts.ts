@@ -202,8 +202,8 @@ export type FolderCode =
 export const FOLDER_TEXTS: Readonly<Record<FolderCode, () => string>> = {
     'folder-unsupported': () => texts().folder.desktopOnly,
     busy: () => texts().stop.busy,
-    'app-data': () => texts().folder.appData,
-    'profile-root': () => texts().folder.appData,
+    'app-data': () => texts().folder.insideAppData,
+    'profile-root': () => texts().folder.insideAppData,
     'root-missing': () => texts().folder.unusable,
     unusable: () => texts().folder.unusable,
     io: () => texts().folder.saveFailed,

@@ -6027,7 +6027,7 @@ export const languageVietnamese = {
             slotsArriving: "Các tệp khóa chưa đến nơi. Hãy để ứng dụng đồng bộ của bạn chạy xong, rồi thử lại.",
         },
         folder: {
-            appData: "Thư mục này chứa dữ liệu của chính ứng dụng hoặc nằm bên trong dữ liệu đó. Hãy chọn thư mục khác.",
+            insideAppData: "Thư mục này chứa dữ liệu của chính ứng dụng hoặc nằm bên trong dữ liệu đó. Hãy chọn thư mục khác.",
             unusable: "Không thể dùng thư mục này. Hãy chọn thư mục khác.",
             saveFailed: "Không thể lưu lựa chọn thư mục. Hãy thử lại.",
             desktopOnly: "Thư mục đồng bộ chỉ hoạt động trong ứng dụng trên máy tính để bàn.",

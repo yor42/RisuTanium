@@ -6033,7 +6033,7 @@ export const languageSpanish = {
             slotsArriving: "Los archivos de clave todavía no han llegado. Deja que tu aplicación de sincronización termine y vuelve a intentarlo.",
         },
         folder: {
-            appData: "Esta carpeta contiene los datos propios de la aplicación o está dentro de ellos. Elige otra carpeta.",
+            insideAppData: "Esta carpeta contiene los datos propios de la aplicación o está dentro de ellos. Elige otra carpeta.",
             unusable: "Esta carpeta no se puede usar. Elige otra carpeta.",
             saveFailed: "No se pudo guardar la carpeta elegida. Vuelve a intentarlo.",
             desktopOnly: "La carpeta de sincronización solo funciona en la aplicación de escritorio.",

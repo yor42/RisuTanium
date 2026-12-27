@@ -6072,7 +6072,7 @@ export const languageChineseTraditional = {
             slotsArriving: "金鑰檔案尚未送達。請讓你的同步軟體完成同步，然後再試一次。",
         },
         folder: {
-            appData: "此資料夾包含應用程式自身的資料，或位於應用程式資料之內。請選擇其他資料夾。",
+            insideAppData: "此資料夾包含應用程式自身的資料，或位於應用程式資料之內。請選擇其他資料夾。",
             unusable: "無法使用此資料夾。請選擇其他資料夾。",
             saveFailed: "無法儲存資料夾選擇。請再試一次。",
             desktopOnly: "同步資料夾僅適用於桌面版應用程式。",

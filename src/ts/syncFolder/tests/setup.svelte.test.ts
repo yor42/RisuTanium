@@ -336,7 +336,7 @@ describe('the pick', () => {
         const r = rig({ picks: [new SyncNativeError('app-data')] })
         const run = r.flow.press()
         const shown = await screen('message')
-        expect(shown.text).toBe(language.syncFolder.folder.appData)
+        expect(shown.text).toBe(language.syncFolder.folder.insideAppData)
         expect(taskShown()).toBe(false)
         press(shown, { kind: 'ok' })
         await run

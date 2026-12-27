@@ -6189,7 +6189,7 @@ export const languageEnglish = {
             slotsArriving: "The key files haven't arrived yet. Let your sync app finish, then try again.",
         },
         folder: {
-            appData: "This folder contains the app's own data or is inside it. Choose another folder.",
+            insideAppData: "This folder contains the app's own data or is inside it. Choose another folder.",
             unusable: "This folder can't be used. Choose another folder.",
             saveFailed: "Couldn't save the folder choice. Try again.",
             desktopOnly: "Sync folder works in the desktop app only.",
