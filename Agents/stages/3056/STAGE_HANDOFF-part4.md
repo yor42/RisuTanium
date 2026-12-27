@@ -1,4 +1,6 @@
-# Stage handoff: #3056 part 4, group 1 (L2: NanoGPT, Ollama, Mistral)
+# Stage handoff: #3056 part 4, groups 1 and 2 (L2)
+
+## Group 1: NanoGPT, Ollama, Mistral (merged, PR #3089)
 
 - Deliverable: PR from `claude/limits6`, base c13c1c53d, "Refs #3056". Sizing of every refused type: `SIZING-L2.md`. Decisions: `Agents/mc/limits6.md` (MC-17260, MC-17261).
 - NanoGPT runs like OpenAI models, tools included, and streams with tools. Ollama (local, and cloud in its four request formats) and Mistral are text only.
@@ -11,10 +13,18 @@
 - Scheduled replies: in an open page the new types work, the text-only ones without tools. Android in the background refuses these formats with its existing reason. Left for #3058, because the schedule files belong to #2679 now: a scheduled run of a text-only type still prepares its tools before the request drops them, and no notice says so.
 - No real provider was called.
 
-## Next: group 2 (the services the maintainer uses: OpenAI Responses, Bedrock Claude, Cohere)
+## Group 2: OpenAI Responses, AWS Bedrock Claude, Cohere
 
-- Responses: `buildResponsesBody` already takes the preset's temperature and overrides, `noJsonSchema` and `plainReply`. Left: add the format to `UTILITY_FORMATS` and `PURE_TOOL_FORMATS`, check the tool loop unstreamed, and decide whether `streamsWithTools` may name it (its stream reader does not know `liveRunStream`).
-- Bedrock Claude: text only; the shared Claude builder already takes the temperature. Check the plugin guard: the request carries the run's signal.
-- Cohere: text only; pass the temperature and overrides, and remove the `console.log` of the request body.
-- For each: rows in `utilityModelTypes.test.ts`, `interceptorSkip.test.ts` and `utilityFormatsCovered.test.ts`, and the new names in `refusalFormat` (8 locales).
-- Group 3 after that: Kobold, Ooba, OpenRouter with the instruct prompt. A custom template can print the name of the open character (`risu_char`), so `plainReply` must blank it there.
+- Deliverable: PR from `claude/limits6b`, base 88a562fe3, "Refs #3056".
+- OpenAI Responses is in `PURE_TOOL_FORMATS`: tools, workspaces and sub-tasks work. A run with tools is answered whole and a run without tools streams, because `streamsWithTools` does not name the format: its stream reader does not know `liveRunStream`.
+- Bedrock Claude and Cohere are in `TEXT_ONLY_FORMATS`. Cohere requests now take the preset's temperature and sampler values, and the prompt is no longer printed to the console.
+- `plainReply` keeps `web_search_preview` out of every Utility, Hybrid and scheduled Responses request. Offering provider web search there needs the MC-17053 warning on the schedule card and a maintainer decision first.
+- Scheduled replies: such presets can be armed now. On Android in the background, OpenAI Responses runs (checked with a captured request through the real preparer, mocked, not on a device); Bedrock Claude and Cohere are refused with the existing reasons. No product code under `schedules/` changed; `schedulePrepareCredential.test.ts` did, because it pinned that a Responses preset could not be armed.
+- Known, not changed: a Cohere request names no model, in Roleplay either, so Cohere's default model answers whichever one is picked. Naming it could break Roleplay for people on the deprecated Command R and R+ names.
+- No real provider was called.
+
+## Next: group 3 (Kobold, Ooba, OpenRouter with the instruct prompt), all text only
+
+- A custom template can print the name of the open character (`risu_char`), and `getStopStrings` contains the user's name, so `plainReply` must blank both there.
+- For each: rows in `utilityModelTypes.test.ts`, `interceptorSkip.test.ts` and `utilityFormatsCovered.test.ts`, and the new names in `refusalFormat` (8 locales). Tests that need a refused type use Kobold now (`utilityConversation`, `UtilityScreen`, `schedulePrepareCredential`): pick one that MC-17261 keeps refused, such as Horde.
+- After its merge, tick L2 in #3056.

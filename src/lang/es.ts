@@ -7026,7 +7026,7 @@ export const languageSpanish = {
         markdownTitleHybrid: "Conversación Híbrida",
         markdownFileName: "utility-conversation.md",
         refusalNoModel: "Este preset de tarea no tiene modelo.",
-        refusalFormat: "Utilidad no puede usar este tipo de modelo. Admite modelos compatibles con OpenAI, Anthropic, Google, NanoGPT, Ollama, Mistral y modelos de plugin.",
+        refusalFormat: "Utilidad no puede usar este tipo de modelo. Admite modelos compatibles con OpenAI, OpenAI Responses, Anthropic, AWS Bedrock Claude, Google, NanoGPT, Ollama, Mistral, Cohere y modelos de plugin.",
         refusalOpenRouterInstruct: "Utilidad no admite OpenRouter con el prompt instruct activado.",
         failureUnsupportedReply: "El modelo devolvió una respuesta no admitida.",
         failureUnavailable: "Utilidad no está disponible en esta página.",
