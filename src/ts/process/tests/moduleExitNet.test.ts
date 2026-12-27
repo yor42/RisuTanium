@@ -165,6 +165,27 @@ beforeEach(() => {
 
 //#endregion
 
+describe('the tool rounds of a chat reply', () => {
+    async function roundsOf(setting: unknown, extra: Fixture): Promise<number | undefined> {
+        installDb([], [])
+        ;(DBState.db as unknown as Fixture).utilityToolRounds = setting
+        const arg: Fixture = { formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true, subject: createRunSubject({ chaId: 'a', chatId: 'cA' }), ...extra }
+        await requestChatData(arg, 'model')
+        return (arg.toolLoop as { maxRounds?: number }).maxRounds
+    }
+
+    test('a main send takes the setting, an unset one keeps 25, and any other request keeps the fixed default', async () => {
+        expect(await roundsOf(80, { mainSend: true })).toBe(80)
+        expect(await roundsOf(undefined, { mainSend: true })).toBe(25)
+        expect(await roundsOf(80, {})).toBeUndefined()
+    })
+
+    test('a loop the caller brings is never given another limit', async () => {
+        const toolLoop = { rounds: 0, capped: false, signal: null, maxRounds: 7 }
+        expect(await roundsOf(80, { mainSend: true, toolLoop })).toBe(7)
+    })
+})
+
 describe('the main send is stopped while a referenced module is a stub', () => {
     test('R exit-net-stops-main-send-with-stub-referenced', async () => {
         installDb([stub('m1', 'Alpha')], ['m1'])

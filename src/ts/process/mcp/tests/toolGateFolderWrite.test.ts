@@ -464,15 +464,15 @@ describe('W5 a write the preview refuses', () => {
         await expectError('folder_edit', { path: 'b.bin', old_text: 'a', new_text: 'b' }, FOLDER_BINARY_TEXT)
     })
 
-    test('(NR) an over-1 MiB target of a write and of an edit', async () => {
-        rig.fake.file('big.txt', 'a'.repeat(1024 * 1024 + 1))
+    test('(NR) an over-5 MiB target of a write and of an edit', async () => {
+        rig.fake.file('big.txt', 'a'.repeat(5 * 1024 * 1024 + 1))
 
         await expectError('folder_write', { path: 'big.txt', text: 'x' }, FOLDER_TOO_LARGE_TEXT)
         await expectError('folder_edit', { path: 'big.txt', old_text: 'a', new_text: 'b' }, FOLDER_TOO_LARGE_TEXT)
     })
 
-    test('(NR) over-1 MiB new text', async () => {
-        await expectError('folder_write', { path: 'new.txt', text: 'a'.repeat(1024 * 1024 + 1) }, FOLDER_TOO_LARGE_TEXT)
+    test('(NR) over-5 MiB new text', async () => {
+        await expectError('folder_write', { path: 'new.txt', text: 'a'.repeat(5 * 1024 * 1024 + 1) }, FOLDER_TOO_LARGE_TEXT)
     })
 
     test('(NR) S1 new text holding a NUL is refused for a create, a replace and an edit, with no dialog and no write', async () => {
@@ -546,6 +546,20 @@ describe('E1 a Stop during the preview', () => {
         expect(wireWrites()).toEqual([])
         expect(textOf(result)).toContain('Stopped before folder_write ran.')
         expect(steps.map((step) => step.outcome)).toEqual(['stopped'])
+    })
+})
+
+describe('L13 files between 1 and 5 MiB', () => {
+    test('a 3 MiB file is edited: the card says Undo available, the copy is kept and the bytes land', async () => {
+        const head = 'line\n'.repeat(600_000)
+        rig.fake.file('novel.txt', `${head}old end\n`)
+
+        await run('folder_edit', { path: 'novel.txt', old_text: 'old end', new_text: 'new end' })
+
+        expect(h.asked[0].view?.folder?.undo).toBe('available')
+        expect(readIndexOf(rig.store).entries[0].preKey).not.toBeNull()
+        const after = rig.fake.dump().files['novel.txt'].text
+        expect(after === `${head}new end\n`).toBe(true)
     })
 })
 
@@ -799,9 +813,9 @@ describe('S3b a phone folder (a saf canon)', () => {
         expect(textOf(await run('folder_move', { from: 'a.txt', to: 'A.txt' }))).toBe(FOLDER_DESTINATION_EXISTS_TEXT)
     })
 
-    test('T-S3-P8 (d) a phone write over an existing file above 1 MiB is refused as too large and shows no card (kills M116)', async () => {
+    test('T-S3-P8 (d) a phone write over an existing file above 5 MiB is refused as too large and shows no card (kills M116)', async () => {
         await phoneRig()
-        rig.fake.file('big.txt', 'a'.repeat(1024 * 1024 + 1))
+        rig.fake.file('big.txt', 'a'.repeat(5 * 1024 * 1024 + 1))
 
         const result = await run('folder_write', { path: 'big.txt', text: 'x\n' })
 

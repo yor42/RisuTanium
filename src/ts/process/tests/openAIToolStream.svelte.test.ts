@@ -128,13 +128,14 @@ type Chunk = Record<string, string>
 type Result = { type: string, result: unknown }
 
 let requestChatDataMain: (arg: Record<string, unknown>, model: string, abortSignal?: AbortSignal | null) => Promise<Result>
+let capTextFor: typeof import('../request/toolLoop').capTextFor
 let newToolLoop: typeof import('../request/toolLoop').newToolLoop
 let reportToolStep: typeof import('../request/toolLoop').reportToolStep
 let DBState: { db: Database }
 
 beforeAll(async () => {
     requestChatDataMain = (await import('../request/request')).requestChatDataMain as never
-    ;({ newToolLoop, reportToolStep } = await import('../request/toolLoop'))
+    ;({ capTextFor, newToolLoop, reportToolStep } = await import('../request/toolLoop'))
     DBState = (await import('../../stores.svelte')).DBState as unknown as { db: Database }
 }, 60000)
 
@@ -613,7 +614,8 @@ describe('a failed reply keeps its text', () => {
         loop.maxRounds = 1
         answer(toolRound([lookup('a')], 'A'), toolRound([lookup('b')], 'B'))
         const out = await drain(await send({ toolLoop: loop }))
-        expect(out.error?.message).toContain('25')
+        expect(out.error?.message).toBe(capTextFor(loop))
+        expect(out.error?.message).not.toContain('25')
         expect(out.last.startsWith('A')).toBe(true)
         expect(out.last.endsWith('B')).toBe(true)
         expect(m.callTool).toHaveBeenCalledTimes(1)

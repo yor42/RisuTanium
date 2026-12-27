@@ -516,19 +516,19 @@ export function stoppedResult(kept: KeptRounds): requestDataResponse | null {
     }
 }
 
-/** The failure of a turn whose tool budget is spent: no retry, no fallback model, and the error names the cap. */
-export function capResult(): requestDataResponse {
+/** The failure of a turn whose tool budget is spent: no retry, no fallback model, and the error names the limit of `loop`'s turn. */
+export function capResult(loop?: ToolLoopState): requestDataResponse {
     return {
         type: 'fail',
-        result: toolLoopLimitText(),
+        result: loop === undefined ? toolLoopLimitText() : capTextFor(loop),
         noRetry: true,
         endsTurn: true
     }
 }
 
 /** The error a streaming loop ends its stream with when the tool budget is spent. */
-export function capError(): Error {
-    return new Error(toolLoopLimitText())
+export function capError(loop?: ToolLoopState): Error {
+    return new Error(loop === undefined ? toolLoopLimitText() : capTextFor(loop))
 }
 
 export type ToolLoopGate = 'go' | 'aborted' | 'cap'
@@ -663,14 +663,14 @@ export function toolCallStartOf(loop: ToolLoopState | undefined): () => void {
 }
 
 /** The non-streaming result for a gate that is not 'go'. */
-export function gateResult(gate: Exclude<ToolLoopGate, 'go'>): requestDataResponse {
-    return gate === 'cap' ? capResult() : abortedResult()
+export function gateResult(gate: Exclude<ToolLoopGate, 'go'>, loop?: ToolLoopState): requestDataResponse {
+    return gate === 'cap' ? capResult(loop) : abortedResult()
 }
 
 /** Ends a streaming loop for a gate that is not 'go': the cap errors the stream, a Stop closes it silently. */
-export function endStreamForGate(controller: ReadableStreamDefaultController<unknown>, gate: Exclude<ToolLoopGate, 'go'>): void {
+export function endStreamForGate(controller: ReadableStreamDefaultController<unknown>, gate: Exclude<ToolLoopGate, 'go'>, loop?: ToolLoopState): void {
     if(gate === 'cap'){
-        controller.error(capError())
+        controller.error(capError(loop))
     }
     else{
         controller.close()

@@ -997,7 +997,7 @@ export interface Database{
      */
     utilityHistoryLimits?:UtilityHistoryLimits
     /**
-     * Tool rounds per reply in Utility and Hybrid. Absent reads as 25. Read only through `readToolRounds`. A stored value outside
+     * Tool rounds per reply in chats, Utility, Hybrid and scheduled runs. Absent reads as 25. Read only through `readToolRounds`. A stored value outside
      * 4..250 is read clamped and kept as stored. Fork-only; a `.bin` leaves it out and names it; settings-only and full `.rtb` carry it.
      */
     utilityToolRounds?:number

@@ -405,7 +405,7 @@ export const languageChinese = {
         unreadable > 0 ? `${unreadable} 个无法读取的已保存工具和混合对话` : '',
         limits ? '你为已保存工具和混合对话设置的限制' : '',
     ].filter((part) => part !== '').join('和'),
-    "settingsShellDataLeaveOutToolRounds": "你为工具和混合设置的每次回复工具轮数",
+    "settingsShellDataLeaveOutToolRounds": "你设置的每次回复工具轮数",
     "settingsShellDataLeaveOutIrisLimits": "你设置的 Iris 限制",
     "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
         count > 0 ? `${count} 个技能库条目` : '',
@@ -431,7 +431,7 @@ export const languageChinese = {
     "settingsShellDataKindIrisHistory": "Iris 对话",
     "settingsShellDataKindIrisLimits": "Iris 限制",
     "settingsShellDataKindConversations": "已保存的工具和混合对话及其限制",
-    "settingsShellDataKindToolRounds": "工具和混合的每次回复工具轮数",
+    "settingsShellDataKindToolRounds": "每次回复工具轮数",
     "settingsShellDataKindSkillLibrary": "技能库及其限制",
     "settingsShellDataKindMcpServers": "MCP 服务器",
     "settingsShellDataKindSlashCommands": "自定义斜杠命令",
@@ -4901,7 +4901,7 @@ export const languageChinese = {
         `有 ${count} 个工具工作区仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `有 ${count} 个主题包仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们及其文件的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
-    "backupToolRoundsConfirm": ".bin 备份中没有存放你为工具和混合设置的每次回复工具轮数的位置，因此此备份不会包含该设置。它仍保留在此设备上，.rtb 备份则会包含它。是否创建不含该设置的备份？",
+    "backupToolRoundsConfirm": ".bin 备份中没有存放你设置的每次回复工具轮数的位置，因此此备份不会包含该设置。它仍保留在此设备上，.rtb 备份则会包含它。是否创建不含该设置的备份？",
     "backupConversationsConfirm": (what: string) => `.bin 备份中没有存放已保存的工具和混合对话或其限制的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 备份中没有存放助手的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 项` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 备份中没有存放提醒和计划运行的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
@@ -6954,10 +6954,20 @@ export const languageChinese = {
         "subTasksHelp": "在没有工作区的对话中，模型可以把任务的一部分交给助手处理。需要内置工具。",
         "toolRounds": {
             "label": "每次回复的工具轮数",
-            "help": "子任务会占用同一上限内的轮数。",
+            "help": "适用于聊天、工具、混合和计划运行。子任务使用同一上限内的轮数。",
             "outOfRange": (min: number, max: number) => `请输入 ${min} 到 ${max} 之间的整数。`,
             "restoring": "正在进行还原。请在完成后重试。",
             "readOnly": "此页面目前无法保存更改。",
+        },
+        "mcpLimits": {
+            "heading": "MCP 服务器",
+            "toolsPerServer": "每个工作区服务器的工具数",
+            "toolsPerReply": "每次回复的工作区服务器工具数",
+            "resultKiB": "单个工具结果的最大大小 (KiB)",
+            "startSeconds": "等待服务器启动的时间（秒）",
+            "help": "每个工具的说明都会随每个请求发送，有些模型会拒绝包含大量工具的请求。本地程序在应用打开后首次启动成功之前，至少有 2 分钟的启动时间。这些设置仅保留在此设备上，不包含在备份中。",
+            "outOfRange": (min: number, max: number) => `请输入 ${min} 到 ${max} 之间的整数。`,
+            "notSaved": "更改在应用重新启动前有效。该设置无法保存。",
         },
         "checklist": {
             "title": "清单",
@@ -7824,7 +7834,8 @@ export const languageChinese = {
             "unreachable": (server: string) => `无法连接到 ${server}。其工具在本次回复中不可用。`,
             "redirectRefused": (server: string) => `${server} 重定向到了另一个地址。请在服务器的设置中输入其最终 URL。`,
             "needsLan": (server: string) => `${server} 位于您的局域网内。请允许它访问局域网，以便使用其工具。`,
-            "publicHttp": (server: string) => `${server} 使用的 http:// 地址既不是本设备，也不是局域网 IP 地址。请使用 https:// URL 或该服务器的局域网 IP 地址。`,
+            "publicHttp": (server: string) => `${server} 使用的是公共互联网上的 http:// 地址。请使用 https:// URL。`,
+            "needsConsent": (server: string) => `${server} 使用未加密的 http:// 地址。请在服务器的设置中允许该地址，才能使用其工具。`,
             "invalidAddress": (server: string) => `${server} 的地址应用无法使用。请在服务器的设置中输入 https:// URL。`,
             "needsSignIn": (server: string) => `${server} 需要登录。请在服务器页面中登录。`,
             "needsSecret": (server: string) => `${server} 缺少密钥值。请在服务器的设置中输入。`,
@@ -7834,7 +7845,7 @@ export const languageChinese = {
             "needsServerLan": (server: string) => `${server} 位于本地网络。仅当服务器运营者设置 RISU_PROXY_ALLOW_PRIVATE=1 时，服务器才能访问它。`,
             "keyRejected": (server: string) => `${server} 未接受为其保存的密钥。请在 ${server} 的设置中检查密钥。其工具在本次回复中不可用。`,
             "serverChanged": (server: string) => `${server} 在本次回复开始时发生了变化。其工具在本次回复中不可用。`,
-            "timedOut": (server: string) => `${server} 在 20 秒内未响应。`,
+            "timedOut": (server: string, seconds: number) => `${server} 在 ${seconds} 秒内未响应。`,
             "notInstalled": (server: string, program: string) => `${server} 需要 ${program}，但托管 RisuTanium 的计算机上未安装它。`,
             "notAllowed": (server: string) => `${server} 无法在此启动。主机仅运行 node、npm、npx、uvx 和 docker。`,
             "hostBusy": (server: string) => `主机已在运行 16 个程序，因此未启动 ${server}。请在其中一个结束后重试。`,
@@ -7843,13 +7854,14 @@ export const languageChinese = {
             "skippedTools": (server: string, count: number) => count === 1
                 ? `已跳过 ${server} 的 1 个工具：名称无效或重复。`
                 : `已跳过 ${server} 的 ${count} 个工具：名称无效或重复。`,
-            "serverCap": (server: string, count: number) => count === 1
-                ? `${server} 提供的工具超过 64 个；已排除 1 个。`
-                : `${server} 提供的工具超过 64 个；已排除 ${count} 个。`,
-            "runCap": (count: number) => count === 1
-                ? "一次回复最多容纳 128 个服务器工具；已排除 1 个。"
-                : `一次回复最多容纳 128 个服务器工具；已排除 ${count} 个。`,
+            "serverCap": (server: string, count: number, limit: number) => count === 1
+                ? `${server} 提供的工具超过了您设置的上限 ${limit}；已排除 1 个。`
+                : `${server} 提供的工具超过了您设置的上限 ${limit}；已排除 ${count} 个。`,
+            "runCap": (count: number, limit: number) => count === 1
+                ? `您设置的上限为每次回复 ${limit} 个服务器工具；已排除 1 个。`
+                : `您设置的上限为每次回复 ${limit} 个服务器工具；已排除 ${count} 个。`,
             "lanWarning": (server: string, host: string) => `允许 ${server} 连接到您局域网内的 ${host} 吗？它的请求以及为它保存的所有密钥值都会发送到 ${host}。`,
+            "plainHttpWarning": (address: string) => `要以不加密的方式连接到 ${address} 吗？\n\n网络路径上的任何人都可以读取或篡改发送的内容，包括您的密钥和聊天数据。\n\n在家庭网络或 Tailscale 之类的 VPN 上，这通常没有问题。如果此名称指向互联网，请不要允许。\n\n仅允许此地址。`,
             "signIn": {
                 "otherHosts": (server: string, hosts: string) => `登录 ${server} 时也会连接 ${hosts}。要继续吗？`,
                 "clearText": (server: string) => `${server} 使用未加密的连接，因此登录令牌将以未加密方式发送。要继续吗？`,
@@ -7932,8 +7944,9 @@ export const languageChinese = {
                 "cancel": "取消",
                 "saved": "已保存。",
                 "lan": "局域网访问",
+                "plainHttp": "允许此未加密的 http:// 地址",
                 "lanNotSaved": "更改在应用重新启动前有效。该设置无法保存。",
-                "saveFirst": "登录或更改局域网访问之前，请先保存更改。",
+                "saveFirst": "登录或更改对此地址的访问权限之前，请先保存更改。",
                 "signIn": "登录",
                 "signOut": "退出登录",
                 "signedOut": (server: string) => `已退出 ${server} 的登录。`,
@@ -7953,7 +7966,7 @@ export const languageChinese = {
                 "reference-only": "请输入密钥本身。此处不能使用 ${NAME} 引用。",
                 "name": "请输入 1 到 64 个字符的名称。",
                 "url": "URL 太长。",
-                "not-admitted": "请使用 https:// URL，或对本设备或本地 IP 地址使用 http://。",
+                "not-admitted": "请使用 https:// URL，或对本设备、本地 IP 地址或主机名使用 http://。",
                 "command": "请输入不超过 256 个字符的命令。",
                 "args": "最多使用 64 个参数，每个参数最多 1,024 个字符。",
                 "env": "最多使用 64 个变量。名称由字母、数字和下划线组成，且不能以数字开头；值最多 4,096 个字符。",
@@ -7987,6 +8000,7 @@ export const languageChinese = {
                 "run": {
                     "needsLan": "需要局域网访问",
                     "needsServerLan": "主机须允许本地地址",
+                    "needsConsent": "尚未允许未加密地址",
                     "needsSecret": "缺少密钥",
                     "needsSignIn": "需要登录",
                     "desktopOnly": "仅限桌面应用",

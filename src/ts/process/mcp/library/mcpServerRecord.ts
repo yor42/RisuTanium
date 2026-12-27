@@ -442,7 +442,7 @@ export function isMcpCarrierId(id: string): boolean {
 
 export type UrlAdmission =
     | { ok: true, url: string }
-    | { ok: false, reason: 'invalid' | 'scheme' | 'userinfo' | 'needs-lan' | 'public-http' }
+    | { ok: false, reason: 'invalid' | 'scheme' | 'userinfo' | 'needs-lan' | 'needs-consent' | 'public-http' }
 
 function isPrivateIpv4(host: string): boolean {
     const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
@@ -454,6 +454,15 @@ function isPrivateIpv4(host: string): boolean {
         return false
     }
     return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+}
+
+/** A host name, or an address in 100.64.0.0/10, which VPN overlays such as Tailscale use. `host` is a WHATWG-parsed host. */
+function isNamedHost(host: string): boolean {
+    if (host === '' || host.startsWith('[')) {
+        return false
+    }
+    const match = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host)
+    return match === null || (Number(match[1]) === 100 && Number(match[2]) >= 64 && Number(match[2]) <= 127)
 }
 
 function isPrivateIpv6(host: string): boolean {
@@ -488,13 +497,14 @@ function isLoopbackHost(host: string): boolean {
 }
 
 /**
- * Whether a server URL could ever be admitted. `https:` passes for any host. Plain `http:` is for this device (loopback)
- * and, with `lanAllowed`, private IP literals (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10); a host
- * name or a public address over `http:` is refused, and so is an IPv4-mapped IPv6 literal. The host is read from the
+ * Whether a server URL may be used. `https:` passes for any host. Plain `http:` is for this device (loopback), with
+ * `lanAllowed` for private IP literals (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), and with
+ * `confirmed` for a host name or an address in 100.64/10: `confirmed` is the user's answer for exactly this address, which
+ * no general permission replaces. A public address over `http:` is refused, and so is an IPv4-mapped IPv6 literal. The host is read from the
  * WHATWG-parsed URL, never from the text. Userinfo is refused and the fragment is stripped from the returned URL.
  * Mirrors the rule of `admitMcpImportUrl` in mcp.ts for the cases both judge; a test pins the parity.
  */
-export function admitServerUrl(url: string, lanAllowed: boolean): UrlAdmission {
+export function admitServerUrl(url: string, lanAllowed: boolean, confirmed = false): UrlAdmission {
     let parsed: URL
     try {
         parsed = new URL(url)
@@ -510,7 +520,11 @@ export function admitServerUrl(url: string, lanAllowed: boolean): UrlAdmission {
     parsed.hash = ''
     if (parsed.protocol === 'http:') {
         const host = parsed.hostname
-        if (!isLoopbackHost(host)) {
+        if (isNamedHost(host) && !isLoopbackHost(host)) {
+            if (!confirmed) {
+                return { ok: false, reason: 'needs-consent' }
+            }
+        } else if (!isLoopbackHost(host)) {
             if (!isPrivateIpv4(host) && !isPrivateIpv6(host)) {
                 return { ok: false, reason: 'public-http' }
             }
@@ -520,6 +534,11 @@ export function admitServerUrl(url: string, lanAllowed: boolean): UrlAdmission {
         }
     }
     return { ok: true, url: parsed.href }
+}
+
+/** Whether the URL could be admitted once the user allowed its address: the structural question every writer asks. */
+export function couldAdmitServerUrl(url: string): boolean {
+    return admitServerUrl(url, true, true).ok
 }
 
 /** A display name: 1..64 code points and no control character. */
@@ -540,7 +559,7 @@ export type ServerDefinitionRefusal =
 /**
  * The validation set every writer applies to a definition before it commits (add, copy a starter, user edit): the kind,
  * the soft limits, no OAuth slot use, no code-selecting variable as a secret env slot, no refused header name and an
- * admissible URL (checked with LAN allowed: the structural question is whether the URL could ever be admitted).
+ * admissible URL (`couldAdmitServerUrl`: the user's answer for the address is asked for elsewhere).
  */
 export function validateServerDefinition(draft: ServerDefinitionDraft): { ok: true } | { ok: false, reason: ServerDefinitionRefusal } {
     if (draft.kind !== 'http' && draft.kind !== 'stdio') {
@@ -557,7 +576,7 @@ export function validateServerDefinition(draft: ServerDefinitionDraft): { ok: tr
         if (typeof url !== 'string' || url.length > SERVER_LIMITS.url) {
             return { ok: false, reason: 'url' }
         }
-        if (!admitServerUrl(url, true).ok) {
+        if (!couldAdmitServerUrl(url)) {
             return { ok: false, reason: 'not-admitted' }
         }
     } else {

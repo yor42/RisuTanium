@@ -42,7 +42,7 @@ vi.mock('src/ts/connections/keyAccess', async (importOriginal) => {
 
 import { language } from 'src/lang'
 import { injectAppStore } from 'src/ts/storage/store/appStore'
-import { grantServerLanConsent, MCP_SERVER_NETWORK_KEY } from 'src/ts/network/mcpServerNetworkConsent'
+import { grantServerLanConsent, hasServerLanConsent, MCP_SERVER_NETWORK_KEY } from 'src/ts/network/mcpServerNetworkConsent'
 import { NATIVE_PRIVATE_NETWORK_KEY } from 'src/ts/network/privateNetworkConsent'
 import { addServerRecord, writeServerRecord, type ModelSeams } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
 import { DBState } from 'src/ts/stores.svelte'
@@ -160,6 +160,56 @@ afterEach(async () => {
         entry.target.remove()
     }
     injectAppStore(null)
+})
+
+describe('an http host name', () => {
+    const NAS = 'http://nas.local:3000/mcp'
+    const WARNING = language.utility.servers.plainHttpWarning('http://nas.local:3000')
+    const settle = async () => { for (let i = 0; i < 20; i++) { await Promise.resolve(); await new Promise((done) => setTimeout(done, 0)) } flushSync() }
+
+    test('(NM) saving asks once with the approved warning; a no saves nothing and keeps the editor open', async () => {
+        const closed = vi.fn()
+        const root = open(null, closed)
+        type(inputNamed(root, text.name), 'NAS')
+        type(inputNamed(root, text.url), NAS)
+        h.confirm.mockResolvedValueOnce(false)
+        buttonIn(root, text.save).click()
+        await settle()
+
+        expect(h.confirm.mock.calls).toEqual([[WARNING]])
+        expect(DBState.db.utilityMcpServers ?? []).toEqual([])
+        expect(closed).not.toHaveBeenCalled()
+        expect(await hasServerLanConsent('any', NAS)).toBe(false)
+    })
+
+    test('(NM) a yes saves the server and allows exactly this server at exactly this origin', async () => {
+        const root = open(null)
+        type(inputNamed(root, text.name), 'NAS')
+        type(inputNamed(root, text.url), NAS)
+        buttonIn(root, text.save).click()
+        await settle()
+
+        const id = liveRecord().id as string
+        expect((liveRecord().http as { url: string }).url).toBe(NAS)
+        expect(await hasServerLanConsent(id, NAS)).toBe(true)
+        expect(await hasServerLanConsent(id, 'http://nas.local:3001/mcp')).toBe(false)
+        expect(await hasServerLanConsent(id, 'https://nas.local:3000/mcp')).toBe(false)
+        expect(await hasServerLanConsent('another', NAS)).toBe(false)
+    })
+
+    test('(NM) a server that arrived in a restored backup has no permission; its switch asks with the same warning', async () => {
+        expect(addServerRecord({ kind: 'http', name: 'NAS', url: NAS, slots: [] }, seams(ID)).ok).toBe(true)
+        const root = open(ID)
+        await settle()
+        const box = maybe(root, 'server-editor-lan') as HTMLInputElement
+        expect(box.checked).toBe(false)
+        expect(root.textContent).toContain(text.plainHttp)
+
+        box.click()
+        await settle()
+        expect(h.confirm.mock.calls).toEqual([[WARNING]])
+        expect(await hasServerLanConsent(ID, NAS)).toBe(true)
+    })
 })
 
 describe('U9 secrets (NM)', () => {

@@ -24,10 +24,9 @@ import { admitWorkspaceStdio, onWorkspaceStdioSealed, workspaceStdioSealed } fro
 import { createNodeProgramLink, nodeProgramState, NodeProgramRefusal, type NodeProgramLink } from "./nodePrograms";
 import { commandEnvOf, consentViewOf, stdioSpecHash, type WorkspaceStdioSpec } from "./stdioSpec";
 import { spawnStdioClient, StdioStartCancelled, stdioSpawnRefusal, type ShellModule } from "./stdioSpawn";
+import { noteProgramStarted, programStartMs, readMcpLimits } from "./mcpLimits";
 import { parseWorkspaceServerUrl } from "./workspaceServerUrl";
 
-/** A start that has neither registered nor failed by then is ended and its program killed. */
-export const WORKSPACE_STDIO_START_MS = 20_000;
 /** A still-enabled program with no call or listing in flight ends after this long; the next use starts it again under the stored approval. */
 export const WORKSPACE_STDIO_IDLE_MS = 30 * 60 * 1000;
 /** A live program on a Node server not heard from for this long is asked about before a run uses it. */
@@ -198,7 +197,7 @@ function refusalOutcome(code: string): Refusal | null {
 
 function createEntry(
     key: string, wsId: string, url: string, entryId: string, hash: string, spawnHash: string,
-    spec: WorkspaceStdioSpec, rst: Rst, loadShell: (() => Promise<ShellModule>) | undefined, node: boolean,
+    spec: WorkspaceStdioSpec, rst: Rst, loadShell: (() => Promise<ShellModule>) | undefined, node: boolean, startMs: number,
 ): Pending {
     const life: Life = { key, ctl: new AbortController(), end: null, bound: null, idle: null, link: null, refused: null };
     if (node) {
@@ -208,7 +207,7 @@ function createEntry(
     const waiters: AbortSignal[] = [];
     const pending: Pending = { state: 'pending', key, wsId, url, entryId, spawnHash, life, waiters, promise: Promise.resolve() };
     entries.set(key, pending);
-    life.bound = setTimeout(() => detach('MCP: a workspace server start bound failed', () => endEntry(life, 'expired')), WORKSPACE_STDIO_START_MS);
+    life.bound = setTimeout(() => detach('MCP: a workspace server start bound failed', () => endEntry(life, 'expired')), startMs);
     pending.promise = (async () => {
         try {
             const client = await spawnStdioClient(url, spec.command, spec.args, commandEnvOf(spec), {
@@ -224,13 +223,14 @@ function createEntry(
                     return ok;
                 },
                 onClose: () => endEntry(life, 'closed'),
-            });
+            }, startMs);
             if (life.end !== null) {
                 detach('MCP: a workspace server client could not be closed', () => client.destroy());
                 return;
             }
             const live: Live = { state: 'live', key, wsId, url, entryId, spawnHash, life, client, inFlight: 0 };
             entries.set(key, live);
+            noteProgramStarted(url);
             life.ctl.signal.addEventListener('abort', () => detach('MCP: a workspace server client could not be closed', () => client.destroy()), { once: true });
             armIdle(live);
         }
@@ -361,6 +361,7 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
     if (admission !== 'admitted') {
         return fail(admission);
     }
+    const startMs = programStartMs(url, await readMcpLimits());
 
     if (runSignal.aborted) {
         return fail('stopped');
@@ -397,7 +398,7 @@ async function runOnEntry<T>(url: string, run: Run, seams: WorkspaceStdioSeams, 
             live = current;
         }
         else {
-            const pending = current ?? createEntry(key, workspaceId, url, parsed.id, parsed.hash, spawnHash, resolved.spec, rst, seams.loadShell, node);
+            const pending = current ?? createEntry(key, workspaceId, url, parsed.id, parsed.hash, spawnHash, resolved.spec, rst, seams.loadShell, node, startMs);
             const joined = await join(pending, waitLink.signal);
             if (joined === null) {
                 return fail(endOutcome('join', run, pending.life, budgetFired()));

@@ -1145,7 +1145,7 @@ describe('bounded starts and idle', () => {
         expect(await pending).toEqual({ ok: false, why: 'changed' })
     })
 
-    test('T61c a hung handshake with no exit ends at 20 s: the joined call fails before Stop and the program is killed once', async () => {
+    test('T61c a hung handshake with no exit ends at the first-start bound of 120 s: the joined call fails before Stop and the program is killed once', async () => {
         vi.useFakeTimers()
         fc.holdHandshake = true
         const run = startRun()
@@ -1156,7 +1156,7 @@ describe('bounded starts and idle', () => {
         let result: unknown = null
         void pending.then((value) => { result = value })
 
-        await vi.advanceTimersByTimeAsync(19_999)
+        await vi.advanceTimersByTimeAsync(119_999)
         expect(result).toBeNull()
         await vi.advanceTimersByTimeAsync(1)
 
@@ -1164,17 +1164,17 @@ describe('bounded starts and idle', () => {
         expect(rig.children[0].killed).toBe(1)
     })
 
-    test('T61d a spawn that never returns ends at 20 s: the joined call fails and a listing is timed out, before any Stop', async () => {
+    test('T61d a spawn that never returns ends at the first-start bound of 120 s: the joined call fails and a listing is timed out, before any Stop', async () => {
         vi.useFakeTimers()
         rig.spawnNever = true
         const a = startRun()
         const b = startRun()
         const callResult = call(a)
         await vi.waitFor(() => { expect(rig.children).toHaveLength(1) })
-        const listResult = list(b, {}, 20_000)
+        const listResult = list(b, {}, 120_000)
         await settle()
 
-        await vi.advanceTimersByTimeAsync(20_000)
+        await vi.advanceTimersByTimeAsync(120_000)
 
         expect(await callResult).toEqual({ ok: false, why: 'failed' })
         expect(await listResult).toEqual({ kind: 'timedOut' })

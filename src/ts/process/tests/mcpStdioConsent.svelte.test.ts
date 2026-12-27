@@ -43,6 +43,8 @@ const shell = vi.hoisted(() => ({
     created: [] as Array<{ command: string, args: string[], env: Record<string, string> | undefined }>,
     /** Whether the child answers each ping. */
     pong: true,
+    exits: false,
+    pings: 0,
     /** The events a `Command` was given listeners for, and how often a child was killed. */
     listened: [] as string[],
     kills: 0,
@@ -69,12 +71,18 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
             shell.created.push({ command, args, env: options?.env })
             h.events.push(`spawn:${command}`)
             let onLine: ((line: string) => void) | null = null
+            let onClose: (() => void) | null = null
             return {
                 stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
-                on: (event: string) => { shell.listened.push(event) },
+                on: (event: string, callback: () => void) => {
+                    shell.listened.push(event)
+                    if (event === 'close') { onClose = callback }
+                },
                 spawn: async () => ({
                     write: async (data: string) => {
                         const message = JSON.parse(data) as { id: string, method?: string }
+                        if (message.method === 'ping') { shell.pings++ }
+                        if (shell.exits) { onClose?.() }
                         if (message.method === 'ping' && shell.pong) {
                             onLine?.(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} }))
                         }
@@ -228,6 +236,8 @@ beforeEach(async () => {
     h.store = createMemoryByteStore()
     shell.created.length = 0
     shell.pong = true
+    shell.exits = false
+    shell.pings = 0
     shell.listened.length = 0
     shell.kills = 0
     f.created.length = 0
@@ -520,7 +530,7 @@ describe('a stdio program starts only with consent', () => {
 })
 
 describe('the module spawn keeps its behaviour after the workspace spawn shares its body', () => {
-    test('T63s guard: same create arguments, ping and handshake, no close listener and no abort listener; passes before and after', async () => {
+    test('T63s guard: same create arguments, ping and handshake, one close listener and no abort listener', async () => {
         install([['m1']], [mod('m1', 'Mod One', 'stdio:{"command":"npx","args":["-y","@x/server"],"env":{"K":"v"}}')])
         const added: string[] = []
         const original = EventTarget.prototype.addEventListener
@@ -534,12 +544,12 @@ describe('the module spawn keeps its behaviour after the workspace spawn shares 
 
         expect(shell.created).toEqual([{ command: 'npx', args: ['-y', '@x/server'], env: { K: 'v' } }])
         expect(names(tools)).toEqual(['tool'])
-        expect(shell.listened).toEqual([])
+        expect(shell.listened).toEqual(['close'])
         expect(added).not.toContain('abort')
         expect(shell.kills).toBe(0)
     })
 
-    test('T63s guard: a failing ping keeps the module text and does not kill the child (today\'s behaviour); passes before and after', async () => {
+    test('T63s guard: a failing ping keeps the module text and does not kill the child', async () => {
         install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
         shell.pong = false
 
@@ -547,7 +557,18 @@ describe('the module spawn keeps its behaviour after the workspace spawn shares 
 
         expect(shell.created).toHaveLength(1)
         expect(shell.kills).toBe(0)
-        expect(shell.listened).toEqual([])
+        expect(shell.pings).toBe(120)
+        expect(shell.listened).toEqual(['close'])
+    })
+
+    test('a program that exits during the start ends the wait at once', async () => {
+        install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
+        shell.pong = false
+        shell.exits = true
+
+        await expect(mcp.getMCPTools()).rejects.toThrow('MCP did not respond')
+
+        expect(shell.pings).toBe(1)
     })
 })
 

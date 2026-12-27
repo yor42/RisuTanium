@@ -52,6 +52,7 @@ import { DBState } from '../../../../stores.svelte'
 import { beginRestoreRun, resetRestoreInProgressForTests } from '../../../../drive/restoreInProgress'
 import { connectionKey, resetVaultStoreForTest, type KeyCarrier } from '../../../../connections/keyVaultStore.svelte'
 import { hasServerLanConsent } from '../../../../network/mcpServerNetworkConsent'
+import { getAllowPrivate } from '../../../../network/privateNetworkConsent'
 import { addServerRecord, removeServerRecord, writeServerRecord, type OAuthBinding } from '../mcpServerModel.svelte'
 import type { McpServerRecord } from '../mcpServerRecord'
 import { bearerFor, resetOAuthStoreForTests, signOutServer } from '../mcpOAuthStore'
@@ -427,6 +428,20 @@ describe('D4 / D4a / D4b an http server keeps everything on its own origin', () 
 
         vi.mocked(hasServerLanConsent).mockResolvedValueOnce(true)
         route('POST', `${lan}/mcp`, () => json({ result: {} }))
+        expect(await signInServer(ID, makeUi().ui, seams)).toEqual({ ok: false, reason: 'not-needed' })
+        expect(net.calls).toHaveLength(1)
+    })
+
+    test('D4 an http server at a host name without the user\'s yes is refused with no request, whatever the local network permission says; with the yes it is asked', async () => {
+        net.routes.clear()
+        const named = 'http://nas.local:3000'
+        addHttp(`${named}/mcp`)
+        vi.mocked(getAllowPrivate).mockResolvedValueOnce(true)
+        expect(await signInServer(ID, makeUi().ui, seams)).toEqual({ ok: false, reason: 'endpoint-refused' })
+        expect(net.calls).toHaveLength(0)
+
+        vi.mocked(hasServerLanConsent).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+        route('POST', `${named}/mcp`, () => json({ result: {} }))
         expect(await signInServer(ID, makeUi().ui, seams)).toEqual({ ok: false, reason: 'not-needed' })
         expect(net.calls).toHaveLength(1)
     })

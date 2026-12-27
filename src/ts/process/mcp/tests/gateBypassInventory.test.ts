@@ -95,10 +95,11 @@ describe('routes to an MCP client', () => {
         expect(branch).not.toMatch(/ensureMCP\(|createMCPClient\(|registerMCP\(/)
     })
 
-    test('T33b only the library transport and the speech clip transport reach the library native fetch, and no plugin or module surface imports the library transport', () => {
+    test('T33b only the library transport, the speech clip transport and the confirmed-address send of a module reach the library native fetch, and no plugin or module surface imports the library transport', () => {
         expect(callersOf(/\blibraryNativeFetch\b/)).toEqual([
             'ts/network/untrustedFetch.ts',
             'ts/process/mcp/libraryTransport.ts',
+            'ts/process/mcp/moduleAddress.ts',
             'ts/process/utility/schedules/runServices.ts',
             'ts/process/utility/speech/transport.ts',
         ])
@@ -109,7 +110,7 @@ describe('routes to an MCP client', () => {
         expect(services).not.toMatch(/\blibraryNativeFetch\s*\(/)
         const uses = services.split(/\r?\n/).filter((line) => /\blibraryNativeFetch\b/.test(line)).map((line) => line.trim())
         expect(uses).toEqual([
-            "{ prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },",
+            "{ prepareHttpAccess }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },",
             "{ fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },",
         ])
         // The speech route is deliberate and uses only the policy-carrying wrapper, never the unpoliced natives.
@@ -120,6 +121,7 @@ describe('routes to an MCP client', () => {
             'ts/process/mcp/library/mcpOAuthSignIn.ts',
             'ts/process/mcp/library/mcpOAuthStore.ts',
             'ts/process/mcp/mcplib.ts',
+            'ts/process/mcp/moduleAddress.ts',
             'ts/process/mcp/runServerClients.ts',
             'ts/process/utility/runServerTools.ts',
             'ts/process/utility/schedules/runServices.ts',
@@ -127,6 +129,9 @@ describe('routes to an MCP client', () => {
         for (const path of importers) {
             expect(path.startsWith('ts/plugins/'), path).toBe(false)
         }
+        // The module path takes only the type of a send function, never the transport itself.
+        const moduleAddress = readFileSync(join(ROOT, 'ts/process/mcp/moduleAddress.ts'), 'utf8')
+        expect(moduleAddress.match(/^import .*\blibraryTransport['"].*$/gm)?.map((line) => line.trim())).toEqual(["import type { LibrarySend } from './libraryTransport'"])
     })
 
     // The OAuth modules.

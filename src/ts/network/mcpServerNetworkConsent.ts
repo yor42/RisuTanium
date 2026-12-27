@@ -154,29 +154,45 @@ async function mutate(change: (servers: GrantMap) => void): Promise<{ persisted:
 /**
  * Asks the person, through `confirm`, whether the server may reach a private-network address and stores the answer
  * for the origin of `url`. A refusal, or a URL with no origin, writes nothing. The text shown names the server and the
- * host, and says that requests and saved secrets go to that host.
+ * host, and says that requests and saved secrets go to that host; `message` replaces it, for an address that needs the
+ * unencrypted-connection warning (`plainHttpWarning`).
  */
 export async function grantServerLanConsent(
     entryId: string,
     serverName: string,
     url: string,
     confirm: (message: string) => Promise<boolean>,
+    message?: string,
 ): Promise<{ granted: boolean, persisted: boolean }> {
     const origin = originOf(url);
     if (origin === null || entryId === '__proto__') {
         return { granted: false, persisted: false };
     }
     const host = new URL(url).host;
-    if (!(await confirm(language.utility.servers.lanWarning(serverName, host)))) {
+    if (!(await confirm(message ?? language.utility.servers.lanWarning(serverName, host)))) {
         return { granted: false, persisted: false };
     }
+    return { granted: true, ...(await storeServerConsent(entryId, origin)) };
+}
+
+async function storeServerConsent(entryId: string, origin: string): Promise<{ persisted: boolean }> {
     const hash = await originHash(origin);
-    const { persisted } = await mutate((servers) => {
+    return await mutate((servers) => {
         const grants = Object.hasOwn(servers, entryId) ? servers[entryId] : {};
         grants[hash] = { at: Date.now() };
         servers[entryId] = grants;
     });
-    return { granted: true, persisted };
+}
+
+/** The warning for an http address at a host name or in 100.64/10. It names the origin, which is all the answer covers. */
+export function plainHttpWarning(url: string): string {
+    return language.utility.servers.plainHttpWarning(originOf(url) ?? url);
+}
+
+/** Stores a yes the user already gave to `plainHttpWarning` for the origin of `url`, for a server that has just been saved. */
+export async function recordServerConsent(entryId: string, url: string): Promise<{ persisted: boolean }> {
+    const origin = originOf(url);
+    return origin === null || entryId === '__proto__' ? { persisted: false } : await storeServerConsent(entryId, origin);
 }
 
 /** Removes every grant of one server. Absent grants are not an error. */

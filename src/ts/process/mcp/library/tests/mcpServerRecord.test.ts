@@ -190,11 +190,16 @@ describe('T24b admitServerUrl', () => {
         }
     })
 
-    test('public http, host names and single-label hosts are refused even with LAN on', () => {
-        for (const url of ['http://example.invalid/', 'http://8.8.8.8/', 'http://nas.local/', 'http://nas/', 'http://localhost./', 'http://127.invalid/']) {
-            expect(admitServerUrl(url, true), url).toEqual({ ok: false, reason: 'public-http' })
-            expect(admitServerUrl(url, false).ok, url).toBe(false)
+    test('an http host name or a Tailscale address needs its own yes, which LAN does not replace; a public address stays refused', () => {
+        for (const url of ['http://example.invalid/', 'http://nas.local/', 'http://nas/', 'http://localhost./', 'http://127.invalid/', 'http://100.64.0.1/', 'http://100.127.255.255:3000/mcp']) {
+            expect(admitServerUrl(url, true), url).toEqual({ ok: false, reason: 'needs-consent' })
+            expect(admitServerUrl(url, false), url).toEqual({ ok: false, reason: 'needs-consent' })
+            expect(admitServerUrl(url, false, true).ok, url).toBe(true)
         }
+        for (const url of ['http://8.8.8.8/', 'http://100.63.255.255/', 'http://100.128.0.1/', 'http://[2001:db8::1]/', 'http://[::ffff:6440:1]/']) {
+            expect(admitServerUrl(url, true, true), url).toEqual({ ok: false, reason: 'public-http' })
+        }
+        expect(admitServerUrl('http://192.168.1.2/', false, true)).toEqual({ ok: false, reason: 'needs-lan' })
     })
 
     test('private IP literals need LAN: needs-lan without, admitted with', () => {
@@ -228,7 +233,7 @@ describe('validateServerDefinition', () => {
 
     test('each refusal names its reason', () => {
         const refuse = (draft: McpServerRecord) => { const result = validateServerDefinition(draft); return result.ok === true ? 'ok' : result.reason }
-        expect(refuse({ ...cloned(WRITER_SHAPED), http: { url: 'http://example.invalid/' } })).toBe('not-admitted')
+        expect(refuse({ ...cloned(WRITER_SHAPED), http: { url: 'http://8.8.8.8/' } })).toBe('not-admitted')
         expect(refuse({ ...cloned(WRITER_SHAPED), name: '' })).toBe('name')
         expect(refuse({ ...cloned(WRITER_SHAPED), name: 'a\u0007b' })).toBe('name')
         expect(refuse({ ...cloned(WRITER_SHAPED), kind: 'sse' as 'http' })).toBe('kind')

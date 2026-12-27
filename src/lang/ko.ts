@@ -405,7 +405,7 @@ export const languageKorean = {
         unreadable > 0 ? `읽을 수 없는 저장된 유틸리티 및 하이브리드 대화 ${unreadable}개` : '',
         limits ? '저장된 유틸리티 및 하이브리드 대화에 설정한 한도' : '',
     ].filter((part) => part !== '').join(' 및 '),
-    settingsShellDataLeaveOutToolRounds: "유틸리티 및 하이브리드에 설정한 응답당 도구 라운드 수",
+    settingsShellDataLeaveOutToolRounds: "설정한 응답당 도구 라운드 수",
     settingsShellDataLeaveOutIrisLimits: "설정한 Iris 한도",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `스킬 라이브러리 항목 ${count}개` : '',
@@ -431,7 +431,7 @@ export const languageKorean = {
     settingsShellDataKindIrisHistory: "Iris 대화",
     settingsShellDataKindIrisLimits: "Iris 한도",
     settingsShellDataKindConversations: "저장된 유틸리티 및 하이브리드 대화와 그 한도",
-    settingsShellDataKindToolRounds: "유틸리티 및 하이브리드의 응답당 도구 라운드 수",
+    settingsShellDataKindToolRounds: "응답당 도구 라운드 수",
     settingsShellDataKindSkillLibrary: "스킬 라이브러리와 그 한도",
     settingsShellDataKindMcpServers: "MCP 서버",
     settingsShellDataKindSlashCommands: "사용자 지정 슬래시 명령어",
@@ -4900,7 +4900,7 @@ export const languageKorean = {
         `유틸리티 워크스페이스 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 워크스페이스는 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `테마 팩 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
-    "backupToolRoundsConfirm": ".bin 백업에는 유틸리티 및 하이브리드에 설정한 응답당 도구 라운드 수를 담을 자리가 없어서, 이 백업에서는 해당 설정이 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이 설정 없이 백업을 만들까요?",
+    "backupToolRoundsConfirm": ".bin 백업에는 설정한 응답당 도구 라운드 수를 담을 자리가 없어서, 이 백업에서는 해당 설정이 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이 설정 없이 백업을 만들까요?",
     "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 및 하이브리드 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 어시스턴트를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 백업에는 알림 및 예약 실행을 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
@@ -6954,10 +6954,20 @@ export const languageKorean = {
         subTasksHelp: "워크스페이스가 없는 대화에서 모델이 작업의 일부를 도우미에게 넘길 수 있습니다. 내장 도구가 필요합니다.",
         toolRounds: {
             label: "응답당 도구 라운드 수",
-            help: "하위 작업도 같은 한도의 라운드를 사용합니다.",
+            help: "채팅, 유틸리티, 하이브리드, 예약 실행에 적용됩니다. 하위 작업도 같은 한도의 라운드를 사용합니다.",
             outOfRange: (min: number, max: number) => `${min}부터 ${max}까지의 정수를 입력하세요.`,
             restoring: "복원이 진행 중입니다. 끝난 뒤에 다시 시도하세요.",
             readOnly: "이 페이지는 지금 변경 사항을 저장할 수 없습니다.",
+        },
+        mcpLimits: {
+            heading: "MCP 서버",
+            toolsPerServer: "워크스페이스 서버당 도구 수",
+            toolsPerReply: "응답당 워크스페이스 서버 도구 수",
+            resultKiB: "도구 결과 최대 크기 (KiB)",
+            startSeconds: "서버 시작 대기 시간(초)",
+            help: "모든 도구의 설명은 요청마다 전송되며, 일부 모델은 도구가 많은 요청을 거부합니다. 로컬 프로그램은 앱을 연 뒤 한 번 시작될 때까지 최소 2분이 주어집니다. 이 설정은 이 기기에만 남으며 백업에 포함되지 않습니다.",
+            outOfRange: (min: number, max: number) => `${min}부터 ${max}까지의 정수를 입력하세요.`,
+            notSaved: "변경 사항은 앱을 다시 시작할 때까지만 적용됩니다. 설정을 저장하지 못했습니다.",
         },
         checklist: {
             title: "체크리스트",
@@ -7824,7 +7834,8 @@ export const languageKorean = {
             unreachable: (server: string) => `${server}에 연결할 수 없습니다. 이 답변에서는 해당 서버의 도구를 사용할 수 없습니다.`,
             redirectRefused: (server: string) => `${server}이(가) 다른 주소로 리디렉션했습니다. 서버 설정에 최종 URL을 입력하세요.`,
             needsLan: (server: string) => `${server}은(는) 로컬 네트워크에 있습니다. 도구를 사용하려면 해당 서버에 로컬 네트워크 접근을 허용하세요.`,
-            publicHttp: (server: string) => `${server}은(는) 이 기기나 로컬 IP 주소가 아닌 http:// 주소를 사용합니다. https:// URL 또는 서버의 로컬 IP 주소를 사용하세요.`,
+            publicHttp: (server: string) => `${server}은(는) 공용 인터넷의 http:// 주소를 사용합니다. https:// URL을 사용하세요.`,
+            needsConsent: (server: string) => `${server}은(는) 암호화되지 않은 http:// 주소를 사용합니다. 도구를 사용하려면 서버 설정에서 이 주소를 허용하세요.`,
             invalidAddress: (server: string) => `${server}의 주소를 앱에서 사용할 수 없습니다. 서버 설정에 https:// URL을 입력하세요.`,
             needsSignIn: (server: string) => `${server}에 로그인해야 합니다. 서버 페이지에서 로그인하세요.`,
             needsSecret: (server: string) => `${server}에 비밀 값이 없습니다. 서버 설정에 입력하세요.`,
@@ -7834,7 +7845,7 @@ export const languageKorean = {
             needsServerLan: (server: string) => `${server}은(는) 로컬 네트워크에 있습니다. 서버는 운영자가 RISU_PROXY_ALLOW_PRIVATE=1을 설정한 경우에만 이 서버에 접근할 수 있습니다.`,
             keyRejected: (server: string) => `${server}에 저장된 키를 허용하지 않았습니다. ${server}의 설정에서 키를 확인하세요. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             serverChanged: (server: string) => `이 답변을 시작하는 동안 ${server}이(가) 변경되었습니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
-            timedOut: (server: string) => `${server}이(가) 20초 안에 응답하지 않았습니다.`,
+            timedOut: (server: string, seconds: number) => `${server}이(가) ${seconds}초 안에 응답하지 않았습니다.`,
             notInstalled: (server: string, program: string) => `${server}에는 ${program}이(가) 필요하지만 RisuTanium을 호스팅하는 컴퓨터에 설치되어 있지 않습니다.`,
             notAllowed: (server: string) => `${server}은(는) 여기에서 시작할 수 없습니다. 호스트는 node, npm, npx, uvx, docker만 실행합니다.`,
             hostBusy: (server: string) => `호스트에서 이미 프로그램 16개가 실행 중이므로 ${server}을(를) 시작하지 않았습니다. 하나가 종료된 후 다시 시도하세요.`,
@@ -7843,13 +7854,14 @@ export const languageKorean = {
             skippedTools: (server: string, count: number) => count === 1
                 ? `${server}의 도구 1개를 건너뛰었습니다: 이름이 잘못되었거나 중복됩니다.`
                 : `${server}의 도구 ${count}개를 건너뛰었습니다: 이름이 잘못되었거나 중복됩니다.`,
-            serverCap: (server: string, count: number) => count === 1
-                ? `${server}이(가) 64개를 넘는 도구를 제공하여 1개를 제외했습니다.`
-                : `${server}이(가) 64개를 넘는 도구를 제공하여 ${count}개를 제외했습니다.`,
-            runCap: (count: number) => count === 1
-                ? "한 답변에는 서버 도구를 128개까지만 넣을 수 있어 1개를 제외했습니다."
-                : `한 답변에는 서버 도구를 128개까지만 넣을 수 있어 ${count}개를 제외했습니다.`,
+            serverCap: (server: string, count: number, limit: number) => count === 1
+                ? `${server}이(가) 설정한 한도 ${limit}개보다 많은 도구를 제공하여 1개를 제외했습니다.`
+                : `${server}이(가) 설정한 한도 ${limit}개보다 많은 도구를 제공하여 ${count}개를 제외했습니다.`,
+            runCap: (count: number, limit: number) => count === 1
+                ? `설정한 한도가 답변당 서버 도구 ${limit}개이므로 1개를 제외했습니다.`
+                : `설정한 한도가 답변당 서버 도구 ${limit}개이므로 ${count}개를 제외했습니다.`,
             lanWarning: (server: string, host: string) => `${server}이(가) 로컬 네트워크의 ${host}에 연결하도록 허용하시겠습니까? 이 서버의 요청과 저장된 비밀 값이 ${host}(으)로 전송됩니다.`,
+            plainHttpWarning: (address: string) => `암호화하지 않고 ${address}에 연결하시겠습니까?\n\n네트워크 경로에 있는 누구든지 키와 채팅 데이터를 포함해 전송되는 내용을 읽거나 변경할 수 있습니다.\n\n집 네트워크나 Tailscale 같은 VPN에서는 대개 괜찮습니다. 이 이름이 인터넷으로 연결된다면 허용하지 마세요.\n\n이 주소만 허용됩니다.`,
             signIn: {
                 otherHosts: (server: string, hosts: string) => `${server}에 로그인하면 ${hosts}에도 연결됩니다. 계속하시겠습니까?`,
                 clearText: (server: string) => `${server}은(는) 암호화되지 않은 연결을 사용하므로 로그인 토큰이 암호화 없이 전송됩니다. 계속하시겠습니까?`,
@@ -7932,8 +7944,9 @@ export const languageKorean = {
                 cancel: "취소",
                 saved: "저장했습니다.",
                 lan: "로컬 네트워크 접근",
+                plainHttp: "암호화되지 않은 이 http:// 주소 허용",
                 lanNotSaved: "변경 사항은 앱을 다시 시작할 때까지만 적용됩니다. 설정을 저장하지 못했습니다.",
-                saveFirst: "로그인하거나 로컬 네트워크 접근을 변경하기 전에 변경 사항을 저장하세요.",
+                saveFirst: "로그인하거나 이 주소에 대한 접근을 변경하기 전에 변경 사항을 저장하세요.",
                 signIn: "로그인",
                 signOut: "로그아웃",
                 signedOut: (server: string) => `${server}에서 로그아웃했습니다.`,
@@ -7953,7 +7966,7 @@ export const languageKorean = {
                 'reference-only': "비밀 값 자체를 입력하세요. 여기서는 ${NAME} 참조를 사용할 수 없습니다.",
                 'name': "1~64자의 이름을 입력하세요.",
                 'url': "URL이 너무 깁니다.",
-                'not-admitted': "https:// URL을 사용하거나, 이 기기 또는 로컬 IP 주소에 대해서는 http://를 사용하세요.",
+                'not-admitted': "https:// URL을 사용하거나, 이 기기, 로컬 IP 주소 또는 호스트 이름에 대해서는 http://를 사용하세요.",
                 'command': "256자 이하의 명령을 입력하세요.",
                 'args': "인수는 최대 64개, 각각 최대 1,024자까지 사용할 수 있습니다.",
                 'env': "변수는 최대 64개까지 사용할 수 있습니다. 이름에는 영문자, 숫자, 밑줄을 사용하며 숫자로 시작할 수 없습니다. 값은 최대 4,096자입니다.",
@@ -7987,6 +8000,7 @@ export const languageKorean = {
                 run: {
                     needsLan: "로컬 네트워크 접근 필요",
                     needsServerLan: "호스트가 로컬 주소를 허용해야 함",
+                    needsConsent: "암호화되지 않은 주소가 아직 허용되지 않음",
                     needsSecret: "비밀 값 없음",
                     needsSignIn: "로그인 필요",
                     desktopOnly: "데스크톱 앱 전용",
