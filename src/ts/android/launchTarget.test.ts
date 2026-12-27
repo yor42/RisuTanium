@@ -144,7 +144,7 @@ import { utilityOpen } from 'src/lib/Utility/utilityGate'
 import { homeView } from 'src/lib/UI/Home/homeView.svelte'
 import { LAST_CHARACTER_KEY, writeLastChaId } from 'src/ts/lastCharacterMemory'
 import { startKeepAliveService } from './keepAliveService'
-import { installLaunchTarget, resetLaunchTargetForTests, startLaunchNavigation, whenLaunchSettled } from './launchTarget'
+import { installLaunchTarget, openNoticeChat, resetLaunchTargetForTests, startLaunchNavigation, whenLaunchSettled } from './launchTarget'
 
 //#region fixtures
 
@@ -363,6 +363,21 @@ describe('a target that is refused', () => {
         showMessageList()
         press()
         expect(remembered()).toBe('{"chaId":"zero"}')
+        warn.mockRestore()
+    })
+
+    test('a click on a reply notice opens nothing while a backup restore or an import runs', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => { })
+        world.restoring = true
+
+        openNoticeChat('alpha', 'alpha-chat2')
+        world.restoring = false
+        world.busy = ['import']
+        openNoticeChat('alpha', 'alpha-chat2')
+        await Promise.resolve()
+
+        expect(openPicks()).toEqual([])
+        expect(openChatMock).not.toHaveBeenCalled()
         warn.mockRestore()
     })
 

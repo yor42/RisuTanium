@@ -53,7 +53,7 @@ export function isPageVisible(): boolean {
 }
 
 /** Conditions 1, 2, 3 and 5: the chat view shows something the selection can be in. */
-function chatViewShowing(): boolean {
+export function chatViewShowing(): boolean {
     return isPageVisible() && view.holders > 0 && !chatSurface.hidden && !view.covered
 }
 
