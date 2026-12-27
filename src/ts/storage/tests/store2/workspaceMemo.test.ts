@@ -192,6 +192,53 @@ describe('T3 workspace memo in the save encoder', () => {
     })
 })
 
+describe('workspace memo above 100 MiB of text', () => {
+    const MIB = 1024 * 1024
+    // One string shared by every file, so the data costs one 1 MiB text of memory while the memo is charged for all of it.
+    const SHARED = 'a'.repeat(MIB)
+    const EDITED = 'b'.repeat(MIB)
+
+    /** One workspace of 27 files and four of 20, 1 MiB each: more than the old per-workspace and total memo caps. */
+    function manyLarge(edited: boolean): Database {
+        const counts = [27, 20, 20, 20, 20]
+        return asDatabase({
+            ...(JSON.parse(JSON.stringify(buildSmall(1))) as Obj),
+            utilityWorkspaces: counts.map((count, workspace) => WS(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `f${workspace}-${index}`,
+                    path: `${workspace}/${index}.md`,
+                    text: edited && workspace === 0 && index === 0 ? EDITED : SHARED,
+                    size: MIB,
+                    mtime: 5,
+                })),
+                `w${workspace}`,
+            )),
+        })
+    }
+
+    test('R: the third unchanged pass digests no file text and every file stays remembered', { timeout: 120_000 }, async () => {
+        const db = manyLarge(false)
+        const encoder = encoderOf(db)
+        const spy = digestSpy(MIB / 2)
+        await commit(encoder, spy, db)
+        await commit(encoder, spy, db)
+        const third = await commit(encoder, spy, db)
+        expect(third.big).toBe(0)
+        expect(encoder.workspaceMemoStats().entries).toBe(107)
+    })
+
+    test('R: one edited file is the only text digested, and the memo is charged for the live texts alone', { timeout: 120_000 }, async () => {
+        const db = manyLarge(false)
+        const encoder = encoderOf(db)
+        const spy = digestSpy(MIB / 2)
+        await commit(encoder, spy, db)
+        await commit(encoder, spy, db)
+        const edited = await commit(encoder, spy, manyLarge(true))
+        expect(edited.big).toBe(1)
+        expect(encoder.workspaceMemoStats()).toEqual({ entries: 107, charged: 106 * chunkMemoChargeOf(SHARED) + chunkMemoChargeOf(EDITED) })
+    })
+})
+
 describe('the fast-forward\'s compare of the workspace list', () => {
     /** The encoding a peer page's commit over `old` would leave. */
     async function peerEncoding(old: PreviousEncoding, theirs: Database): Promise<PreviousEncoding> {

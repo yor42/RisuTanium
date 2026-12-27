@@ -50,5 +50,24 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 
 ## For part 2b (L14) and part 3 (L15, L16)
 
-- L14: the plan passed Gate 1. Phone maximum: decided by a Note 9 run that has not been made.
+- L14: see part 2b below.
 - L15 and L16 are not started. Start only after the maintainer is asked (MC-3621, MC-3622).
+
+# Part 2b: workspace limits (L14)
+
+- Deliverable: the PR of branch `claude/limits3b`, "Refs #3057". Row L14 only. The issue stays open for part 3 (L15, L16).
+- Rulings: MC-17212, MC-17213 in `Agents/mc/limits3.md`; whether to lift the limits: MC-17083.
+
+## How it works
+
+- The user sets four limits in the workspace manager, "Workspace limits". They are in `consent/workspace-limits.json` on the device (`workspaceLimits.ts`), never in the database, `.bin` or `.rtb`. A file this build cannot read is never overwritten.
+- The limits only stop growth, in `commitWorkspaceChange`. Nothing that loads, restores, syncs or merges workspaces reads them, so larger data stays whole and an over-limit file, workspace or total can still shrink. Keep it that way: a check in a load path could stop the app from starting or lose data.
+- Callers read the limits and pass them in; a call without limits takes the starting values.
+- The save encoder's workspace memo has no cap. The pruning at each adoption bounds it to the text the database holds. A cap below the stored text makes every save hash the pushed-out files again.
+- A workspace can hold 10,000 files. Code that reads every file uses `readWorkspaceFiles`, never a lookup by path per file.
+- No saved format changed.
+
+## Phones
+
+- `WORKSPACE_PHONE_MAX_MIB` is the highest workspace size and total on a phone or tablet. It is 100, the old fixed total, until a Note 9 run shows that a larger size restores and starts reliably (at most 500). Change the wiki table with it.
+- 10,000 files in one workspace are untested on a phone. If that fails there, ask the maintainer about a phone maximum for the file count.

@@ -8,7 +8,7 @@ import {
     type AcknowledgedVerdict, type ChatCarry, type ChatCarryEntry, type ChatDraftsMemo, type ChatMemberRead, type EncodedTree, type EncodedWorkspace, type HandleIndex, type InlayTerm, type NarrowSpec, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type SliceCoreRead, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase, type VerdictOptions,
 } from './codec'
-import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
+import { ChunkMemo } from './codec/chunkMemo'
 import { isModuleStub } from '../moduleStub'
 import { defaultKeyEnv, isAltPoolRef, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
@@ -839,7 +839,9 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     const chunkMemo = new ChunkMemo()
     // The saved workspace file texts. Unlike the chunk memo it is pruned at every adoption (`adopt`): a deleted file's or
     // workspace's text must not stay pinned, and a carried or scoped-out file keeps its entry because `previous` holds it.
-    const workspaceMemo = new ChunkMemo(WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET)
+    // It has no cap: the adoption pruning bounds it to one text per stored file, the same strings the database holds, and
+    // a cap below the stored text would make every save re-digest the files it pushed out.
+    const workspaceMemo = new ChunkMemo(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)
     // The last draft list framed, kept for the encoder's life whether or not the plan that framed it commits.
     const chatDraftsMemo: ChatDraftsMemo = {}
     // What each framed chat last emitted (see `ChatCarry`), for the encoder's life: held weakly by the chat's key object, and
