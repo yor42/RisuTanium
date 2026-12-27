@@ -52,6 +52,7 @@ const leaf: OnScreenLeaf = (await import(/* @vite-ignore */ LEAF_PATH).catch(() 
     installChatOnScreen: () => () => {},
     resetChatOnScreenForTests: () => {},
     isChatOnScreen: missing('isChatOnScreen'),
+    isChatOnScreenOrInTray: missing('isChatOnScreenOrInTray'),
     isPageVisible: missing('isPageVisible'),
     chatViewShowing: missing('chatViewShowing'),
 }

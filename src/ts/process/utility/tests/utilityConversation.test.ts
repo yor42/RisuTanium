@@ -1029,10 +1029,10 @@ describe('final reply delivery', () => {
             expect(count()).toBe(1)
         })
 
-        test.each([
-            ['streamed', { type: 'streaming', quiet: [['streaming', true, true], ['final', true, true]] }],
-            ['not streamed', { type: 'success', quiet: [['final', true, true]] }],
-        ] as const)('while the request is out, %s: the events say quiet and the next send is not quiet', async (_name, { type, quiet }) => {
+        test.each<[string, { type: 'streaming' | 'success', quiet: Array<[string, boolean]> }]>([
+            ['streamed', { type: 'streaming', quiet: [['streaming', true], ['final', true]] }],
+            ['not streamed', { type: 'success', quiet: [['final', true]] }],
+        ])('while the request is out, %s: the events say quiet and the next send is not quiet', async (_name, { type, quiet }) => {
             setBuiltinToolsEnabled(false)
             h.models['gpt4o'] = { id: 'gpt4o', format: LLMFormat.OpenAICompatible, provider: LLMProvider.OpenAI } as never
             const answer = () => (type === 'streaming'
@@ -1042,7 +1042,7 @@ describe('final reply delivery', () => {
             const events = record()
             try {
                 expect((await sendUtility('p1', 'go', { surface: 'quick-chat' })).status).toBe('sent')
-                expect(quietOf(events).map(([kind, value]) => [kind, value])).toEqual(quiet.map(([kind, value]) => [kind, value]))
+                expect(quietOf(events).map(([kind, value]) => [kind, value])).toEqual(quiet)
 
                 events.length = 0
                 h.request.mockImplementation(async () => answer())
