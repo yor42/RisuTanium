@@ -10,7 +10,7 @@
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
     import { DBState } from 'src/ts/stores.svelte'
@@ -109,6 +109,10 @@
     const authorityStart = startAuthority()
     const markedAtOpen = authorityStart.tools
     let toolHost = $state<boolean | null>(null)
+    // Which page this is, for the words; set no later than `toolHost`.
+    let hostKind = $state<'node' | 'desktop' | null>(null)
+    /** Whether a plugin answers the preset's model, so a run on it gets no tools. */
+    let pluginModel = $state(false)
     let assistantName = $state<string | null>(null)
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
@@ -158,6 +162,7 @@
         const id = conversationId
         let current = true
         const hostAnswer = scheduleToolHost().catch(() => false)
+        const kindAnswer = scheduleHostKind().catch(() => null)
         const filesAnswer = fileOperationsAvailable().catch(() => false)
         const servicesAnswer = libraryServersAvailable().catch(() => false)
         const privateAnswer = libraryPrivateAllowed().catch(() => false)
@@ -179,6 +184,7 @@
             limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
             assistantName = prepared.assistantName ?? null
             goesOn = prepared.goesOn === true
+            pluginModel = prepared.pluginModel === true
             previewOk = true
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
@@ -188,7 +194,9 @@
             const servicesOk = await servicesAnswer
             const privateOk = await privateAnswer
             const pauseOk = await pauseAnswer
+            const kindFound = await kindAnswer
             if (current) {
+                hostKind = kindFound
                 filesHost = filesOk
                 pauseHost = pauseOk
                 noticesPossible = pauseOk && pauseNoticesPossible()
@@ -395,7 +403,10 @@
     {#if fullControls}
         <div class="flex flex-col gap-1" data-testid="schedule-run-tools">
             <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsLabel} />
-            <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
+            <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{hostKind === 'desktop' ? language.scheduledRuns.cardToolsNoteDesktop : language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
+            {#if hostKind === 'desktop' && tools && pluginModel}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-plugin">{language.scheduledRuns.cardToolsPluginModel}</span>
+            {/if}
         </div>
         <div class="flex flex-col gap-1" role="radiogroup" aria-labelledby="{uid}-exceptions" data-testid="schedule-run-exceptions">
             <span id="{uid}-exceptions" class="text-textcolor2">{language.scheduledRuns.cardExceptionLabel}</span>
@@ -409,6 +420,9 @@
                 {/each}
             </div>
         </div>
+        {#if hostKind === 'desktop' && tools && onException === 'pause'}
+            <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-unavailable">{language.scheduledRuns.cardPauseUnavailable}</span>
+        {/if}
         {#if tools && pauseOffered && !files}
             <span class="text-sm text-textcolor2" data-testid="schedule-run-pause-files-off">{language.scheduledRuns.cardPauseFilesOff}</span>
         {/if}
@@ -448,7 +462,7 @@
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardExternalNote}</span>
                 {#if tools && external}
                     <p id="{uid}-external-warning" class="text-sm text-draculared" data-testid="schedule-run-services-warning">{language.scheduledRuns.cardExternalWarning}</p>
-                    <ScheduleRunServices bind:picks {privateAllowed} describedBy="{uid}-external-warning" />
+                    <ScheduleRunServices bind:picks {privateAllowed} desktop={hostKind === 'desktop'} describedBy="{uid}-external-warning" />
                 {/if}
             </div>
         {/if}

@@ -1049,6 +1049,15 @@ describe('the listing (A1, A14, A15, E1)', () => {
         expect(entry.presetName).toBe(P1_NAME)
     })
 
+    test('prepareRun says a plugin answers the preset only when one does', async () => {
+        const preset = (world.db as unknown as { taskPresets: { model: string }[] }).taskPresets[0]
+        expect(await prepareRun('c1')).not.toHaveProperty('pluginModel')
+
+        preset.model = 'custom'
+
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true })
+    })
+
     test('prepareRun names the preset and the limits a run would use; a refusal names its reason; it writes nothing', async () => {
         putFile(world, { v: 1, caps: { minutes: 3 } })
 

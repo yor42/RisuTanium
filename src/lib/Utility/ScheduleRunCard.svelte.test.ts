@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
+    scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
     page: { isMobile: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
@@ -55,6 +56,13 @@ vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
     libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed, pauseAvailable: mocks.pauseAvailable,
+    scheduleHostKind: mocks.scheduleHostKind,
+}))
+vi.mock('../../ts/network/privateNetworkConsent', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../ts/network/privateNetworkConsent')>()), getAllowPrivate: mocks.getAllowPrivate,
+}))
+vi.mock('../../ts/network/mcpServerNetworkConsent', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../ts/network/mcpServerNetworkConsent')>()), hasServerLanConsent: mocks.hasServerLanConsent,
 }))
 vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
@@ -124,6 +132,9 @@ beforeEach(() => {
     mocks.libraryServersAvailable.mockResolvedValue(false)
     mocks.libraryPrivateAllowed.mockResolvedValue(false)
     mocks.pauseAvailable.mockResolvedValue(false)
+    mocks.scheduleHostKind.mockResolvedValue('node')
+    mocks.getAllowPrivate.mockResolvedValue(false)
+    mocks.hasServerLanConsent.mockResolvedValue(false)
     mocks.page.isMobile = false
     resetVaultStoreForTest()
     DBState.db = {} as unknown as Database
@@ -1362,5 +1373,129 @@ describe('the pause choice (T27 to T29)', () => {
         await settle()
         expect(saveButton(root).disabled).toBe(false)
         expect(radio(root, 'pause')).not.toBeNull()
+    })
+})
+
+describe('the desktop app (#3045)', () => {
+    const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+    const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 7, m: 0, repeat: { kind: 'daily' }, tools: true, onException: 'deny' }
+    const LAN_URL = 'http://192.168.1.20:8080/mcp'
+    const byId = (root: HTMLElement, testid: string): HTMLElement | null => root.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+    const lineOf = (root: HTMLElement, testid: string): string | undefined => byId(root, testid)?.textContent ?? undefined
+    const privateLines = (root: HTMLElement): string[] => [...root.querySelectorAll('[data-testid="schedule-run-server"]')]
+        .map((row) => `${row.querySelector('[data-testid="schedule-run-server-name"]')!.textContent}: ${row.querySelector('[data-testid="schedule-run-server-private"]')?.textContent ?? ''}`)
+    const serverBox = (root: HTMLElement, name: string): HTMLInputElement => root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!
+
+    function host(kind: 'node' | 'desktop', pluginModel = false): void {
+        mocks.scheduleHostKind.mockResolvedValue(kind)
+        mocks.scheduleToolHost.mockResolvedValue(true)
+        mocks.libraryServersAvailable.mockResolvedValue(true)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', ...(pluginModel ? { pluginModel: true } : {}) })
+    }
+
+    async function openStored(stored: RunFields = fields, services: ReturnType<typeof pickOf>[] = []): Promise<HTMLElement> {
+        const auth = { tools: true as const, files: false, ...(services.length === 0 ? {} : { services }) }
+        const { root } = await open({ editing: { view, fields: stored, auth } })
+        await vi.waitFor(async () => {
+            await settle()
+            expect(byId(root, 'schedule-run-tools')).not.toBeNull()
+        })
+        return root
+    }
+
+    test('tool switches without files or a pause choice, and the desktop words', async () => {
+        host('desktop')
+        const root = await openStored()
+
+        expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNoteDesktop)
+        expect(lineOf(root, 'schedule-run-tools-note')).not.toContain('on this server')
+        expect(byId(root, 'schedule-run-exceptions')).not.toBeNull()
+        expect(byId(root, 'schedule-run-services')).not.toBeNull()
+        expect(byId(root, 'schedule-run-files')).toBeNull()
+        expect(byId(root, 'schedule-run-exception-pause')).toBeNull()
+        expect(byId(root, 'schedule-run-pause-unavailable')).toBeNull()
+        expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
+    })
+
+    test('a Node page keeps its words and shows neither desktop line', async () => {
+        host('node', true)
+        const root = await openStored({ ...fields, onException: 'pause', pauseHours: 6 })
+
+        expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNote('Ada'))
+        expect(byId(root, 'schedule-run-pause-unavailable')).toBeNull()
+        expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
+    })
+
+    test('a stored pause says it is not available here and is saved as it was', async () => {
+        host('desktop')
+        const root = await openStored({ ...fields, onException: 'pause', pauseHours: 6 })
+
+        expect(lineOf(root, 'schedule-run-pause-unavailable')).toBe(text.cardPauseUnavailable)
+        await save(root)
+        expect(mocks.editRun.mock.calls.at(-1)![1].authority).toEqual({ tools: true, files: false, onException: 'pause' })
+    })
+
+    test('a plugin model says the run goes without tools, only while tools are on', async () => {
+        host('desktop', true)
+        const root = await openStored()
+
+        expect(lineOf(root, 'schedule-run-tools-plugin')).toBe(text.cardToolsPluginModel)
+        root.querySelector<HTMLInputElement>('[data-testid="schedule-run-tools"] input[type="checkbox"]')!.click()
+        await settle()
+        expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
+    })
+
+    test('each private server is judged by its own permission, and the tick is never blocked', async () => {
+        addHttp('one', 'Allowed', { url: LAN_URL })
+        addHttp('two', 'Refused', { url: 'http://192.168.1.21:8080/mcp' })
+        addHttp('three', 'Public')
+        host('desktop')
+        mocks.hasServerLanConsent.mockImplementation(async (id: string) => id === 'one')
+        const root = await openStored(fields, [pickOf('two')])
+
+        await vi.waitFor(async () => {
+            await settle()
+            expect(privateLines(root)).toEqual(['Allowed: ', `Refused: ${text.cardExternalPrivateDesktop}`, 'Public: '])
+        })
+        expect(mocks.hasServerLanConsent).toHaveBeenCalledWith('one', LAN_URL)
+        expect(serverBox(root, 'Refused').checked).toBe(true)
+        expect(serverBox(root, 'Refused').disabled).toBe(false)
+    })
+
+    test('the app-wide switch allows every private server', async () => {
+        addHttp('two', 'Refused', { url: LAN_URL })
+        host('desktop')
+        mocks.getAllowPrivate.mockResolvedValue(true)
+        const root = await openStored(fields, [pickOf('two')])
+
+        await vi.waitFor(() => { expect(mocks.getAllowPrivate).toHaveBeenCalled() })
+        await settle()
+        expect(privateLines(root)).toEqual(['Refused: '])
+    })
+
+    test('an http host name needs its own permission, which the app-wide switch does not replace', async () => {
+        addHttp('one', 'Allowed', { url: 'http://nas:3000/mcp' })
+        addHttp('two', 'Refused', { url: 'http://pc.tailnet.example:3000/mcp' })
+        host('desktop')
+        mocks.getAllowPrivate.mockResolvedValue(true)
+        mocks.hasServerLanConsent.mockImplementation(async (id: string) => id === 'one')
+        const root = await openStored(fields, [pickOf('two')])
+
+        await vi.waitFor(async () => {
+            await settle()
+            expect(privateLines(root)).toEqual(['Allowed: ', `Refused: ${language.utility.servers.workspace.run.needsConsent}`])
+        })
+        expect(serverBox(root, 'Refused').disabled).toBe(false)
+    })
+
+    test('no private line shows before the permissions answered', async () => {
+        addHttp('two', 'Refused', { url: LAN_URL })
+        host('desktop')
+        mocks.getAllowPrivate.mockReturnValue(new Promise<boolean>(() => { }))
+        const root = await openStored(fields, [pickOf('two')])
+
+        await vi.waitFor(() => { expect(mocks.getAllowPrivate).toHaveBeenCalled() })
+        await settle()
+        expect(privateLines(root)).toEqual(['Refused: '])
     })
 })

@@ -1,4 +1,5 @@
 import { DBState } from 'src/ts/stores.svelte'
+import { transportKind } from 'src/ts/storage/tauriByteTransport'
 import { postToast, type PlainToastInit } from 'src/ts/toast/toastHost.svelte'
 import {
     clockChangedSummary, clockChangedText, noticeName, outcomeHeadlineFor, outcomesNotKeptText, outcomesSummary, prepareGroupOf, prepareRefusedSummary,
@@ -7,6 +8,7 @@ import {
 import type { ScheduleOutcomeReport } from './scheduleLedger'
 import { readSchedules } from './scheduleList'
 import { onScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
+import { runToolsOf } from './scheduleRunRule'
 
 /**
  * The app's one listener for what scheduled runs could not do: an outcome that failed, was skipped or was missed, a run the
@@ -17,6 +19,9 @@ import { onScheduleRunEvent, type ScheduleRunEvent } from './scheduleRunEvents'
  * Notices are held in memory while the page is hidden and posted after it is visible again; a timer that fires while hidden
  * posts nothing and leaves them held. A notice the listener took is posted at most once. A page killed while hidden loses the
  * toast only: the row's last-outcome line remains.
+ *
+ * An outcome toast is `info` and ends on its own. The one exception stays until it is closed, as `warning`: on the desktop app a
+ * failed run of an item marked `tools`, so a run that fell due while the person was away is still there when they look.
  *
  * Held notices are bounded: per bucket (outcomes, refusals, clock) a count and at most two items, since three or more are
  * posted as one summary that needs only the count. What a failed tools run changed with Undo still available is listed by the
@@ -33,8 +38,9 @@ const SUMMARY_FROM = 3
 const KEPT_ITEMS = 2
 const CHANGES_MAX = 8
 
-type Item = { text: string, sub: string | null }
-type Bucket = { count: number, items: Item[] }
+type Item = { text: string, sub: string | null, stays: boolean }
+/** `stays`: at least one of the counted notices would not end on its own. */
+type Bucket = { count: number, items: Item[], stays: boolean }
 type Buckets = { outcome: Bucket, refusal: Bucket, clock: Bucket }
 
 export type RunNoticeDeps = {
@@ -50,6 +56,22 @@ export type RunNoticeDeps = {
     changesOf: (report: ScheduleOutcomeReport) => Promise<(() => void) | null>
     /** Lists, in the held-servers notice, what a run that could send no record was let through to. Loads its module on demand. */
     serversOf: (report: ScheduleOutcomeReport) => Promise<void>
+    /** Whether the toast of this outcome stays until it is closed; asked before the notice is held. */
+    staysOf?: (report: ScheduleOutcomeReport) => boolean
+}
+
+/** On the desktop app, a failed outcome of an item marked `tools`. */
+function defaultStaysOf(report: ScheduleOutcomeReport): boolean {
+    try {
+        if (report.state !== 'failed' || transportKind() !== 'desktop') {
+            return false
+        }
+        const list = readSchedules(DBState.db.utilitySchedules)
+        return list.kind === 'list' && list.items.some((view) => view.status !== 'unreadable' && view.envelope.id === report.id && runToolsOf(view.raw))
+    } catch {
+        // A store without a database yet knows of no tools item.
+        return false
+    }
 }
 
 function defaultNameOf(id: string): string | null {
@@ -85,9 +107,10 @@ const DEFAULT_DEPS: RunNoticeDeps = {
     nameOf: defaultNameOf,
     changesOf: (report) => import('./scheduleToolReport').then((module) => module.reportRunChanges(report)),
     serversOf: (report) => import('./scheduleToolReport').then((module) => module.reportRunServers(report)),
+    staysOf: defaultStaysOf,
 }
 
-const emptyBucket = (): Bucket => ({ count: 0, items: [] })
+const emptyBucket = (): Bucket => ({ count: 0, items: [], stays: false })
 const emptyBuckets = (): Buckets => ({ outcome: emptyBucket(), refusal: emptyBucket(), clock: emptyBucket() })
 
 let installed: (() => void) | null = null
@@ -122,11 +145,12 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
 
     function postBucket(bucket: Bucket, summary: (count: number) => string): void {
         if (bucket.count >= SUMMARY_FROM) {
-            safePost({ kind: 'info', text: summary(bucket.count) })
+            safePost({ kind: bucket.stays ? 'warning' : 'info', text: summary(bucket.count) })
             return
         }
         for (const item of bucket.items) {
-            safePost(item.sub === null ? { kind: 'info', text: item.text } : { kind: 'info', text: item.text, sub: item.sub })
+            const kind = item.stays ? 'warning' : 'info'
+            safePost(item.sub === null ? { kind, text: item.text } : { kind, text: item.text, sub: item.sub })
         }
     }
 
@@ -171,10 +195,19 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
         }
     }
 
-    function hold(bucket: Bucket, text: string, id: string): void {
+    function staysOf(report: ScheduleOutcomeReport): boolean {
+        try {
+            return deps.staysOf?.(report) === true
+        } catch {
+            return false
+        }
+    }
+
+    function hold(bucket: Bucket, text: string, id: string, stays = false): void {
         bucket.count += 1
+        bucket.stays ||= stays
         if (bucket.items.length < KEPT_ITEMS) {
-            bucket.items.push({ text, sub: nameOf(id) })
+            bucket.items.push({ text, sub: nameOf(id), stays })
         }
     }
 
@@ -214,7 +247,7 @@ export function installRunNotices(overrides: Partial<RunNoticeDeps> = {}): () =>
                 if (state === 'failed' && (reason === 'stopped' || reason === 'paused')) {
                     return
                 }
-                hold(held.outcome, outcomeHeadlineFor(state, reason), id)
+                hold(held.outcome, outcomeHeadlineFor(state, reason), id, staysOf(event.report))
                 break
             }
             case 'prepare-refused': {
