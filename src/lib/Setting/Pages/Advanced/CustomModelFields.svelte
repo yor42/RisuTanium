@@ -7,6 +7,7 @@
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
+    import OwnServerReasoning from "./OwnServerReasoning.svelte";
     import type { LLMFlags, LLMFormat, LLMTokenizer } from "src/ts/model/types";
 
     /*
@@ -91,6 +92,7 @@
     header::anthropic-dangerous-direct-browser-access=true
     stop=json::["</s>", "\\n\\n"]
     frequency_penalty={{none}}`}/>
+<OwnServerReasoning format={model.format} value={model.reasoning} onchange={(next) => { model.reasoning = next }} />
 <Accordion styled name={language.flags}>
     {@render CustomFlagButton('hasImageInput', 0)}
     {@render CustomFlagButton('hasImageOutput', 1)}

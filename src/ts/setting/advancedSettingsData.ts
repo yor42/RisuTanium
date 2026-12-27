@@ -11,12 +11,12 @@ export const advancedSettingsItems: SettingItem[] = [
     // LoreBook Settings
     {
         id: 'adv.lbDepth', type: 'number', labelKey: 'loreBookDepth', bindKey: 'loreBookDepth',
-        options: { min: 0, max: 20 },
+        options: { min: 0 },
         classes: 'mt-4 mb-2'
     },
     {
         id: 'adv.lbToken', type: 'number', labelKey: 'loreBookToken', bindKey: 'loreBookToken',
-        options: { min: 0, max: 4096 }
+        options: { min: 0 }
     },
     {
         id: 'adv.autoContinueMin', type: 'number', labelKey: 'autoContinueMinTokens', bindKey: 'autoContinueMinTokens',
@@ -61,6 +61,19 @@ export const advancedSettingsItems: SettingItem[] = [
             selectOptions: [
                 { value: 'low', label: 'Low', labelKey: 'optLow' },
                 { value: 'high', label: 'High', labelKey: 'optHigh' }
+            ]
+        }
+    },
+    {
+        id: 'adv.attachedImageSize', type: 'select', labelKey: 'attachedImageSize', bindKey: 'attachedImageSize',
+        helpKey: 'attachedImageSize',
+        options: {
+            selectOptions: [
+                { value: '1024', label: '1024 × 1024', labelKey: 'attachedImageSizeDefault' },
+                { value: '1536', label: '1536 × 1536' },
+                { value: '2048', label: '2048 × 2048' },
+                { value: '4096', label: '4096 × 4096' },
+                { value: 'original', label: 'Original size', labelKey: 'attachedImageSizeOriginal' }
             ]
         }
     },

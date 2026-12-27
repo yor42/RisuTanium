@@ -1,3 +1,5 @@
+import { withOwnReasoning } from '../../model/ownServerReasoning'
+import { noticeToolsLeftOut } from '../leftOutNotices'
 import { Ollama } from 'ollama/dist/browser.mjs';
 import { language } from "../../../lang";
 import { fillLang } from "../../../lang/fill";
@@ -844,6 +846,10 @@ async function applyConnectionPin(targ:RequestDataArgumentExtended, db:ReturnTyp
     }
     targ.modelInfo.internalID = entry.target.requestModel
     targ.modelInfo.format = entry.target.format as LLMFormat
+    if(targ.aiModel === 'reverse_proxy'){
+        // A pinned connection may send in another format than the Custom API setting the parameters were built for.
+        targ.modelInfo.parameters = withOwnReasoning(targ.modelInfo.parameters, targ.modelInfo.format, db.customApiReasoning)
+    }
     targ.customURL = entry.target.url
     targ.key = await resolveRequestKey(targ, pickLine(undefined, entry.field, await connectionKey(entry.conn)))
     targ.keyField = undefined
@@ -930,6 +936,9 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.claudeBatched = db.claudeBatching === true && wantsStream
     targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
     targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
+
+    // Ollama Cloud chooses its own request format, and some of those carry tools.
+    await noticeToolsLeftOut(targ, targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format)
 
     switch(format){
         case LLMFormat.OpenAICompatible:
