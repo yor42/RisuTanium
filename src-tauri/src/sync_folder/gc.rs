@@ -16,10 +16,11 @@
 //! keys that hold a colon, beside one `lastCount` number, the time of the last counting Sync.
 //!
 //! The walk of the trees has one caller, `look_and_take`, so no view can walk the folder and keep
-//! an age the walk speaks against. The run's views are taken through `adopt_view` alone, so none
-//! can show a new root and keep the ages that root may speak against. `first_look` (in `recover`) is the one place that gives. The
-//! sweep lets go of roots first, then of the files that were due at the first look of this Sync
-//! and are still unused in a view taken after it. Every unlink goes through `unlink`, that of
+//! an age the walk speaks against. The run's views are taken through `adopt_view` alone, so after
+//! the first walk none can show a new root and keep the ages that root may speak against, unless a
+//! newer format or a second marker forbids to write. `first_look` (in `recover`) is the one place
+//! that gives. The sweep lets go of roots first, then of the files that were due at the first look
+//! of this Sync and are still unused in a view taken after it. Every unlink goes through `unlink`, that of
 //! a stray through `unlink_stray`. After a record write of the session failed, nothing is
 //! unlinked: the loss of an age may be missing on disk. The clean-up (`clean`) looks,
 //! gates and unlinks through the same functions; a Check (`check`) looks through them too.

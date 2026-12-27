@@ -237,7 +237,11 @@ Report: `S7-AGES-gate1.md`, [EDITORIAL] at `a5641d346`. They win over the text a
 1. `Facts.root_gone` comes from the same helper as `unread` (`root_gone`), and T8 has a third row: a root that an earlier whole walk of the session read and that is gone later costs nothing. It kills A5 in `look_and_take`.
 2. `s6_skip_a_pack_in_use_and_a_pack_of_other_sizes_lose_their_age_all_the_same` also changes: its comment says that for `Vanished` and `Io` the early end alone takes the age of `p`.
 3. T4: "o" is removed directly after `run_verify`, before the next `run_view`, and the lost ages are read from disk at that point.
-4. The first view is judged by the walk of `recover` on every path but one: with a damaged record the page asks first and `recover` does not run. There are no ages and nothing is due then; the comment of `adopt_view` says so. What is left of E1: a first view stopped by a newer format or a second marker takes nothing, as before. `DESIGN.md` section 6, "Age (MC-16625)", reads "no walk or later look since".
+4. The first view is judged by the walk of `recover` on every path but one: with a damaged record the page asks first and `recover` does not run. There are no ages and nothing is due then; the comment of `adopt_view` says so. What is left of E1: a first view stopped by a newer format or a second marker takes nothing, as before. `DESIGN.md` section 6, "Age (MC-16625)", names the later look.
+
+## Corrections of Gate 2
+
+Report: `S7-AGES-gate2.md`, [EDITORIAL] at `84d37d9c2`. "A delete can only come later" holds for whole packs. The write of a loss also stores what the first look of the same Sync found, so a half file or temp can go one Sync earlier than before if the run is then killed or discarded. Its waiting rule (MC-16625) holds: that Sync did find it.
 
 ## Evidence (2026-12-27)
 
