@@ -5,7 +5,7 @@ import { DBState } from '../../stores.svelte'
 import { TOOL_LOOP_MAX_ROUNDS, TOOL_ROUNDS_MAX } from '../request/toolLoop'
 
 /**
- * The tool rounds one Utility or Hybrid reply may spend: the pure reader of `Database.utilityToolRounds` and its one setter.
+ * The tool rounds one reply may spend in a chat, Utility, Hybrid or a scheduled run: the pure reader of `Database.utilityToolRounds` and its one setter.
  * An absent or non-numeric value reads as the default; a finite number is cut to a whole number and clamped to the range, so
  * a stored value from a later build or a hand edit never removes the brake or blocks every round. Reads never write what is
  * stored; only the setter replaces it, and only with a value inside the range.

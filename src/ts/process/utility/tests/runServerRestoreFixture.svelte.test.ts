@@ -142,9 +142,9 @@ const LAN_URL = 'http://192.168.1.2:8080/mcp'
 const LAN_ORIGIN = 'http://192.168.1.2:8080'
 
 /** The refused addresses, each on its own server, and the notice kind a restored record with it must give. */
-const REFUSED: Array<{ id: string, url: string, kind: 'publicHttp' | 'invalidAddress' }> = [
-    { id: 'srv-nas', url: 'http://nas.local/mcp', kind: 'publicHttp' },
-    { id: 'srv-single', url: 'http://printer/mcp', kind: 'publicHttp' },
+const REFUSED: Array<{ id: string, url: string, kind: 'publicHttp' | 'needsConsent' | 'invalidAddress' }> = [
+    { id: 'srv-nas', url: 'http://nas.local/mcp', kind: 'needsConsent' },
+    { id: 'srv-single', url: 'http://printer/mcp', kind: 'needsConsent' },
     { id: 'srv-public', url: 'http://8.8.8.8/mcp', kind: 'publicHttp' },
     { id: 'srv-ftp', url: 'ftp://files.example.invalid/mcp', kind: 'invalidAddress' },
     { id: 'srv-userinfo', url: 'https://user:pw@a.example.invalid/mcp', kind: 'invalidAddress' },
@@ -326,7 +326,8 @@ describe('a record set that came back from a real full .rtb restore', () => {
 
         for (const row of REFUSED) {
             const notice = listing.notices.find((candidate) => candidate.key === `${row.kind}:${row.id}`)
-            expect(notice?.text).toBe(row.kind === 'publicHttp' ? language.utility.servers.publicHttp(`Name ${row.id}`) : language.utility.servers.invalidAddress(`Name ${row.id}`))
+            const textOf = { publicHttp: language.utility.servers.publicHttp, needsConsent: language.utility.servers.needsConsent, invalidAddress: language.utility.servers.invalidAddress }
+            expect(notice?.text).toBe(textOf[row.kind](`Name ${row.id}`))
         }
         expect(keys(listing)).toHaveLength(REFUSED.length)
         expect(listing.tools.map((tool) => tool.name)).toEqual(['lan_tool'])

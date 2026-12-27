@@ -22,6 +22,7 @@ import { createRunSubject, type RunSubject } from "../chatOrigin";
 import { moduleLoadFailedText, unloadedModulesOf } from "../moduleRefList";
 import { requestClaude } from './anthropic';
 import { claudeMidSystemOn, midSystemPlacement } from './claudeMidSystem';
+import { readToolRounds } from '../utility/toolRounds';
 import { newToolLoop, rootOf, stoppedResult, type KeptRounds, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
@@ -329,7 +330,13 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     }
     const db = getDatabase()
     const fallBackModels:string[] = safeStructuredClone(db?.fallbackModels?.[model] ?? [])
-    arg.toolLoop ??= newToolLoop(abortSignal)
+    if(arg.toolLoop === undefined){
+        arg.toolLoop = newToolLoop(abortSignal)
+        // A chat reply spends the user's own number of tool rounds; every other request keeps the fixed default.
+        if(arg.mainSend){
+            arg.toolLoop.maxRounds = readToolRounds(db)
+        }
+    }
     // A turn may already have spent rounds (a nested call starts with the outer turn's), so only a change counts.
     const loopRoot = rootOf(arg.toolLoop)
     const roundsBefore = loopRoot.rounds

@@ -589,15 +589,15 @@ describe('N9: the life of a module program', () => {
         expect(server.of('stop').map((body) => body.now)).toEqual([false])
     })
 
-    test('a handshake that hangs ends the start at 20 seconds', async () => {
+    test('a first handshake that hangs ends the start at 120 seconds', async () => {
         server.initialize = false
         install([mod('m1', 'Mod One')])
         const before = Date.now()
 
         expect(await failureOf(mcp.getMCPTools())).toBe('MCP did not respond')
 
-        expect(Date.now() - before).toBeGreaterThanOrEqual(20_000)
-        expect(Date.now() - before).toBeLessThan(25_000)
+        expect(Date.now() - before).toBeGreaterThanOrEqual(120_000)
+        expect(Date.now() - before).toBeLessThan(125_000)
         expect(mcp.MCPs[URL]).toBeUndefined()
         await turns()
         expect(server.of('stop').map((body) => body.now)).toEqual([false])

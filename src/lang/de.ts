@@ -433,7 +433,7 @@ export const languageGerman = {
         unreadable > 0 ? (unreadable === 1 ? '1 gespeicherte Dienstprogramm- oder Hybrid-Unterhaltung, die nicht gelesen werden konnte' : `${unreadable} gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen, die nicht gelesen werden konnten`) : '',
         limits ? 'die von Ihnen festgelegten Limits für gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen' : '',
     ].filter((part) => part !== '').join(' und '),
-    "settingsShellDataLeaveOutToolRounds": "die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort für Dienstprogramm und Hybrid",
+    "settingsShellDataLeaveOutToolRounds": "die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort",
     "settingsShellDataLeaveOutIrisLimits": "die von Ihnen festgelegten Iris-Limits",
     "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
         count > 0 ? (count === 1 ? '1 Eintrag der Skill-Bibliothek' : `${count} Einträge der Skill-Bibliothek`) : '',
@@ -459,7 +459,7 @@ export const languageGerman = {
     "settingsShellDataKindIrisHistory": "Iris-Unterhaltungen",
     "settingsShellDataKindIrisLimits": "Iris-Limits",
     "settingsShellDataKindConversations": "Gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen und ihre Limits",
-    "settingsShellDataKindToolRounds": "Tool-Runden pro Antwort für Dienstprogramm und Hybrid",
+    "settingsShellDataKindToolRounds": "Tool-Runden pro Antwort",
     "settingsShellDataKindSkillLibrary": "Skill-Bibliothek und ihre Limits",
     "settingsShellDataKindMcpServers": "MCP-Server",
     "settingsShellDataKindSlashCommands": "Eigene Slash-Befehle",
@@ -4889,7 +4889,7 @@ export const languageGerman = {
         `${count === 1 ? '1 Dienstprogramm-Arbeitsbereich ist' : `${count} Dienstprogramm-Arbeitsbereiche sind`} nur auf diesem Gerät und in .rtb-Backups gespeichert, und eine .bin-Backup-Datei hat keinen Platz dafür, daher ${count === 1 ? 'würde er' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Er bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt er' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'ihn' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 Design-Paket ist' : `${count} Design-Pakete sind`} nur auf diesem Gerät und in .rtb-Backups gespeichert, und eine .bin-Backup-Datei hat keinen Platz dafür oder für ${count === 1 ? 'seine' : 'ihre'} Dateien, daher ${count === 1 ? 'würde es' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Es bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt es' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'es' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
-    "backupToolRoundsConfirm": "Ein .bin-Backup hat keinen Platz für die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort für Dienstprogramm und Hybrid, daher lässt dieses Backup diese Einstellung weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
+    "backupToolRoundsConfirm": "Ein .bin-Backup hat keinen Platz für die von Ihnen festgelegte Anzahl der Tool-Runden pro Antwort, daher lässt dieses Backup diese Einstellung weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupConversationsConfirm": (what: string) => `Ein .bin-Backup hat keinen Platz für gespeicherte Dienstprogramm- und Hybrid-Unterhaltungen oder deren Limits, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `Ein .bin-Backup hat keinen Platz für Assistenten, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...und ${more} weitere` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `Ein .bin-Backup hat keinen Platz für Erinnerungen und geplante Läufe, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
@@ -6961,10 +6961,20 @@ export const languageGerman = {
         subTasksHelp: "In Unterhaltungen ohne Arbeitsbereich kann das Modell einen Teil einer Aufgabe an einen Helfer übergeben. Erfordert integrierte Tools.",
         toolRounds: {
             label: "Tool-Runden pro Antwort",
-            help: "Unteraufgaben verbrauchen Runden desselben Limits.",
+            help: "Gilt für Chats, Dienstprogramm, Hybrid und geplante Läufe. Unteraufgaben verbrauchen Runden desselben Limits.",
             outOfRange: (min: number, max: number) => `Geben Sie eine ganze Zahl von ${min} bis ${max} ein.`,
             restoring: "Eine Wiederherstellung läuft. Versuchen Sie es erneut, wenn sie abgeschlossen ist.",
             readOnly: "Diese Seite kann derzeit keine Änderungen speichern.",
+        },
+        mcpLimits: {
+            heading: "MCP-Server",
+            toolsPerServer: "Tools pro Arbeitsbereich-Server",
+            toolsPerReply: "Tools von Arbeitsbereich-Servern pro Antwort",
+            resultKiB: "Größtes Tool-Ergebnis (KiB)",
+            startSeconds: "Wartezeit für den Serverstart (Sekunden)",
+            help: "Die Beschreibung jedes Tools wird mit jeder Anfrage gesendet, und manche Modelle lehnen Anfragen mit vielen Tools ab. Ein lokales Programm hat mindestens 2 Minuten Zeit, bis es seit dem Öffnen der App einmal gestartet ist. Diese Einstellungen bleiben auf diesem Gerät und sind nicht in Backups enthalten.",
+            outOfRange: (min: number, max: number) => `Geben Sie eine ganze Zahl von ${min} bis ${max} ein.`,
+            notSaved: "Die Änderung gilt, bis die App neu gestartet wird. Die Einstellung konnte nicht gespeichert werden.",
         },
         checklist: {
             title: "Checkliste",
@@ -7831,7 +7841,8 @@ export const languageGerman = {
             "unreachable": (server: string) => `Verbindung zu ${server} nicht möglich. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "redirectRefused": (server: string) => `${server} hat auf eine andere Adresse weitergeleitet. Geben Sie die endgültige URL in den Servereinstellungen ein.`,
             "needsLan": (server: string) => `${server} befindet sich in Ihrem lokalen Netzwerk. Erlauben Sie ihm den Zugriff auf das lokale Netzwerk, damit es seine Tools nutzen kann.`,
-            "publicHttp": (server: string) => `${server} verwendet eine http://-Adresse, die weder dieses Gerät noch eine lokale IP-Adresse ist. Verwenden Sie eine https://-URL oder die lokale IP-Adresse des Servers.`,
+            "publicHttp": (server: string) => `${server} verwendet eine http://-Adresse im öffentlichen Internet. Verwenden Sie eine https://-URL.`,
+            "needsConsent": (server: string) => `${server} verwendet eine unverschlüsselte http://-Adresse. Erlauben Sie sie in den Servereinstellungen, um seine Tools zu verwenden.`,
             "invalidAddress": (server: string) => `${server} hat eine Adresse, die die App nicht verwenden kann. Geben Sie in den Servereinstellungen eine https://-URL ein.`,
             "needsSignIn": (server: string) => `${server} verlangt eine Anmeldung. Melden Sie sich auf der Seite des Servers an.`,
             "needsSecret": (server: string) => `Für ${server} fehlt ein geheimer Wert. Geben Sie ihn in den Servereinstellungen ein.`,
@@ -7841,7 +7852,7 @@ export const languageGerman = {
             "needsServerLan": (server: string) => `${server} befindet sich in einem lokalen Netzwerk. Der Server erreicht es nur, wenn sein Betreiber RISU_PROXY_ALLOW_PRIVATE=1 setzt.`,
             "keyRejected": (server: string) => `${server} hat den dafür gespeicherten Schlüssel nicht akzeptiert. Prüfen Sie den Schlüssel in den Einstellungen von ${server}. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "serverChanged": (server: string) => `${server} hat sich geändert, während diese Antwort gestartet wurde. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
-            "timedOut": (server: string) => `${server} hat nicht innerhalb von 20 Sekunden geantwortet.`,
+            "timedOut": (server: string, seconds: number) => `${server} hat nicht innerhalb von ${seconds} Sekunden geantwortet.`,
             "notInstalled": (server: string, program: string) => `${server} benötigt ${program}, das auf dem Computer, der RisuTanium hostet, nicht installiert ist.`,
             "notAllowed": (server: string) => `${server} kann hier nicht gestartet werden. Der Host führt nur node, npm, npx, uvx und docker aus.`,
             "hostBusy": (server: string) => `${server} wurde nicht gestartet, weil der Host bereits 16 Programme ausführt. Versuchen Sie es erneut, wenn eines beendet ist.`,
@@ -7850,13 +7861,14 @@ export const languageGerman = {
             "skippedTools": (server: string, count: number) => count === 1
                 ? `1 Tool von ${server} übersprungen: ungültiger oder doppelter Name.`
                 : `${count} Tools von ${server} übersprungen: ungültige oder doppelte Namen.`,
-            "serverCap": (server: string, count: number) => count === 1
-                ? `${server} bietet mehr als 64 Tools an; 1 wurde weggelassen.`
-                : `${server} bietet mehr als 64 Tools an; ${count} wurden weggelassen.`,
-            "runCap": (count: number) => count === 1
-                ? "In eine Antwort passen nur 128 Server-Tools; 1 wurde weggelassen."
-                : `In eine Antwort passen nur 128 Server-Tools; ${count} wurden weggelassen.`,
+            "serverCap": (server: string, count: number, limit: number) => count === 1
+                ? `${server} bietet mehr Tools an als Ihr Limit von ${limit}; 1 wurde weggelassen.`
+                : `${server} bietet mehr Tools an als Ihr Limit von ${limit}; ${count} wurden weggelassen.`,
+            "runCap": (count: number, limit: number) => count === 1
+                ? `Ihr Limit liegt bei ${limit} Server-Tools pro Antwort; 1 wurde weggelassen.`
+                : `Ihr Limit liegt bei ${limit} Server-Tools pro Antwort; ${count} wurden weggelassen.`,
             "lanWarning": (server: string, host: string) => `Soll ${server} sich in Ihrem lokalen Netzwerk mit ${host} verbinden dürfen? Seine Anfragen und alle für ihn gespeicherten geheimen Werte werden an ${host} gesendet.`,
+            "plainHttpWarning": (address: string) => `Ohne Verschlüsselung mit ${address} verbinden?\n\nJeder auf dem Netzwerkpfad kann mitlesen oder verändern, was gesendet wird, einschließlich Ihrer Schlüssel und Chatdaten.\n\nIn Ihrem Heimnetzwerk oder einem VPN wie Tailscale ist das normalerweise in Ordnung. Erlauben Sie es nicht, wenn dieser Name ins Internet führt.\n\nNur diese Adresse wird erlaubt.`,
             "signIn": {
                 "otherHosts": (server: string, hosts: string) => `Die Anmeldung bei ${server} verbindet sich auch mit ${hosts}. Fortfahren?`,
                 "clearText": (server: string) => `${server} verwendet eine unverschlüsselte Verbindung, daher werden Anmelde-Token unverschlüsselt gesendet. Fortfahren?`,
@@ -7939,8 +7951,9 @@ export const languageGerman = {
                 "cancel": "Abbrechen",
                 "saved": "Gespeichert.",
                 "lan": "Zugriff auf das lokale Netzwerk",
+                "plainHttp": "Diese unverschlüsselte http://-Adresse erlauben",
                 "lanNotSaved": "Die Änderung gilt, bis die App neu gestartet wird. Die Einstellung konnte nicht gespeichert werden.",
-                "saveFirst": "Speichern Sie Ihre Änderungen, bevor Sie sich anmelden oder den Zugriff auf das lokale Netzwerk ändern.",
+                "saveFirst": "Speichern Sie Ihre Änderungen, bevor Sie sich anmelden oder den Zugriff auf diese Adresse ändern.",
                 "signIn": "Anmelden",
                 "signOut": "Abmelden",
                 "signedOut": (server: string) => `Von ${server} abgemeldet.`,
@@ -7960,7 +7973,7 @@ export const languageGerman = {
                 "reference-only": "Geben Sie den geheimen Wert selbst ein. Eine ${NAME}-Referenz kann hier nicht verwendet werden.",
                 "name": "Geben Sie einen Namen mit 1 bis 64 Zeichen ein.",
                 "url": "Die URL ist zu lang.",
-                "not-admitted": "Verwenden Sie eine https://-URL oder http:// mit diesem Gerät oder einer lokalen IP-Adresse.",
+                "not-admitted": "Verwenden Sie eine https://-URL oder http:// mit diesem Gerät, einer lokalen IP-Adresse oder einem Hostnamen.",
                 "command": "Geben Sie einen Befehl mit höchstens 256 Zeichen ein.",
                 "args": "Verwenden Sie höchstens 64 Argumente mit jeweils bis zu 1.024 Zeichen.",
                 "env": "Verwenden Sie höchstens 64 Variablen. Namen bestehen aus Buchstaben, Ziffern und Unterstrichen und beginnen nicht mit einer Ziffer; Werte haben höchstens 4.096 Zeichen.",
@@ -7994,6 +8007,7 @@ export const languageGerman = {
                 "run": {
                     "needsLan": "Benötigt Zugriff auf das lokale Netzwerk",
                     "needsServerLan": "Host muss lokale Adressen erlauben",
+                    "needsConsent": "Unverschlüsselte Adresse noch nicht erlaubt",
                     "needsSecret": "Geheimer Wert fehlt",
                     "needsSignIn": "Anmeldung erforderlich",
                     "desktopOnly": "Nur in der Desktop-App",

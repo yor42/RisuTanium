@@ -14,7 +14,8 @@ import { defHash } from '../../mcp/library/mcpServerHash'
 import { oauthBoundShape, readServerList, type McpServerRecord } from '../../mcp/library/mcpServerRecord'
 import type { BearerOutcome, BearerSource, LibraryTransport, TransportFailure, TransportSeams, TransportSlot } from '../../mcp/libraryTransport'
 import type { MCPClient, RPCRequestResult, RPCToolCallContent } from '../../mcp/mcplib'
-import { admitTools, SERVER_TOOL_LIMITS } from '../../mcp/serverToolText'
+import { readMcpLimits } from '../../mcp/mcpLimits'
+import { admitTools } from '../../mcp/serverToolText'
 import { buildWorkspaceServerUrl } from '../../mcp/workspaceServerUrl'
 import type { UnattendedServiceResult, UnattendedServices } from '../../request/toolLoop'
 import type { AdvertisedTool } from '../advertisedFor'
@@ -76,7 +77,7 @@ type Listing = { failed: boolean, tools: unknown[] }
 type Sent = { sent: false } | { sent: true, response: RPCRequestResult }
 
 const ACCESS_WHY: Readonly<Record<Exclude<HttpAccessCode, 'stopped'>, ExternalWhy>> = {
-    changed: 'changed', invalid: 'bad-address', 'needs-lan': 'private-address', 'public-http': 'bad-address',
+    changed: 'changed', invalid: 'bad-address', 'needs-lan': 'private-address', 'needs-consent': 'bad-address', 'public-http': 'bad-address',
     'needs-secret': 'key-missing', 'secret-unavailable': 'key-missing',
 }
 
@@ -300,7 +301,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
 
     async function connectAll(readAuth: ReadAuth): Promise<AdvertisedTool[]> {
         const [
-            { prepareHttpAccess, SERVER_LISTING_BUDGET_MS }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },
+            { prepareHttpAccess }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },
             { assertNoSecretRef }, { connectionKey }, { builtInToolNames },
             { bearerFor },
         ] = await Promise.all([
@@ -314,6 +315,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             import('../../mcp/library/mcpOAuthStore'),
         ])
         const caps = await nodeLibraryCaps()
+        const limits = await readMcpLimits()
         if (stopped()) {
             return []
         }
@@ -373,7 +375,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         // The connections start from the read above without reading it again. A server with a sign-in may still wait for its
         // token, up to the listing budget, before its first request is sent.
         const budget = new AbortController()
-        const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? SERVER_LISTING_BUDGET_MS)
+        const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? limits.startSeconds * 1000)
         try {
             await Promise.all(prepared.filter((entry) => entry.row.state === 'waiting').map(async (entry) => {
                 const { row } = entry
@@ -442,7 +444,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         const taken = new Set<string>(builtInToolNames())
         const offered: AdvertisedTool[] = []
         for (const row of waiting()) {
-            const admitted = admitTools(row.listed, taken, SERVER_TOOL_LIMITS.perRun - offered.length)
+            const admitted = admitTools(row.listed, taken, limits.toolsPerReply - offered.length, limits.toolsPerServer)
             row.listed = []
             row.left = admitted.skipped + admitted.overServerCap + admitted.overRunCap
             if (admitted.tools.length === 0 || row.url === null) {

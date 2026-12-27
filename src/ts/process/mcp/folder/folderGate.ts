@@ -77,7 +77,7 @@ export function folderFloorRefuses(name: string, args: unknown): boolean {
 }
 
 /** The most a write or edit target, and the text written to it, may be. */
-const PREVIEW_TEXT_MAX = 1024 * 1024
+const PREVIEW_TEXT_MAX = 5 * 1024 * 1024
 
 function jsonError(error: string, code?: string): string {
     return JSON.stringify(code === undefined ? { error } : { error, code })

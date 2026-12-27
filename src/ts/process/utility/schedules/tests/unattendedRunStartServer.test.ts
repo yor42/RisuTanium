@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 // Loading these reads the page's window; the run's folder path uses none of them, and every request carries its own auth.
 vi.mock('src/ts/process/utility/pureToolsGate', () => ({ pureToolsAllowed: () => false }))
+vi.mock('src/ts/globalApi.svelte', () => ({ requestSaveNow: vi.fn() }))
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isMobile: false }))
 vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertInput: vi.fn(), waitAlert: vi.fn() }))
 vi.mock('src/ts/util', () => ({ base64url: vi.fn(), getKeypairStore: vi.fn(), saveKeypairStore: vi.fn() }))

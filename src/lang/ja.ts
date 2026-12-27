@@ -405,7 +405,7 @@ export const languageJapanese = {
         unreadable > 0 ? `読み取れなかった保存済みのユーティリティとハイブリッドの会話 ${unreadable} 件` : '',
         limits ? '保存済みのユーティリティとハイブリッドの会話に設定した上限' : '',
     ].filter((part) => part !== '').join('、'),
-    settingsShellDataLeaveOutToolRounds: "ユーティリティとハイブリッドに設定した返信ごとのツールラウンド数",
+    settingsShellDataLeaveOutToolRounds: "設定した返信ごとのツールラウンド数",
     settingsShellDataLeaveOutIrisLimits: "設定したIrisの上限",
     settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
         count > 0 ? `スキルライブラリのエントリ ${count} 件` : '',
@@ -431,7 +431,7 @@ export const languageJapanese = {
     settingsShellDataKindIrisHistory: "Irisとの会話",
     settingsShellDataKindIrisLimits: "Irisの上限",
     settingsShellDataKindConversations: "保存済みのユーティリティとハイブリッドの会話とその上限",
-    settingsShellDataKindToolRounds: "ユーティリティとハイブリッドの返信ごとのツールラウンド数",
+    settingsShellDataKindToolRounds: "返信ごとのツールラウンド数",
     settingsShellDataKindSkillLibrary: "スキルライブラリとその上限",
     settingsShellDataKindMcpServers: "MCP サーバー",
     settingsShellDataKindSlashCommands: "カスタムスラッシュコマンド",
@@ -5023,7 +5023,7 @@ export const languageJapanese = {
         `${count}件のユーティリティのワークスペースはこのデバイスと .rtb バックアップにのみ保存されており、.bin バックアップファイルには保存できる場所がないため、このバックアップから除外されます。ワークスペースはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count}件のテーマパックはこのデバイスと.rtbバックアップにのみ保存されており、.binバックアップファイルにはそれらとそのファイルを保存できる場所がないため、このバックアップから除外されます。テーマパックはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
-    backupToolRoundsConfirm: ".bin バックアップには、ユーティリティとハイブリッドに設定した返信ごとのツールラウンド数を保存する場所がないため、このバックアップではその設定が除外されます。この端末には残り、.rtb バックアップには含まれます。この設定を含めずにバックアップを作成しますか？",
+    backupToolRoundsConfirm: ".bin バックアップには、設定した返信ごとのツールラウンド数を保存する場所がないため、このバックアップではその設定が除外されます。この端末には残り、.rtb バックアップには含まれます。この設定を含めずにバックアップを作成しますか？",
     backupConversationsConfirm: (what: string) => `.bin バックアップには保存済みのユーティリティとハイブリッドの会話やその上限を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
     backupAssistantsConfirm: (what: string, names: string[], more: number) => `.bin バックアップにはアシスタントを保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...ほか ${more} 件` : ''}` : ''}`,
     backupSchedulesConfirm: (what: string) => `.bin バックアップにはリマインダーと予約実行を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
@@ -7086,10 +7086,20 @@ export const languageJapanese = {
         subTasksHelp: "ワークスペースのない会話では、モデルがタスクの一部をヘルパーに任せられます。内蔵ツールが必要です。",
         toolRounds: {
             label: "返信ごとのツールラウンド数",
-            help: "サブタスクも同じ上限のラウンドを使用します。",
+            help: "チャット、ユーティリティ、ハイブリッド、予約実行に適用されます。サブタスクも同じ上限のラウンドを使用します。",
             outOfRange: (min: number, max: number) => `${min}から${max}までの整数を入力してください。`,
             restoring: "復元を実行中です。完了してからもう一度お試しください。",
             readOnly: "このページは現在、変更を保存できません。",
+        },
+        mcpLimits: {
+            heading: "MCP サーバー",
+            toolsPerServer: "ワークスペースサーバーごとのツール数",
+            toolsPerReply: "返信ごとのワークスペースサーバーツール数",
+            resultKiB: "ツール結果の最大サイズ (KiB)",
+            startSeconds: "サーバーの起動を待つ時間 (秒)",
+            help: "各ツールの説明はリクエストごとに送信され、ツールが多いリクエストを拒否するモデルもあります。ローカルプログラムには、アプリを開いてから一度起動するまで、少なくとも 2 分の時間があります。これらの設定はこのデバイスに保存され、バックアップには含まれません。",
+            outOfRange: (min: number, max: number) => `${min}から${max}までの整数を入力してください。`,
+            notSaved: "この変更はアプリを再起動するまで有効です。設定を保存できませんでした。",
         },
         checklist: {
             title: "チェックリスト",
@@ -7952,7 +7962,8 @@ export const languageJapanese = {
             unreachable: (server: string) => `${server} に接続できませんでした。この返信ではそのツールを使用できません。`,
             redirectRefused: (server: string) => `${server} が別のアドレスにリダイレクトしました。サーバーの設定に最終的な URL を入力してください。`,
             needsLan: (server: string) => `${server} はローカルネットワーク上にあります。ツールを使用するには、このサーバーにローカルネットワークへのアクセスを許可してください。`,
-            publicHttp: (server: string) => `${server} が使用している http:// アドレスは、このデバイスでもローカル IP アドレスでもありません。https:// の URL か、サーバーのローカル IP アドレスを使用してください。`,
+            publicHttp: (server: string) => `${server} は公開インターネット上の http:// アドレスを使用しています。https:// の URL を使用してください。`,
+            needsConsent: (server: string) => `${server} は暗号化されていない http:// アドレスを使用しています。ツールを使用するには、サーバーの設定でこのアドレスを許可してください。`,
             invalidAddress: (server: string) => `${server} のアドレスはアプリで使用できません。サーバーの設定に https:// の URL を入力してください。`,
             needsSignIn: (server: string) => `${server} にはサインインが必要です。サーバーのページからサインインしてください。`,
             needsSecret: (server: string) => `${server} のシークレット値がありません。サーバーの設定で入力してください。`,
@@ -7962,7 +7973,7 @@ export const languageJapanese = {
             needsServerLan: (server: string) => `${server} はローカルネットワーク上にあります。サーバーから接続できるのは、運営者が RISU_PROXY_ALLOW_PRIVATE=1 を設定した場合のみです。`,
             keyRejected: (server: string) => `${server} に保存されているキーが受け付けられませんでした。${server} の設定でキーを確認してください。この返信ではそのツールを使用できません。`,
             serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
-            timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
+            timedOut: (server: string, seconds: number) => `${server} が ${seconds} 秒以内に応答しませんでした。`,
             notInstalled: (server: string, program: string) => `${server} には ${program} が必要ですが、RisuTanium をホストしているコンピューターにインストールされていません。`,
             notAllowed: (server: string) => `${server} はここでは開始できません。ホストが実行するのは node、npm、npx、uvx、docker のみです。`,
             hostBusy: (server: string) => `ホストではすでに 16 個のプログラムが実行中のため、${server} は開始されませんでした。いずれかが終了してからもう一度お試しください。`,
@@ -7971,13 +7982,14 @@ export const languageJapanese = {
             skippedTools: (server: string, count: number) => count === 1
                 ? `${server} のツール 1 件をスキップしました：名前が無効か重複しています。`
                 : `${server} のツール ${count} 件をスキップしました：名前が無効か重複しています。`,
-            serverCap: (server: string, count: number) => count === 1
-                ? `${server} は 64 個を超えるツールを提供しているため、1 件を除外しました。`
-                : `${server} は 64 個を超えるツールを提供しているため、${count} 件を除外しました。`,
-            runCap: (count: number) => count === 1
-                ? "1 回の返信に含められるサーバーツールは 128 個までのため、1 件を除外しました。"
-                : `1 回の返信に含められるサーバーツールは 128 個までのため、${count} 件を除外しました。`,
+            serverCap: (server: string, count: number, limit: number) => count === 1
+                ? `${server} は設定した上限 ${limit} 個を超えるツールを提供しているため、1 件を除外しました。`
+                : `${server} は設定した上限 ${limit} 個を超えるツールを提供しているため、${count} 件を除外しました。`,
+            runCap: (count: number, limit: number) => count === 1
+                ? `設定した上限は 1 回の返信につきサーバーツール ${limit} 個のため、1 件を除外しました。`
+                : `設定した上限は 1 回の返信につきサーバーツール ${limit} 個のため、${count} 件を除外しました。`,
             lanWarning: (server: string, host: string) => `${server} がローカルネットワーク上の ${host} に接続することを許可しますか？ このサーバーのリクエストと保存されているシークレット値が ${host} に送信されます。`,
+            plainHttpWarning: (address: string) => `暗号化せずに ${address} に接続しますか？\n\nネットワーク経路上の誰でも、キーやチャットデータを含む送信内容を読み取ったり、改ざんしたりできます。\n\n自宅のネットワークや Tailscale などの VPN では通常問題ありません。この名前がインターネットにつながる場合は許可しないでください。\n\n許可されるのはこのアドレスだけです。`,
             signIn: {
                 otherHosts: (server: string, hosts: string) => `${server} へのサインインでは ${hosts} にも接続します。続行しますか？`,
                 clearText: (server: string) => `${server} は暗号化されていない接続を使用するため、サインイン トークンは暗号化なしで送信されます。続行しますか？`,
@@ -8060,8 +8072,9 @@ export const languageJapanese = {
                 cancel: "キャンセル",
                 saved: "保存しました。",
                 lan: "ローカルネットワークへのアクセス",
+                plainHttp: "この暗号化されていない http:// アドレスを許可",
                 lanNotSaved: "この変更はアプリを再起動するまで有効です。設定を保存できませんでした。",
-                saveFirst: "サインインまたはローカルネットワークへのアクセスの変更を行う前に、変更を保存してください。",
+                saveFirst: "サインインまたはこのアドレスへのアクセスの変更を行う前に、変更を保存してください。",
                 signIn: "サインイン",
                 signOut: "サインアウト",
                 signedOut: (server: string) => `${server} からサインアウトしました。`,
@@ -8081,7 +8094,7 @@ export const languageJapanese = {
                 'reference-only': "シークレットそのものを入力してください。ここでは ${NAME} 参照は使用できません。",
                 'name': "1 ～ 64 文字の名前を入力してください。",
                 'url': "URL が長すぎます。",
-                'not-admitted': "https:// の URL を使用するか、このデバイスまたはローカル IP アドレスには http:// を使用してください。",
+                'not-admitted': "https:// の URL を使用するか、このデバイス、ローカル IP アドレス、またはホスト名には http:// を使用してください。",
                 'command': "256 文字以内のコマンドを入力してください。",
                 'args': "引数は最大 64 個、各 1,024 文字までです。",
                 'env': "変数は最大 64 個までです。名前には英字、数字、アンダースコアを使用でき、数字で始めることはできません。値は最大 4,096 文字です。",
@@ -8115,6 +8128,7 @@ export const languageJapanese = {
                 run: {
                     needsLan: "ローカルネットワークへのアクセスが必要",
                     needsServerLan: "ホストでローカルアドレスの許可が必要",
+                    needsConsent: "暗号化されていないアドレスは未許可",
                     needsSecret: "シークレットがありません",
                     needsSignIn: "サインインが必要",
                     desktopOnly: "デスクトップアプリ専用",

@@ -391,7 +391,7 @@ describe('T46g writer refusals, forward keys and remove by identity', () => {
     test('the validation set refuses a code-env secret, an OAuth use, an unadmitted URL and a malformed slot list on add', () => {
         expect(reason(addServerRecord({ kind: 'stdio', name: 'X', command: 'npx', slots: [{ slot: 'PATH', use: 'env' }] }, seams()))).toBe('code-env')
         expect(reason(addServerRecord({ kind: 'http', name: 'X', url: URL_CANARY, slots: [{ slot: 'rt', use: 'oauth-refresh' }] }, seams()))).toBe('slot-use')
-        expect(reason(addServerRecord({ kind: 'http', name: 'X', url: 'http://public.example/mcp' }, seams()))).toBe('not-admitted')
+        expect(reason(addServerRecord({ kind: 'http', name: 'X', url: 'http://8.8.8.8/mcp' }, seams()))).toBe('not-admitted')
         expect(reason(addServerRecord({ kind: 'http', name: 'X', url: 'https://u:p@x.invalid/' }, seams()))).toBe('not-admitted')
         expect(reason(addServerRecord({ kind: 'http', name: 'X', url: URL_CANARY, command: 'x' }, seams()))).toBe('other-kind')
         expect(reason(addServerRecord({ kind: 'http', name: '', url: URL_CANARY }, seams()))).toBe('name')

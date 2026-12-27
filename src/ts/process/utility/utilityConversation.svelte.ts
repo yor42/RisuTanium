@@ -1648,7 +1648,7 @@ export async function sendUtility(presetId: string, text: string, options?: Send
 
 /**
  * The loop of a run that offers no tool: its rounds are spent before the first one, so a tool request ends the reply at once
- * and sets `capped`. The Utility conversation stays the only module that assigns `maxRounds`.
+ * and sets `capped`. Only this module, a chat's main send and a scheduled run assign `maxRounds`.
  */
 export function newToolFreeLoop(signal: AbortSignal): ToolLoopState {
     const loop = newToolLoop(signal)

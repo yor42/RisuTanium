@@ -286,7 +286,7 @@ function newRecord(input: NewServerInput, starter: string | undefined, seams: Mo
         v: 1, id, kind: input.kind, name: input.name, rev: (seams.newRev ?? defaultRev)(), createdAt: now, updatedAt: now,
     }
     if (input.kind === 'http') {
-        const admitted = admitServerUrl(input.url ?? '', true)
+        const admitted = admitServerUrl(input.url ?? '', true, true)
         record.http = { url: admitted.ok ? admitted.url : (input.url ?? '') }
     } else {
         record.stdio = { command: input.command ?? '', args: [...(input.args ?? [])], env: (input.env ?? []).map(([name, value]): [string, string] => [name, value]) }
@@ -401,7 +401,7 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
         let http = stored.http
         let stdio = stored.stdio
         if (stored.kind === 'http' && edit.url !== undefined) {
-            const admitted = admitServerUrl(edit.url, true)
+            const admitted = admitServerUrl(edit.url, true, true)
             http = { url: admitted.ok ? admitted.url : edit.url }
             changed.http = http
             dropOauth = http.url !== stored.http?.url

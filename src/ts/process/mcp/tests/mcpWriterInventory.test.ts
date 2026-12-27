@@ -39,6 +39,7 @@ const OWNER = 'ts/process/mcp/library/mcpOAuthStore.ts'
 const SIGNIN = 'ts/process/mcp/library/mcpOAuthSignIn.ts'
 const CONSENT = 'ts/network/mcpServerNetworkConsent.ts'
 const APPROVAL = 'ts/process/mcp/stdioApproval.ts'
+const MCP = 'ts/process/mcp/mcp.ts'
 const EDITOR = 'lib/Utility/McpServerEditor.svelte'
 const LIBRARY = 'lib/Utility/McpServerLibrary.svelte'
 const SHEET = 'lib/Utility/McpServerSheet.svelte'
@@ -55,8 +56,9 @@ describe('T51 the MCP record writers are called only by the server pages', () =>
         ['acceptMcpChange', [WS_SERVERS, CONFIG]],
         ['signInServer', [EDITOR, SIGNIN]],
         ['signOutServer', [EDITOR, OWNER]],
-        ['grantServerLanConsent', [EDITOR, CONSENT]],
-        ['revokeServerLanConsent', [EDITOR, LIBRARY, CONSENT]],
+        ['grantServerLanConsent', [EDITOR, MCP, CONSENT]],
+        ['recordServerConsent', [EDITOR, CONSENT]],
+        ['revokeServerLanConsent', [EDITOR, LIBRARY, MCP, CONSENT]],
         ['resetWorkspaceStdioDecline', [WS_SERVERS, APPROVAL]],
     ])('%s is named only in its page and the file that defines it', (name, files) => {
         expect(filesMatching(new RegExp(`\\b${name}\\b`))).toEqual([...files].sort())

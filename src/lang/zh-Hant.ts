@@ -405,7 +405,7 @@ export const languageChineseTraditional = {
         unreadable > 0 ? `${unreadable} 個無法讀取的已儲存工具和混合對話` : '',
         limits ? '你為已儲存工具和混合對話設定的限制' : '',
     ].filter((part) => part !== '').join('和'),
-    "settingsShellDataLeaveOutToolRounds": "你為工具和混合設定的每次回覆工具輪數",
+    "settingsShellDataLeaveOutToolRounds": "你設定的每次回覆工具輪數",
     "settingsShellDataLeaveOutIrisLimits": "你設定的 Iris 限制",
     "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
         count > 0 ? `${count} 個技能庫項目` : '',
@@ -431,7 +431,7 @@ export const languageChineseTraditional = {
     "settingsShellDataKindIrisHistory": "Iris 對話",
     "settingsShellDataKindIrisLimits": "Iris 限制",
     "settingsShellDataKindConversations": "已儲存的工具和混合對話及其限制",
-    "settingsShellDataKindToolRounds": "工具和混合的每次回覆工具輪數",
+    "settingsShellDataKindToolRounds": "每次回覆工具輪數",
     "settingsShellDataKindSkillLibrary": "技能庫及其限制",
     "settingsShellDataKindMcpServers": "MCP 伺服器",
     "settingsShellDataKindSlashCommands": "自訂斜線指令",
@@ -4929,7 +4929,7 @@ export const languageChineseTraditional = {
         `有 ${count} 個工具工作區僅儲存在此裝置和 .rtb 備份中，而 .bin 備份檔案中沒有存放它們的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `有 ${count} 個主題包僅儲存在此裝置和 .rtb 備份中，而 .bin 備份檔案中沒有存放它們及其檔案的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
-    "backupToolRoundsConfirm": ".bin 備份中沒有存放你為工具和混合設定的每次回覆工具輪數的位置，因此此備份不會包含該設定。它仍保留在此裝置上，.rtb 備份則會包含它。是否建立不含該設定的備份？",
+    "backupToolRoundsConfirm": ".bin 備份中沒有存放你設定的每次回覆工具輪數的位置，因此此備份不會包含該設定。它仍保留在此裝置上，.rtb 備份則會包含它。是否建立不含該設定的備份？",
     "backupConversationsConfirm": (what: string) => `.bin 備份中沒有存放已儲存的工具和混合對話或其限制的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
     "backupAssistantsConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放助理的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
     "backupSchedulesConfirm": (what: string) => `.bin 備份中沒有存放提醒和排程執行的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
@@ -6976,10 +6976,20 @@ export const languageChineseTraditional = {
         "subTasksHelp": "在沒有工作區的對話中，模型可以把任務的一部分交給助手處理。需要內建工具。",
         "toolRounds": {
             "label": "每次回覆的工具輪數",
-            "help": "子任務會占用同一上限內的輪數。",
+            "help": "適用於聊天、工具、混合和排程執行。子任務會占用同一上限內的輪數。",
             "outOfRange": (min: number, max: number) => `請輸入 ${min} 到 ${max} 之間的整數。`,
             "restoring": "正在進行還原。請在完成後重試。",
             "readOnly": "此頁面目前無法儲存變更。",
+        },
+        "mcpLimits": {
+            "heading": "MCP 伺服器",
+            "toolsPerServer": "每個工作區伺服器的工具數",
+            "toolsPerReply": "每次回覆的工作區伺服器工具數",
+            "resultKiB": "單一工具結果的最大大小 (KiB)",
+            "startSeconds": "等待伺服器啟動的時間（秒）",
+            "help": "每個工具的說明都會隨每個請求傳送，有些模型會拒絕包含大量工具的請求。本機程式在應用程式開啟後首次啟動成功之前，至少有 2 分鐘的啟動時間。這些設定僅保留在此裝置上，不會包含在備份中。",
+            "outOfRange": (min: number, max: number) => `請輸入 ${min} 到 ${max} 之間的整數。`,
+            "notSaved": "此變更在應用程式重新啟動前有效。此設定無法儲存。",
         },
         "checklist": {
             "title": "清單",
@@ -7842,7 +7852,8 @@ export const languageChineseTraditional = {
             "unreachable": (server: string) => `無法連線到 ${server}。其工具在本次回覆中無法使用。`,
             "redirectRefused": (server: string) => `${server} 重新導向到另一個位址。請在伺服器的設定中輸入其最終 URL。`,
             "needsLan": (server: string) => `${server} 位於您的區域網路內。請允許它存取區域網路，以便使用其工具。`,
-            "publicHttp": (server: string) => `${server} 使用的 http:// 位址既不是本裝置，也不是區域網路 IP 位址。請使用 https:// URL 或該伺服器的區域網路 IP 位址。`,
+            "publicHttp": (server: string) => `${server} 使用的是公用網際網路上的 http:// 位址。請使用 https:// URL。`,
+            "needsConsent": (server: string) => `${server} 使用未加密的 http:// 位址。請在伺服器的設定中允許該位址，才能使用其工具。`,
             "invalidAddress": (server: string) => `${server} 的位址應用程式無法使用。請在伺服器的設定中輸入 https:// URL。`,
             "needsSignIn": (server: string) => `${server} 需要登入。請在伺服器頁面中登入。`,
             "needsSecret": (server: string) => `${server} 缺少金鑰值。請在伺服器的設定中輸入。`,
@@ -7852,7 +7863,7 @@ export const languageChineseTraditional = {
             "needsServerLan": (server: string) => `${server} 位於區域網路。僅當伺服器營運者設定 RISU_PROXY_ALLOW_PRIVATE=1 時，伺服器才能存取它。`,
             "keyRejected": (server: string) => `${server} 未接受為其儲存的金鑰。請在 ${server} 的設定中檢查金鑰。其工具在本次回覆中無法使用。`,
             "serverChanged": (server: string) => `${server} 在本次回覆開始時發生了變更。其工具在本次回覆中無法使用。`,
-            "timedOut": (server: string) => `${server} 在 20 秒內未回應。`,
+            "timedOut": (server: string, seconds: number) => `${server} 在 ${seconds} 秒內未回應。`,
             "notInstalled": (server: string, program: string) => `${server} 需要 ${program}，但託管 RisuTanium 的電腦上未安裝它。`,
             "notAllowed": (server: string) => `${server} 無法在此啟動。主機僅執行 node、npm、npx、uvx 和 docker。`,
             "hostBusy": (server: string) => `主機已在執行 16 個程式，因此未啟動 ${server}。請在其中一個結束後重試。`,
@@ -7861,13 +7872,14 @@ export const languageChineseTraditional = {
             "skippedTools": (server: string, count: number) => count === 1
                 ? `已略過 ${server} 的 1 個工具：名稱無效或重複。`
                 : `已略過 ${server} 的 ${count} 個工具：名稱無效或重複。`,
-            "serverCap": (server: string, count: number) => count === 1
-                ? `${server} 提供的工具超過 64 個；已排除 1 個。`
-                : `${server} 提供的工具超過 64 個；已排除 ${count} 個。`,
-            "runCap": (count: number) => count === 1
-                ? "一次回覆最多容納 128 個伺服器工具；已排除 1 個。"
-                : `一次回覆最多容納 128 個伺服器工具；已排除 ${count} 個。`,
+            "serverCap": (server: string, count: number, limit: number) => count === 1
+                ? `${server} 提供的工具超過您設定的上限 ${limit}；已排除 1 個。`
+                : `${server} 提供的工具超過您設定的上限 ${limit}；已排除 ${count} 個。`,
+            "runCap": (count: number, limit: number) => count === 1
+                ? `您設定的上限為每次回覆 ${limit} 個伺服器工具；已排除 1 個。`
+                : `您設定的上限為每次回覆 ${limit} 個伺服器工具；已排除 ${count} 個。`,
             "lanWarning": (server: string, host: string) => `允許 ${server} 連線到您區域網路內的 ${host} 嗎？它的請求以及為它儲存的所有金鑰值都會傳送到 ${host}。`,
+            "plainHttpWarning": (address: string) => `要以未加密的方式連線到 ${address} 嗎？\n\n網路路徑上的任何人都可以讀取或竄改傳送的內容，包括您的金鑰和聊天資料。\n\n在家用網路或 Tailscale 之類的 VPN 上，這通常沒有問題。如果此名稱指向網際網路，請不要允許。\n\n僅允許此位址。`,
             "signIn": {
                 "otherHosts": (server: string, hosts: string) => `登入 ${server} 時也會連線至 ${hosts}。要繼續嗎？`,
                 "clearText": (server: string) => `${server} 使用未加密的連線，因此登入權杖將以未加密方式傳送。要繼續嗎？`,
@@ -7950,8 +7962,9 @@ export const languageChineseTraditional = {
                 "cancel": "取消",
                 "saved": "已儲存。",
                 "lan": "區域網路存取",
+                "plainHttp": "允許此未加密的 http:// 位址",
                 "lanNotSaved": "此變更在應用程式重新啟動前有效。此設定無法儲存。",
-                "saveFirst": "登入或變更區域網路存取之前，請先儲存變更。",
+                "saveFirst": "登入或變更對此位址的存取權之前，請先儲存變更。",
                 "signIn": "登入",
                 "signOut": "登出",
                 "signedOut": (server: string) => `已登出 ${server}。`,
@@ -7971,7 +7984,7 @@ export const languageChineseTraditional = {
                 "reference-only": "請輸入金鑰本身。此處不能使用 ${NAME} 參照。",
                 "name": "請輸入 1 到 64 個字元的名稱。",
                 "url": "URL 太長。",
-                "not-admitted": "請使用 https:// URL，或對本裝置或本機 IP 位址使用 http://。",
+                "not-admitted": "請使用 https:// URL，或對本裝置、本機 IP 位址或主機名稱使用 http://。",
                 "command": "請輸入不超過 256 個字元的指令。",
                 "args": "最多使用 64 個引數，每個引數最多 1,024 個字元。",
                 "env": "最多使用 64 個變數。名稱由字母、數字和底線組成，且不能以數字開頭；值最多 4,096 個字元。",
@@ -8005,6 +8018,7 @@ export const languageChineseTraditional = {
                 "run": {
                     "needsLan": "需要區域網路存取",
                     "needsServerLan": "主機須允許本機位址",
+                    "needsConsent": "尚未允許未加密位址",
                     "needsSecret": "缺少金鑰",
                     "needsSignIn": "需要登入",
                     "desktopOnly": "僅限桌面應用程式",
