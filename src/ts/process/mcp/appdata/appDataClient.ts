@@ -29,7 +29,7 @@ import {
 import { resolveCharacter, resolveModule, resolvePersona, resolvePreset } from './appDataResolve'
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
-    askerOf, auditAppData, auditRefusalOnce, canRemember, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
+    askerOf, auditAppData, auditRefusalOnce, canRemember, endAutoGrants, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
     refusal, rememberReadGrant, scopeOf, stillAllowed, targetChaIdOf, type AppDataQuestion,
 } from './appDataRun'
 
@@ -204,6 +204,7 @@ export class AppDataClient extends MCPClientLike {
         if (!stillAllowed(loop) || !await refreshReadGrants(loop)) {
             return refusal(UNAVAILABLE)
         }
+        endAutoGrants(loop)
         const given = isRecord(args) ? args : {}
         switch (toolName) {
             case APPDATA_LIST_TOOL: return this.list(given)
@@ -253,7 +254,7 @@ export class AppDataClient extends MCPClientLike {
                 }
                 // A saved "always" is read from the file alone, so a removal anywhere ends it from the next call.
                 if (granted !== 'always') {
-                    grantOnce(loop, listed.chaId)
+                    grantOnce(loop, listed.chaId, granted === 'auto')
                 }
                 const admitted = admitItem(listed.slot, this.slots(), scopeOf(loop))
                 return admitted ? { item: admitted } : { answer: refusal(REFUSAL) }
@@ -268,12 +269,14 @@ export class AppDataClient extends MCPClientLike {
      * counts only on a rememberable question; it is saved first, and abort and revocation are checked again after the save,
      * before anything is read. A save that fails gives this run only, says so, and is audited `once`.
      */
-    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<false | 'run' | 'conversation' | 'always'> {
-        let answer: false | 'run' | 'conversation' | 'always' = false
+    private async ask(loop: ToolLoopState, tool: string, asker: NonNullable<ReturnType<typeof askerOf>>, question: AppDataQuestion): Promise<false | 'auto' | 'run' | 'conversation' | 'always'> {
+        let answer: false | 'auto' | 'run' | 'conversation' | 'always' = false
         try {
             const given = await asker(question)
             if (given === true) {
                 answer = 'run'
+            } else if (given === 'auto') {
+                answer = 'auto'
             } else if (given === 'conversation' && question.kind === 'character') {
                 answer = 'conversation'
             } else if (given === 'always' && question.kind === 'character' && question.rememberable === true) {
@@ -307,17 +310,18 @@ export class AppDataClient extends MCPClientLike {
             alertToast(language.utility.appDataAskNotSaved)
             return 'run'
         }
-        auditAppData(loop, tool, target, answer === 'run' ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
+        auditAppData(loop, tool, target, answer === 'auto' ? { dec: 'auto', src: 'settings' } : answer === 'run' ? { dec: 'once', src: 'dialog' } : { dec: 'deny', src: 'dialog' })
         return answer
     }
 
     /** Asks whether the run may read the content of the private character `item`; with no asker, or on a no, it may not. */
     private async confirmPrivate(loop: ToolLoopState, tool: string, item: AdmittedItem): Promise<boolean> {
         const asker = askerOf(loop)
-        if (asker === undefined || await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name }) !== 'run') {
+        const answer = asker === undefined ? false : await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name })
+        if (answer !== 'run' && answer !== 'auto') {
             return false
         }
-        grantPrivateOnce(loop, item.chaId)
+        grantPrivateOnce(loop, item.chaId, answer === 'auto')
         return true
     }
 

@@ -40,7 +40,7 @@ import { getSavedConversation, resetConversationWriter } from 'src/ts/process/ut
 import { IRIS_CARDS_KEY, irisCardsMember, readIrisCardShapes, type IrisCardDraft } from 'src/ts/process/utility/conversations/irisCards'
 import { irisCardLabels, irisCardNotes } from 'src/ts/process/utility/conversations/irisCardNote'
 import type { Conversation } from 'src/ts/process/utility/conversations/conversationModel'
-import { applyHybridCard, discardHybridCard, isApplyingHybridCard, type HybridCardDeps } from '../irisCardApply'
+import { applyHybridCard, autoApplyTurnCards, discardHybridCard, isApplyingHybridCard, type HybridCardDeps } from '../irisCardApply'
 import { createIrisCardSink } from '../irisCardSink'
 import { evictIrisCards, readIrisCard } from '../irisCardLive'
 import { parseProposalArgs, snapshotProposal } from '../irisProposal'
@@ -489,5 +489,33 @@ describe('Discard and the notes', () => {
         const korean = irisCardLabels(item)
         expect(korean).not.toEqual(english)
         expect(language.iris.noteDiscarded).not.toBe('Discarded the suggestion for {name}: {fields}')
+    })
+})
+
+describe('auto-approve everything applies the cards of a reply (MC-17073)', () => {
+    test('every card is applied in turn, code included, with no tick', async () => {
+        seed(field({ description: 'new desc' }), draftOf('iris-propose-script-edit', { lua: 'y = 2' }))
+        await autoApplyTurnCards('c1', 'a1', async () => true, deps())
+        expect(decidedOf(1)).toEqual({ state: 'applied', outcome: 'applied' })
+        expect(decidedOf(2)).toEqual({ state: 'applied', outcome: 'applied' })
+        expect(live().desc).toBe('new desc')
+        expect((live().triggerscript as Array<{ effect: Array<{ code: string }> }>)[0].effect[0].code).toBe('y = 2')
+    })
+
+    test('a switch back to Ask after the first card leaves the rest as cards', async () => {
+        seed(field({ description: 'new desc' }), draftOf('iris-propose-script-edit', { lua: 'y = 2' }))
+        let asked = 0
+        await autoApplyTurnCards('c1', 'a1', async () => ++asked === 1, deps())
+        expect(stateOf(1)?.kind).toBe('decided')
+        expect(stateOf(2)?.kind).toBe('pending')
+    })
+
+    test('a card whose character is not open stays a card', async () => {
+        seed(field({ description: 'new desc' }))
+        characters().push(fresh('B', { name: 'Bob' }))
+        selIdState.selId = 1
+        await autoApplyTurnCards('c1', 'a1', async () => true, deps())
+        expect(stateOf(1)?.kind).toBe('pending')
+        expect(live().desc).toBe('d0')
     })
 })

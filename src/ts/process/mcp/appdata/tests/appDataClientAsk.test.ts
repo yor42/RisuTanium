@@ -486,3 +486,19 @@ describe('R11 (NR) a removal ends the permissions for this reply and for a conve
         expect([...conversationGrantsOf('c-r11-other', 'as-other', KEY_A.readsEpoch)]).toEqual([bob.chaId])
     })
 })
+
+describe('the auto-approve choice answers for one call', () => {
+    test('a private character outside the scope is read, logged as the setting, and asked about again on the next call', async () => {
+        const a = makeCharacter({ name: 'Alice' })
+        const b = makeCharacter({ name: 'Bob', license: 'private', desc: 'BOB-PRIVATE' })
+        install([a, b])
+        let auto = true
+        const kinds: string[] = []
+        const run = startRun(a, { asker: async (question) => { kinds.push(question.kind); return auto ? 'auto' : false } })
+        expect(textOf(await readInfo(run, b.chaId))).toContain('BOB-PRIVATE')
+        expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ dec: 'auto', src: 'settings', target: { kind: 'character', id: b.chaId } }))
+        auto = false
+        expect(textOf(await readInfo(run, b.chaId))).toBe(SCOPE)
+        expect(kinds).toEqual(['character', 'private-character', 'character'])
+    })
+})

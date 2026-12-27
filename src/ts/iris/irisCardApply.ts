@@ -1,6 +1,6 @@
 /**
  * The taps on a stored suggestion card: Apply and Discard. These are the only writers of a suggestion's character, and each
- * runs from a person's tap. Apply classifies the target, rebuilds the card (it applies only a `live` one), applies that same
+ * runs from a person's tap, or for Apply from their "auto-approve everything" (`autoApplyTurnCards`, MC-17073). Apply classifies the target, rebuilds the card (it applies only a `live` one), applies that same
  * cached object through the sheet's applier, and decides the stored item with the outcome. A decision no person made does
  * not exist: a run that goes live, a peer replacing the item or a wrong character leaves the item pending. Loaded only by
  * dynamic import.
@@ -38,6 +38,8 @@ export interface LifecycleOps {
 
 export type HybridCardDeps = Partial<IrisApplyDeps> & {
     requestSave?: () => void
+    /** Set only by `autoApplyTurnCards`: the user's choice stands in for the review of a card that needs one. */
+    autoApproved?: true
     now?: () => number
     lifecycle?: { load?: () => Promise<LifecycleOps> }
     owned?: { load?: () => Promise<OwnedOps> }
@@ -199,6 +201,9 @@ async function applyOwned(conversationId: string, turnId: string, pending: Pendi
             return { kind: 'ignored' }
         }
         const { applyOwnedCard } = await import('./irisOwnedApply')
+        if (deps?.autoApproved === true) {
+            (await import('./irisReview.svelte')).approveReview(read.proposal)
+        }
         return await applyOwnedCard(read.proposal, {
             isLive,
             decide: (decision) => decide(conversationId, turnId, pending, decision, expected, deps),
@@ -262,6 +267,9 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
         // A card that needs the person's review is applied only when that same object is ticked: an untick or a rebuilt
         // object (a reload) is refused with the card left pending, never decided.
         const review = await import('./irisReview.svelte')
+        if (deps?.autoApproved === true) {
+            review.approveReview(read.proposal)
+        }
         if (review.needsReview(read.proposal) && !review.reviewReady(read.proposal)) {
             return { kind: 'ignored' }
         }
@@ -282,6 +290,31 @@ export async function applyHybridCard(conversationId: string, turnId: string, n:
         return decide(conversationId, turnId, pending, decision, expected, deps) ? { kind: 'decided', decision, outcome } : { kind: 'ignored' }
     } finally {
         applying.delete(key)
+    }
+}
+
+/**
+ * Applies the pending cards of a finished turn one after another, for a chat whose user chose "auto-approve everything".
+ * `allowed` is asked before each card, so a switch back to Ask leaves the rest as cards; so does a card that can't be applied now.
+ */
+export async function autoApplyTurnCards(conversationId: string, turnId: string, allowed: () => Promise<boolean>, deps?: HybridCardDeps): Promise<void> {
+    const turn = getSavedConversation(conversationId)?.turns.find((candidate) => candidate.id === turnId && candidate.role === 'assistant')
+    const read = turn === undefined ? null : readIrisCardShapes(turn)
+    if (read === null || read.kind !== 'items') {
+        return
+    }
+    for (const shape of read.items) {
+        if (shape.kind !== 'pending') {
+            continue
+        }
+        if (!(await allowed())) {
+            return
+        }
+        try {
+            await applyHybridCard(conversationId, turnId, shape.n, { ...deps, autoApproved: true })
+        } catch (error) {
+            console.error('Iris: A suggestion could not be applied:', error)
+        }
     }
 }
 

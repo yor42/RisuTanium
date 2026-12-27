@@ -28,6 +28,8 @@ export interface AppDataAskerInput {
     readonly stillWanted?: () => boolean
     /** Offers 'Allow for this conversation' on a character question, and 'Always allow' on a rememberable one; never on a private one. */
     readonly offerConversation?: boolean
+    /** Read when a question comes up: true answers it with the user's "auto-approve everything" instead of a card. */
+    readonly autoApproved?: () => Promise<boolean>
     /** Defaults to the page's confirm dialog, loaded when the first question is asked. */
     readonly confirm?: AppDataConfirm
 }
@@ -48,15 +50,21 @@ function messageOf(question: AppDataQuestion): string {
 
 export function createAppDataAsker(input: AppDataAskerInput): AppDataAsker {
     const confirm = input.confirm ?? pageConfirm
-    const open = new Map<string, Promise<boolean | 'conversation' | 'always'>>()
+    const open = new Map<string, Promise<boolean | 'conversation' | 'always' | 'auto'>>()
     return (question) => {
         const key = `${question.kind}:${question.id}`
         const shared = open.get(key)
         if (shared !== undefined) {
             return shared
         }
-        const asked = (async (): Promise<boolean | 'conversation' | 'always'> => {
+        const asked = (async (): Promise<boolean | 'conversation' | 'always' | 'auto'> => {
             let endWait: (() => void) | undefined
+            try {
+                if (input.autoApproved !== undefined && await input.autoApproved()) {
+                    open.delete(key)
+                    return input.signal.aborted ? false : 'auto'
+                }
+            } catch { /* a choice that can't be read asks */ }
             try {
                 endWait = input.onUserWait?.()
             } catch {

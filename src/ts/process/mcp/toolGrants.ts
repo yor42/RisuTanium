@@ -1,5 +1,6 @@
 import type { ByteStore, StoreCondition, StoreVersion } from 'src/ts/storage/store/contract'
 import { StoreVersionConflictError } from 'src/ts/storage/store/errors'
+import { clearAutoApproveForRestore, releaseAutoApprove, sealAutoApprove } from './autoApprove.svelte'
 import { parseNodeWorkspaceScope } from '../utility/nodeWorkspace/nodeWorkspaceAddress'
 import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityClass } from './toolCapability'
 import { bumpAllowanceEpoch, endAllowancesFor } from './toolAllowance.svelte'
@@ -632,7 +633,7 @@ function holdsToolEntry(grants: Grants): boolean {
 
 /**
  * The restore's clear (MC-3415). Seals the grants first, so nothing matches and no delta is accepted from this moment,
- * then writes the delete switch off and an empty v2 file on the chain and waits for them, overwriting an unreadable file too. `ok:true` keeps the
+ * then writes the delete switch off, no auto-approve choice and an empty v2 file on the chain and waits for them, overwriting an unreadable file too. `ok:true` keeps the
  * seal until `release()` (a stopped restore); a landed restore keeps it until the page reloads. `ok:false` releases the
  * seal itself and names the cause. Never rejects.
  *
@@ -648,9 +649,14 @@ export async function clearToolGrantsForRestore(options?: KeptSealedOptions): Pr
     bumpAllowanceEpoch()
     // The delete switch is part of the tool approvals a restore ends: this page reads it off from here on, whatever the write does.
     noteFolderDeleteSwitchOff()
+    // So are the auto-approve choices: every call asks from here on.
+    sealAutoApprove()
     sealed = true
     clearServerConversationGrants()
-    const release = () => { sealed = false }
+    const release = () => {
+        sealed = false
+        releaseAutoApprove()
+    }
     const step = chain.then(async (): Promise<ToolGrantsClear | KeptSealedClear> => {
         try {
             const state = await loadState()
@@ -667,7 +673,8 @@ export async function clearToolGrantsForRestore(options?: KeptSealedOptions): Pr
             // The switch goes off before the grants are replaced: a switch that cannot be saved stops here with the grants
             // untouched, and a grants write that fails afterwards leaves the switch off.
             const switchWasOn = await writeFolderDeleteSwitchOff(store)
-            removed = removed || switchWasOn
+            const autoWasOn = await clearAutoApproveForRestore(store)
+            removed = removed || switchWasOn || autoWasOn
             await store.write(WORKSPACE_TOOL_GRANTS_KEY, encodeGrants(emptyMap()), 'unconditional')
             state.grants = emptyMap()
             state.mode = 'loaded'

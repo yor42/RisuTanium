@@ -13,7 +13,9 @@ const h = vi.hoisted(() => ({ classes: [] as string[] }))
 vi.mock('src/ts/process/utility/utilityConversation.svelte', () => ({
     getUtilityAllowance: () => h.classes as CapabilityClass[],
     endUtilityAllowance: vi.fn(),
+    utilityConversation: { mode: 'utility', conversationId: 'c1', assistantId: null },
 }))
+vi.mock('../AutoApproveChip.svelte', () => ({ default: () => {} }))
 
 import { language } from 'src/lang'
 import AllowanceChip from '../AllowanceChip.svelte'
