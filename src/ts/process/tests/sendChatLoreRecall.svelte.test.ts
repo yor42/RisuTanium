@@ -371,7 +371,7 @@ vi.mock(import('../memory/chroMemory/loreRecall'), async (importOriginal) => {
 // missing module, so the base still loads this file.
 vi.mock('../memory/chroMemory/loreDense', async (importOriginal) => {
     try {
-        const actual = await importOriginal<Record<string, unknown>>()
+        const actual = await importOriginal<typeof import('../memory/chroMemory/loreDense')>()
         return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey), loreFloorOf: (modelKey: string, customFloor: number | null) => customFloor === null ? h.loreFloor(modelKey) : actual.loreFloorOf(modelKey, customFloor) }
     } catch {
         return {}
