@@ -296,6 +296,20 @@ describe('the send\'s own requests carry the send\'s subject', () => {
         expect(third?.origin).toEqual({ chaId: 'char-0', chatId: 'char-0-chat-0' })
     })
 
+    test('the post-response prompt asks for the chat\'s tools and the emotion request does not', async () => {
+        installDb('emotion', 'draw a scene')
+        selectedCharID.set(0)
+        requestChatDataMock
+            .mockResolvedValueOnce({ type: 'success', result: 'A reply.' })
+            .mockResolvedValueOnce({ type: 'success', result: 'IGP' })
+            .mockResolvedValueOnce({ type: 'success', result: 'happy' })
+
+        await sendChat()
+
+        const calls = requestChatDataMock.mock.calls.map((call: unknown[]) => call[0] as { mainSend?: boolean, chatTools?: boolean })
+        expect(calls.map((arg) => [arg.mainSend === true, arg.chatTools === true])).toEqual([[true, false], [false, true], [false, false]])
+    })
+
     test('guard: a send with the emotion screen makes its main request first, then the emotion request', async () => {
         installDb('emotion', '')
         selectedCharID.set(0)

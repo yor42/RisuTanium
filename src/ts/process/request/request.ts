@@ -77,6 +77,8 @@ interface requestDataArgument{
     subject?: RunSubject
     // Set only by the main chat send. Never handed to a plugin: the plugin provider builds its own argument.
     mainSend?: boolean
+    // With no `tools` of its own, only the main chat send and a caller that sets this are offered the chat's switched-on tools.
+    chatTools?: boolean
     // Set by a caller, other than the main chat send, that shows the reply in a chat and reads a stream. Claude Batching
     // may then send it as a batch, and an unstreamed Claude reply keeps the text written before a tool.
     shownReply?: boolean
@@ -334,6 +336,9 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     const loopRoot = rootOf(arg.toolLoop)
     const roundsBefore = loopRoot.rounds
     let tools = arg.tools
+    if(!tools && !(arg.mainSend || arg.chatTools)){
+        tools = []
+    }
     if(!tools){
         let listed:RaceOutcome<Awaited<ReturnType<typeof getTools>>>
         try{

@@ -247,7 +247,7 @@ const prompt = (): Msg[] => [{ role: 'system', content: 'ORIG' }, { role: 'user'
 /** A request that carries `subject` (when given); the provider is the model in `db.aiModel`. */
 async function ask(subject: RunSubject | null, extra: Fixture = {}, formated: Msg[] = prompt(), model = 'model') {
     return requestChatData({
-        formated, bias: {}, useStreaming: false, noMultiGen: true, ...(subject ? { subject } : {}), ...extra,
+        formated, bias: {}, useStreaming: false, noMultiGen: true, chatTools: true, ...(subject ? { subject } : {}), ...extra,
     }, model)
 }
 

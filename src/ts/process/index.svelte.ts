@@ -3893,6 +3893,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             formated: igpFormated,
             bias: {},
             subject,
+            chatTools: true,
         },'emotion', abortSignal)
 
         const igpTarget = resolveReply()
