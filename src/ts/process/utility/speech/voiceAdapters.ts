@@ -8,6 +8,7 @@ import { createNativeSpeechAdapter, type NativeSpeechSeams } from './adapters/na
 import { createOpenAIClipAdapter, type ClipAdapterSeams, type ClipFormat } from './adapters/openaiClip'
 import { browserVoiceFor } from './browserVoice'
 import { classifyHost, speechEndpoint } from './clipPolicy'
+import { onlineVoicesActive } from './onlineVoices'
 import type { AdapterChangePreview, AdapterSnapshot } from './capabilityPreview'
 import { entryOf, mapOf, readConnection, readProfile } from './voiceDoc'
 import { resolveProfile, type VoiceSnapshot } from './voiceResolve'
@@ -156,7 +157,7 @@ export function buildVoiceAdapter(
     if (connection.adapter === DEVICE_SPEECH_ADAPTER) {
         // Read here, not per sentence, so one reading keeps one voice. The apps and plain web pages never read the choice.
         const substitute = env.nodePage && !env.inApp && voiceId !== null ? browserVoiceFor(voiceId) : undefined
-        const adapter = createNativeSpeechAdapter({ voiceId, substitute, installedOnly: installedVoicesOnly(env) }, seams.native)
+        const adapter = createNativeSpeechAdapter({ voiceId, substitute, installedOnly: installedVoicesOnly(env), allowOnline: onlineVoicesActive() }, seams.native)
         const caps = adapter.capabilities()
         return {
             ok: true,

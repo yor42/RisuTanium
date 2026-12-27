@@ -305,6 +305,18 @@ describe('speaking, stopping and the host events', () => {
         expect((JSON.parse(postsTo('speak')[0]) as { args: unknown[] }).args.slice(3)).toEqual([null, null, null, null])
     })
 
+    test('L70: only a network voice adds the online mark, as the last argument', async () => {
+        await readyOk()
+        const online = utterance('Hi.')
+        online.voice = { name: 'ko-kr-x-ism-network', network: true }
+        host.synth.speak(online)
+        const local = utterance('Hi.')
+        local.voice = { name: 'en-us-x-sfg-local', network: false }
+        host.synth.speak(local)
+        const args = postsTo('speak').map((raw) => (JSON.parse(raw) as { args: unknown[] }).args.slice(3))
+        expect(args).toEqual([['ko-kr-x-ism-network', null, null, null, true], ['en-us-x-sfg-local', null, null, null]])
+    })
+
     test('cancel with nothing speaking posts nothing', async () => {
         await readyOk()
         host.synth.cancel()

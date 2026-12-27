@@ -192,7 +192,8 @@ sealed class BridgeCommand {
     val voice: String?,
     val locale: String?,
     val rate: Double?,
-    val pitch: Double?
+    val pitch: Double?,
+    val online: Boolean = false
   ) : TtsCommand()
   data class TtsStop(override val page: String, val utterance: String) : TtsCommand()
 }
@@ -273,7 +274,10 @@ private fun ttsCommand(method: String, args: List<Any?>, id: Any?): BridgeComman
     "openSettings" -> request { BridgeCommand.TtsOpenSettings(nonce, it) }
     "stop" -> if (args.size == 2 && isTtsUtteranceId(args[1])) BridgeCommand.TtsStop(nonce, args[1] as String) else null
     "speak" -> {
-      if (args.size != 7 || !isTtsUtteranceId(args[1])) return null
+      // The eighth argument is present only for an online voice the user allowed, and is then true.
+      if (args.size !in 7..8 || !isTtsUtteranceId(args[1])) return null
+      val online = args.size == 8
+      if (online && args[7] != true) return null
       val text = args[2] as? String ?: return null
       if (text.isBlank() || text.length > TTS_TEXT_MAX) return null
       fun optionalText(index: Int, max: Int): Pair<Boolean, String?> {
@@ -290,7 +294,7 @@ private fun ttsCommand(method: String, args: List<Any?>, id: Any?): BridgeComman
       val (rateOk, rate) = optionalRate(5)
       val (pitchOk, pitch) = optionalRate(6)
       if (!voiceOk || !localeOk || !rateOk || !pitchOk) return null
-      BridgeCommand.TtsSpeak(nonce, args[1] as String, text, voice, locale, rate, pitch)
+      BridgeCommand.TtsSpeak(nonce, args[1] as String, text, voice, locale, rate, pitch, online)
     }
     else -> null
   }
