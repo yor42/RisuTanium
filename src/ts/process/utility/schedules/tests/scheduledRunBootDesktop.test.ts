@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
     kind: 'desktop',
     sync: 'dormant',
     created: [] as Array<Record<string, unknown>>,
-    loopFor: vi.fn(async (_run: unknown) => null),
+    loopFor: vi.fn(async (_run: unknown, _open?: unknown) => null),
     report: vi.fn(async (_report: unknown) => { }),
 }))
 
@@ -38,6 +38,7 @@ vi.mock('../scheduleToolReport', () => ({ reportPageRun: h.report }))
 
 import { DBState } from '../../../../stores.svelte'
 import type { Database } from '../../../../storage/database.svelte'
+import { openRunFolders } from '../runFolderGrants'
 import { resetScheduleClaimsForTests } from '../scheduleClaimRegistry'
 import { resetScheduleRunEventsForTests } from '../scheduleRunEvents'
 import { resetScheduledRunBootForTests, scheduledRunsAtBoot } from '../scheduledRunBoot'
@@ -75,7 +76,7 @@ describe('T3: the desktop boot', () => {
         expect(h.loopFor).not.toHaveBeenCalled()
         await seams.loopFor({ id: 'r1' })
         await seams.pageReport({ run: 'sched-1' })
-        expect(h.loopFor).toHaveBeenCalledWith({ id: 'r1' })
+        expect(h.loopFor).toHaveBeenCalledWith({ id: 'r1' }, openRunFolders)
         expect(h.report).toHaveBeenCalledWith({ run: 'sched-1' })
     })
 

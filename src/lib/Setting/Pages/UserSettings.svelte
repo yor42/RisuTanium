@@ -7,6 +7,7 @@
     import { exportAsDataset } from "src/ts/storage/exportAsDataset";
     import { pageStorageModeStore } from "src/ts/storage/pageStorageMode";
     import { cleanUpOfferedFor, startCleanUpUnusedFiles } from "src/ts/storage/cleanUpUnusedFiles";
+    import DataSyncFolderRow from "src/lib/SettingsShell/data/DataSyncFolderRow.svelte";
 </script>
 
 <h2 class="mb-2 text-2xl font-bold mt-2">{language.backupAndFiles}</h2>
@@ -55,6 +56,10 @@
         {language.cleanUnusedFiles}
     </Button>
 {/if}
+
+<h3 class="mb-2 text-lg font-bold mt-4">{language.settingsShellDataSyncFolder}</h3>
+
+<DataSyncFolderRow />
 
 <!--
 

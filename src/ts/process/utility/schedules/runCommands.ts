@@ -800,8 +800,8 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 
 // ---- The preview of the card ----
 
-/** `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, goesOn: boolean, pluginModel?: true } | RunFailure
+/** `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, pluginModel?: true, autoApprove?: true } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -823,11 +823,16 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
     }
     const read = await readRunState([])
     const assistant = scheduleBoundAssistant(saved.record)
+    const { effectiveAutoApprove } = await import('../../mcp/autoApprove.svelte')
+    // The key a run's own loop names its conversation by.
+    const approves = await effectiveAutoApprove(`${saved.record.mode === 'hybrid' ? 'hybrid' : 'utility'}:${conversationId}`, assistant?.id ?? null)
     return {
         ok: true, presetName: derived.presetName, caps: read.ok ? read.caps : capsOf(undefined),
         assistantName: assistant === undefined ? null : assistantLabel(assistant),
+        ...(typeof assistant?.id === 'string' ? { assistantId: assistant.id } : {}),
         goesOn: derived.goesOn === true,
         ...(derived.pluginModel === true ? { pluginModel: true as const } : {}),
+        ...(approves === 'ask' ? {} : { autoApprove: true as const }),
     }
 }
 

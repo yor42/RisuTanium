@@ -17,6 +17,10 @@ const h = vi.hoisted(() => ({
     toasts: [] as Array<{ kind: string, text: string, sub?: string }>,
     tasks: 0,
     notified: [] as string[],
+    changes: null as null | Array<Record<string, unknown>>,
+    asked: [] as unknown[],
+    wrote: false,
+    record: {} as Record<string, unknown>,
 }))
 
 vi.mock('src/ts/platform', () => ({ get isTauri() { return h.tauri }, get isNodeServer() { return h.node } }))
@@ -27,6 +31,16 @@ vi.mock('../../../mcp/toolAudit', () => ({
         h.logReads += 1
         return [...h.log]
     },
+    auditShowsRunWrite: async () => h.wrote,
+}))
+vi.mock('../../conversations/conversationStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../conversations/conversationStore')>()), getSavedConversation: (id: string) => ({ id, record: h.record, turns: [] }),
+}))
+vi.mock('../../../mcp/folder/folderUndo', () => ({
+    grantRunChanges: async (sub: unknown, run: string) => {
+        h.asked.push([sub, run])
+        return h.changes
+    },
 }))
 vi.mock('src/ts/toast/toastHost.svelte', () => ({
     postToast: (init: { kind: string, text: string, sub?: string }) => { h.toasts.push(init); return 1 },
@@ -36,12 +50,14 @@ vi.mock('../pageCanNotify', () => ({ canNotify: () => ({ ok: true }), markNotifi
 vi.mock('../conversationNotice', () => ({ postConversationNotice: (title: string) => { h.notified.push(title) } }))
 
 import { language } from 'src/lang'
+import type { Turn } from '../../conversations/conversationModel'
+import { heldRuns, resetHeldRunsForTests } from '../heldRunChanges.svelte'
 import { heldServices, resetHeldServicesForTests } from '../heldRunServices.svelte'
 import { lastReasonText } from '../runCopy'
 import type { ScheduleOutcomeReport } from '../scheduleLedger'
 import type { PageRunReport } from '../scheduledRun'
-import { reportPageRun, reportRunServers } from '../scheduleToolReport'
-import { schedRunId, type ToolsMember } from '../schedTools'
+import { pageReplyRun, reportPageRun, reportRunChanges, reportRunServers, scheduledReplyFolders } from '../scheduleToolReport'
+import { pageReplyId, runOfPageReply, schedRunId, type ToolsMember } from '../schedTools'
 
 const SLOT = '2026-12-22T08:00'
 const RUN = schedRunId('r1', SLOT, 1)
@@ -53,7 +69,8 @@ const pageReport = (over: Partial<PageRunReport>): PageRunReport => ({
 
 beforeEach(() => {
     resetHeldServicesForTests()
-    Object.assign(h, { tauri: true, node: false, kind: 'desktop', logReads: 0, toasts: [], tasks: 0, notified: [] })
+    resetHeldRunsForTests()
+    Object.assign(h, { tauri: true, node: false, kind: 'desktop', logReads: 0, toasts: [], tasks: 0, notified: [], changes: null, asked: [], wrote: false })
     h.log = [{ run: RUN, srv: 'wsmcp:http/one/abc', tool: 'echo', dec: 'covered' }]
     h.db = {
         utilityMcpServers: [{ id: 'one', name: 'First' }],
@@ -114,6 +131,71 @@ describe('T10: a run cut off before it could tell anything', () => {
 
         expect(h.logReads).toBe(0)
         expect(heldServices.runs).toEqual([])
+    })
+})
+
+describe('F8: what a failed run changed in the granted folders', () => {
+    const failed: ScheduleOutcomeReport = { ...interrupted, reason: 'timeout' }
+    const folder = (over: Record<string, unknown>) => ({ rootKey: 'k1', alias: 'docs', state: 'available', done: 1, pending: 0, ...over })
+    const bind = () => { h.record = { assistantId: 'a1' } }
+
+    test('the changes of all folders are held together for Undo', async () => {
+        bind()
+        h.changes = [folder({ done: 2 }), folder({ rootKey: 'k2', alias: null, state: 'gone', done: 1 })]
+
+        expect(await reportRunChanges(failed)).toBeNull()
+
+        expect(h.asked).toEqual([[{ kind: 'assistant', id: 'a1' }, RUN]])
+        expect(heldRuns.runs).toEqual([{ run: RUN, assistantId: 'a1', text: language.scheduledRuns.runChangedFiles(3), name: 'water the plants' }])
+    })
+
+    test('with nothing left to restore it is a warning', async () => {
+        bind()
+        h.changes = [folder({ state: 'gone' })]
+
+        ;(await reportRunChanges(failed))!()
+
+        expect(heldRuns.runs).toEqual([])
+        expect(h.toasts).toEqual([{ kind: 'warning', text: language.scheduledRuns.runChangedFiles(1), sub: language.scheduledRuns.runUndoGoneSub('water the plants') }])
+    })
+
+    test.each([['Android', { kind: 'android' }], ['a plain page', { tauri: false }]] as const)('%s reads no journal', async (_label, over) => {
+        bind()
+        h.changes = [folder({})]
+        Object.assign(h, over)
+
+        expect(await reportRunChanges(failed)).toBeNull()
+        expect(h.asked).toEqual([])
+    })
+})
+
+describe('the folders of a stored reply', () => {
+    const turns = (id: string, sched = true): Turn[] => [
+        { id: 'u', role: 'user', content: 'go', at: 1, ...(sched ? { sched: { id: 'r1', slot: SLOT } } : {}) },
+        { id, role: 'assistant', content: 'done', at: 2, state: 'done' },
+    ] as Turn[]
+
+    test('the run is found from the reply\'s own id, and only under a scheduled message', () => {
+        const id = pageReplyId('r1', SLOT, 1)
+        expect(runOfPageReply(id)).toBe(RUN)
+        expect(pageReplyRun(turns(id), id)).toBe(RUN)
+        expect(pageReplyRun(turns(id, false), id)).toBeNull()
+        expect(pageReplyRun(turns('5c0c2a0e-1111-4111-8111-111111111111'), '5c0c2a0e-1111-4111-8111-111111111111')).toBeNull()
+    })
+
+    test('undo, gone and undone folders, a journal without the run, and one that cannot be read', async () => {
+        h.changes = [
+            { rootKey: 'k1', alias: 'docs', state: 'available', done: 1, pending: 0 },
+            { rootKey: 'k2', alias: null, state: 'gone', done: 1, pending: 0 },
+            { rootKey: 'k3', alias: 'x', state: 'reversed', done: 0, pending: 0 },
+        ]
+        expect(await scheduledReplyFolders('a1', RUN)).toEqual([{ rootKey: 'k1', alias: 'docs', control: 'undo' }, { rootKey: 'k2', alias: null, control: 'gone' }])
+        h.changes = []
+        expect(await scheduledReplyFolders('a1', RUN)).toEqual([])
+        h.wrote = true
+        expect(await scheduledReplyFolders('a1', RUN)).toEqual([{ rootKey: '', alias: null, control: 'gone' }])
+        h.changes = null
+        expect(await scheduledReplyFolders('a1', RUN)).toEqual([])
     })
 })
 

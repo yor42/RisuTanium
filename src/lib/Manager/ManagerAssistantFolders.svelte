@@ -408,7 +408,7 @@
         <div class="flex flex-col gap-1 text-sm text-textcolor2" data-testid="manager-folders-help" data-part="manager-folders-help">
             <p>{text.helpSession}</p>
             <p>{text.helpStreaming}</p>
-            <p>{text.helpChatsOnly}</p>
+            <p>{text.helpScheduledRuns}</p>
         </div>
 
         {#if store === 'unreadable'}

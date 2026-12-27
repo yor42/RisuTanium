@@ -88,7 +88,7 @@ export async function resolveRunScopeFolders(input: { workspaceId: string | null
 export type RunScopeAssembly = Record<'appData', boolean> & {
     mode: 'utility' | 'hybrid'
     workspaceId: string | null
-    /** A plugin provider is offered no tool: the scope is empty. */
+    /** A plugin provider or a text-only model type is offered no tool: the scope is empty. */
     toolFree: boolean
     folder: ToolLoopFolder | null
     assistantFolder: ToolLoopFolder | null

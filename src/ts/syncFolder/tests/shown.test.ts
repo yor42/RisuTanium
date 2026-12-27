@@ -1,6 +1,6 @@
 /**
- * T1-GATE: the sync folder is offered in a development build only. A release build (`DEV` false) has no section, no row and
- * no search hit; a development build has all three.
+ * T3-SHOWN: every build has the section of the sync folder, its row and its search hit, on every platform. The row says itself
+ * that it works on desktop only (`DataSyncFolderRow.svelte.test.ts`, T1-PLATFORM).
  *
  * MOCKED: the application modules the setting data files import for their click handlers, as in `settingsSearch.test.ts`.
  */
@@ -62,7 +62,7 @@ const model: Pick<LLMModel, 'flags' | 'parameters'> = { flags: [], parameters: [
 const ctx: SettingContext = { db: db as Database, modelInfo: model as LLMModel, subModelInfo: model as LLMModel }
 
 /** Everything the three places answer under the current `DEV` value. */
-function offered(): { section: boolean, row: boolean, item: boolean, hit: boolean } {
+function shown(): { section: boolean, row: boolean, item: boolean, hit: boolean } {
     const section = DATA_SHELL_SECTIONS.find(held => held.id === 'data.sync')!
     const row = section.rows.find(held => held.kind === 'shell' && held.id === 'data.syncFolder')!
     return {
@@ -77,15 +77,10 @@ afterEach(() => {
     vi.unstubAllEnvs()
 })
 
-describe('T1-GATE', () => {
-    test('DEV false: no section, no row, no search hit (mutants M1, M2)', () => {
-        vi.stubEnv('DEV', false)
-        expect(offered()).toEqual({ section: false, row: false, item: false, hit: false })
-    })
-
-    test('DEV true: all of them', () => {
-        vi.stubEnv('DEV', true)
-        expect(offered()).toEqual({ section: true, row: true, item: true, hit: true })
+describe('T3-SHOWN', () => {
+    test.each([false, true])('DEV %s: the section, the row and the search hit are there', dev => {
+        vi.stubEnv('DEV', dev)
+        expect(shown()).toEqual({ section: true, row: true, item: true, hit: true })
     })
 
     test('the section has its own label and sits between backup and transfer', () => {

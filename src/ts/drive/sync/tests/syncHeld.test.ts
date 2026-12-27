@@ -363,6 +363,24 @@ describe('S5-HELD-RETRY: the write-back at the end of a run (guard)', () => {
         expect(entriesOf(world)).toEqual({})
     })
 
+    test('a written-back browser store whose flush fails keeps the entry, closes the page, and is released by the next run', async () => {
+        const held = await keptMine()
+        const { world } = held
+        held.fail(null)
+        const backends = world.a.sides.backends
+        const flush = backends.flushForage
+        backends.flushForage = async () => { throw new Error('the database cannot be flushed') }
+        const before = reloads(world)
+        expect(didOf(await world.sync()).held).toEqual([{ id: IRIS, state: 'broken', reload: true }])
+        expect(entriesOf(world)[IRIS]).toBeDefined()
+        expect(contents(world)).toEqual(WHOLE)
+        expect(reloads(world)).toBe(before + 1)
+        backends.flushForage = flush
+        clearLandedPageForTests()
+        expect(didOf(await world.sync()).held).toEqual([])
+        expect(entriesOf(world)).toEqual({})
+    })
+
     test('search vectors whose flush answers absent count as flushed', async () => {
         const world = await keptVectors()
         vi.spyOn(world.native, 'pullFlush').mockImplementation(async (_token, keys) => keys.map(() => 'absent'))

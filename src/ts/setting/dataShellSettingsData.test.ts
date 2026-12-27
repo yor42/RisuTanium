@@ -30,11 +30,11 @@ import {
 const english = languageEnglish as unknown as Record<string, unknown>
 
 describe('Data page sections', () => {
-    test('the four groups come in the specified order, none collapsed, only the sync folder gated, with English labels', () => {
+    test('the four groups come in the specified order, none collapsed or gated, with English labels', () => {
         expect(DATA_SHELL_SECTIONS.map((section) => section.id)).toEqual(['data.backup', 'data.sync', 'data.transfer', 'data.storage'])
         for (const section of DATA_SHELL_SECTIONS) {
             expect(section.collapsed, section.id).toBe(false)
-            expect(section.when === undefined, section.id).toBe(section.id !== 'data.sync')
+            expect(section.when, section.id).toBeUndefined()
             expect(typeof english[section.labelKey], section.id).toBe('string')
         }
     })

@@ -15,10 +15,12 @@ import { unbindFolder } from '../folderConsent'
 import type { GrantSubject } from '../folderGrants'
 import {
     clearGrantFolderUndo, executeFolderUndo, executeGrantFolderUndo, findFolderUndoGrant, folderGrantWrite, folderJournalAtBoot, folderRootKey,
-    grantReplyUndoAvailable, listFolderUndo, listGrantFolderUndo, journaledWrite, precheckFolderUndo, precheckGrantFolderUndo, removeGrantFolderUndo, removeWorkspaceFolderUndo,
+    grantReplyUndoAvailable, grantRunChanges, listFolderUndo, listGrantFolderUndo, journaledWrite, precheckFolderUndo, precheckGrantFolderUndo, removeGrantFolderUndo, removeWorkspaceFolderUndo,
     settleFolderJournalForTests, type FolderJournalOp, type FolderUndoPrecheck, type FolderUndoResult,
 } from '../folderUndo'
 import { FOLDER_UNDO_INDEX_KEY } from '../folderUndoPlan'
+import { FOLDER_WRITE_ARGS_HEADER } from '../folderBackend'
+import { FolderWriteFake } from './folderWriteFake'
 import { RejectWith } from './folderWire'
 import { addRoot, createRig, entryOf, journalSnapshot, putIndex, readIndexOf, sha, type Rig } from './folderUndoRig'
 
@@ -90,6 +92,62 @@ function done(pre: FolderUndoPrecheck): FolderUndoResult {
     }
     return pre.result
 }
+
+describe('what one run changed across the granted folders (#2679)', () => {
+    const CANON_2 = 'C:\\work\\second'
+    const HANDLE_2 = 'd'.repeat(32)
+    const view = (id: string, label: string, canon: string, over: Record<string, unknown> = {}) => ({
+        id: id.repeat(32), subject: SUB, label, canon, rights: [...ALL], duration: 'remembered', state: 'ok', at: 1, name: null, auto: null, always: { changes: false, delete: null }, ...over,
+    })
+    let views: Array<Record<string, unknown>>
+    let key2: string
+
+    beforeEach(async () => {
+        const second = new FolderWriteFake(CANON_2)
+        second.grant(HANDLE_2, { rights: [...ALL] })
+        key2 = await folderRootKey(CANON_2)
+        views = [view('1', 'docs', rig.canon), view('2', 'notes', CANON_2)]
+        const prior = rig.fw.reply
+        rig.fw.reply = (cmd, args, options) => {
+            const headers = (options as { headers?: Record<string, string> } | undefined)?.headers
+            const fields = cmd === 'folder_write' ? JSON.parse(decodeURIComponent(headers![FOLDER_WRITE_ARGS_HEADER])) as Record<string, unknown> : (args ?? {}) as Record<string, unknown>
+            if (cmd === 'folder_grants_list') {
+                return { grants: views, store: 'loaded' }
+            }
+            if (cmd === 'folder_page_reset') {
+                return {}
+            }
+            return fields.handle === HANDLE_2 ? second.reply(cmd, args, options) : prior(cmd, args, options)
+        }
+        await mustWrite(createOp('a.md', 'one'))
+        await mustWrite(createOp('b.md', 'two'))
+        const other = await folderGrantWrite({ handle: HANDLE_2, rootKey: key2, sub: SUB, conv: 'c', run: 'r1', op: createOp('c.md', 'three'), undo: 'keep', signal: new AbortController().signal, holds })
+        expect(other.ok).toBe(true)
+        await mustWrite(createOp('later.md', 'x'), { run: 'r2' })
+    })
+
+    test('lists each folder of the run with its count, and nothing of another run or subject', async () => {
+        expect(await grantRunChanges(SUB, 'r1')).toEqual([
+            { rootKey, alias: 'docs', state: 'available', done: 2, pending: 0 },
+            { rootKey: key2, alias: 'notes', state: 'available', done: 1, pending: 0 },
+        ])
+        expect(await grantRunChanges(SUB, 'r9')).toEqual([])
+        expect(await grantRunChanges({ kind: 'assistant', id: 'a2' }, 'r1')).toEqual([])
+    })
+
+    test('an undone folder is reversed and the other stays', async () => {
+        const pre = await precheck({ kind: 'reply', run: 'r1' })
+        if (pre.kind === 'choose') {
+            throw new Error('unexpected question')
+        }
+        expect((await grantRunChanges(SUB, 'r1'))!.map((folder) => folder.state)).toEqual(['reversed', 'available'])
+    })
+
+    test.each([['removed', () => { views.shift() }], ['another subject\'s', () => { views[0].subject = { kind: 'assistant', id: 'a2' } }], ['revoked', () => { views[0].state = 'revoked' }]] as const)('a folder whose access is %s is gone', async (_label, change) => {
+        change()
+        expect((await grantRunChanges(SUB, 'r1'))!.map((folder) => [folder.alias, folder.state])).toEqual([[null, 'gone'], ['notes', 'available']])
+    })
+})
 
 describe('a grant write is journaled under its subject (A1, A2)', () => {
     test('a keep write leaves one done v2 entry owned by the subject, with a copy of the old file', async () => {

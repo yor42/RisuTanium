@@ -21,6 +21,10 @@ const loaders = vi.hoisted(() => ({
     loadInternalBackup: vi.fn(async () => ({ outcome: 'canceled' })),
 }))
 
+vi.mock('src/ts/stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return { alertStore: writable({ type: 'none', msg: '' }) }
+})
 vi.mock('src/ts/drive/settingsRestore', () => flows)
 vi.mock('src/ts/drive/backuplocal', () => ({
     SaveLocalBackup: vi.fn(),

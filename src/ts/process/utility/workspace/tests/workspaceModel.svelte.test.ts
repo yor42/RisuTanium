@@ -451,3 +451,81 @@ describe('a workspace another page changed cuts off the servers it turned off (W
         expect(seen).toEqual([{ id: 'one', scope: { workspaceId: 'b' } }, { id: 'two', scope: { workspaceId: 'b' } }])
     })
 })
+
+describe('files larger than the per-file limit', () => {
+    function large(): void {
+        reset([{ id: 'w', name: 'W', createdAt: 1, files: [{ id: 'f', path: 'big.md', text: 'a'.repeat(3 * MIB), size: 3 * MIB, mtime: 1 }] }])
+    }
+
+    test('R: an equal or smaller write of an oversized file passes, a larger one and a new file above the limit are refused', () => {
+        large()
+        expect(write('w', 'big.md', 'b'.repeat(2 * MIB)).ok).toBe(true)
+        expect(statFile('w', 'big.md')?.size).toBe(2 * MIB)
+        expect(write('w', 'big.md', 'c'.repeat(2 * MIB)).ok).toBe(true)
+        expect(errorOf(write('w', 'big.md', 'd'.repeat(2 * MIB + 1))).code).toBe('file-too-large')
+        expect(errorOf(write('w', 'new.md', 'n'.repeat(2 * MIB))).code).toBe('file-too-large')
+        expect(statFile('w', 'big.md')?.size).toBe(2 * MIB)
+    })
+
+    test('R: growth is measured against the draft, so several writes in one change cannot step back up', () => {
+        large()
+        const result = commitWorkspaceChange('w', [
+            { kind: 'write', path: 'big.md', text: 'a'.repeat(2 * MIB) },
+            { kind: 'write', path: 'big.md', text: 'a'.repeat(2.5 * MIB) },
+        ], env)
+        expect(errorOf(result).code).toBe('file-too-large')
+        expect(statFile('w', 'big.md')?.size).toBe(3 * MIB)
+    })
+})
+
+describe('many writes in one change', () => {
+    test('R: 2,000 writes read each path key once, not once per earlier file', () => {
+        const id = make()
+        const spy = vi.spyOn(String.prototype, 'normalize')
+        try {
+            commitWorkspaceChange(id, Array.from({ length: 2000 }, (_, index) => ({ kind: 'write' as const, path: `f${index}.md`, text: 'x' })), env)
+            expect(spy.mock.calls.length).toBeLessThan(20_000)
+        } finally {
+            spy.mockRestore()
+        }
+    })
+})
+
+describe('the order and the collisions of one change', () => {
+    function seedPair(): void {
+        reset([{ id: 'w', name: 'W', createdAt: 1, files: [
+            { id: 'a', path: 'Note.md', text: 'A', size: 1, mtime: 1 },
+            { id: 'b', path: 'note.md', text: 'B', size: 1, mtime: 1 },
+            { id: 'c', path: 'z.md', text: 'C', size: 1, mtime: 1 },
+        ] }])
+    }
+    const paths = () => listFiles('w').map(file => file.path)
+
+    test('G: an exact path wins over another spelling of it, and the collision names the first other file', () => {
+        seedPair()
+        expect(errorOf(write('w', 'note.md', 'B2'))).toMatchObject({ code: 'collision', existing: 'Note.md' })
+        expect(errorOf(write('w', 'NOTE.md', 'x'))).toMatchObject({ code: 'collision', existing: 'Note.md' })
+        expect(commitWorkspaceChange('w', [{ kind: 'delete', path: 'note.md' }], env).ok).toBe(true)
+        expect(paths()).toEqual(['Note.md', 'z.md'])
+    })
+
+    test('G: delete then create with another case, a move that frees a name, and a replaced file keeps its place', () => {
+        seedPair()
+        expect(commitWorkspaceChange('w', [{ kind: 'delete', path: 'Note.md' }, { kind: 'delete', path: 'note.md' }, { kind: 'write', path: 'NOTE.md', text: 'n' }], env).ok).toBe(true)
+        expect(paths()).toEqual(['z.md', 'NOTE.md'])
+        expect(commitWorkspaceChange('w', [{ kind: 'move', from: 'NOTE.md', to: 'other.md' }, { kind: 'write', path: 'note.md', text: 'm' }], env).ok).toBe(true)
+        expect(paths()).toEqual(['z.md', 'other.md', 'note.md'])
+        expect(write('w', 'z.md', 'C2').ok).toBe(true)
+        expect(paths()).toEqual(['z.md', 'other.md', 'note.md'])
+        expect(commitWorkspaceChange('w', [{ kind: 'move', from: 'z.md', to: 'Z.md' }], env).ok).toBe(true)
+        expect(paths()).toEqual(['Z.md', 'other.md', 'note.md'])
+    })
+
+    test('G: a deleted name can be taken again, and a later delete in the same change finds the new file', () => {
+        seedPair()
+        expect(commitWorkspaceChange('w', [
+            { kind: 'delete', path: 'z.md' }, { kind: 'write', path: 'Z.md', text: 'new' }, { kind: 'delete', path: 'Z.md' },
+        ], env).ok).toBe(true)
+        expect(paths()).toEqual(['Note.md', 'note.md'])
+    })
+})

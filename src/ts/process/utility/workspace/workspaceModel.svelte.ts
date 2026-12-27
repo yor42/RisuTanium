@@ -9,13 +9,18 @@ import { randomUuid } from '../../../util/randomUuid'
 
 const MIB = 1024 * 1024
 
-/** The caps every write meets (MC-3373, MC-3414). The encoder never re-checks them; this model is the only gate. */
+/**
+ * The starting values of the caps every write meets (MC-3373, MC-3414); the user's own values (`workspaceLimits.ts`) are
+ * passed to the commit. The encoder never re-checks them; this model is the only gate.
+ */
 export const WORKSPACE_LIMITS = {
     fileBytes: MIB,
     workspaceBytes: 25 * MIB,
     workspaceFiles: 500,
     totalBytes: 100 * MIB,
 } as const
+
+export type WorkspaceLimits = { readonly [K in keyof typeof WORKSPACE_LIMITS]: number }
 
 export type WorkspaceOp =
     | { kind: 'write', path: string, text: string }
@@ -127,6 +132,19 @@ export function readText(workspaceId: string, path: string): ReadTextResult {
         return { state: 'missing' }
     }
     return typeof file.text === 'string' ? { state: 'ok', text: file.text } : { state: 'damaged' }
+}
+
+/** A file's list information and its stored text; `text` is absent for a damaged file. */
+export interface WorkspaceFileContent extends WorkspaceFileInfo {
+    text: string | undefined
+}
+
+/** Every file of a workspace in list order, in one pass: a caller that reads them all must not look each one up by path. */
+export function readWorkspaceFiles(workspaceId: string): WorkspaceFileContent[] {
+    return (findWorkspace(workspaceId)?.files ?? []).map(file => ({
+        ...infoOf(file),
+        text: typeof file.text === 'string' ? file.text : undefined,
+    }))
 }
 
 export function createWorkspace(name: string, env: WorkspaceEnv = defaultEnv): string {
@@ -246,26 +264,96 @@ function normalize(path: string): { ok: true, path: string } | { ok: false, erro
 }
 
 /**
+ * The draft of one change: the files in list order, a removed file leaving its slot empty, and the slots of each path key
+ * in list order, so no operation searches the whole list.
+ */
+class FileDraft {
+    private readonly slots: (UtilityWorkspaceFile | null)[]
+    private readonly byKey = new Map<string, number[]>()
+    length: number
+
+    constructor(files: readonly UtilityWorkspaceFile[]) {
+        this.slots = files.map(file => ({ ...file }))
+        this.length = this.slots.length
+        this.slots.forEach((file, slot) => this.index(file!.path, slot))
+    }
+
+    private index(path: string, slot: number): void {
+        const key = workspacePathKey(path)
+        const held = this.byKey.get(key)
+        if (held === undefined) {
+            this.byKey.set(key, [slot])
+            return
+        }
+        const after = held.findIndex(other => other > slot)
+        held.splice(after === -1 ? held.length : after, 0, slot)
+    }
+
+    private unindex(path: string, slot: number): void {
+        const key = workspacePathKey(path)
+        const held = this.byKey.get(key)!.filter(other => other !== slot)
+        if (held.length === 0) {
+            this.byKey.delete(key)
+        } else {
+            this.byKey.set(key, held)
+        }
+    }
+
+    at(slot: number): UtilityWorkspaceFile {
+        return this.slots[slot]!
+    }
+
+    /** The first file with exactly this path, or -1. */
+    indexOfPath(path: string): number {
+        return this.byKey.get(workspacePathKey(path))?.find(slot => this.slots[slot]!.path === path) ?? -1
+    }
+
+    /** The path of the first other file that a different spelling (case or normalization) would merge with this one. */
+    collidingWith(path: string, ignore: number): string | undefined {
+        const slot = this.byKey.get(workspacePathKey(path))?.find(other => other !== ignore)
+        return slot === undefined ? undefined : this.slots[slot]!.path
+    }
+
+    push(file: UtilityWorkspaceFile): void {
+        this.index(file.path, this.slots.push(file) - 1)
+        this.length++
+    }
+
+    replace(slot: number, file: UtilityWorkspaceFile): void {
+        const previous = this.slots[slot]!.path
+        if (previous !== file.path) {
+            this.unindex(previous, slot)
+            this.index(file.path, slot)
+        }
+        this.slots[slot] = file
+    }
+
+    remove(slot: number): void {
+        this.unindex(this.slots[slot]!.path, slot)
+        this.slots[slot] = null
+        this.length--
+    }
+
+    files(): UtilityWorkspaceFile[] {
+        return this.slots.filter((file): file is UtilityWorkspaceFile => file !== null)
+    }
+}
+
+/**
  * Applies `ops` in order to a draft copy of the workspace's files and replaces the files list once, or changes nothing.
  * A refused op, or a cap overrun by the final result, leaves the workspace and every other workspace untouched. Replacing
  * the list through the reactive database is what marks it for the save: the generic top-level change effect deep-reads
- * `utilityWorkspaces`. A shrinking change is never refused for a cap the profile already exceeds.
+ * `utilityWorkspaces`. A change that does not grow a file, the workspace or the total is never refused for a cap the
+ * profile already exceeds.
  */
-export function commitWorkspaceChange(workspaceId: string, ops: readonly WorkspaceOp[], env: WorkspaceEnv = defaultEnv): WorkspaceChangeResult {
+export function commitWorkspaceChange(workspaceId: string, ops: readonly WorkspaceOp[], env: WorkspaceEnv = defaultEnv, limits: WorkspaceLimits = WORKSPACE_LIMITS): WorkspaceChangeResult {
     const workspace = findWorkspace(workspaceId)
     if (workspace === undefined) {
         return fail({ code: 'no-workspace', detail: 'The workspace does not exist.' })
     }
     const before = bytesOf(workspace.files)
-    const draft: UtilityWorkspaceFile[] = workspace.files.map(file => ({ ...file }))
+    const draft = new FileDraft(workspace.files)
     const now = env.now()
-
-    const indexOfPath = (path: string): number => draft.findIndex(file => file.path === path)
-    // A different spelling of an existing path (case or normalization) is a collision, not a second file.
-    const collidingWith = (path: string, ignore: number): string | undefined => {
-        const key = workspacePathKey(path)
-        return draft.find((file, index) => index !== ignore && workspacePathKey(file.path) === key)?.path
-    }
 
     for (const op of ops) {
         if (op.kind === 'write') {
@@ -278,29 +366,30 @@ export function commitWorkspaceChange(workspaceId: string, ops: readonly Workspa
                 return fail({ code: 'bad-text', path: target.path, reason: guard.reason, detail: `"${target.path}" is not text (${guard.reason}).` })
             }
             const size = utf8ByteLength(op.text)
-            if (size > WORKSPACE_LIMITS.fileBytes) {
-                return fail({ code: 'file-too-large', path: target.path, detail: `"${target.path}" is ${size} bytes; a file holds at most ${WORKSPACE_LIMITS.fileBytes}.` })
+            const at = draft.indexOfPath(target.path)
+            // A file above the cap may stay and shrink: only a new one, or one growing in this draft, is refused.
+            if (size > limits.fileBytes && (at === -1 || size > draft.at(at).size)) {
+                return fail({ code: 'file-too-large', path: target.path, detail: `"${target.path}" is ${size} bytes; a file holds at most ${limits.fileBytes}.` })
             }
-            const at = indexOfPath(target.path)
-            const other = collidingWith(target.path, at)
+            const other = draft.collidingWith(target.path, at)
             if (other !== undefined) {
                 return fail({ code: 'collision', path: target.path, existing: other, detail: `"${target.path}" collides with "${other}".` })
             }
             if (at === -1) {
                 draft.push({ id: env.newId(), path: target.path, text: op.text, size, mtime: now })
             } else {
-                draft[at] = { ...draft[at], text: op.text, size, mtime: now }
+                draft.replace(at, { ...draft.at(at), text: op.text, size, mtime: now })
             }
         } else if (op.kind === 'delete') {
             const target = normalize(op.path)
             if (target.ok === false) {
                 return fail(target.error)
             }
-            const at = indexOfPath(target.path)
+            const at = draft.indexOfPath(target.path)
             if (at === -1) {
                 return fail({ code: 'not-found', path: target.path, detail: `"${target.path}" does not exist.` })
             }
-            draft.splice(at, 1)
+            draft.remove(at)
         } else {
             const from = normalize(op.from)
             if (from.ok === false) {
@@ -310,34 +399,35 @@ export function commitWorkspaceChange(workspaceId: string, ops: readonly Workspa
             if (to.ok === false) {
                 return fail(to.error)
             }
-            const at = indexOfPath(from.path)
+            const at = draft.indexOfPath(from.path)
             if (at === -1) {
                 return fail({ code: 'not-found', path: from.path, detail: `"${from.path}" does not exist.` })
             }
             if (from.path === to.path) {
                 return fail({ code: 'same-path', path: from.path, detail: `"${from.path}" is already there.` })
             }
-            const other = collidingWith(to.path, at)
+            const other = draft.collidingWith(to.path, at)
             if (other !== undefined) {
                 return fail({ code: 'collision', path: to.path, existing: other, detail: `"${to.path}" collides with "${other}".` })
             }
             // The file keeps its id and text; only the record's path moves.
-            draft[at] = { ...draft[at], path: to.path, mtime: now }
+            draft.replace(at, { ...draft.at(at), path: to.path, mtime: now })
         }
     }
 
-    const after = bytesOf(draft)
+    const files = draft.files()
+    const after = bytesOf(files)
     const grows = after > before
-    if (grows && after > WORKSPACE_LIMITS.workspaceBytes) {
-        return fail({ code: 'workspace-too-large', detail: `A workspace holds at most ${WORKSPACE_LIMITS.workspaceBytes} bytes.` })
+    if (grows && after > limits.workspaceBytes) {
+        return fail({ code: 'workspace-too-large', detail: `A workspace holds at most ${limits.workspaceBytes} bytes.` })
     }
-    if (draft.length > workspace.files.length && draft.length > WORKSPACE_LIMITS.workspaceFiles) {
-        return fail({ code: 'too-many-files', detail: `A workspace holds at most ${WORKSPACE_LIMITS.workspaceFiles} files.` })
+    if (files.length > workspace.files.length && files.length > limits.workspaceFiles) {
+        return fail({ code: 'too-many-files', detail: `A workspace holds at most ${limits.workspaceFiles} files.` })
     }
-    if (grows && totalBytes() - before + after > WORKSPACE_LIMITS.totalBytes) {
-        return fail({ code: 'total-too-large', detail: `All workspaces together hold at most ${WORKSPACE_LIMITS.totalBytes} bytes.` })
+    if (grows && totalBytes() - before + after > limits.totalBytes) {
+        return fail({ code: 'total-too-large', detail: `All workspaces together hold at most ${limits.totalBytes} bytes.` })
     }
 
-    workspace.files = draft
+    workspace.files = files
     return { ok: true }
 }

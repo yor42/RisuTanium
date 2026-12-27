@@ -7,7 +7,7 @@ import { readAssistantBinding, type Turn } from '../conversations/conversationMo
 import { postConversationNotice } from './conversationNotice'
 import { nodeWorkspaceCanon, nodeWorkspaceScopeKey } from '../nodeWorkspace/nodeWorkspaceAddress'
 import { noticeName, toolReasonText } from './runCopy'
-import { clipToolName, schedRunId, type ToolsMember } from './schedTools'
+import { clipToolName, runOfPageReply, schedRunId, type ToolsMember } from './schedTools'
 import { readExternalMember } from './schedExternal'
 import type { ServiceLogServer } from './heldRunServices.svelte'
 import type { IntakeBlob } from './scheduleIntake'
@@ -208,6 +208,19 @@ function scheduleName(id: string): string {
     return view === undefined || view.status === 'unreadable' ? '' : noticeName(view.envelope.text ?? '')
 }
 
+/** The page whose runs leave files and an approval log to report on: a Node page or the desktop app; null for Android and a plain page. */
+async function reportHost(): Promise<'node' | 'desktop' | null> {
+    const { isNodeServer, isTauri } = await import('src/ts/platform')
+    if (isNodeServer) {
+        return 'node'
+    }
+    if (!isTauri) {
+        return null
+    }
+    const { transportKind } = await import('src/ts/storage/tauriByteTransport')
+    return transportKind() === 'android' ? null : 'desktop'
+}
+
 /**
  * For a run that could tell nothing of its servers (the runner or the desktop app died, or the reply was not delivered): holds
  * the servers and tools the approval log let through, without results or amounts. Nothing when the log holds none for the run,
@@ -217,15 +230,8 @@ export async function reportRunServers(report: ScheduleOutcomeReport): Promise<v
     if (report.state !== 'failed' || (report.reason !== 'interrupted' && report.reason !== 'not-delivered')) {
         return
     }
-    const { isNodeServer, isTauri } = await import('src/ts/platform')
-    if (!isNodeServer) {
-        if (!isTauri) {
-            return
-        }
-        const { transportKind } = await import('src/ts/storage/tauriByteTransport')
-        if (transportKind() === 'android') {
-            return
-        }
+    if (await reportHost() === null) {
+        return
     }
     const run = schedRunId(report.id, report.slot, report.slotAt)
     const calls = await letThrough(run)
@@ -284,7 +290,36 @@ export async function scheduledReplyControl(assistantId: string, run: string): P
     }
 }
 
-type ChangedRun = { ws: string, canon: string, run: string, name: string, assistantId: string }
+/** One folder a run of the desktop app changed, as its Undo control shows it. */
+export type ScheduledReplyFolder = { rootKey: string, alias: string | null, control: 'undo' | 'gone' }
+
+/** The run of a scheduled reply the desktop app wrote, from its turn id; null when the turn is not one. */
+export function pageReplyRun(turns: readonly Turn[], turnId: string): string | null {
+    const at = turns.findIndex((turn) => turn.id === turnId)
+    if (at < 1 || turns[at].role !== 'assistant' || turns[at - 1].role !== 'user' || !isRecord(turns[at - 1].sched)) {
+        return null
+    }
+    return runOfPageReply(turnId)
+}
+
+/**
+ * The folders a run of the desktop app changed and can still say something about: Undo or the line that Undo is gone. A folder
+ * whose changes were all undone is left out. When the journal holds nothing of the run, the approval log's let-through write
+ * gives one unnamed folder that is gone, as for the server folder.
+ */
+export async function scheduledReplyFolders(assistantId: string, run: string): Promise<ScheduledReplyFolder[]> {
+    const [{ grantRunChanges }, { auditShowsRunWrite }] = await Promise.all([import('../../mcp/folder/folderUndo'), import('../../mcp/toolAudit')])
+    const changes = await grantRunChanges({ kind: 'assistant', id: assistantId }, run)
+    if (changes === null) {
+        return []
+    }
+    if (changes.length === 0) {
+        return await auditShowsRunWrite(run) ? [{ rootKey: '', alias: null, control: 'gone' }] : []
+    }
+    return changes.flatMap(({ rootKey, alias, state }) => state === 'reversed' ? [] : [{ rootKey, alias, control: state === 'available' ? 'undo' as const : 'gone' as const }])
+}
+
+type ChangedRun = { run: string, name: string, assistantId: string }
 
 /** The run a failed outcome belongs to when it is a tools run in a conversation bound to an assistant, on this page's database. */
 function changedRunOf(report: ScheduleOutcomeReport): ChangedRun | null {
@@ -303,14 +338,33 @@ function changedRunOf(report: ScheduleOutcomeReport): ChangedRun | null {
         if (binding === null || binding.kind !== 'bound') {
             return null
         }
-        const ws = nodeWorkspaceScopeKey(binding.id)
-        const canon = nodeWorkspaceCanon(binding.id)
-        if (ws === null || canon === null) {
-            return null
-        }
-        return { ws, canon, run: schedRunId(report.id, report.slot, report.slotAt), name: noticeName(view.envelope.text ?? ''), assistantId: binding.id }
+        return { run: schedRunId(report.id, report.slot, report.slotAt), name: noticeName(view.envelope.text ?? ''), assistantId: binding.id }
     }
     return null
+}
+
+type RunChanges = { done: number, pending: number, olderGone?: true, undoable: () => Promise<boolean> }
+
+async function serverChangesOf(target: ChangedRun): Promise<RunChanges | null> {
+    const ws = nodeWorkspaceScopeKey(target.assistantId)
+    const canon = nodeWorkspaceCanon(target.assistantId)
+    if (ws === null || canon === null) {
+        return null
+    }
+    const { replyUndoState, runJournalCounts } = await import('../../mcp/folder/folderUndo')
+    const counts = await runJournalCounts(ws, canon, target.run)
+    return counts === null ? null : { ...counts, undoable: async () => await replyUndoState(ws, canon, target.run) === 'available' }
+}
+
+async function folderChangesOf(target: ChangedRun): Promise<RunChanges | null> {
+    const { grantRunChanges } = await import('../../mcp/folder/folderUndo')
+    const folders = await grantRunChanges({ kind: 'assistant', id: target.assistantId }, target.run)
+    return folders === null ? null : {
+        done: folders.reduce((sum, folder) => sum + folder.done, 0),
+        pending: folders.reduce((sum, folder) => sum + folder.pending, 0),
+        ...(folders.some((folder) => folder.olderGone) ? { olderGone: true as const } : {}),
+        undoable: async () => folders.some((folder) => folder.state === 'available'),
+    }
 }
 
 /**
@@ -318,22 +372,19 @@ function changedRunOf(report: ScheduleOutcomeReport): ChangedRun | null {
  * once in the held-runs notice (one task toast that stays, MC-15723) and the answer is null: there is nothing for the caller to
  * hold. A write whose outcome is unknown ("may have changed files") and settled changes whose copies are gone are plain warnings,
  * returned as a closure so a hidden page holds them. Null also when there is nothing to say (not a failed outcome, not a tools
- * run bound to an assistant, not a Node page, or no change left in the journal).
+ * run bound to an assistant, neither a Node page nor the desktop app, or no change left in the journal). The desktop app adds up the
+ * folders the run changed.
  */
 export async function reportRunChanges(report: ScheduleOutcomeReport): Promise<(() => void) | null> {
     if (report.state !== 'failed') {
         return null
     }
-    const { isNodeServer } = await import('src/ts/platform')
-    if (!isNodeServer) {
-        return null
-    }
-    const target = changedRunOf(report)
+    const host = await reportHost()
+    const target = host === null ? null : changedRunOf(report)
     if (target === null) {
         return null
     }
-    const { runJournalCounts } = await import('../../mcp/folder/folderUndo')
-    const counts = await runJournalCounts(target.ws, target.canon, target.run)
+    const counts = host === 'desktop' ? await folderChangesOf(target) : await serverChangesOf(target)
     if (counts === null || (counts.done === 0 && counts.pending === 0)) {
         return null
     }
@@ -344,9 +395,7 @@ export async function reportRunChanges(report: ScheduleOutcomeReport): Promise<(
     // With older changes gone the count holds only what the journal still keeps, so it says at least that many (MC-16315).
     const changed = counts.olderGone ? language.scheduledRuns.runChangedFilesAtLeast : language.scheduledRuns.runChangedFiles
     const text = counts.pending > 0 ? language.scheduledRuns.runMayHaveChanged : changed(counts.done)
-    const { replyUndoState } = await import('../../mcp/folder/folderUndo')
-    const state = await replyUndoState(target.ws, target.canon, target.run)
-    if (state !== 'available') {
+    if (!await counts.undoable()) {
         return () => { postToast({ kind: 'warning', text, sub: language.scheduledRuns.runUndoGoneSub(target.name) }) }
     }
     const { holdRun } = await import('./heldRunChanges.svelte')

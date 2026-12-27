@@ -108,8 +108,8 @@ async function rearm(prep: Prep): Promise<void> {
     prep.h.put({ v: 1, runs: { on: true }, arms: { [ITEM_ID]: makeArm(hash, NOW - 3 * 3_600_000) } })
 }
 
-async function ready(format: FormatName, plain = PLAIN): Promise<Prep> {
-    p = await prepSetup({ format, plain, real: true, presetExtra: { model: MODELS[format] } })
+async function ready(format: FormatName, plain = PLAIN, model = MODELS[format]): Promise<Prep> {
+    p = await prepSetup({ format, plain, real: true, presetExtra: { model } })
     providerSettings(p.db)
     await rearm(p)
     return p
@@ -144,6 +144,7 @@ type Entry = { request: { url: string, headers: Record<string, string>, body: st
 
 const FORMATS: Array<[FormatName, string, string]> = [
     ['openai', 'bearer', 'openai-chat-stream'],
+    ['responses', 'bearer', 'openai-responses-stream'],
     ['anthropic', 'header', 'anthropic-stream'],
     ['gemini', 'query', 'gemini-stream'],
 ]
@@ -193,12 +194,24 @@ describe.each(FORMATS)('A2-T9 %s: the preview of the real request path', (format
     })
 })
 
-describe('A2-T9 responses: the real path', () => {
-    test('a Responses preset cannot be armed, so the preparer never sees one through the real path', async () => {
-        await ready('responses')
+describe('A2-T9 model types native does not send', () => {
+    test.each<[string, FormatName, string, string, string]>([
+        ['Bedrock Claude', 'anthropic', 'AKIDTEST:SECRETTEST:us-east-1', 'anthropic.claude-3-5-sonnet-20241022-v2:0', 'bedrock'],
+        ['Cohere', 'openai', PLAIN, 'cohere-command-r-08-2024', 'format'],
+    ])('%s: the schedule can be armed, the preparer refuses it and sends nothing', async (_title, format, plain, model, reason) => {
+        await ready(format, plain, model)
+        const { runArmHashOf } = await import('../runCommands')
+        expect((await runArmHashOf(p.db as never, p.item.raw)).hash).not.toBeNull()
+        expect(await prepareDueEntry(p.item, p.ctx)).toEqual({ ok: false, reason })
+        expect(net.calls).toEqual([])
+    })
+
+    test('a model type Utility refuses cannot be armed', async () => {
+        await ready('openai', PLAIN, 'horde:::synthetic')
         const { runArmHashOf } = await import('../runCommands')
         expect((await runArmHashOf(p.db as never, p.item.raw)).hash).toBeNull()
         expect(await prepareDueEntry(p.item, p.ctx)).toEqual({ ok: false, reason: 'unarmed' })
+        expect(net.calls).toEqual([])
     })
 })
 

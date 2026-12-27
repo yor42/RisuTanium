@@ -1,12 +1,14 @@
-# #410 stage handoff: S7 after PR 2 (sync folder pages)
+# #410 stage handoff: S7 (sync folder pages), complete with PR 3
 
-For the session of PR 3 of #2587 and for the owed rows. Read this file, `PLAN-S7.md` by section (accepted at Gate 1; its last section, the checklist, overrides the text above it), and `Agents/mc/syncui.md` (rulings, final). Open `STAGE_HANDOFF-S6.md` and `DESIGN.md` where the plan points to them. No earlier transcript is needed.
+For whoever changes the sync folder next: #2588 (Android) and #2806 (stores reverted by a power cut) first. Read this file, `PLAN-S7.md` by section (accepted at Gate 1; its last section, the checklist, overrides the text above it), and `Agents/mc/syncui.md` (rulings, final). Open `STAGE_HANDOFF-S6.md` and `DESIGN.md` where the plan points to them. No earlier transcript is needed.
 
 ## State
 
 - PR 1 (#3039): set-up, join, Sync, its 16 questions, results, restart screen, eight languages.
 - PR 2 (#3061): clean-up, Check and repair, change of the password and of the PC's name, saving the list of deletes, forgetting the folder.
-- **No user can reach it.** `syncFolderOffered()` (`src/ts/syncFolder/offered.ts`) returns `import.meta.env.DEV` and gates the row and its search entry. `syncRun` always deletes unused files in the folder, so showing the row to users turns the automatic delete on.
+- PR #3084: two rare cases now make unused packs wait again (`PLAN-S7-AGES.md`).
+- PR 3 (#3074): **every user on a desktop can reach it.** The row is on the Data page of the new Settings and on the old "Backup & Files" page. Elsewhere it is there, disabled with its reason. A Sync that uploads deletes unused files in the folder by itself.
+- **From the first release with PR 3 on, every later build has to read the record and the folder format (MC-350).**
 - No format changed: folder, `.bin`, `.rtb` and store2 are as after S6. The sync record's folder entry has one new optional member, the name of this PC.
 
 ## Where things are
@@ -25,7 +27,7 @@ For the session of PR 3 of #2587 and for the owed rows. Read this file, `PLAN-S7
 
 ## Rules a later change must keep
 
-1. Only `src/ts/syncFolder/**` and `src/ts/drive/sync/**` import the sync entries or name a `sync_folder_` command, and the flow loads by dynamic import from the row only. `callers.test.ts` checks both.
+1. Only `src/ts/syncFolder/**` and `src/ts/drive/sync/**` import the sync entries or name a `sync_folder_` command, and the flow loads by dynamic import from the row only; both settings pages show that one row. `callers.test.ts` checks both.
 2. Every `syncRun` of the page goes through `syncOnPage`, so the plugin gate closes before the first write of a pull and opens only when nothing landed.
 3. Cancel, Escape, Back and a closed dialog are never read as a choice. A canceled choice is dropped, so the next Sync asks again (MC-16938, MC-16939).
 4. The password is wiped on every way out and is never in a screen, a log or a file (MC-16935).
@@ -41,25 +43,30 @@ For the session of PR 3 of #2587 and for the owed rows. Read this file, `PLAN-S7
 
 Controls: "Forget this folder", "Check and repair", "Clean up"; the texts of PR 1 name them. The three small corrections of PR 1 are made: `hostState.lastResult` is cleared when a press starts, `syncFolder.background` is gone, and `SyncDid.pulled` names the device and time of the pulled sync.
 
-## PR 3
+## PR 3, done
 
-Scope: the row shows on every build, disabled with its reason off desktop (MC-12977), and also on the old "Backup & Files" page, `src/lib/Setting/Pages/UserSettings.svelte` (MC-16961), with the same texts and flow. `T3-SHOWN` replaces `T1-GATE`. Row P3-1. The caller scan has to allow the second place that loads the flow. The PR closes #2587.
+- The owed S5 rows passed through the pages: `S7-pc-rows-3.md`. P3-1 and D13 with MEGA: `S7-D13.md`.
+- **The automatic delete of unused files (packs) was never tested with a real sync app (MC-17173).** It works in a local folder. What to run if it is ever needed: `S7-D13.md`.
+- **Tested with MEGA only (MC-17172).** Not tested: Dropbox, Google Drive, Syncthing, network drives, files kept online only, a slow line, and macOS and Linux (every row ran on Windows). If someone reports a file that came back or a clean-up that undid itself, start with how their app carries a move.
 
-It must not open before all of these are done:
+## For #2588 (Android)
 
-1. PR 2 (#3061) is merged.
-2. #3051 is merged: only opening a character no longer counts as a change (MC-16960).
-3. The owed S5 rows passed through the pages: D4, D4b, D10, D15 (choice half), D16, D17, D18. They can run now. Steps: plan, "PC rows".
-4. **D13 passed with MEGA and one other app of the list in MC-12979.** Sheet: plan, "Row sheet D13". Prepare the test app, the synthetic data, the damaged file and the script first, then ask the maintainer, the accounts included. Never create or sign in to an account, and never touch the maintainer's real folders.
-5. If D13 shows that `io`, `vanished` and new roots during a Sync are rare, the two options of S6 obligation 2 are switched on first, in a change of their own. **Done:** `PLAN-S7-AGES.md`.
+- The row asks `isDesktopTransport()` and shows a reason elsewhere. Android needs a sink, the folder pick, and that check opened; the pages, answers and texts are the same.
+- The rules above hold for every platform. The run lock, the temp files and the publish step are desktop code: `sink_desktop.rs` holds them behind `SyncSink`.
+- An Android build will meet folders written by desktop builds in public use, so the folder format is fixed from now on (MC-350).
+- Nothing is known of how a sync app carries the delete of packs (MC-17173), so a row for it belongs in the Android rows.
+- Ages and deletes need a complete listing with sizes. Where SAF gives none, the sweep has to stop, not guess.
 
-From the first release with PR 3 on, every later build has to read the record and the folder format (MC-350).
+## For #2806 (stores reverted by a power cut)
+
+- Done in PR 3092: `Agents/stages/2806/STAGE_HANDOFF.md`.
+- The page side is `pageDeps.ts` (what happens after a landed pull) and `pluginStoreGate.ts`. The mixed-state question it wants already has its screen and texts.
 
 ## Evidence
 
 - Gate 1: `S7-gate1-r1.md` to `-r3.md`. Texts: `S7-copy-r1.md` to `-r3.md`. Connection of the engine: `S7-conn-r1.md`. Gate 2 of PR 1, in two parts: `S7-gate2-1a-r1.md` (saved data and the data-loss dialogs), `S7-gate2-1b-r1.md` (pages, languages, records). Both EDITORIAL on `8df0eb252`; only records changed after it.
 - Gate 2 of PR 2, in two parts on `bc86c5d25`: `S7-gate2-2a-r1.md` (what deletes, moves, repairs or re-keys), `S7-gate2-2b-r1.md` (pages, languages, corrections). Both EDITORIAL. Re-check of the fixes on `d4116e4d1`: `S7-gate2-2-r2.md`, EDITORIAL; its R1 to R3 are corrected after it.
-- PC rows: `S7-pc-rows.md` (PR 1) and `S7-pc-rows-2.md` (PR 2), all passed.
+- PC rows: `S7-pc-rows.md` (PR 1), `S7-pc-rows-2.md` (PR 2), `S7-pc-rows-3.md` and `S7-D13.md` (PR 3). All passed, but for step 7 of D13, which showed nothing and is waived (MC-17173).
 - Mutants after the connection review, all killed: `quietBusy` removed (the test fails by its 60 s limit, not by an assertion), a bare `syncRun` in the wiring, a hotkey that loads the flow, a drop guard that also keeps a pull that was committing at the start.
 
 ## Known limitations of PR 1
@@ -70,7 +77,7 @@ The list "Known limitations", PR 1, in the plan's "Risks and trade-offs", and:
 - Finishing an interrupted pull can cut off a reply that is still running (`S7-conn-r1.md` F4).
 - Another task's card can cover the card of an upload in the foreground (F5).
 - One store written back and then an unexpected error at the next (F6).
-- A power cut or a forced end within seconds after a pull can bring old browser-side values back, and the next Sync uploads them (MC-15734, #2806).
+- A power cut or a forced end within seconds after a pull can bring old browser-side values back, and the next Sync uploads them (MC-15734). Closed by #2806 (PR 3092); what is left is in `Agents/stages/2806/STAGE_HANDOFF.md`.
 
 ## Known limitations of PR 2
 
@@ -89,7 +96,7 @@ The kits are outside the repository, in `%TEMP%\risu-b715\syncui\pc` (PR 1, larg
 
 - Check before every start that the app uses the test data folder. Never open `%LOCALAPPDATA%\RisuAI` or the data of `co.aiclient.risu`.
 - Only one app runs at a time: stop A before B starts.
-- The new Settings screen is off by default per profile, and until PR 3 the row is only there.
+- The new Settings screen is off by default per profile; the row is on the old page too.
 - Close the window normally where the row does not need a forced end. A forced end loses the last `localStorage` writes. For a row that needs one, end the process before the debugger lets go of it.
 - Restore points saved close together are merged, so use an older one.
 - With hot reload off, the first load of new modules can leave a blank page. Reload once.

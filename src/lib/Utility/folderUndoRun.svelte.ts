@@ -240,7 +240,7 @@ export function createFolderUndoController(onChange: () => void) {
      * The grant's pre-check: one undo run is opened for this call and closed in `finally`, whatever the answer. The subject's
      * run state is read again after every await, so a run that starts meanwhile stops the undo before it touches a file.
      */
-    async function startGrant(sub: GrantSubject, rootKey: string, scope: FolderUndoScope, from: string): Promise<void> {
+    async function startGrant(sub: GrantSubject, rootKey: string, scope: FolderUndoScope, from: string, subject: 'reply' | 'run' = 'reply'): Promise<void> {
         if (folderGrantUndoBlocked(sub) || flight) {
             return
         }
@@ -251,7 +251,7 @@ export function createFolderUndoController(onChange: () => void) {
             dropPanel()
         }
         const pressed = rest ? opener : document.activeElement
-        const notice = rest ? noticeOf('reply') : null
+        const notice = rest ? noticeOf(subject) : null
         let opened: { grants: GrantsModule, run: string } | null = null
         try {
             const loaded = await loadFolderUndoModules()
@@ -286,7 +286,7 @@ export function createFolderUndoController(onChange: () => void) {
             const owner = { kind: 'grant', sub, grantId } as const
             if (answer.kind === 'older-gone') {
                 if (scope.kind === 'reply') {
-                    openPanel({ ws: null, owner, origin: from, ask: { rest: () => startGrant(sub, rootKey, { ...scope, rest: true }, from) }, notice: noticeOf('reply'), executing: false })
+                    openPanel({ ws: null, owner, origin: from, ask: { rest: () => startGrant(sub, rootKey, { ...scope, rest: true }, from, subject) }, notice: noticeOf(subject), executing: false })
                 }
                 return
             }
