@@ -305,10 +305,10 @@ describe('refusals', () => {
     })
 
     test('formats outside the allowlist and a blank model are refused', () => {
-        h.models['cohere-m'] = { id: 'cohere-m', format: LLMFormat.Cohere }
+        h.models['kobold-m'] = { id: 'kobold-m', format: LLMFormat.Kobold }
         const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
 
-        expect(utilityRefusal({ model: 'cohere-m' }, base)).not.toBeNull()
+        expect(utilityRefusal({ model: 'kobold-m' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: '' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: 'gpt4o' }, base)).toBeNull()
     })
@@ -324,7 +324,7 @@ describe('refusals', () => {
     })
 
     test('each allowlisted format is accepted', () => {
-        for (const format of [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini]) {
+        for (const format of [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere]) {
             h.models['m'] = { id: 'm', format }
             expect(utilityRefusal({ model: 'm' }, { customAPIFormat: 0, useInstructPrompt: false })).toBeNull()
         }
@@ -333,7 +333,7 @@ describe('refusals', () => {
     test('a reverse proxy is judged by the configured API format, not by its catalog entry', () => {
         h.models['reverse_proxy'] = { id: 'reverse_proxy', format: LLMFormat.OpenAICompatible }
 
-        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Cohere, useInstructPrompt: false })).not.toBeNull()
+        expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Kobold, useInstructPrompt: false })).not.toBeNull()
         expect(utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: LLMFormat.Anthropic, useInstructPrompt: false })).toBeNull()
     })
 
@@ -345,15 +345,15 @@ describe('refusals', () => {
     })
 
     test('a send the model check refuses makes no request, adds no turn and returns the reason for the screen', async () => {
-        h.models['cohere-m'] = { id: 'cohere-m', format: LLMFormat.Cohere }
-        db().taskPresets = [preset({ model: 'cohere-m' })]
+        h.models['kobold-m'] = { id: 'kobold-m', format: LLMFormat.Kobold }
+        db().taskPresets = [preset({ model: 'kobold-m' })]
 
         const result = await sendUtility('p1', 'hello')
 
         expect(h.request).not.toHaveBeenCalled()
         expect(utilityConversation.turns).toEqual([])
         expect(result).toMatchObject({ status: 'refused', reason: 'model-refused' })
-        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'cohere-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
+        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'kobold-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
     })
 
     test('a first send refused by the model check creates no saved conversation', async () => {

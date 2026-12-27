@@ -1,6 +1,7 @@
 /**
- * NanoGPT, Ollama (local, and cloud in its four request formats) and Mistral in Utility and Hybrid. NanoGPT carries tools;
- * Ollama and Mistral are text only. Each body is what a Roleplay request sends for the same messages.
+ * NanoGPT, OpenAI Responses (catalog and Custom API), Ollama (local, and cloud in its four request formats), Mistral, AWS
+ * Bedrock Claude and Cohere in Utility and Hybrid. NanoGPT and Responses carry tools; Ollama, Mistral, Bedrock and Cohere
+ * are text only. Each body is what a Roleplay request sends for the same messages.
  *
  * Drives the real `sendUtility`, `requestChatDataMain` and provider request paths. Mocked: as in `interceptorSkip.test.ts`;
  * the page's `fetch` answers every request with a fake reply of the format it was sent in.
@@ -20,6 +21,7 @@ const h = vi.hoisted(() => ({
     formated: [] as unknown[],
     signals: [] as Array<AbortSignal | undefined>,
     reply: '' as string,
+    queue: [] as Array<(body: unknown) => unknown>,
     hang: false,
     release: [] as Array<() => void>,
 }))
@@ -156,10 +158,21 @@ function replyFor(url: string): unknown {
     if (url.includes('/v1/responses')) {
         return { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] }
     }
-    if (url.includes('/v1/messages')) {
+    if (url.includes('api.cohere.com')) {
+        return { text }
+    }
+    if (url.includes('/v1/messages') || url.includes('bedrock-runtime')) {
         return { content: [{ type: 'text', text }] }
     }
     return { choices: [{ message: { role: 'assistant', content: text } }] }
+}
+
+function responsesStreamReply(text: string): Response {
+    const events = [
+        { type: 'response.output_text.delta', delta: text },
+        { type: 'response.completed', response: { status: 'completed' } },
+    ]
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
 }
 
 function installFetch(): void {
@@ -175,7 +188,12 @@ function installFetch(): void {
                 init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
             })
         }
-        return new Response(JSON.stringify(replyFor(url)), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        const queued = h.queue.shift()
+        if (queued === undefined && url.includes('/v1/responses') && JSON.parse(body).stream === true) {
+            return responsesStreamReply(h.reply || 'ok')
+        }
+        const reply = queued === undefined ? replyFor(url) : queued(JSON.parse(body))
+        return new Response(JSON.stringify(reply), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }) as unknown as typeof fetch)
 }
 
@@ -190,9 +208,26 @@ const ROWS: Row[] = [
     { name: 'Ollama Cloud, Ollama format', model: 'ollama-cloud', db: { ollamaRequestFormat: 15 } },
     { name: 'Mistral', model: 'mistral-small-latest', db: {} },
     { name: 'Mistral through the Custom API', model: 'reverse_proxy', db: { customAPIFormat: 4 } },
+    { name: 'Responses', model: 'gpt4o-response-api', db: {} },
+    {
+        name: 'Responses through the Custom API', model: 'reverse_proxy',
+        db: {
+            customAPIFormat: 18, forceReplaceUrl: 'http://proxy.test/v1/responses',
+            connections: [{ id: 'conn-1', name: 'C', provider: 'reverse_proxy', url: 'http://proxy.test/v1/responses', key: 'pk' }],
+        },
+    },
+    {
+        name: 'Bedrock', model: 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+        db: { connections: [{ id: 'conn-3', name: 'A', provider: 'anthropic', key: 'AKIDTEST:SECRETTEST:us-east-1' }] },
+    },
+    { name: 'Cohere', model: 'cohere-command-r-08-2024', db: { connections: [{ id: 'conn-4', name: 'Co', provider: 'cohere', key: 'ck' }] } },
 ]
 
-const TEXT_ONLY = ROWS.filter((row) => row.name !== 'NanoGPT')
+const WITH_TOOLS = ['NanoGPT', 'Responses', 'Responses through the Custom API']
+const TEXT_ONLY = ROWS.filter((row) => !WITH_TOOLS.includes(row.name))
+const row = (name: string): Row => ROWS.find((candidate) => candidate.name === name)!
+/** Bedrock names its model in the URL, and a Cohere request names none in Roleplay either. */
+const NO_BODY_MODEL = ['Bedrock', 'Cohere']
 
 function installDb(row: Row, extra: Record<string, unknown> = {}): void {
     DBState.db = {
@@ -218,6 +253,7 @@ beforeEach(async () => {
     h.formated.length = 0
     h.release.length = 0
     h.reply = ''
+    h.queue.length = 0
     h.hang = false
     h.seen.length = 0
     h.interceptors.length = 0
@@ -242,13 +278,16 @@ async function send(row: Row, extra: Record<string, unknown> = {}, workspaceId: 
 
 type Body = Record<string, any>
 const bodies = (): Body[] => h.sent.map((sent) => JSON.parse(sent.body) as Body)
-const messagesOf = (body: Body): Body[] => (body.messages ?? body.input) as Body[]
+/** The turns of a body, in one shape: Cohere keeps its history and its last message apart. */
+const messagesOf = (body: Body): Body[] => body.chat_history === undefined
+    ? (body.messages ?? body.input) as Body[]
+    : [...(body.chat_history as Body[]).map((entry) => ({ role: entry.role, content: entry.message })), { role: 'user', content: body.message }]
 const temperatureOf = (body: Body): unknown => body.options?.temperature ?? body.temperature
 const lastReply = () => utility.utilityConversation.turns[utility.utilityConversation.turns.length - 1]
 
-describe.each(ROWS)('$name', (row) => {
+describe.each(ROWS)('$name', (current) => {
     test('T1 and T2: a Utility send goes where a Roleplay request goes, with the same messages and model, and the preset temperature', async () => {
-        await send(row)
+        await send(current)
         expect(h.sent).toHaveLength(1)
         const utilitySent = { url: h.sent[0].url, body: bodies()[0] }
         const formated = h.formated[0]
@@ -260,8 +299,16 @@ describe.each(ROWS)('$name', (row) => {
         const roleplay = bodies()[0]
         expect(utilitySent.url).toBe(h.sent[0].url)
         expect(utilitySent.body.model).toBe(roleplay.model)
-        expect(utilitySent.body.model).toBeTruthy()
+        if (NO_BODY_MODEL.includes(current.name)) {
+            expect(utilitySent.body.model).toBeUndefined()
+        }
+        else {
+            expect(utilitySent.body.model).toBeTruthy()
+        }
         expect(messagesOf(utilitySent.body)).toEqual(messagesOf(roleplay))
+        expect(messagesOf(utilitySent.body).length).toBeGreaterThan(0)
+        expect(utilitySent.body.message).toEqual(roleplay.message)
+        expect(utilitySent.body.preamble).toEqual(roleplay.preamble)
         expect(utilitySent.body.system).toEqual(roleplay.system)
         expect(temperatureOf(utilitySent.body)).toBe(0.3)
         expect(temperatureOf(roleplay)).not.toBe(0.3)
@@ -295,11 +342,19 @@ describe('the preset sampler values reach the body', () => {
     })
 
     test('Mistral sends them in the body', async () => {
-        const row = ROWS.find((row) => row.name === 'Mistral')!
+        const mistral = row('Mistral')
 
-        await send(row, { taskPresets: preset(row.model) })
+        await send(mistral, { taskPresets: preset(mistral.model) })
 
         expect(bodies()[0]).toMatchObject({ top_p: 0.25, frequency_penalty: 0.5 })
+    })
+
+    test('Cohere sends them under its own names', async () => {
+        const cohere = row('Cohere')
+
+        await send(cohere, { taskPresets: preset(cohere.model) })
+
+        expect(bodies()[0]).toMatchObject({ temperature: 0.3, p: 0.25, k: 7, frequency_penalty: 0.5 })
     })
 })
 
@@ -331,10 +386,10 @@ describe('T3: Hybrid with a workspace and the built-in tools switched on', () =>
         expect(utility.utilityConversation.serverNotices).toEqual([{ key: 'model-type-no-tools', text: language.modelTypeNoTools }])
     })
 
-    test('NanoGPT carries the tools and has no notice', async () => {
+    test.each(WITH_TOOLS)('%s carries the tools and has no notice', async (name) => {
         setBuiltinToolsEnabled(true)
 
-        await send(ROWS[0], {}, 'ws-1', 'hybrid')
+        await send(row(name), {}, 'ws-1', 'hybrid')
 
         expect(bodies()[0].tools.length).toBeGreaterThan(0)
         expect(utility.utilityConversation.serverNotices).toEqual([])
@@ -382,9 +437,79 @@ describe('T5: an unstreamed Ollama reply that names a speaker', () => {
     })
 })
 
-test('T6: Stop aborts the signal the local Ollama fetch received', async () => {
+/** A first Responses reply that asks for the first tool the request offers. */
+const askForTool = (body: unknown): unknown => ({
+    status: 'completed',
+    output: [{ type: 'function_call', id: 'fc-1', call_id: 'call-1', name: (body as Body).tools[0].name, arguments: '{}' }],
+})
+
+test('a Responses tool round in Hybrid: the follow-up carries the call and its output, and the text lands in the turn', async () => {
+    setBuiltinToolsEnabled(true)
+    h.queue.push(askForTool)
+    h.reply = 'after the tool'
+
+    await send(row('Responses'), {}, 'ws-1', 'hybrid')
+
+    expect(h.sent).toHaveLength(2)
+    const followUp = bodies()[1].input as Body[]
+    expect(followUp.find((item) => item.type === 'function_call')).toMatchObject({ call_id: 'call-1', name: bodies()[0].tools[0].name })
+    expect(followUp.find((item) => item.type === 'function_call_output')).toEqual({ type: 'function_call_output', call_id: 'call-1', output: 'listing' })
+    expect(lastReply().content).toContain('after the tool')
+})
+
+describe('the main chat web search switch does not reach a Responses request of Utility', () => {
+    const search = { modelTools: ['search'] }
+    const searched = (): boolean => h.sent.some((sent) => sent.body.includes('web_search_preview'))
+
+    test('control: a Roleplay request of the same model carries it', async () => {
+        installDb(row('Responses'), search)
+
+        await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true }, 'model', null)
+
+        expect(searched()).toBe(true)
+    })
+
+    test('not in Utility', async () => {
+        await send(row('Responses'), search)
+
+        expect(h.sent).toHaveLength(1)
+        expect(searched()).toBe(false)
+    })
+
+    test('not in Hybrid with tools, the follow-up after a tool included', async () => {
+        setBuiltinToolsEnabled(true)
+        h.queue.push(askForTool)
+
+        await send(row('Responses'), search, 'ws-1', 'hybrid')
+
+        expect(h.sent).toHaveLength(2)
+        expect(bodies()[0].tools.length).toBeGreaterThan(0)
+        expect(searched()).toBe(false)
+    })
+
+    test('not in a scheduled request', async () => {
+        installDb(row('Responses'), search)
+        const { scheduledRequestRest } = await import('../../utility/schedules/scheduledRequestRest')
+        const { newToolLoop } = await import('../toolLoop')
+
+        const result = await utility.requestWithPreset(
+            { id: 'p1', name: 'F', instructions: 'x', model: 'gpt4o-response-api', temperature: 0.3, maxTokens: undefined, persona: '', connectionPin: null, parameterOverrides: undefined, thinkingOverrides: undefined } as never,
+            scheduledRequestRest({ formated: [{ role: 'user', content: 'hi' }], maxTokens: 100, temperature: 0.3, toolLoop: newToolLoop(null), usagePurpose: 'utility' }),
+            null,
+        )
+
+        expect(result.type).not.toBe('fail')
+        expect(h.sent).toHaveLength(1)
+        expect(bodies()[0].stream).toBe(true)
+        expect(bodies()[0].tools).toBeUndefined()
+        expect(searched()).toBe(false)
+    })
+})
+
+test.each(['Ollama local', 'Bedrock', 'Cohere'])('T6: Stop aborts the signal the %s request received', async (name) => {
+    const stopped = row(name)
     h.hang = true
-    installDb(ROWS[1])
+    installDb(stopped)
     await utility.newUtilityConversation(async () => true)
     const sending = utility.sendUtility('p1', 'hello')
     await vi.waitFor(() => expect(h.sent).toHaveLength(1))
@@ -401,7 +526,7 @@ test('T6: Stop aborts the signal the local Ollama fetch received', async () => {
 })
 
 test('T7: every format that was refused stays refused, a new one included', () => {
-    const accepted: Format[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral]
+    const accepted: Format[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral, LLMFormat.OpenAIResponseAPI, LLMFormat.AWSBedrockClaude, LLMFormat.Cohere]
     const formats = Object.entries(LLMFormat)
     const refused = formats.filter(([, format]) => !accepted.includes(format))
     expect(refused.length).toBeGreaterThan(5)
