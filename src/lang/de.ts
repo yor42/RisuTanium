@@ -6305,7 +6305,7 @@ export const languageGerman = {
             closed: "Derzeit kann nichts gelöscht werden.",
             absence: "Dieser PC wurde seit über einer Woche nicht synchronisiert. Synchronisieren Sie zuerst und kommen Sie dann in einem Tag wieder.",
             unsettled: "Der Ordner ändert sich noch oder kann nicht vollständig gelesen werden. Lassen Sie Ihre Sync-App fertig werden, synchronisieren Sie und versuchen Sie es dann erneut.",
-            record: "Auf diesem PC konnte nicht gespeichert werden, daher wurde nichts weiter entfernt. Prüfen Sie den freien Speicherplatz.",
+            record: "Dieser PC hat keine lesbare Aufzeichnung seiner letzten Synchronisierung, daher kann nichts aufgeräumt werden. Synchronisieren Sie zuerst und versuchen Sie es dann erneut.",
             unreadable: "Der Ordner enthält Dateien, die dieser PC nicht lesen kann, daher bleiben alte Dateien.",
             willDelete: (count: number, size: string) => count === 1 ? `1 ungenutzte Datei (${size}) wird gelöscht.` : `${count} ungenutzte Dateien (${size}) werden gelöscht.`,
             willMove: (count: number, size: string) => count === 1 ? `1 Datei, die dieser PC nicht lesen kann (${size}), wird in den Ordner \"risutanium-set-aside\" verschoben. Dieser PC kann diese Datei nicht lesen. Ein anderer PC kann es vielleicht. Lassen Sie zuerst Ihre Sync-App fertig werden.` : `${count} Dateien, die dieser PC nicht lesen kann (${size}), werden in den Ordner \"risutanium-set-aside\" verschoben. Dieser PC kann diese Dateien nicht lesen. Ein anderer PC kann es vielleicht. Lassen Sie zuerst Ihre Sync-App fertig werden.`,
@@ -6323,6 +6323,7 @@ export const languageGerman = {
             failed: (count: number) => count === 1 ? "1 Datei konnte nicht gelöscht oder verschoben werden." : `${count} Dateien konnten nicht gelöscht oder verschoben werden.`,
             changed: (count: number) => count === 1 ? "1 Datei hat sich seit dem Erstellen der Liste geändert und wurde daher belassen." : `${count} Dateien haben sich seit dem Erstellen der Liste geändert und wurden daher belassen.`,
             left: (count: number) => count === 1 ? "1 ausgewählte Datei wurde unverändert belassen." : `${count} ausgewählte Dateien wurden unverändert belassen.`,
+            movedBack: "So machen Sie eine Verschiebung innerhalb von 7 Tagen rückgängig: Legen Sie eine Datei, die auf .rts endet, zurück in den Ordner \"snapshots\" und eine Datei, die auf .rti endet, zurück in den Ordner \"packs\", dort in den Unterordner, der nach den ersten zwei Zeichen des Dateinamens benannt ist.",
             noneDone: "Es wurde nichts gelöscht oder verschoben.",
         },
         check: {

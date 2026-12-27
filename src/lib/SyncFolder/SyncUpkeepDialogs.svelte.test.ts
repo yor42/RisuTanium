@@ -122,6 +122,14 @@ describe('the clean-up list', () => {
         }
     })
 
+    test('a held Enter does not press the confirm', async () => {
+        await show(clean(), SELECTED)
+        const press = (repeat: boolean): boolean =>
+            confirmButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }))
+        expect(press(true)).toBe(false)
+        expect(press(false)).toBe(true)
+    })
+
     test.each([['Escape', () => pressKey('Escape')], ['Back', () => { expect(dispatchBack()).toBe(true) }]] as const)('%s is Cancel', async (_name, leave) => {
         const { answer } = await show(clean(), SELECTED)
         leave()

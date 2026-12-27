@@ -6281,7 +6281,7 @@ export const languageVietnamese = {
             closed: "Hiện không thể xóa gì.",
             absence: "Máy tính này đã không đồng bộ hơn một tuần. Hãy đồng bộ trước, rồi quay lại sau một ngày.",
             unsettled: "Thư mục vẫn đang thay đổi hoặc không đọc được đầy đủ. Hãy để ứng dụng đồng bộ của bạn chạy xong, đồng bộ, rồi thử lại.",
-            record: "Không thể lưu trên máy tính này nên không xóa thêm gì nữa. Hãy kiểm tra dung lượng đĩa còn trống.",
+            record: "Máy tính này không có bản ghi đọc được về lần đồng bộ gần nhất, nên không thể dọn dẹp gì. Hãy đồng bộ trước, rồi thử lại.",
             unreadable: "Thư mục có những tệp máy tính này không đọc được nên các tệp cũ được giữ lại.",
             willDelete: (count: number, size: string) => count === 1 ? `1 tệp không dùng đến (${size}) sẽ bị xóa.` : `${count} tệp không dùng đến (${size}) sẽ bị xóa.`,
             willMove: (count: number, size: string) => count === 1 ? `1 tệp mà máy tính này không đọc được (${size}) sẽ được chuyển vào thư mục \"risutanium-set-aside\". Máy tính này không thể đọc tệp này. Một máy tính khác có thể đọc được. Hãy để ứng dụng đồng bộ của bạn chạy xong trước.` : `${count} tệp mà máy tính này không đọc được (${size}) sẽ được chuyển vào thư mục \"risutanium-set-aside\". Máy tính này không thể đọc các tệp này. Một máy tính khác có thể đọc được. Hãy để ứng dụng đồng bộ của bạn chạy xong trước.`,
@@ -6299,6 +6299,7 @@ export const languageVietnamese = {
             failed: (count: number) => count === 1 ? "Không thể xóa hoặc di chuyển 1 tệp." : `Không thể xóa hoặc di chuyển ${count} tệp.`,
             changed: (count: number) => count === 1 ? "1 tệp đã thay đổi sau khi lập danh sách nên được giữ nguyên." : `${count} tệp đã thay đổi sau khi lập danh sách nên được giữ nguyên.`,
             left: (count: number) => count === 1 ? "1 tệp đã chọn được giữ nguyên như cũ." : `${count} tệp đã chọn được giữ nguyên như cũ.`,
+            movedBack: "Để hoàn tác việc di chuyển trong vòng 7 ngày: đặt tệp có đuôi .rts trở lại thư mục \"snapshots\", và tệp có đuôi .rti trở lại thư mục \"packs\", vào thư mục con có tên là hai ký tự đầu của tên tệp.",
             noneDone: "Không có gì bị xóa hoặc di chuyển.",
         },
         check: {

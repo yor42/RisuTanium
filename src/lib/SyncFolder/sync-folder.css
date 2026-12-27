@@ -33,4 +33,5 @@
 
 /* The files of a clean-up: a name can be long, so the box stays at the first line. */
 [data-part="sync-folder-files"] { display: grid; gap: 0.25rem; min-width: 0; }
+[data-part="sync-folder-dialog"] [data-part="sync-folder-files"] label { align-items: flex-start; }
 [data-part="sync-folder-files"] label > span { min-width: 0; }

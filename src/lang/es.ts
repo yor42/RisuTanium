@@ -6287,7 +6287,7 @@ export const languageSpanish = {
             closed: "Ahora mismo no se puede eliminar nada.",
             absence: "Este PC no se ha sincronizado desde hace más de una semana. Sincroniza primero y vuelve dentro de un día.",
             unsettled: "La carpeta todavía está cambiando o no se puede leer por completo. Deja que tu aplicación de sincronización termine, sincroniza y vuelve a intentarlo.",
-            record: "No se pudo guardar en este PC, así que no se quitó nada más. Comprueba el espacio libre en disco.",
+            record: "Este PC no tiene un registro legible de su última sincronización, así que no se puede limpiar nada. Sincroniza primero y vuelve a intentarlo.",
             unreadable: "La carpeta tiene archivos que este PC no puede leer, así que los archivos antiguos se conservan.",
             willDelete: (count: number, size: string) => count === 1 ? `Se eliminará 1 archivo sin usar (${size}).` : `Se eliminarán ${count} archivos sin usar (${size}).`,
             willMove: (count: number, size: string) => count === 1 ? `1 archivo que este PC no puede leer (${size}) se moverá a la carpeta \"risutanium-set-aside\". Este PC no puede leer este archivo. Puede que otro PC sí. Deja primero que tu aplicación de sincronización termine.` : `${count} archivos que este PC no puede leer (${size}) se moverán a la carpeta \"risutanium-set-aside\". Este PC no puede leer estos archivos. Puede que otro PC sí. Deja primero que tu aplicación de sincronización termine.`,
@@ -6305,6 +6305,7 @@ export const languageSpanish = {
             failed: (count: number) => count === 1 ? "No se pudo eliminar o mover 1 archivo." : `No se pudieron eliminar o mover ${count} archivos.`,
             changed: (count: number) => count === 1 ? "1 archivo cambió desde que se hizo la lista, así que se dejó como estaba." : `${count} archivos cambiaron desde que se hizo la lista, así que se dejaron como estaban.`,
             left: (count: number) => count === 1 ? "1 archivo elegido se dejó como estaba." : `${count} archivos elegidos se dejaron como estaban.`,
+            movedBack: "Para deshacer un movimiento en un plazo de 7 días: vuelve a poner un archivo que termine en .rts en la carpeta \"snapshots\", y un archivo que termine en .rti en la carpeta \"packs\", dentro de la carpeta cuyo nombre son los dos primeros caracteres del archivo.",
             noneDone: "No se eliminó ni se movió nada.",
         },
         check: {

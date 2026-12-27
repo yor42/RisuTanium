@@ -6443,7 +6443,7 @@ export const languageEnglish = {
             closed: "Nothing can be deleted right now.",
             absence: "This PC hasn't synced for over a week. Sync first, then come back in a day.",
             unsettled: "The folder is still changing or can't be read completely. Let your sync app finish, sync, then try again.",
-            record: "Couldn't save on this PC, so nothing more was removed. Check the free disk space.",
+            record: "This PC has no readable record of its last sync, so nothing can be cleaned up. Sync first, then try again.",
             unreadable: "The folder has files this PC can't read, so old files stay.",
             willDelete: (count: number, size: string) => count === 1 ? `1 unused file (${size}) will be deleted.` : `${count} unused files (${size}) will be deleted.`,
             willMove: (count: number, size: string) => count === 1 ? `1 file this PC can't read (${size}) will be moved to the folder "risutanium-set-aside". This PC cannot read this file. Another PC might. Let your sync app finish first.` : `${count} files this PC can't read (${size}) will be moved to the folder "risutanium-set-aside". This PC cannot read these files. Another PC might. Let your sync app finish first.`,
@@ -6461,6 +6461,7 @@ export const languageEnglish = {
             failed: (count: number) => count === 1 ? "1 file couldn't be deleted or moved." : `${count} files couldn't be deleted or moved.`,
             changed: (count: number) => count === 1 ? "1 file changed since the list, so it was left." : `${count} files changed since the list, so they were left.`,
             left: (count: number) => count === 1 ? "1 chosen file was left as it was." : `${count} chosen files were left as they were.`,
+            movedBack: "To undo a move within 7 days: put a file that ends in .rts back in the folder \"snapshots\", and a file that ends in .rti back in the folder \"packs\", in the subfolder named with the file's first two characters.",
             noneDone: "Nothing was deleted or moved.",
         },
         check: {

@@ -307,10 +307,10 @@ describe('T2-CHECK', () => {
         expect(taskShown()).toBe(false)
     })
 
-    test('(a) a save that fails checks nothing', async () => {
-        const held = rig(null, { flush: async () => { throw new Error('disk full') } })
+    test('(a) a throw in the save checks nothing', async () => {
+        const held = rig(null, { flush: async () => { throw new Error('no page') } })
         const run = flowOf(held).check()
-        expect(await close()).toEqual([texts.retry.disk])
+        expect(await close()).toEqual([texts.retry.error])
         await run
         expect(held.calls).toEqual([])
         expect(taskHostView()).toBeNull()
@@ -612,6 +612,7 @@ describe('rename', () => {
         const second = await screen('setup', first.id)
         expect(second.problem).toBe('name')
         press(second, { kind: 'setup', name: ' Office ', password: '' })
+        expect(await close()).toEqual([texts.savedList.saved])
         await run
         expect(held.calls).toEqual(['setName:Office'])
         expect(hostState.screen).toBeNull()

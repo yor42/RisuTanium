@@ -601,9 +601,9 @@ describe('T1-COPY: shapes the scenes do not make', () => {
             }
         }
         walk({ ...language.syncFolder, andList: null, joinSentences: null })
-        // A moved file can be put back within 7 days, so that one sentence may say it.
+        // A moved file can be put back within 7 days, so only the two sentences about a move may say it.
         expect(all.filter(text => /can be restored|can be recovered|brought back|get (it|them) back|undo|for \d+ days|keeps (it|them)\b/i.test(text)))
-            .toEqual([language.syncFolder.clean.undoMove])
+            .toEqual([language.syncFolder.clean.undoMove, language.syncFolder.clean.movedBack])
         expect(all.filter(text => /dropbox|onedrive|google drive|icloud|syncthing|nextcloud|\bmega\b|resilio|pcloud/i.test(text))).toEqual([])
     })
 })
@@ -1170,24 +1170,34 @@ describe('T1-COPY: the clean-up', () => {
         expect(cleanHeldLine({ name: 'x', size: 4 }, FORMATS)).toBe('x (4 B). Kept, because it is the only copy known here.')
     })
 
+    test('files that still wait are named beside a stop', () => {
+        expect(cleanListLine(listed({ items: [], stop: 'damaged-root', waiting: { count: 1, bytes: 5 } }), FORMATS))
+            .toBe('The folder has files this PC can\'t read, so old files stay. Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another PC still needs it.')
+    })
+
     test('what an apply did', () => {
+        const MOVED_BACK = 'To undo a move within 7 days: put a file that ends in .rts back in the folder "snapshots", and a file that ends in .rti back in the folder "packs", in the subfolder named with the file\'s first two characters.'
         expect(cleanResultLines(applied({ deleted: 2, moved: 1, failed: 1, skipped: 2, freedBytes: 7 }), FORMATS)).toEqual([
             '2 files were deleted. 7 B was freed.',
             '1 file was moved to the folder "risutanium-set-aside".',
+            MOVED_BACK,
             '1 file couldn\'t be deleted or moved.',
             '2 files changed since the list, so they were left.',
         ])
         expect(cleanResultLines(applied({ deleted: 1, skipped: 1, freedBytes: 2 }), FORMATS)).toEqual([
             '1 file was deleted. 2 B was freed.', '1 file changed since the list, so it was left.',
         ])
-        expect(cleanResultLines(applied({ moved: 2 }), FORMATS)).toEqual(['2 files were moved to the folder "risutanium-set-aside".'])
+        expect(cleanResultLines(applied({ moved: 2 }), FORMATS)).toEqual(['2 files were moved to the folder "risutanium-set-aside".', MOVED_BACK])
+        // Every chosen file was moved, so nothing says that the folder still has files this PC cannot read.
+        expect(cleanResultLines(applied({ moved: 1, stop: 'damaged-root' }), FORMATS)).toEqual(['1 file was moved to the folder "risutanium-set-aside".', MOVED_BACK])
+        expect(cleanResultLines(applied({ moved: 1, failed: 1, stop: 'damaged-index' }), FORMATS)).toContain('The folder has files this PC can\'t read, so old files stay.')
         expect(cleanResultLines(applied({ moved: 1, skipped: 2, stop: 'damaged-root' }), FORMATS)).toEqual([
-            '1 file was moved to the folder "risutanium-set-aside".', '2 chosen files were left as they were.',
+            '1 file was moved to the folder "risutanium-set-aside".', MOVED_BACK, '2 chosen files were left as they were.',
             'The folder has files this PC can\'t read, so old files stay.',
         ])
         // A stop for everything counts every chosen item as skipped; no line says they changed.
         expect(cleanResultLines(applied({ skipped: 3, stop: 'record' }), FORMATS))
-            .toEqual(['Couldn\'t save on this PC, so nothing more was removed. Check the free disk space.'])
+            .toEqual(['This PC has no readable record of its last sync, so nothing can be cleaned up. Sync first, then try again.'])
         expect(cleanResultLines(applied(), FORMATS)).toEqual(['Nothing was deleted or moved.'])
     })
 })

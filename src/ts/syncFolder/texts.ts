@@ -1159,13 +1159,13 @@ export function cleanListLine(reply: CleanListReply, formats: Formats): string |
     if (reply.items.length > 0) {
         return reply.stop === null ? null : joined(texts().clean.closed, cleanStopText(reply.stop, reply, formats))
     }
+    const waiting = reply.waiting !== null && reply.waiting.count > 0
+        ? texts().clean.nothingYet(reply.waiting.count, formats.size(reply.waiting.bytes))
+        : null
     if (reply.stop !== null) {
-        return cleanStopText(reply.stop, reply, formats)
+        return joined(cleanStopText(reply.stop, reply, formats), waiting)
     }
-    const waiting = reply.waiting
-    return waiting !== null && waiting.count > 0
-        ? texts().clean.nothingYet(waiting.count, formats.size(waiting.bytes))
-        : texts().clean.nothing
+    return waiting ?? texts().clean.nothing
 }
 
 /** A damaged sync or index is moved aside; everything else is deleted. */
@@ -1232,7 +1232,7 @@ export function cleanResultLines(reply: CleanApplyReply, formats: Formats): stri
         lines.push(clean.deleted(reply.deleted, formats.size(reply.freedBytes)))
     }
     if (reply.moved > 0) {
-        lines.push(clean.moved(reply.moved))
+        lines.push(clean.moved(reply.moved), clean.movedBack)
     }
     if (reply.failed > 0) {
         lines.push(clean.failed(reply.failed))
@@ -1241,7 +1241,10 @@ export function cleanResultLines(reply: CleanApplyReply, formats: Formats): stri
     if (reply.skipped > 0 && (reply.stop === null || done > 0)) {
         lines.push(reply.stop === null ? clean.changed(reply.skipped) : clean.left(reply.skipped))
     }
-    if (reply.stop !== null) {
+    // The stop was found before the moves: with every chosen file moved, "can't read" may no longer be true.
+    const movedAway = (reply.stop === 'damaged-root' || reply.stop === 'damaged-index')
+        && reply.moved > 0 && reply.failed === 0 && reply.skipped === 0
+    if (reply.stop !== null && !movedAway) {
         lines.push(cleanStopText(reply.stop, reply, formats))
     }
     return lines.length > 0 ? lines : [clean.noneDone]

@@ -6326,7 +6326,7 @@ export const languageChineseTraditional = {
             closed: "目前無法刪除任何內容。",
             absence: "此電腦已超過一週沒有同步。請先同步，一天後再回來。",
             unsettled: "資料夾仍在變動，或無法完整讀取。請讓你的同步軟體完成同步，再同步一次，然後再試一次。",
-            record: "無法儲存到此電腦，因此沒有再刪除任何內容。請檢查磁碟可用空間。",
+            record: "此電腦沒有可讀取的上次同步紀錄，因此無法清理任何內容。請先同步，然後再試一次。",
             unreadable: "資料夾中有此電腦無法讀取的檔案，因此舊檔案會保留。",
             willDelete: (count: number, size: string) => count === 1 ? `將刪除 1 個未使用的檔案（${size}）。` : `將刪除 ${count} 個未使用的檔案（${size}）。`,
             willMove: (count: number, size: string) => count === 1 ? `有 1 個此電腦無法讀取的檔案（${size}）將移到「risutanium-set-aside」資料夾。此電腦無法讀取此檔案。另一台電腦可能可以讀取。請先讓你的同步軟體完成同步。` : `有 ${count} 個此電腦無法讀取的檔案（${size}）將移到「risutanium-set-aside」資料夾。此電腦無法讀取這些檔案。另一台電腦可能可以讀取。請先讓你的同步軟體完成同步。`,
@@ -6344,6 +6344,7 @@ export const languageChineseTraditional = {
             failed: (count: number) => count === 1 ? "有 1 個檔案無法刪除或移動。" : `有 ${count} 個檔案無法刪除或移動。`,
             changed: (count: number) => count === 1 ? "有 1 個檔案在列出清單後發生了變更，因此未做處理。" : `有 ${count} 個檔案在列出清單後發生了變更，因此未做處理。`,
             left: (count: number) => count === 1 ? "有 1 個所選檔案維持原狀。" : `有 ${count} 個所選檔案維持原狀。`,
+            movedBack: "如需在 7 天內復原移動：將以 .rts 結尾的檔案放回「snapshots」資料夾，將以 .rti 結尾的檔案放回「packs」資料夾，並放在其中以該檔案名稱前兩個字元命名的資料夾裡。",
             noneDone: "沒有刪除或移動任何內容。",
         },
         check: {

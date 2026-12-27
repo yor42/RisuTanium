@@ -6282,7 +6282,7 @@ export const languageKorean = {
             closed: "지금은 아무것도 삭제할 수 없습니다.",
             absence: "이 PC는 일주일 넘게 동기화하지 않았습니다. 먼저 동기화한 뒤, 하루 뒤에 다시 시도하세요.",
             unsettled: "폴더가 아직 바뀌고 있거나 전부 읽을 수 없습니다. 동기화 앱이 작업을 마치게 하고 동기화한 뒤 다시 시도하세요.",
-            record: "이 PC에 저장하지 못해 더는 아무것도 제거하지 않았습니다. 디스크 여유 공간을 확인하세요.",
+            record: "이 PC에 마지막 동기화의 읽을 수 있는 기록이 없어 아무것도 정리할 수 없습니다. 먼저 동기화한 뒤 다시 시도하세요.",
             unreadable: "폴더에 이 PC에서 읽을 수 없는 파일이 있어 이전 파일은 남아 있습니다.",
             willDelete: (count: number, size: string) => count === 1 ? `사용하지 않는 파일 1개(${size})를 삭제합니다.` : `사용하지 않는 파일 ${count}개(${size})를 삭제합니다.`,
             willMove: (count: number, size: string) => count === 1 ? `이 PC에서 읽을 수 없는 파일 1개(${size})를 "risutanium-set-aside" 폴더로 이동합니다. 이 PC는 이 파일을 읽을 수 없습니다. 다른 PC는 읽을 수 있을지도 모릅니다. 먼저 동기화 앱이 작업을 마치게 하세요.` : `이 PC에서 읽을 수 없는 파일 ${count}개(${size})를 "risutanium-set-aside" 폴더로 이동합니다. 이 PC는 이 파일들을 읽을 수 없습니다. 다른 PC는 읽을 수 있을지도 모릅니다. 먼저 동기화 앱이 작업을 마치게 하세요.`,
@@ -6300,6 +6300,7 @@ export const languageKorean = {
             failed: (count: number) => count === 1 ? "파일 1개를 삭제하거나 이동하지 못했습니다." : `파일 ${count}개를 삭제하거나 이동하지 못했습니다.`,
             changed: (count: number) => count === 1 ? "파일 1개는 목록을 만든 뒤에 바뀌어 그대로 두었습니다." : `파일 ${count}개는 목록을 만든 뒤에 바뀌어 그대로 두었습니다.`,
             left: (count: number) => count === 1 ? "선택한 파일 1개는 그대로 두었습니다." : `선택한 파일 ${count}개는 그대로 두었습니다.`,
+            movedBack: "7일 안에 이동을 되돌리려면 .rts로 끝나는 파일은 \"snapshots\" 폴더에, .rti로 끝나는 파일은 \"packs\" 폴더에 다시 넣되, 그 안에서 파일 이름의 첫 두 글자로 된 폴더에 넣으세요.",
             noneDone: "아무것도 삭제하거나 이동하지 않았습니다.",
         },
         check: {

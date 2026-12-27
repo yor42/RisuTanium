@@ -6282,7 +6282,7 @@ export const languageChinese = {
             closed: "目前无法删除任何内容。",
             absence: "本电脑已超过一周没有同步。请先同步，一天后再回来。",
             unsettled: "文件夹仍在变化，或无法完整读取。请让你的同步软件完成同步，再同步一次，然后重试。",
-            record: "无法保存到本电脑，因此没有再删除任何内容。请检查磁盘可用空间。",
+            record: "本电脑没有可读取的上次同步记录，因此无法清理任何内容。请先同步，然后重试。",
             unreadable: "文件夹中有本电脑无法读取的文件，因此旧文件会保留。",
             willDelete: (count: number, size: string) => count === 1 ? `将删除 1 个未使用的文件（${size}）。` : `将删除 ${count} 个未使用的文件（${size}）。`,
             willMove: (count: number, size: string) => count === 1 ? `有 1 个本电脑无法读取的文件（${size}）将移到“risutanium-set-aside”文件夹。本电脑无法读取此文件。另一台电脑可能可以读取。请先让你的同步软件完成同步。` : `有 ${count} 个本电脑无法读取的文件（${size}）将移到“risutanium-set-aside”文件夹。本电脑无法读取这些文件。另一台电脑可能可以读取。请先让你的同步软件完成同步。`,
@@ -6300,6 +6300,7 @@ export const languageChinese = {
             failed: (count: number) => count === 1 ? "有 1 个文件无法删除或移动。" : `有 ${count} 个文件无法删除或移动。`,
             changed: (count: number) => count === 1 ? "有 1 个文件在列出清单后发生了变化，因此未做处理。" : `有 ${count} 个文件在列出清单后发生了变化，因此未做处理。`,
             left: (count: number) => count === 1 ? "有 1 个所选文件保持原样。" : `有 ${count} 个所选文件保持原样。`,
+            movedBack: "如需在 7 天内撤销移动：将以 .rts 结尾的文件放回“snapshots”文件夹，将以 .rti 结尾的文件放回“packs”文件夹，并放在其中以该文件名前两个字符命名的文件夹里。",
             noneDone: "没有删除或移动任何内容。",
         },
         check: {

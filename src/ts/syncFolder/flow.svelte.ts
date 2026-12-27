@@ -737,13 +737,9 @@ class Press {
             this.cancelled = false
             this.openCard('open', 0)
             this.setNeedsPage(false)
-            // Check reads what is saved, so it runs only after a save that succeeded.
-            try {
-                await ports.flush()
-            } catch (error) {
-                console.warn('The save before the Check failed', codeOf(error) ?? '')
-                return message(retryStopText({ code: 'flush-failed' }).text)
-            }
+            // Check reads what is saved. The save is asked for first and does not report a failure; the repair writes only
+            // content the folder already names, so an older saved state cannot put wrong data there.
+            await ports.flush()
             if (this.cancelled) {
                 return { kind: 'result', lines: [language.syncFolder.check.canceled], canceled: true }
             }
@@ -825,7 +821,7 @@ class Press {
             return CLOSED
         }
         const { saved } = await this.ports!.folder.setName(filled.name)
-        return saved ? CLOSED : message(language.syncFolder.retry.error)
+        return message(saved ? language.syncFolder.savedList.saved : language.syncFolder.retry.error)
     }
 
     private async saveList(): Promise<Ending> {
