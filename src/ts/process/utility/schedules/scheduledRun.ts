@@ -35,7 +35,7 @@ import {
     continuationNote, continuedCreateNeedsYes, groupRows, isCalledRow, readStoredRun, runFormatGoesOn, type FileRow, type RunRow, type StoredRun,
 } from './runContinuation'
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
-import { exceptionReportHeader, fitHeader, mergeToolsMembers, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
+import { exceptionReportHeader, fitHeader, mergeToolsMembers, pageReplyId, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, fitExternalMember, mergeExternalMembers, type ExternalMember } from './schedExternal'
 import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './waitingReplies'
 import { addSteps, fitTurnSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
@@ -1731,12 +1731,14 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
             }
             ctx.services?.close()
+            ctx.loop?.close?.()
             if (verdict.state === 'failed') {
                 await reportWithoutReply(item, due, ctx, copy)
             }
             await settle(verdict)
         } finally {
             ctx.services?.close()
+            ctx.loop?.close?.()
             run.end()
             pageRun.release?.()
             clearMinutes()
@@ -1847,6 +1849,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 }
                 // A plugin model takes the tool-free loop on the page: no server is opened, and the report says it was not tried.
                 runLoop = node === undefined && isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
+                // Known to the run from here on, so whatever the loop holds open is let go on every end.
+                ctx.loop = runLoop
                 if (runLoop !== null && part.seed !== null) {
                     const { seedFolderCovers } = await import('../../mcp/folder/folderTier')
                     runLoop.state.rounds = part.seed.rounds
@@ -2051,7 +2055,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const limits = readUtilityLimits(db)
         const before = seams.commitDeps.getMarkCount()
-        let reply: Turn = { id: randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }
+        // A tools reply carries its run's own key as the turn id, so Undo finds what the run changed.
+        let reply: Turn = { id: item.tools ? pageReplyId(item.id, due.slot, due.slotAt) : randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }
         if (item.tools) {
             // The turn holds what an imported Node reply holds: the servers' report and the steps, the steps giving way to the text.
             const servers = ctx.services?.report() ?? null
@@ -2071,6 +2076,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.replyHoldsServers = reply.external !== undefined
         reloadOpenConversation(item.conversationId)
         ctx.services?.close()
+        ctx.loop?.close?.()
         run.end()
         keepAlive.settled()
         clearMinutes()
