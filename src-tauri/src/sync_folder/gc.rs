@@ -1049,6 +1049,10 @@ fn delete_due<O: FileOps>(
 /// losses, before its first unlink.
 pub(crate) fn run_sweep<O: FileOps>(lease: &mut Lease<'_>, ops: &O, now: u64) -> Result<SweepReply, SessionCode> {
     lease.checkpoint()?;
+    // Old files stay for a PC to remove: the folder is not even listed.
+    if lease.session().sink().leaves_old_files_to_pcs() {
+        return Ok(SweepReply::stopped("phone"));
+    }
     // A loss could not be stored any more, so no file may go.
     if lease.session().writes_stopped() {
         return Ok(SweepReply::stopped("io"));

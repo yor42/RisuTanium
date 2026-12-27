@@ -41,20 +41,17 @@ use tauri::AppHandle;
 
 use super::base::{cleanup_own_temps, held_valid, is_token, BaseFile, BaseState, BaseStore, HeldSides, Over, TableState, LINEAGE_CAP, SUPERSEDES_CAP};
 use super::envelope::{chunk_count, damaged, obj_len, open_pack_chunk, pack_chunk_span, Entry, IdSpec, SALT_LEN, ObjKeys, SealErr, SealSpec, Sealer, KIND_ROOT, OBJ_LEN_CAP, ROOT_PLAIN_CAP, WRITE_CHUNK};
+use super::folder_sink::FolderSink;
 use super::gc::{adopt_view, first_look};
 use super::ids::{root_id32, Id32, OidHasher, ID32_LEN};
 use super::pack::{classify_pair, read_object, AddErr, Cause, Done, FinishErr, PackWriter, Pair, ReadErr, MAX_ENTRIES};
 use super::policy::{plan, Item, PackClass, PlanErr, PACK_CAP};
 use super::session::{usable_base, Lease, SessionCode, SessionState};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink};
-use super::sink_desktop::{DesktopSink, RealSinkOs};
 use super::stage::{cleanup_other_stages, cleanup_stages, remove_stage};
 use super::view::{build_view, good_location, now_ms, token_of, BadSet, RootState, ViewCache, ViewData, MAX_REQUEST_OIDS};
 use crate::asset_batch::{addressable_violation, guarded_asset_path};
 use crate::durable_write::FileOps;
-
-/// The sink of a real session.
-pub(crate) type DeskSink = DesktopSink<RealSinkOs>;
 
 /// The kind of an asset object.
 const KIND_ASSET: u8 = 3;
@@ -1129,7 +1126,7 @@ impl<O: FileOps> PendingLog for BaseLog<'_, O> {
 fn with_push<O: FileOps, R>(
     lease: &mut Lease<'_>,
     ops: &O,
-    work: impl FnOnce(&mut PushMachine<DeskSink>, &mut PushCtx<'_, DeskSink>) -> Result<R, SessionCode>,
+    work: impl FnOnce(&mut PushMachine<FolderSink>, &mut PushCtx<'_, FolderSink>) -> Result<R, SessionCode>,
 ) -> Result<R, SessionCode> {
     lease.checkpoint()?;
     let flag = lease.revoked_flag();

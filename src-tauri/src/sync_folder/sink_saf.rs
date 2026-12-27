@@ -14,7 +14,7 @@
 //! - A call that timed out may still land later, so a file can appear after a reported
 //!   failure.
 
-// The first non-test caller is a later stage.
+// No production path builds this sink yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::BTreeSet;

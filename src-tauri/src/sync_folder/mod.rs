@@ -9,6 +9,7 @@
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
 //! - `sink_saf`: the sink over a folder reached through Android's folder access.
+//! - `folder_sink`: the one type over both sinks, and the opener of a bound folder.
 //! - `slots`: the marker, the slot files, init, publish and prune of a sealed folder,
 //!   and their test-only commands.
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
@@ -42,6 +43,7 @@ pub(crate) mod base;
 pub(crate) mod check;
 pub(crate) mod clean;
 pub(crate) mod envelope;
+pub(crate) mod folder_sink;
 pub(crate) mod gc;
 pub(crate) mod ids;
 pub(crate) mod keys;
@@ -73,6 +75,8 @@ mod tests_check;
 mod tests_clean;
 #[cfg(test)]
 mod tests_envelope;
+#[cfg(test)]
+mod tests_folder_sink;
 #[cfg(test)]
 mod tests_gc;
 #[cfg(test)]
