@@ -418,7 +418,7 @@
     </div>
     {#if quickChatCompact.view.shown}
         {#await loadQuickChatCompact() then compactModule}
-            <compactModule.default onclose={() => { void quickChatCompact.dismiss() }} onopenfull={() => { void quickChatCompact.openFull() }} />
+            <compactModule.default onclose={() => { void quickChatCompact.dismiss() }} onopenfull={() => quickChatCompact.openFull()} />
         {:catch}{/await}
     {/if}
     {#if sideChatLayer.shown}

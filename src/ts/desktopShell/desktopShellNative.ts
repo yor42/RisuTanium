@@ -1,9 +1,11 @@
 /**
- * Typed wrappers over the desktop shell commands and the page's boot registration for the Quit handshake. The
- * bridge is injectable (the `shortcutNative.ts` seam).
+ * Typed wrappers over the desktop shell commands, the page's boot registration for the Quit handshake and the follower
+ * of the tray state. The bridge is injectable (the `shortcutNative.ts` seam).
  */
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { setInTray } from './trayState.svelte'
 
 export type NativeCall = (command: string, args?: Record<string, unknown>) => Promise<unknown>
 
@@ -12,6 +14,9 @@ export const DESKTOP_QUIT_EVENT = 'desktop-quit-requested'
 
 /** The event Rust sends after revealing the window for a navigating tray item; the payload is the item id. */
 export const DESKTOP_TRAY_NAVIGATE_EVENT = 'desktop-tray-navigate'
+
+/** The event Rust sends after hiding (`true`) or showing (`false`) the main window; Rust's `WINDOW_HIDDEN_EVENT` spells the same name. */
+export const DESKTOP_WINDOW_HIDDEN_EVENT = 'desktop-window-hidden'
 
 export interface TrayMenuSpec {
     open: string
@@ -111,5 +116,40 @@ export function pageDesktopQuitDeps(onQuitRequested: () => void): DesktopQuitDep
         listen: (event, handler) => listen(event, handler),
         call: defaultCall,
         onQuitRequested,
+    }
+}
+
+export interface TrayBridge {
+    listen: (event: string, handler: (event: { payload: unknown }) => void) => Promise<unknown>
+    isVisible: () => Promise<boolean>
+    isMinimized: () => Promise<boolean>
+}
+
+function pageTrayBridge(): TrayBridge {
+    return {
+        listen: (event, handler) => listen(event, handler),
+        isVisible: () => getCurrentWebviewWindow().isVisible(),
+        isMinimized: () => getCurrentWebviewWindow().isMinimized(),
+    }
+}
+
+/**
+ * Keeps the page's tray fact. The listener comes first and the window is asked once it is registered, so a hide before
+ * the listener exists is caught by the answer and a later one by the event; an event that has arrived wins over the
+ * answer. In the tray means neither visible nor minimized (macOS reports a minimized window as not visible). A
+ * failure is logged and the window counts as visible. Never rejects.
+ */
+export async function followTray(bridge: TrayBridge = pageTrayBridge()): Promise<void> {
+    let heard = false
+    try {
+        await bridge.listen(DESKTOP_WINDOW_HIDDEN_EVENT, (event) => {
+            if (typeof event.payload !== 'boolean') return
+            heard = true
+            setInTray(event.payload)
+        })
+        const [visible, minimized] = await Promise.all([bridge.isVisible(), bridge.isMinimized()])
+        if (!heard) setInTray(!visible && !minimized)
+    } catch (error) {
+        console.error(error)
     }
 }
