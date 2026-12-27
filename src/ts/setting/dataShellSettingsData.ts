@@ -13,7 +13,6 @@
 import { get } from 'svelte/store';
 import { cleanUpOfferedFor } from '../storage/cleanUpUnusedFiles';
 import { pageStorageModeStore } from '../storage/pageStorageMode';
-import { syncFolderOffered } from '../syncFolder/offered';
 import { accessibilitySettingsItems } from './accessibilitySettingsData';
 import { advancedSettingsItems } from './advancedSettingsData';
 import { legacyLookup, sectionOfRow, sectionRowIds, settingItemsOf } from './shellSections';
@@ -56,7 +55,6 @@ export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
         type: 'button',
         labelKey: 'settingsShellDataSyncFolder',
         keywords: ['sync', 'folder', 'computer', 'pc'],
-        condition: syncFolderOffered,
     },
     {
         id: 'data.dataset',
@@ -104,8 +102,7 @@ export const DATA_SHELL_SECTIONS: readonly ShellSection[] = [
         id: 'data.sync',
         labelKey: 'settingsShellDataSyncFolder',
         collapsed: false,
-        when: () => syncFolderOffered(),
-        rows: [{ kind: 'shell', id: 'data.syncFolder', component: 'DataSyncFolderRow', condition: syncFolderOffered }],
+        rows: [{ kind: 'shell', id: 'data.syncFolder', component: 'DataSyncFolderRow' }],
     },
     {
         id: 'data.transfer',
