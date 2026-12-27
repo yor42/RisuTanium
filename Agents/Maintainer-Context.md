@@ -62605,3 +62605,1730 @@ Maintainer ruling (2026-12-25, in chat, lane A): "you can close the issues that 
 Kind: product ruling
 
 Maintainer ruling (2026-12-25, AskUserQuestion, lane A): file #2957 (card styles load from the web), #2958 (Back in a phone browser), #2959 (arrow keys in the character grid), #2960 (Playground changes the memory settings), #2961 (memory copies of kept rerolls) and #2962 (module icons). Filing is not an approval of a particular solution; #2957 starts with a compatibility decision.
+
+### MC-16030 — #2585: Keep mine publishes the other PC's full copy of a store that was only half written, 2026-12-24
+
+Kind: product ruling
+
+- Question: a sync was cut off while writing one side store, and the user chooses "Keep this PC's data and publish it"; what is published for that store.
+- Ruling: "Other PC's full copy": "The folder keeps the whole version that was being applied. Everything else published is this PC's. Other PCs never receive the half-written store; this PC's own copy is still broken until it can be written."
+- Rejected: leaving the store out and naming it; publishing it as it is.
+
+### MC-16031 — #2585: a restore made while a sync is unfinished is named and asked about, 2026-12-24
+
+Kind: product ruling
+
+- Question: a `.rtb` or `.bin` restore ran on a PC whose sync was interrupted; what the next Sync does.
+- Ruling: "Ask, naming the restore": "Says the data was restored while a sync was unfinished, then offers: finish that sync / keep the restored data and publish it / Cancel. Nothing is overwritten without an answer."
+- Effect: narrows DESIGN 5.3 step 9, whose landed and not-committing branches otherwise finish or resume silently when a value equals the pre-pull value.
+- Rejected: dropping the unfinished sync and asking the ordinary question; deferring it.
+- Confirmed 2026-12-24, when another PC has also synced since (Gate 1 round 3, H1; the simplification gates.md asks to offer). Ruling: "Keep finish, small fix": "Finish only completes the interrupted sync. The third PC's sync stays untouched and the next Sync asks about it. The question also names every other current sync, so you see what 'Keep' would replace." Rejected: offering finish only while the interrupted sync is the only newest one and showing the full list otherwise.
+
+### MC-16032 — #2585: restore and missing-record warnings survive a recorded choice and combine with the history question, 2026-12-24
+
+Kind: product ruling
+
+- Resumed choice. Question: whether an interrupted "Keep this PC's data" or "Publish" still finishes without asking after this PC's data changed. Ruling: "Yes, but ask after a restore": "Ordinary edits are included and it finishes without a question. If the data was replaced by a restore, or this PC's sync record is missing, it asks again before publishing." Amends DESIGN 5.1.1. Rejected: always finishing; asking after any change.
+- Two warnings at once. Question: how Sync asks when a restore or a missing record coincides with a sync-history question. Ruling: "One question naming both": "You answer the sync-history question once, and the same dialog also says this PC's data was restored or its record is missing." Rejected: two questions in a row; the history question only.
+
+### MC-16033 — #2585: this PC's own last sync being unreadable in the folder is its own question, not a rollback, 2026-12-24
+
+Kind: product ruling
+
+- Question: the root of this PC's last sync is damaged or still arriving, or every sync file in the folder is gone or unreadable.
+- Ruling: "Say so and ask": "A separate message: the folder's copy of the last sync cannot be read and may still be arriving. Choices: Publish this PC's data again / Cancel (default)."
+- Rejected: treating it as a rollback or as a silent first sync; stopping with no Publish.
+
+### MC-16034 — #2585: a recorded "Use <device>'s" whose sync turns out broken is dropped and the full list is shown again, 2026-12-24
+
+Kind: product ruling
+
+- Question: the picked sync is missing files or damaged, and nothing on this PC has been replaced yet.
+- Ruling: "Show the full list again": "The earlier pick is dropped, and you can choose the other PC's good sync, keep this PC's data, or cancel. Safe because nothing was replaced."
+- Effect: amends DESIGN 5.2.3 item 18 for a recorded Theirs before the commit, where the design offered only Keep mine or Cancel and kept the record.
+- Rejected: only Cancel drops the pick; keeping the design.
+
+### MC-16035 — #2585: "Use <device>'s" is offered per sync when joining a folder with competing syncs and for competing older syncs, 2026-12-24
+
+Kind: product ruling
+
+- Join with two or more newest syncs. Ruling: "One choice per sync": "'Use <device>'s' for each newest sync, Publish this PC's data, or Cancel. Picking one also settles the competition for the other PCs, as it does on a PC that already syncs." Rejected: Publish or Cancel only; refusing to join.
+- Folder gone back to two or more competing syncs, all older than this PC's last sync. Ruling: "Offer them, labelled as older": "'Use <device>'s' for each, clearly marked older than this PC's last sync, plus keep this PC's data and Cancel (default). You can go back on purpose, never by accident." Item 16 of MC-12979 (a single older sync is never pulled; Publish / Cancel) is unchanged. Rejected: Publish or Cancel only.
+
+### MC-16036 — #2585: publishing from an empty PC that joins asks a second time with counts, 2026-12-24
+
+Kind: product ruling
+
+- Question: a PC with no characters and no chats joins and chooses "Publish this PC's data".
+- Ruling: "Second confirm with counts": "When this PC has no characters and no chats, Publish asks once more and states how many characters and chats the folder's sync holds."
+- Rejected: not offering Publish on an empty PC; no extra guard.
+
+### MC-16037 — #2585: the two ways out of a half-applied sync, 2026-12-24
+
+Kind: product ruling
+
+- Keep mine while this PC's disk keeps refusing to save the replaced files. Ruling: "Stop and name the disk": "Nothing is published. The message says this PC's disk cannot save safely. There is no way out inside the app except forgetting the folder; the folder and the other PCs stay correct." Answers obligation O-S5-2 of S4b. Rejected: publishing after a warning; publishing and re-checking at every Sync.
+- "Use <device>'s" after that sync has left the folder. Ruling: "Finish from the local copy": "Only the named items are overwritten with that device's versions; chats you edited since are kept. The next Sync then picks up the folder's newer data in the normal way." Rejected: pulling the folder's newest sync instead; offering only Keep mine or Cancel.
+
+### MC-16038 — #2585: S5 ships as two PRs, the native half first, 2026-12-24
+
+Kind: scope cut
+
+- Question: how to ship S5, sized at about 7,000 to 10,000 lines with tests against the design's 1,500 to 1,950.
+- Ruling: "Two PRs, safe half first": PR 1 holds the new record commands in Rust with their tests and has no caller; PR 2 holds the cases, choices and questions and closes #2585. One plan and one Gate 1 for both, a Gate 2 for each; S6 waits for PR 2.
+- Deferred part: none beyond the split; both PRs belong to #2585.
+- Rejected: one PR with several commits; moving the diff list and set-up-twice detection to a follow-up issue.
+
+### MC-16039 — #2585: four answers to the open questions of plan r1, 2026-12-24
+
+Kind: product ruling
+
+Source: the second set of questions, asked after `Agents/stages/410/PLAN-S5.md` r1. One entry because the session's block ends here; lane A may split it at fold.
+
+1. A half-written store that changed since (a restore, or a plugin wrote to it), so the app cannot tell whether it is whole. Ruling: "Ask which copy to keep": "Names the store and offers 'this PC's copy' (it gets published) or 'the synced copy' (it gets published and written back here). Added to a question already on screen when there is one." Completes MC-16030 for this case. Rejected: always the synced copy; always this PC's copy.
+2. "Finish that sync" when clean-up removed it from the folder and this PC does not hold its chats. Ruling: "Use the newest sync instead": "Offers 'Use <device>'s' for each newest sync now in the folder, next to keep this PC's data and Cancel (default)." Completes MC-16031. Rejected: only Keep mine or Cancel.
+3. "Use <device>'s" on a half-applied sync that is still in the folder. Ruling: "Named items only, always": "Same result whether or not the sync is still in the folder: only the named items are overwritten, your later chat edits stay and go up with the next Sync." Extends MC-16037 and amends DESIGN 5.3 step 9 ("Use <device>'s re-runs the pull"). Rejected: running the whole sync again.
+4. A sync that would replace more items than the recovery record can hold (very roughly 38,000). Ruling: "Stop early, offer Keep mine": "Stops before writing anything, gives the number of files, and offers 'Keep this PC's data and publish it' or Cancel." Rejected: a follow-up issue; raising the limit now.
+
+### MC-16270 — #2585: the restore of a manifest with shared unit keys is fixed in PR 2, 2026-12-25
+
+Kind: product ruling
+
+- Question: an in-app restore point made by a sync pull cannot be restored; `checkTree` in the save storage reads a unit key twice when the manifest names it twice (`Agents/stages/410/S5-inv-restore.md`). Nothing is written, and no public release is affected. Where does the fix go.
+- Ruling: "Include in this PR": "Goes into PR 2 of #2585 as its own small commit with a test that fails today, reviewed together with 2b."
+- Rejected: an own ticket before S7; an issue without a deadline.
+
+### MC-16610 — Playground embedding page (#2960), 2026-12-25: trying a model or key there leaves the memory settings alone
+
+Kind: product ruling
+
+- Tag: maintainer ruling, recorded from issue #2960, which was filed on the maintainer's word on 2026-12-25. No new question was asked in the ticket session. Date: 2026-12-25. Sweep ref: none.
+- Decided: trying a model or key on the Playground's embedding page leaves the long-term memory settings as they were. The page starts with the current memory settings filled in, and the note that said the fields are shared is removed in all languages.
+- This replaces the part of `MC-207` item 1 that kept the custom key and the request model shared with memory and labelled as such. The rest of `MC-207` stands.
+- Related: `MC-207`, `MC-2265`.
+
+### MC-16670 — Voices on Node pages: fix speech servers and missing device voices in one ticket, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2621 sizing, group A (`Agents/stages/2621/SIZING.md`). Offered "Build it (Recommended)", "Not now, keep it as an issue" and "Never / not wanted", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: one ticket, #2984, fixes both gaps of a browser page served by the Node server: a speech server the browser cannot call directly, and a device voice chosen on one device that another device does not have. The question named sending speech through the RisuTanium server as an example; how and when the server is used is asked in #2984.
+- Takes up the follow-up named in `MC-13850` item 5 (a redirect-refusing proxy mode). Item 5's exclusion of `/proxy2` and item 2 (no silent fallback for a missing voice) stand.
+- Related: `MC-13850`, #2373.
+
+### MC-16671 — Notices on Node pages: a system notice for a waiting chat, and a click that opens the chat, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2621 sizing, group B. Offered "Build it (Recommended)", "Not now, keep it as an issue" and "Never / not wanted", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: one small ticket, #2985: a computer browser page served by the Node server shows a system notice when a hidden chat waits for an answer; clicking a reminder or a blocked-tools notice opens its chat; the server guide says that notifications need https or localhost. As stated in the chosen option, the notice uses only permission already given and never asks by itself.
+- Extends `MC-13417` (which names the desktop app and Android) to browser pages of the Node server.
+- Related: `MC-13417`, `MC-13418`, `MC-12892`, #2934.
+
+### MC-16672 — Reminders from the Node server by web push, built after #2459, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, not the recommended option), #2621 sizing, group C. Offered "Not now, keep it as an issue (Recommended)", "Build it after #2459" and "Never / not wanted", the maintainer chose "Build it after #2459". Date: 2026-12-26. Sweep ref: none.
+- Decided: the Node server sends due reminders as push messages, also to phones and with no page open. Follow-up issue: #2986; it starts once #2459 is done.
+- Replaces, for pages of the Node server and once #2986 is built, the Node part of the amendment of `MC-13294` (a browser notification only while the page is open, otherwise list-only) and the "web push was not chosen" part of `MC-13201`. Until then the present behavior stays.
+- Correction to the question as asked: it said the maintainer had chosen on 2026-12-18 that phone browsers get no reminders. The ruling covers only the page-open and secure-page limits; leaving phone browsers out came from the #2192 design.
+- Related: `MC-13201`, `MC-13294`, `MC-14858`, #2192.
+
+### MC-16460 — Ticket 2923 (HV-TTS-07), 2026-12-25: early speech is built as filed, with its narrow reach
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling for building the mode with the existing streaming rule. Kind: scope cut for letting tool-using Hybrid answers stream: deferred, needs its own sizing; follow-up: #2992.
+- Source: #2923 sizing. A Hybrid answer streams only when no tool is offered (`turnScope.ts`), the built-in tools are on by default, and the speech projection holds everything from the first thought marker until the final text.
+- Alternatives rejected: not now; sizing streaming with tools first; never.
+- Related: `MC-14180`, `MC-14182`, `MC-14431`.
+
+**What was decided (maintainer).** Build the opt-in early mode as filed: a further choice under Read replies, with help text that says when it applies. Chats that offer tools, replies with thoughts and providers with uncertain thought boundaries keep speaking after the finished reply.
+
+### MC-16461 — Ticket 2923 (HV-TTS-07), 2026-12-25: DeepSeek's own service waits for the finished reply
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: scope cut. Deferred: early speech for DeepSeek's own service, until a real captured reply shows where its reasoning arrives; follow-up: #2936.
+- Source: plan r0 open item P1.
+- Alternatives rejected: including it now; never.
+- Related: `MC-16460`.
+
+**What was decided (maintainer).** DeepSeek replies are read after they finish, until a real captured reply has been checked.
+
+### MC-16462 — Ticket 2923 (HV-TTS-07), 2026-12-25: device voice goes on after the app was hidden while early speech was only waiting
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: plan r0 open item P2.
+- Alternatives rejected: any hide ends the early reading of that reply.
+- Related: `MC-14431`, `MC-14435`, `MC-14436`.
+
+**What was decided (maintainer).** If the app is hidden and shown again while early speech is waiting for the next sentence and nothing is being spoken, the next sentence is spoken after the return. If it arrives while the app is hidden, reading stops for that reply. `MC-14431` stays for hiding the app during speech.
+
+### MC-16463 — Ticket 2923 (HV-TTS-07), 2026-12-25: Stop during early speech counts for the whole reply
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: plan r0, proposed decisions.
+- Alternatives rejected: reading the finished reply from the start.
+- Related: `MC-14180`.
+
+**What was decided (maintainer).** Stop on the reading bar while the reply is still being written also silences the automatic reading of the finished reply. The reply keeps being written and Read aloud still works.
+
+### MC-16464 — Ticket 2923 (HV-TTS-07), 2026-12-25: the notice for a changed reply appears when the reply finishes
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: plan r0, proposed decisions.
+- Alternatives rejected: a notice on the unfinished reply.
+- Related: `MC-14181`, `MC-14182`.
+
+**What was decided (maintainer).** When text that was already read aloud changes, reading stops at once. The notice with Try again appears under the finished reply, and Try again reads the final text from the start.
+
+### MC-16465 — Ticket 2923 (HV-TTS-07), 2026-12-25: leaving the Hybrid screen after early speech was heard counts as a stop for that reply
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: Gate 1 round 1 finding F1.
+- Alternatives rejected: reading the finished reply again from the start.
+- Related: `MC-14182`, `MC-16463`.
+
+**What was decided (maintainer).** If part of a reply was read aloud, the screen is left and opened again before the reply ends, the rest of that reply is not read automatically. Read aloud under the finished reply still works. If nothing had been read yet, the finished reply is read once as usual.
+
+Confirmed again after Gate 1 round 2 (N1), when a simpler rule (silent once a sentence was sent to the voice) was offered: the finished reply is read once if no audio had begun.
+
+### MC-16466 — Ticket 2923 (HV-TTS-07), 2026-12-25: a finished reply that could not be saved is still read
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: Gate 1 round 1, question Q1.
+- Alternatives rejected: stopping early speech there; silence in both reading modes.
+- Related: `MC-14180`.
+
+**What was decided (maintainer).** A reply that is written completely but could not be saved counts as a finished reply and is read in both modes, as today. The issue's rule for save-failed turns covers replies the app aborts because it cannot save.
+
+### MC-16467 — Ticket 2923 (HV-TTS-07), 2026-12-25: the Read aloud button leaves the reply's thoughts out, fixed in this PR
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-25. Sweep ref: none.
+- Kind: product ruling.
+- Source: found while reviewing the early speech work; the same defect is in releases 0.1.4 and 0.1.5.
+- Alternatives rejected: a separate issue; keeping the thoughts in the spoken text.
+- Related: `MC-14182`, `MC-16464`.
+
+**What was decided (maintainer).** The Read aloud button under a Hybrid reply speaks only the answer, never the model's thoughts, as automatic reading already does. The fix is part of the early speech PR because Try again after a changed reply uses the same path.
+
+### MC-16480 — The offer of a plain-text open comes when the chat is tapped again (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask when the chat is tapped again", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the restart after a page death stays silent (MC-1161). When the user next taps a chat that had not finished opening when the app ended, a question comes first, with "Open as plain text", "Open normally" and "Cancel". The app cannot always tell a crash from a force-stop, so the text says only that the chat didn't finish opening.
+- Rejected: a notice on Home at the next start; opening as plain text without asking.
+- Related: `MC-1161`, `MC-16261`, `MC-16262`.
+
+### MC-16481 — The plain-text view allows reading, copying, editing and deleting, not sending (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Read, copy, edit and delete", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: messages show their raw text, with no card layout, scripts, background or translation. Sending is off, because building the prompt reads the same text again. The greeting belongs to the card and is edited in Studio. The view offers "Open normally".
+- Rejected: reading and copying only; everything, sending included.
+- Related: `MC-16111`, `MC-16480`.
+
+### MC-16482 — The question returns until the chat has opened normally once (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Until it opens normally once", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: every tap on such a chat asks, until that chat has once finished opening the normal way. Opening it as plain text does not end the question.
+- Rejected: asking only at the next tap.
+- Related: `MC-16480`.
+
+### MC-16483 — Any chat can be opened as plain text from its menu (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, in this ticket"; the recommended option was "Not in this ticket, build later"). Date: 2026-12-25. Sweep ref: none.
+- Decided: a chat's menu gets an "Open as plain text" item, on both chat screens, without a failed opening first. It opens the same view as MC-16481.
+- Rejected: building it in a later ticket; never.
+- Related: `MC-16481`.
+
+### MC-16484 — The launch goes to Home when the remembered character's current chat did not finish opening (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, go to Home at once", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: amends MC-16263 part (1). When the launch would reopen a character whose current chat had not finished opening when the app ended, it shows Home at once, without a question. MC-16263 part (2) is unchanged.
+- Rejected: reopening the chat once more and then showing Home.
+- Related: `MC-16263`, `MC-1310`, `MC-16480`.
+
+### MC-16485 — Two parts of the plain-text open are bounded for this ticket (#2904)
+
+Kind: scope cut
+
+- Tag: decisions (two maintainer answers via AskUserQuestion, 2026-12-25: "To Home, chat list around it later" and "Here if #2192 has merged, else later", both recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: (1) Back from the plain-text view goes to Home, also when it was opened from the menu of a healthy chat. (2) A notification that names chat B, while the character's current chat A had not finished opening, asks about A first. This is fixed here if #2192 has merged when this is built; otherwise it is a known limit.
+- Deferred part and follow-up: (1) the character's chat list beside the plain-text view; (2) the notification fix, if #2192 has not merged. Filed on 2026-12-26 as #2995 (1) and #2996 (2); #2192 had not merged.
+- Related: `MC-16481`, `MC-16483`.
+
+### MC-16486 — The plain-text open offers the character's other chats, a new chat and Stop (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (two maintainer answers via AskUserQuestion, 2026-12-25: "Yes, in this ticket" twice; the recommended option was "Not in this ticket, build later" both times). Date: 2026-12-25. Sweep ref: none.
+- Decided: (1) the question or the plain-text view offers the character's other chats and a new chat, so that a chat that cannot open never blocks the rest of the character. (2) While a reply is running in the chat shown as plain text, the view shows that and lets the user stop it. Editing and deleting are off until it ends.
+- Decided on 2026-12-25 in a second round (AskUserQuestion: "As plain text first" and "Discard it", both recommended): (3) another chat or a new chat picked in the plain-text view is shown as plain text first, with "Open normally" there. (4) Stop on a reply that Android still receives after a restart discards the received text that is not in the chat yet; text already in the chat stays.
+- Rejected: building either in a later ticket; never; opening the other chats normally at once; keeping the received text, now or later. Asked again after the senior advisor named the cost of (4), the maintainer kept both kinds of Stop ("Keep both", recommended).
+- Related: `MC-16480`, `MC-16481`.
+
+### MC-16487 — An archived chat opened as plain text is restored like a normal open (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Restore it, like a normal open", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the chat leaves the archive and its last date changes, as in a normal open. It is the one case where opening as plain text by itself changes saved data.
+- Rejected: showing it without restoring; refusing with a notice.
+- Related: `MC-16481`.
+
+### MC-16488 — Which chat is open after a delete or an import (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Open the next chat that isn't affected", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the app opens another chat of the same character that is not affected. If all remaining chats are affected, it goes to Home. No question appears.
+- Decided on 2026-12-25 in a second round (AskUserQuestion: "The imported chat", recommended): after importing one of the app's own chat files, the imported chat is open, the first one if there are several, as with chats from other apps today.
+- Rejected: always going to Home after a delete; staying on the chat that was open before an import; leaving the import to a later ticket.
+- Related: `MC-16480`.
+
+### MC-16489 — One wrong question after a kill right after leaving a chat is accepted (#2904)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Yes, acceptable", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: if the app is killed within about 2 seconds after a chat opened or was left, the removal of its mark may not have reached the disk, and the next tap can ask once without cause. "Open normally" ends it.
+- Decided on 2026-12-25 in a second round, after the senior advisor (AskUserQuestion: "Yes, note it in the parser", recommended): the mark is written inside the text parser, not by a list of callers. The same limit then also covers a return from Settings, Studio or the manager, and a chat that has not parsed anything yet: the next parse of any kind counts as an opening for about half a second, and a kill in about 2 seconds around it can lead to one question without cause.
+- Rejected: a native store that saves at once; keeping the list of callers and adding only the missing one.
+- Related: `MC-16480`, `MC-16482`.
+
+### MC-16600 — After a restore line, a removed option may be offered where it does not belong
+Kind: product ruling
+Recorded 2026-12-25. The first question said that the two questions are identical; Gate 1 round 3 showed that this was too narrow, so it was asked again the same day and confirmed. Both cases need the restore point's onboarding line.
+- Two questions share an id (an imported card can bring that), their contents are equal at the moment the line is used, and the steps that showed both have left the 100-step history. A removed option can then be listed for, and restored into, the other question, also when that question was edited afterwards.
+- An option is removed and the same one is typed again before the line is used. The removed one can stay listed, and Restore adds it a second time.
+
+Undo is there for both. The maintainer chose "Accept and document it": the PR for #2864 names both limits. Rejected: listing an option after a restore line only when every matching earlier list gives the same answer, which hides more rows (compare MC-16339). Limits MC-16334 for this case only.
+
+### MC-16710 — Ticket 2957, 2026-12-26: what a card loads from the web stays as in upstream; no block on @import or on other web content
+
+- Tag: decision (maintainer answer via the ask tool, "Leave it like upstream (Recommended)", described there as "Never / not wanted"). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: `Agents/stages/2957/SIZING.md`.
+- Alternatives rejected: a setting that blocks all web content of a card (off or on by default); asking once per card; not in this ticket, build later.
+- Related: #2957, CHORE-555 (WEB-05), `MC-175`, `MC-908`, `MC-14460`.
+
+**What was decided (maintainer).** Cards may keep loading stylesheets, images, backgrounds, fonts, video, audio and background music from other servers, as in upstream. Nothing is blocked and nothing asks. Existing cards look the same.
+
+- Notes, not the maintainer's words:
+  - The question said that such a server sees the reader's network address and can receive chat text that a card puts into an image address, and that a block on `@import` alone would protect very little.
+  - The question also said that nothing in the app blocks this. That leaves out Hide All Images, which stops most image kinds but not stylesheets, fonts, video, audio or music, and the release Android app's refusal of plain `http://` addresses.
+  - Measured after the answer: chat text can also travel in the address of a stylesheet, a font or a video, and Hide All Images does not stop those (table in the sizing document).
+
+### MC-16660 — Module icons (#2962), 2026-12-26: a module's icon can be set in the app and is shown on the Modules page and in the chat's module picker
+
+Kind: product ruling
+
+- Tag: maintainer decisions, AskUserQuestion answers by option label in the ticket session. Date: 2026-12-26. Sweep ref: none.
+- Asked with the sizing result: no screen here or in upstream RisuAI draws a module icon, and the CharX export already carries it as the card's picture. The session recommended "Not in this ticket, build later".
+- Decided: "Build it now". This ends the parking of CHORE-12 MOD-5 (`MC-501`, `MC-2131`).
+- Where it is shown: "Modules page in Settings" (the picker is in the module editor's Basic Info tab) and "Module picker in a chat" (display only). The third option offered, "Studio module list", was not selected; no reason was given.
+- A module without an icon: "Same as today", only the name, with no placeholder.
+- Related: `MC-501`, `MC-2131`.
+
+### MC-16661 — Module icons (#2962), 2026-12-26: a .risum export leaves the icon out and says so before it starts
+
+Kind: product ruling
+
+- Tag: maintainer decision, AskUserQuestion answer by option label. Date: 2026-12-26. Sweep ref: none.
+- Decided: "Leave it out and say so". The `.risum` format stays as it is. Before the export a question says that the icon is not included and that CharX keeps it.
+- Alternatives rejected: adding the picture as an extra module asset, which upstream and older versions would list among the module's assets; keeping the file path in the file without a notice.
+- Related: `MC-223`.
+
+### MC-16662 — Module icons (#2962), 2026-12-26: replacing a module from a file without an icon keeps the installed icon
+
+Kind: product ruling
+
+- Tag: maintainer decision, AskUserQuestion answer by option label. Date: 2026-12-26. Sweep ref: none. Raised by Gate 2 round 1.
+- Decided: "Keep my icon". The installed module keeps its icon unless the file brings its own. A CharX file from a module without an icon counts as having none.
+- Known consequence, stated in the question: an author who removed the icon on purpose cannot remove it from the installed copy; the person can do that in the editor.
+- Session's reading, not asked: the icon path in a `.json` module or in a `.risum` of an older version is not an icon of the file's own, because the picture is not in the file, so the import drops it.
+- Related: `MC-1651`, `MC-16661`.
+
+### MC-16720 — Ticket 2992, 2026-12-26: Hybrid replies stream while tools are offered, on OpenAI and Claude
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for OpenAI's own service and Claude. Kind: scope cut for Google, Vertex, DeepSeek, OpenRouter and Custom: deferred, look again after the first two stages; follow-up: #3001.
+- Source: `Agents/stages/2992/SIZING.md`. A Hybrid reply streams only when no tool is offered. The gain for early speech is limited to OpenAI models and to Claude with thinking off; the other routes would gain only text on screen while it is written.
+- Alternatives rejected: all four stages now; not now, keep it as an issue; never.
+- Related: `MC-16460`, `MC-16461`, `MC-16464`, `MC-16721`, `MC-14770`.
+
+**What was decided (maintainer).** Build the shared part with OpenAI first (#2999), then Claude (#3000). Response streaming has to be on, as today, and no tool is removed.
+
+### MC-16721 — Ticket 2992, 2026-12-26: the lost Claude tool call in the normal chat is its own ticket and comes first
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: probe 1 of the #2992 sizing. With Response streaming on, a Claude reply that calls a tool ends and the tool never runs.
+- Alternatives rejected: fixing it inside the Claude stage; filing it with no date.
+- Related: `MC-16720`.
+
+**What was decided (maintainer).** Fix it in its own bug ticket (#2998) without waiting for the Hybrid work. The Claude stage (#3000) builds on it.
+
+### MC-16770 — Governance, 2026-12-26: rare, recoverable cases no longer block a review
+
+- Tag: decision (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: the maintainer in the lane A chat: "I think adversarial review could be backfiring in some cases - I've seen many reviewer finding very rare or unlikely race or edge cases and demands follow up for a fix." The question offered "Yes, start now (Recommended)", "Yes, but only for new tickets", "Only stop the follow-up issues" and "Keep the review rules as they are". The answer, typed: "yes. start.", followed by the text quoted in MC-16771.
+- Related: `MC-2745`, `MC-2469`, `MC-12896`, `MC-12901`, `MC-16771`.
+
+**What was decided (maintainer).** Each finding says how a user runs into it and how likely that is. Lost saved data, security holes and an app that gets stuck always block, unless they need two unrelated failures at once. Anything else blocks only if it can happen in normal use; a rare case gets one line in the pull request, with no fix, no issue and no extra round. From the third round on, only the serious kinds and bugs caused by the latest fix block. Running tickets use it from their next review.
+
+- Lane A's wording, not the maintainer's: saved data counts as lost even when a backup could bring it back; "occasional use" counts as normal use; "cannot start" counts as stuck; a missing test for a rare case outside these three does not block.
+- The rule text is `docs/workflow/gates.md`, "What may block a change".
+
+### MC-16771 — Governance, 2026-12-26: only genuinely dangerous security issues block or get fixed
+
+- Tag: decision (maintainer, typed into the answer to the question of MC-16770). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source, verbatim: "and I think should also mention that upstream is very loose in terms of security. and left some of the major holes open. and I think it is natural that it causes lot of friction/contradition between that and our 'security first' instruction. I think that rule deserves a revision - such as only fixing genuine potentially dangerous issues."
+- Related: `MC-175`, `MC-191`, `MC-8040`, `MC-14640`, `MC-16710`. Read by lane A as narrowing `MC-12900` ("prior approval never suppresses a security finding"): it now applies to a genuine danger as defined in gates.md.
+
+**What was decided (maintainer).** Upstream is loose on security, which conflicts with a "security first" rule here. The rule is revised: only genuine, potentially dangerous issues are fixed.
+
+- Lane A's wording, not the maintainer's: that this narrows MC-12900; the three-part test (realistic source, working path, real harm), the list of harms, and the rule that a hole upstream has too, and that a change neither adds nor widens, does not block that change but is named to the maintainer when it is a genuine danger. Removing a protection the app has today stays a maintainer decision.
+
+### MC-16772 — Governance, 2026-12-26: follow-up issues only for real bugs and for parts the maintainer wants built
+
+- Tag: decision (maintainer in the lane A chat: "yes, use that rule and send me the list."). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: lane A proposed: "File fewer follow-ups. Small polish gets fixed in the same pull request or dropped. Only real bugs and parts you want built get an issue." The count on that day: 64 open issues, 119 opened and 138 closed since 2026-12-23, and by lane A's own sorting about 40 of the 64 left over from other tickets.
+- Related: amends `MC-2745`; `MC-14060`.
+
+**What was decided (maintainer).** Small polish is fixed in the same pull request or dropped. An issue is filed only for a real bug or for a part the maintainer wants built.
+
+- Lane A's notes, not the maintainer's: the limit of two issues per pull request (`MC-2745`) is unchanged; "when the file is next touched" is no reason to file.
+
+### MC-16773 — Backlog, 2026-12-26: five postponed issues closed, two merged
+
+- Tag: decision (maintainer answers via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Related: `MC-16772`, `MC-13152`, `MC-15162`, `MC-15732`, `MC-14826`, `MC-16461`, `MC-15872`.
+
+**What was decided (maintainer).** Closed as not planned: #2698 (macOS launch at login after moving the app), #2705 (other Android folder providers), #2456 (Raspberry Pi 4 measurement), #2798 (sync: fetch a missing staged file again), #2613 (own file limits for scheduled runs). Merged with their text: #2936 into #3001, #2832 into #2650. Offered for closing and kept open: #2523, #2682, #2603, #2570, #2611, #2623, #2715.
+
+- Lane A's note: the question said "not planned", not "never". A closed issue can be reopened and built when someone needs it.
+
+### MC-16410 — #2600: durable pause B1 is scheduled, with one live provider check before the build, 2026-12-25
+
+Kind: product ruling
+
+- Ruling (as staged by lane A): the maintainer approved scheduling B1, knowing that it needs one live test with their own API key before the build.
+
+### MC-16411 — #2600: the live check runs on four request formats, at most $6 each, started by the session, 2026-12-25
+
+Kind: scope cut
+
+- Question: which formats the check covers, how the script gets a key, and the spending limit.
+- Ruling: all four: Anthropic (claude-opus-5-5), Google Gemini (gemini-3.8-flash), OpenAI Responses (gpt-6.2-sol) and OpenAI Chat (gpt-6-luna). 20 runs per case, invented text only (4 cases when asked, 7 since MC-16413). "$6 per format": the script stops before a request that could pass the limit, counted at list prices.
+- Key access: "You run it": the maintainer saves each key as a Windows user environment variable and says so; the session starts the script, which reads it. The session never prints, stores or asks for a key. The variables have their own names (`RISU_P0_ANTHROPIC`, `RISU_P0_GEMINI`, `RISU_P0_OPENAI`), so no other program picks them up as its own key.
+- Rejected: a run started by the maintainer; no check now.
+- Deferred part: other models and formats. Follow-up: #2602 (continuation), which uses the result.
+
+### MC-16412 — #2600: no pass bar is set before the live check; the maintainer judges each format from the numbers, 2026-12-25
+
+Kind: product ruling
+
+- Question: how many repeats of a finished change, obeyed hidden instructions and unfinished tasks a format may show.
+- Ruling: "Decide after the numbers": "No bar now. I show you the table and you judge each format."
+- Rejected: a strict bar (no refusal, repeat or obeyed instruction, and the rest finished in at least 18 of 20); the same with one repeat allowed.
+
+### MC-16413 — #2600: the live check stays before the build, with three more cases, 2026-12-25
+
+Kind: product ruling
+
+- Question: whether the check still comes first, since B1 itself makes no model request after an approved call; the check shows whether continuation (#2602) can work, and so whether B1 is worth building.
+- Ruling: "Run it before the build": "You save the keys with the command I gave you and tell me. The design review continues meanwhile. You then decide with the numbers whether to build."
+- Effect: confirms MC-16410. The check has 7 cases (140 runs per format); the $6 stop per format of MC-16411 stays.
+- Rejected: building first and checking in #2602; stopping #2600 now.
+
+### MC-16414 — #2600: pausing a schedule ends its waiting call, which never runs, 2026-12-25
+
+Kind: product ruling
+
+- Question: the user presses Pause on a schedule while one of its file changes waits for approval.
+- Ruling: "It ends and never runs": "Pause then means that nothing more happens. The conversation shows that the change was not made."
+- Rejected: the change keeps waiting until the schedule is on again; deferring the case; no special handling.
+
+### MC-16415 — #2600: a change approved in time but not started by the deadline does not run, 2026-12-25
+
+Kind: product ruling
+
+- Question: the user approves a waiting change in time, but the server's scheduler is off and comes back only after the approval deadline. MC-14702 settles only the case with no answer.
+- Ruling: "It does not run": "The conversation shows that the change was not made. An old change never appears days later."
+- Rejected: running it whenever the scheduler is back; deferring the case; no special handling.
+
+### MC-16416 — #2600: B1 is built after its design review; the live check supports continuation, 2026-12-25
+
+Kind: product ruling
+
+- Question: whether to build B1, with the numbers of the live check (`Agents/stages/2600/p0/RESULTS.md`; MC-16410, MC-16412, MC-16413).
+- Ruling: "Build it": "The note works well enough for the later stage #2602. I pass the weak case on to #2602. The build starts only after the design passes its review."
+- The weak case, for #2602: when the model chose the file name itself, both OpenAI models often wrote a second file (13 and 20 of 20 runs).
+- Rejected: building with #2602 limited to Claude and Gemini; building later; never.
+
+### MC-16417 — #2600: an approved change that cannot start is reported right away and not tried again later, 2026-12-25
+
+Kind: product ruling
+
+- Question: the approved change cannot start because the assistant's folder or the server does not answer.
+- Ruling: "Report it right away": "It tries for a short time, then the conversation shows that the change was not made and why. You run the task again or wait for its next scheduled time."
+- Rejected: three tries a minute apart; trying until the deadline; asking again.
+
+### MC-16419 — #2600: an approval pressed while the assistant's folder is off is refused, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "Refuse the approval": "Nothing is saved, and the question keeps waiting. The approval screen can tell you to turn the folder on first."
+- Rejected: saving an approval that turning the folder on would cancel; deferring the behaviour.
+
+### MC-16540 — Workspace changes that do not touch the same thing merge without a question (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Merge silently", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when two tabs both changed the workspace list, changes to different workspaces, to different files of one workspace, and to files against settings merge with no message. Both tabs end with the same list. It replaces the stop MC-16345 left.
+- Rejected: silent only for different workspaces; always asking.
+- Related: `MC-16344`, `MC-16345`.
+
+### MC-16541 — The same workspace file changed in both tabs is asked; keep both makes a "(Copy)" file (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask; both = second file", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: a file both tabs changed, or two files created under the same path, is a row in the existing conflict dialog (keep mine, keep theirs, keep both) that starts on keep both. After keep both the other tab's text stays under the name and this tab's text becomes a second file, "notes (Copy).md" for "notes.md".
+- Extended on 2026-12-26 (maintainer answer via AskUserQuestion: "Ask after the reply", recommended; no free ID was left in the block): when a workspace question (file or settings row) is needed while a Hybrid reply runs in this tab, the question waits until the reply has ended, as conversation conflicts do. Until then the tab saves nothing. While no workspace question is needed, changes that do not overlap still merge at once; while one waits, the other tab's other changes wait with it. This narrows MC-16349 for workspace questions only: without a question, a change the other tab made is still taken while a reply here uses that workspace. Derived, not asked: the wait covers every reply on the page (Hybrid, Utility, scheduled, or one being prepared), as the same stop hits each of them. Reason: a tab with an open question counts as unable to save (#2235), which stopped the reply at its next tool step. Rejected: asking at once and letting the reply stop; leaving it to a follow-up ticket. Questions about a character, the settings or another conversation do not wait yet: the maintainer chose "Build later, file an issue" (AskUserQuestion, 2026-12-26), #3006.
+- Rejected: always keeping both without a dialog.
+- Related: `MC-2028`, `MC-2033`, `MC-2034`, `MC-16342`, `MC-16349`.
+
+### MC-16542 — A workspace or file deleted in one tab and changed in the other stays (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (part of the option chosen for MC-16541, which said so). Date: 2026-12-25. Sweep ref: none.
+- Decided: the changed version stays and no question is asked, for a file and for a whole workspace, as for conversations.
+- Rejected: a row with "keep the changed version" and "delete it".
+- Related: `MC-15260`.
+
+### MC-16543 — Workspace settings changed in both tabs are asked and taken whole from one tab (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask, one version whole", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: one row per workspace for its settings (name, skills, servers, blocked tools and paths, hooks, scripts). They are taken whole from one tab and never mixed. Keep both, preselected, uses this tab's settings and keeps the other tab's save as a restore point. A choice or merge never copies or creates an approval: a script or server runs only if that exact version is already approved.
+- Rejected: merging parts and asking on overlap; stopping as today.
+- Related: `MC-2033`.
+
+### MC-16544 — A merge may take a workspace over its limits; only growth is refused after that (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Keep all, block growth", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: a merged result over 500 files, 25 MiB per workspace or 100 MiB in all is kept whole. New or larger files are refused until something is deleted, as the app already does for a workspace over a limit.
+- Rejected: stopping the page, as conversations do under MC-16348.
+- Related: `MC-16348`.
+
+### MC-16545 — Keep both on a blocked file makes no copy but a restore point (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "No copy, restore point", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when a blocked path covers a file both tabs changed and would not cover its "(Copy)" name, keep both makes no copy. This tab's version keeps the name and the other tab's save is kept as a restore point. The row says that a restore point is temporary and that restoring it reverts everything saved after it.
+- Rejected: only keep mine and keep theirs; a copy whose path is also blocked; a copy without protection.
+- Extended the same day (maintainer answer via AskUserQuestion after Gate 1 round 1, 2026-12-25: "Ask, with a restore point", recommended): when a rename in one tab and a text change in the other would merge silently, but a blocked path covers the changed text where it is and would not cover it under the new name, the file is asked in this same row, with the restore point as keep both. Rejected: merging silently under the blocked name; merging silently and accepting that the assistant can read the text.
+- Related: `MC-16541`, `MC-16543`.
+
+### MC-16546 — The settings row lists the parts that differ (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "List the parts that differ", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the row for workspace settings names the parts that differ between the tabs, such as blocked paths or hooks.
+- Rejected: the name with a fixed warning; the name only.
+- Related: `MC-16543`.
+
+### MC-16547 — A rename in one tab and a text change in the other merge without a question (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Merge silently", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the result is the new name with the new text. It narrows MC-16541, whose question is for changes that overlap.
+- Exception: a text that a blocked path covers and would no longer cover under the new name is asked (`MC-16545`, extended).
+- Rejected: asking as for the same file.
+- Related: `MC-16540`, `MC-16541`.
+
+### MC-16548 — Different files that want the same name are asked in one row (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask with the same row", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when a rename in one tab meets a name the other tab used, one row covers all files involved and lists their paths. One answer applies to all of them. Keep theirs gives the renamed file its old name back; keep both puts this tab's version in a "(Copy)" file, so a text can then exist twice.
+- Rejected: keeping both without a question.
+- Related: `MC-16541`.
+
+### MC-16549 — Writing a file again with the same text is not a change (#2939)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "No, same text is no change", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: only a different text or name counts as a change of a file. Against such a rewrite the other tab's delete or edit applies without a question.
+- Rejected: counting it always; counting it only against a delete.
+- Related: `MC-16541`, `MC-16542`.
+
+### MC-16700 — #2945: Back closes an open message editor on the classic chat screen, 2026-12-26
+
+- Kind: product ruling
+- Tag: maintainer answer (AskUserQuestion). Date: 2026-12-26. Related: MC-505 (Back does what the surface's own close does).
+
+**Asked.** "Classic chat screen: while a message is being edited, Back leaves the chat for Home today (the text is kept as a draft and offered again later). In the new chat screen, Back does what the editor's own Discard button does: an unchanged message just closes, a changed one asks before discarding. Should the classic screen do the same?"
+
+**Answer.** "Include in this PR (Recommended)": Back closes the editor and keeps the user in the chat, and asks first when the text was changed. It holds for the Android app and for phone browsers.
+
+### MC-16701 — One press of Cancel in the "default browser" dialog on Note 9 phone 1, 2026-12-26
+
+- Kind: scope cut (this one press on this phone; nothing is deferred, no follow-up issue)
+- Tag: maintainer answer (AskUserQuestion). Date: 2026-12-26.
+
+**Asked.** Whether the test agent may press Cancel in the system dialog "Set Chrome as default browser?", which appeared when a test page was opened in Chrome and blocked Chrome. **Answer.** "Yes, press Cancel (Recommended)". It permits no other press in a system dialog.
+
+### MC-16680 — #2961: build it, each memory summary is stored once per chat, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 session, 2026-12-26, with the numbers of `Agents/stages/2961/MEASURE.md`.
+- Question: every kept reroll stores its own full copy of the chat's memory; should this be changed, given the measured sizes and that it needs a change of the saved format.
+- Ruling: "Build it": "Store each memory summary once per chat, which removes over 90 % of the extra size in the measured chats. A saved-format change with a full plan and two strict reviews. Existing chats stay readable."
+- Rejected: "Not now (Recommended)", the issue stays open with the numbers; "Never", the copies are accepted for good.
+- Related: MC-917 (every departure keeps a full copy), MC-350, MC-774; CHORE-602.
+
+### MC-16681 — #2961: older versions may refuse data in the new form, stated in the release notes, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 session, 2026-12-26, on Q1 of plan r1.
+- Question: once a chat with kept rerolls and long-term memory is changed in the new version, 0.1.3 to 0.1.5 can no longer open that data or restore an `.rtb` made from it; they ask for an update and change nothing. How should this ship.
+- Ruling: "Accept, note it": "Ships in one release. The release notes say that older versions cannot open the data after the update."
+- Rejected: shipping the reading half one release earlier.
+- Related: MC-350, MC-781, MC-3588, MC-16680.
+
+### MC-16682 — #2961: the shared summaries are a separate copy, apart from the chat's current memory, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 session, 2026-12-26, on Q2 of plan r1.
+- Question: kept rerolls can point into the chat's current memory, so that everything is stored once, or share a copy of their own.
+- Ruling: "Separate copy": "Damage to the chat's current memory does not reach the kept rerolls. Removes 77 % of the extra size in the small chat and 94 to 95 % in the large ones, so the small chat misses the 90 % you were quoted."
+- Rejected: "One copy only" (90 % in the small chat; damage to the current memory's block would also take the summaries of kept rerolls).
+- Amends: MC-16680, whose "over 90 %" and "once per chat" now read as one shared copy for all kept rerolls of a chat beside the current memory.
+
+### MC-16683 — #2961: an existing chat moves to the new form when its kept rerolls next change, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 session, 2026-12-26 (raised by the senior challenge of plan r1).
+- Question: when should an existing chat move to the smaller form.
+- Ruling: "At the next reroll or swipe": "Lowest risk: a chat is rewritten only when its kept rerolls are being saved anyway. Inactive chats stay large." A branch counts as such a change. The question gave the one-time write as about 1 MB in the heavy measured chat and 6 MB in the extreme one.
+- Rejected: also at the next reply; converting every chat once in a later ticket.
+
+### MC-16684 — #2961: two pull requests, the reader first, and two consequences accepted, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 session, 2026-12-26.
+- Question: how to deliver, given two facts stated in the question: (1) if the shared block of a chat is damaged, all kept rerolls that use it lose their saved memory at once, while their text and the current memory stay (today one damaged block affects only its own rerolls); (2) the save time of the extreme measured chat should fall from 1.5 s to about 0.5 s, not to 0.07 s.
+- Ruling: "Two PRs, reader first": "Each part gets its own strict review at about half the size, and the reading side is settled before anything writes the new form. The second part starts after #2939 merges." Both are merged before the next release.
+- Rejected: one PR; "Stop here", not building it given these two facts.
+- Accepted-risk record for fact (1). Invariants: the profile and the chat open, every message and the chat's current memory stay, the person is told, and a kept reroll never gets a wrong, shortened or empty memory. Reopen trigger: a damaged shared block costs anything beyond the saved memory of the kept rerolls that use it.
+
+### MC-16685 — #2961: the larger first write of HypaV2 chats is accepted, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 part 2 session, 2026-12-26, with the numbers of `Agents/stages/2961/PR2-MEASURE.md`.
+- Question: the save that first moves a chat to the new form writes 1.6 MB (heavy) and 9.2 MB (extreme) of kept-reroll data in HypaV2 chats, because HypaV2 stores each summary's text twice. The maintainer had been given about 1 MB and 6 MB, which HypaV3 chats match (1.0 and 5.8 MB).
+- Ruling: "Accept it": "No code change. The PR text states the HypaV2 numbers. The write happens once per chat, at its next reroll, swipe or branch."
+- Rejected: leaving HypaV2 out for now, to be built later; stopping to design a smaller first write.
+- Amends: MC-16683, whose sizes were those of HypaV3 chats.
+
+### MC-16686 — #2961: the measured save time is good enough, 2026-12-26
+
+- Kind: product ruling
+- Source: the maintainer's answer to an AskUserQuestion of the #2961 part 2 session, 2026-12-26.
+- Question: saving the extreme test chat after a reply falls to 40 % of the time before (1.87 s to 0.75 s on a busy PC), which would be about 0.6 s on the scale of MC-16684, where about 0.5 s was named. No phone was measured.
+- Ruling: "Good enough": "No code change. The PR text states the measured numbers. A chat that has not moved to the new form yet saves about as fast as today."
+- Rejected: speeding the writer up before the merge.
+- Amends: MC-16684, fact (2).
+
+### MC-16470 — An Android reminder found undelivered when the app opens is shown late if it was due under 60 minutes ago (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Show it late", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the app is opened in a new process and a reminder due less than 60 minutes ago has not been shown, the notification appears then, with its due time. An older one is listed as Missed. A reminder lost to a force stop may also appear this way.
+- Amends MC-13293 for this one case. The question did not cover a phone that was off or restarting at the due time, so that stays Missed.
+- Rejected: marking every such reminder Missed.
+- Related: `MC-13201`, `MC-13293`, `MC-13299`.
+
+### MC-16471 — Android reminders play a sound and pop up (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Sound and pop-up", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: the reminder notification channel is created with high importance. Android fixes this at creation; afterwards only the user can raise it.
+- Rejected: sound only, as scheduled replies behave.
+- Related: `MC-13290`, `MC-13299`.
+
+### MC-16472 — Windows desktop reminder notifications are built later (#2934)
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "File a ticket", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: not part of #2192. Windows desktop reminders stay listed only until then (MC-13530).
+- Deferred part and follow-up: a Windows notification for a due reminder is #2934.
+- Rejected: leaving it untracked; never building it.
+- Related: `MC-13530`, `MC-13205`.
+
+### MC-16473 — A WebView without the message channel lists reminders only and clears native ones (#2192)
+
+Kind: product ruling
+
+- Tag: orchestrator decision, not asked: it applies MC-13602 (scheduled runs) to reminders. Date: 2026-12-25. Sweep ref: none.
+- Decided: when the app's page is created on a WebView without message-listener support, the host clears the native reminders, and the list shows "Listed only".
+- Why: alarms left there could post reminders of a profile that a restore has since replaced.
+- Related: `MC-13602`, `MC-13291`.
+
+### MC-16474 — The app asks once at launch for notification permission when reminders are waiting (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Ask once", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: on Android 13 or later, the first time the app opens and finds upcoming reminders that are turned on while notifications are not allowed, Android's permission question appears one time. If it is declined, the reminders stay in the list and the app does not ask again at launch.
+- Why: 0.1.4 saved reminders without ever asking, so they would all end as Missed.
+- Adds to MC-13290, which asks at the first creation.
+- Rejected: asking only when the next reminder is created; building it later.
+- Related: `MC-13290`, `MC-350`.
+
+### MC-16475 — A reminder that came due while the restarted phone was still locked is shown late (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-25: "Show it late", recommended). Date: 2026-12-25. Sweep ref: none.
+- Decided: when the phone had already started but the app could not run until the first unlock, a reminder that is under 60 minutes late appears a few seconds after the unlock, with its due time. Later than that it is listed as Missed. A phone that was switched off at the due time still counts as Missed.
+- Clarifies MC-16470: "off or restarting" ends when the phone has started, not when it is first unlocked.
+- Rejected: Missed, which needs a saved restart counter.
+- Related: `MC-16470`, `MC-13293`.
+
+### MC-16476 — The measured lateness of the inexact reminder alarm is accepted (#2192)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Good enough", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: Android reminders keep the one inexact alarm. On an untouched Note 9 (Android 10, app closed, alarm set more than 2 hours ahead) reminders came 709 s, 133 s and 133 s late, each once.
+- Rejected: a second alarm with a delivery window before the merge; a separate issue for more punctual reminders.
+- Related: `MC-16470`.
+
+### MC-16730 — Asset steps are fixed together with the object lists (#2990)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Include in this PR", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the #2990 PR makes a revert save only its net change for asset rows, folders, text chains and portraits too, not only for the object lists. Reverts alone grow the asset chains the same way (5 changes became over 100,000 after 16 reverts, measured).
+- Rejected: only the object lists in this PR with a follow-up issue for assets; accepting the asset growth as a limit.
+- Related: `MC-350`.
+
+### MC-16731 — A revert that changes nothing leaves a re-typed option in Deleted items (#2990)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Accept and document it", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: an onboarding answer option is removed, the same one is typed again, and a revert past both changes nothing else. The revert does nothing (MC-1328), so the removed option stays listed in Deleted items as before the click, and Restore on it adds a second copy. Undo is there. The PR names it as a known limit.
+- Rejected: hiding a removed option while its question holds an equal one, in this PR or in a follow-up issue.
+- Related: `MC-1328`, `MC-16600` (the same answer for restore lines), `MC-16335`.
+
+### MC-16732 — Undo stops at a revert when nothing of its net change can apply (#2990)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Undo stops with the message", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: a revert past a description edit and two lorebook edits that cancel out saves only the description change. When the description is then changed outside Studio, nothing of the step can apply, so Undo stops there with the existing message, and older steps cannot be undone until the description matches again. Before, the two cancelled edits applied, so Undo reported success, undid nothing and moved on. The PR names the change.
+- Rejected: an extra rule or marker that keeps Undo moving on; a follow-up issue for a way past any step that cannot be undone.
+- Related: `MC-1211`, `MC-1365`, `MC-350`.
+
+### MC-16733 — After a change outside Studio, only the net change of a saved revert counts (#2990)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Only the net change counts", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: Undo, Redo and revert look only at what a saved revert or restore step really changed. Edits that cancelled each other out no longer block or carry a step. After a change made outside Studio the answer may therefore differ from earlier builds: Undo can stop where it moved on (MC-16732), and a revert past an earlier revert can go through, keeping the outside change, where it was refused. Every row, field and file that is really changed is still checked, and an outside change is never overwritten unnoticed. The PR names the differences.
+- Rejected: saving extra data about the cancelled edits to keep today's answers, with the simpler rule as a follow-up; treating every difference after an outside change as a defect.
+- Related: `MC-16732`, `MC-1211`, `MC-1365`, `MC-350`.
+
+### MC-16620 — #2586: half files are swept automatically only while nothing referenced is missing, 2026-12-25
+
+Kind: product ruling
+
+- Question: a pack without its index, an index without its pack, or a cut-off file from another PC; when it may be deleted automatically.
+- Ruling: "Only if nothing is missing": "After 7 days and 2 syncs, and only when every file that the kept syncs need is present and complete. If anything is missing, no half file is deleted and Sync names the gap. An unfinished upload from another PC is still protected only by the 7 days."
+- Effect: amends DESIGN section 6 (partial pairs) and I4b.
+- Rejected: only in the confirmed clean-up; after 7 days as designed.
+
+### MC-16621 — #2586: the confirmed clean-up moves an unreadable sync or index aside instead of deleting it, 2026-12-25
+
+Kind: product ruling
+
+- Question: a root or index stays unreadable on this PC for 7 days and stops the automatic clean-up, while another PC may still read it.
+- Ruling: "Move it aside": "Moves it to a hidden folder inside the sync folder that every PC ignores. Automatic clean-up works again, and moving the file back undoes it. These files are small, so almost no space is lost."
+- Effect: amends DESIGN sections 2.3 and 6 (clean-up) for damaged roots and damaged indexes. MC-12972 (list, then act after a confirm) stands.
+- Rejected: deleting it; never touching it.
+
+### MC-16622 — #2908: a push does not take over a pack whose index reads damaged, 2026-12-25
+
+Kind: product ruling
+
+- Question: how a PC gets out when the index of a pack of its own unfinished push is damaged and every later Sync fails.
+- Ruling: "Next Sync fixes itself": "Sync ignores that pack and uploads its data again. No question, no 7-day wait, and nothing is deleted by this step; the damaged index is left for the normal clean-up. This replaces the issue's row that says clean-up offers the file."
+- Rejected: offering it in the clean-up at once; both.
+
+### MC-16623 — #2586: the confirmed clean-up also offers packs that no sync uses any more, 2026-12-25
+
+Kind: product ruling
+
+- Question: when the folder's space is full, no Sync can publish, so the automatic deletion after a publish never runs.
+- Ruling: "Yes, in this ticket": "Clean-up also lists unused packs with their total size, under the same rules as the automatic deletion: unused by any sync, seen in 2 syncs, at least 7 days old. It frees nothing if the 7 days have not passed yet."
+- Rejected: a follow-up issue; never.
+
+### MC-16624 — #2586: the set-aside folder has a visible name, and a move can be undone for 7 days, 2026-12-25
+
+Kind: product ruling
+
+Source: the second set of questions, asked after `Agents/stages/410/PLAN-S6.md` r1.
+
+- Folder name. Question: some sync apps may not send a folder whose name starts with a dot (not checked; MEGA is the likely one), so a move into it would reach the other PCs as a deletion. Ruling: "Visible name": "\"risutanium-set-aside\" inside the sync folder. Sync apps treat it like any other folder, so the file should stay available on every PC. RisuTanium ignores it all the same." Amends "hidden folder" in MC-16621. Rejected: `.risutanium-set-aside`.
+- How long a move can be undone. Question: after a move the automatic clean-up works again and may later delete packs that only the unreadable sync used. Ruling: "7 days, and say so": "The confirmation says that you can undo this for 7 days. After that, moving the file back may bring back a sync with missing data. The PC that wrote it can upload that data again if it still has it." Rejected: deleting no unused data while the folder holds a sync.
+
+### MC-16625 — #2586: a delete waits for one more Sync, 2026-12-25
+
+Kind: product ruling
+
+Source of MC-16625 to MC-16628: the third set of questions, asked after Gate 1 round 1 (`S6-gate1-r1.md`) and the senior-advisor challenge (`S6-advisor-r1.md`).
+
+- Question: a PC that was off for two weeks and syncs before its sync app has caught up could delete data that another PC's newer sync needs.
+- Ruling: "Wait for one more Sync": "Data is deleted only if an earlier Sync, at least a day before, had already found it unused for 7 days. Deletion then comes one Sync later, also in the clean-up you confirm. This closes the gap after a long absence, unless the sync app is still behind a day later."
+- Effect: stricter than the "7 days and 2 syncs" of MC-16620 and MC-16623 and than MC-12979 item 10.
+- Rejected: keeping 7 days and 2 syncs.
+
+### MC-16626 — #2586: an index that stays unreadable for 7 days no longer stops the automatic clean-up, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "Clean-up continues": "The unreadable index no longer blocks anything. It stays in place and is listed for the clean-up you confirm. If a kept sync may need something that only this index can locate, deletion still stops."
+- Effect: amends DESIGN table G2 row G-e. A damaged root still stops retention and the clean-up of objects (MC-16621).
+- Rejected: stopping until the user moves it aside.
+
+### MC-16627 — #2586: every sync carries a number for the delete rules, 2026-12-25
+
+Kind: product ruling
+
+- Question: an older build on another PC would keep deleting by old rules after a later version changed them.
+- Ruling: "Add it now": "One number in each sync file, about 25 lines of code. An older version still syncs normally but stops deleting when it sees a higher number, until you update it."
+- Rejected: leaving it out, so that a rule change would have to stop older versions from syncing.
+
+### MC-16628 — #2586: each PC keeps a local list of what it deleted or moved in the sync folder, 2026-12-25
+
+Kind: product ruling
+
+- Ruling: "Yes, in this ticket": "A size-limited file in the app's own data on that PC. File names there are random codes, so it holds no chat or character names."
+- Rejected: a follow-up issue; never.
+
+### MC-16790 — "Always allow" is a fifth button of the read question (#2650)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Fifth button", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the question whether an assistant may read a character also offers "Always allow", beside No, Yes, "Allow for this conversation" and "Stop reply". It covers this assistant and this character in every conversation.
+- Rejected: adding characters only in the assistant's settings; replacing "Allow for this conversation".
+- Related: `MC-14103`, `MC-15055`, `MC-15056`.
+
+### MC-16791 — The remembered read permissions are listed in the assistant's own settings (#2650)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Assistant's settings", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the list stands under that assistant's "Read app data" switch, shows only that assistant's characters, and each entry can be removed.
+- Rejected: one list in Advanced settings beside "Workspace tool approvals"; both places.
+- Related: `MC-16790`.
+
+### MC-16792 — Turning "Read app data" off deletes the assistant's remembered permissions (#2650)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Off deletes them", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: after reading is turned off and on again, the assistant asks for each character anew, as conversation permissions already do.
+- Rejected: pausing them until reading is on again.
+- Related: `MC-15870`, `MC-15872`.
+
+### MC-16793 — "Always allow" is not offered for a character the app knows is private (#2650)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Don't offer it", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the button is left out when the character is loaded and marked private. For a character that is not loaded the app cannot tell, so the button can appear there; the private question then still comes in every reply.
+- Rejected: offering it for private characters; offering it and marking the list row.
+- Related: `MC-14364`, `MC-15056`, `MC-16790`.
+
+### MC-16690 — Node pages: each speech connection chooses its route, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984. Offered "Choose per connection (Recommended)", "Always the server" and "Browser first, then the server", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: on a page served by the Node server, each speech connection has a choice: through the RisuTanium server, or directly from this browser. New connections start with the server. Saved connections keep going from the browser until the user changes them, and a failure notice points to the choice.
+- Amends `MC-13850` item 5 (browser-direct fetch only). Its exclusion of `/proxy2` stands. No automatic second try over the other route.
+- Related: `MC-13850`, `MC-16670`, #2373.
+
+### MC-16691 — Node pages: 127.0.0.1 in a speech address follows the connection's route, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984. Offered "Follow the connection's route (Recommended)", "Always the browser's device" and "Always the server's machine", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: through the server, `127.0.0.1` and `localhost` mean the server's own machine; directly from the browser, the browser's device. The form says which machine is meant next to the address. Saved connections keep meaning the browser's device until their route is changed.
+- Related: `MC-13854`, `MC-16690`, `Agents/Hybrid-Voice-Proposal.md` (no silent reinterpretation of loopback).
+
+### MC-16692 — Node pages: a home-network speech server through the server uses RISU_PROXY_ALLOW_PRIVATE, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984. Offered "Yes, and name the setting (Recommended)" and "Add a separate setting for speech", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: the server's network rules do not change. Without `RISU_PROXY_ALLOW_PRIVATE=1` a private address is refused; the refusal says that the server doesn't allow local addresses and names the setting, and the server guide explains it.
+- Related: `MC-13850` item 3 (the connection's own approval), `MC-16690`.
+
+### MC-16693 — A shared device voice that this browser lacks: choose one for this browser, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984. Offered "Choose a voice for this browser (Recommended)", "Offer the default voice each time" and "Only a clearer notice", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: when the chosen device voice does not exist on this device, the notice lets the user pick one of this device's voices or its default voice. The choice is remembered in this browser only; the shared voice and other devices do not change. Nothing is replaced without that choice (`MC-13850` item 2 stands).
+- Related: `MC-13850`, `MC-16670`.
+
+### MC-16694 — A voice picked for this browser covers every saved voice that uses the missing device voice, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984 grilling, question 1. Offered "Every saved voice using it (Recommended)", "Each saved voice separately" and "Each assistant separately", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: one pick per missing device voice. It applies in this browser to every saved voice that names that device voice, and the picker says so.
+- Related: `MC-16693`.
+
+### MC-16695 — "Use this voice" in the notice saves the pick and reads that reply, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984 grilling, question 2. Offered "Save and read the reply (Recommended)", "Save only" and "Save and read, with its own label", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: in the notice under a reply, "Use this voice" remembers the pick and starts reading that reply. The same button in the Voice section only saves.
+- Related: `MC-16693`.
+
+### MC-16696 — Changing the route of a speech connection in use asks first, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984 grilling, question 3. Offered "Ask on every route change (Recommended)", "Ask only for 127.0.0.1" and "Don't ask", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: when a saved voice uses the connection, a route change in either direction is confirmed before it is saved. The confirm names the machine that will send the reply text and, for a loopback address, what the address then means.
+- Extends `MC-13850` item 4 to a change of the sending machine. Related: `MC-16690`, `MC-16691`.
+
+### MC-16697 — The message for a refused redirect also changes in the desktop and Android apps, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984 grilling, question 4. Offered "Yes, in the apps too (Recommended)" and "Only on server pages", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: a speech server that redirects to another address gets its own message everywhere, with a button to the voice settings instead of "Try again". This is an agreed exception to "the desktop and Android apps behave as before" in #2984; the refusal itself does not change.
+- Related: `MC-16690`.
+
+### MC-16698 — Node pages leave online voices out of device speech, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2984, after the browser check showed Chrome's online voices in the new picker. Offered "Leave them out (Recommended)", "Offer, but marked", "Not in this ticket, later" and "Never, keep as is", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: on a page served by the Node server, a browser voice that needs the browser's online voice service is not offered as a device voice, and a saved one counts as missing, so the picker asks for an installed voice. The apps stay as they are. A computer with no installed voices then needs a speech server.
+- Carries `MC-14434` (reply text never leaves the phone through device voice) to Node pages. Derived, not asked: "the device's default voice" there also speaks only with an installed voice.
+- Related: `MC-16693`, `MC-16694`.
+
+### MC-16740 — Emotion images in the side chat's novel view offer three methods, off by default, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion (all three chosen). An assistant can pick its emotion image (1) on this device with the memory feature's default local model (`multiE5Small`, about 135 MB once), (2) with the model chosen for roleplay emotions, else the auxiliary model (one extra request per reply), or (3) with the OpenRouter decision model (one small paid request per reply). Off stays the default (MC-14716). Every method gets only the last part of the visible reply, never thoughts or tool results.
+- Related: `MC-14716`, `MC-15486`, `MC-13897`.
+
+### MC-16741 — The emotion method is chosen per assistant, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). The choice sits under Status images on the assistant's Manager page: Off or one of the methods. Each assistant keeps its own choice, stored as one optional field of the assistant record that 0.1.4 and 0.1.5 ignore and keep (MC-350).
+- Related: `MC-16740`, `MC-350`.
+
+### MC-16742 — While a reply runs the novel view shows the status image; the emotion comes after it, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). Thinking, using tools, waiting for approval and error show as before. When the reply is finished the "done" image shows, then the emotion image replaces it and stays until the next message.
+- Related: `MC-16740`.
+
+### MC-16743 — The user can add an emotion name of their own with an image, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended). The Manager gets an "Add emotion image" control under Status images. The limit of 16 images per assistant stays.
+- Related: `MC-16740`.
+
+### MC-16744 — The chat model's own emotion tag is not wanted for assistants, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion ("No, three methods are enough", recommended). The roleplay route in which the chat model writes an emotion tag is not built for assistants: it adds an instruction to every prompt and rewrites the reply, which the issue's constraint also forbids. No follow-up issue.
+- Related: `MC-16740`.
+
+### MC-16745 — A finished reply always shows one of the assistant's emotion images, 2026-12-26
+Kind: product ruling
+Maintainer answer via AskUserQuestion (recommended; raised by the grilling step). With a method on, the closest of the added emotions always shows, as in roleplay; there is no "none of these" answer. With only one emotion image, that image shows after every reply and no request is made. A user who wants a calm face adds an emotion named "neutral", and the help text says so. A failed, timed-out or unusable pick still keeps the "done" image.
+- Not chosen: keeping "done" when no emotion fits; requiring two emotion images.
+- Related: `MC-16740`, `MC-16742`.
+
+### MC-16750 — Ticket 2998, 2026-12-26: a refused follow-up after a Claude tool ran fails the reply and keeps its text
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 1 of the #2998 plan. Unstreamed Claude fails and its whole request may be repeated; streamed OpenAI and Google show a general alert and count the reply as finished.
+- Alternatives rejected: alert and count the reply as finished, as OpenAI and Google do.
+- Related: `MC-16721`, `MC-3557`.
+
+**What was decided (maintainer).** With Response streaming on, only the follow-up request is retried, never the tools. When it stays refused, the reply fails, the text so far stays, and the alert shows the server's own message. Output triggers and voice do not run.
+
+### MC-16751 — Ticket 2998, 2026-12-26: a finished tool call is stored in the streamed Claude reply at once
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for streamed Claude replies. OpenAI and Google were not asked about.
+- Source: the independent question check of the #2998 plan. The streamed OpenAI loop stores the call only once the follow-up is accepted, so a Stop loses it.
+- Alternatives rejected: storing it only when Claude goes on.
+- Related: `MC-16750`.
+
+**What was decided (maintainer).** With "Remember tool usage" on, each call is written into the reply as soon as its tool ends, so it is still there after a Stop. A call still running at Stop is not stored.
+
+### MC-16752 — Ticket 2998, 2026-12-26: a stream that fails before any text leaves no empty message, and streamed errors follow the setting
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: the independent question check of the #2998 plan. A stream that fails before any text leaves an empty character message, and its error always opens as a dialog, even with the setting that shows errors in the chat. This holds for every provider.
+- Alternatives rejected: a later ticket (recommended); keeping today's behaviour.
+- Related: `MC-16750`.
+
+**What was decided (maintainer).** Include it in the #2998 PR: the empty message is removed, and streamed errors follow the setting, for every provider.
+
+### MC-16753 — Ticket 2998, 2026-12-26: tools work with Claude Batching, each round as its own batch
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 3 of the #2998 plan. With Batching on, tools are offered but a tool call in the result is dropped (found by reading the code).
+- Alternatives rejected: a later ticket (recommended); sending requests that offer tools without batching, at the normal price; never.
+- Related: `MC-16721`.
+
+**What was decided (maintainer).** Include it in the #2998 PR. Each tool round becomes its own batch at the lower price, and each may take minutes to 24 hours with the app open. It needs its own rules for Stop and usage.
+
+### MC-16630 — A waiting changed-files panel reserves nothing: the oldest changes leave a full Undo history first, even if they are in the panel, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951. Offered "Oldest, even if in panel (Recommended)" and "None, go over the limit", the maintainer chose the first. The question stated that the answer in the panel can then be refused, that the panel gives no sign of this before the press, and that the other option lets the history grow past its limits while a panel is open.
+
+### MC-16631 — An answer that comes too late restores nothing and says so, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951. When changes the panel's Undo needs have left the history, no file changes, even if other files in the panel could still be restored. Changes that are left keep their Undo buttons. Offered "Restore nothing, say so (Recommended)", "Offer the rest right away" and "Restore what is still kept", the maintainer chose the first.
+
+### MC-16632 — The words of that refusal, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951: "Nothing was restored. Changes this Undo needs are no longer kept." Offered besides it: "Nothing was restored." alone. The 7 other languages are translated from it.
+
+### MC-16633 — An Undo's own entries can push other replies' changes out of a full history: not in this ticket, 2026-12-26
+Kind: scope cut
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the first. Deferred: a rule for what may go when an Undo needs room. Follow-up issue: #2983.
+
+### MC-16634 — The Android message for a folder that could not be linked, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2938: "Couldn't link a folder. Try again." It replaces "Couldn't read saved folders. Try again." for the pick code `io`, which has several causes the app can't tell apart. Offered besides it: "Couldn't open the folder picker. Try again."
+
+### MC-16635 — The Android message when read and write access was not given, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2938: "Couldn't get read and write access. Try again or choose a different folder." It replaces the network-folder message on Android only. Offered besides it: "This folder can't be used."
+
+### MC-16636 — "Undo this reply" leaves a file alone when one of the reply's changes to it can't be restored, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion), #2951. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the second. The case in the question: a reply edited a file twice, the person changed it afterwards, and the first edit's Undo copy is damaged or can't be read. "Restore anyway" then wrote the version between the two edits and said "Restored 1 of 1 file."; "Skip changed files" could do the same for a file the person did not change. The question stated that this part needs its own plan and another Gate 1 round.
+- Server part, same day (AskUserQuestion): the same loss on a Node server whose workspace folder is on a disk that ignores letter case (for example WSL with a folder on `C:`) is fixed in this PR too, in the server's name check (`server/node/workspaceFs.cjs`). It is older than #2951 and was found in Gate 1 round 3 (F2). Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the second.
+
+### MC-16637 — The reasons shown for a file that a reply Undo leaves alone, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951: "skipped, because a related change was skipped". It replaces "skipped, because a later change to this file was skipped" everywhere. Offered besides it: "skipped, because another change to this file was skipped", which is wrong for the other file of a move.
+- Second row text, same day (AskUserQuestion, recommended option): "no usable undo copy" replaces "undo copy can't be read" everywhere, also in the lists of recent folder changes. One text covers a damaged copy and a copy that was never kept (a file over 5 MiB). Offered besides it: a separate text for a copy that was never kept, and keeping today's text.
+
+### MC-16638 — "Restore anyway" is not offered when no changed file can be restored; "Skip changed files" stays when another file can, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2951. Offered "Skip and Cancel (Recommended)" and "Only Close", the maintainer chose the first. It matches MC-8008 item 6.
+
+### MC-16639 — A reply Undo that nobody's edit blocks, but with a file that can't be restored, offers "Undo the rest", 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, two questions), #2951. The person changed none of the files, one of them can't be restored, and today the panel offers only Close. Offered "Not in this ticket, build later (Recommended)", "Include in this PR" and "Never / not wanted", the maintainer chose the second. The panel's title is "Some files can't be restored" (recommended option; besides it: no title). It lists the files with their reasons and offers "Undo the rest" (the existing text) and "Cancel".
+
+### MC-16800 — #2824: on a Node server the server keeps the newest MCP refresh token, and runs and open pages renew one at a time through it, 2026-12-26
+
+Kind: product ruling
+
+- Question: how a scheduled run renews an MCP sign-in without signing the person out. The runner page never writes the save (MC-14630, MC-14823), and a provider that rotates refresh tokens cancels the saved one at each renewal, so a run that renewed on its own would cost the person a new sign-in after most runs. This is normal use, not the case of MC-15854.
+- Ruling ("Server keeps newest token", recommended option): the Node server stores the newest token in a file of its own that pages cannot read through the storage routes. Runs and open pages renew one at a time through the server, and an open page copies the new token into the saved data. Accepted cost, stated in the question: a new server route and a second plain-text copy of the token on the server.
+- Amends MC-15851 (the saved key slot stays, but is no longer the only stored copy on a Node server) and replaces the accepted two-page limitation of MC-15854. MC-14630 and MC-14823 stand: the runner still never writes the save.
+- Not chosen: a separate sign-in for scheduled runs; using only servers whose provider keeps the same refresh token; not building it now.
+
+### MC-16801 — #2824: a new sign-in to an MCP server keeps the tick on every schedule, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("Keep the tick", recommended option): a schedule that has the server ticked goes on with the new sign-in, also when it is another account, and nothing has to be ticked again. MC-16194 stays for a changed address or a replaced key of the server's own.
+- Not chosen: ticking again after every new sign-in.
+
+### MC-16802 — #2824: a tick made before scheduled runs could use sign-ins starts working after the update, 2026-12-26
+
+Kind: product ruling
+
+- Question: whether a schedule that already has a sign-in server ticked, which runs skip today, uses the server after the update without a new tick.
+- Ruling ("Yes, it starts working", recommended option): runs use the server with the person's sign-in from the first run after the update. No notice in the app; the release notes say so.
+- Not chosen: ticking once more; one notice naming the schedules.
+
+### MC-16760 — Ticket 2999, 2026-12-26: with "Simplified tool usage" on, Hybrid replies with tools keep waiting
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: `Agents/stages/2992/SIZING.md` section 6. The setting leaves out the text written before a tool call; a streamed reply would show that text, perhaps read it aloud, and then remove it.
+- Alternatives rejected: streaming and keeping the text; streaming and then removing it.
+- Related: `MC-16720`, `MC-16464`.
+
+**What was decided (maintainer).** While the setting is on, a Hybrid reply in a chat that offers tools appears only when it is finished, as today, and early speech does not start. With the setting off it streams.
+
+### MC-16761 — Ticket 2999, 2026-12-26: a server error inside a streamed OpenAI-style reply fails the reply in Hybrid only
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for Hybrid. Kind: scope cut for the normal chat: deferred, build after #2998; follow-up: #3005.
+- Source: probe 4 of the #2992 sizing. The error is ignored and the half reply looks finished. The normal chat uses the same reader.
+- Alternatives rejected: both in this ticket; never in the normal chat.
+- Related: `MC-16720`, `MC-16752`, `MC-3557`.
+
+**What was decided (maintainer).** A Hybrid reply is marked failed and keeps its text. The normal chat stays as it is until the follow-up.
+
+### MC-16762 — Ticket 2999, 2026-12-26: a refused follow-up after a tool ran fails the streamed Hybrid reply on OpenAI
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for streamed Hybrid replies on OpenAI's own service. The normal chat on OpenAI stays as it is.
+- Source: today a general alert is shown and the reply counts as finished.
+- Alternatives rejected: finished with an alert, as today.
+- Related: `MC-16750`, `MC-16720`.
+
+**What was decided (maintainer).** After the retries the reply is marked failed, keeps its text and shows the server's own message. Tools are not run again.
+
+### MC-16763 — Ticket 2999, 2026-12-26: a streaming Hybrid reply shows a line while a tool is used
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 1 of the independent question check of the #2999 plan. The "waiting" line goes away once text is on screen, so a reply looks frozen while a tool runs.
+- Alternatives rejected: a later ticket (recommended); never, because the Stop button is enough.
+- Related: `MC-16720`.
+
+**What was decided (maintainer).** The line is part of the #2999 PR and appears below the text of the reply while a tool is used.
+
+### MC-16764 — Ticket 2999, 2026-12-26: a server error inside a streamed scheduled reply is left for later
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: scope cut. Deferred: a scheduled reply that breaks off with a server error counts as failed; follow-up: #3005.
+- Source: question 2 of the independent question check of the #2999 plan.
+- Alternatives rejected: in the #2999 PR; never.
+- Related: `MC-16761`.
+
+**What was decided (maintainer).** Scheduled replies keep today's behaviour in #2999.
+
+### MC-16765 — Ticket 2999, 2026-12-26: the streamed normal chat also runs tool calls with empty arguments
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for every service that uses the shared OpenAI-style stream loop.
+- Source: question 4 of the independent question check of the #2999 plan. With Response streaming on, such a call is skipped and left without an answer; with it off, it runs.
+- Alternatives rejected: Hybrid only, with the normal chat later; never in the normal chat.
+- Related: `MC-16720`, `MC-16761`.
+
+**What was decided (maintainer).** A call without arguments is run and answered in Hybrid and in the normal chat.
+
+### MC-16766 — Ticket 2999, 2026-12-26: when OpenAI refuses streaming, the Hybrid reply fails with OpenAI's message
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 3 of the independent question check of the #2999 plan. That some accounts or models are refused streaming is from memory and was not checked.
+- Alternatives rejected: sending the request once more without streaming.
+- Related: `MC-16720`.
+
+**What was decided (maintainer).** There is no second attempt without streaming. Turning Response streaming off restores today's behaviour.
+
+### MC-16780 — #2601: a page in the background keeps checking for waiting questions, 2026-12-26
+
+Kind: product ruling
+
+- Question: the notification of MC-14707 can only come from an open page in a computer browser, and a background tab stops checking the server.
+- Ruling: "Check in background": "About once a minute, and only while a schedule uses "pause and ask me". The notification then reaches you in another tab or program, as long as a page is still open."
+- Rejected: only while a page is visible, with background delivery left to web push (#2459); never.
+
+### MC-16781 — #2601: a waiting question shows in the scheduled runs list and in a notice that stays, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "List and staying notice": "The scheduled runs list in Settings shows it with an Answer button. In addition, a notice with Answer stays on any screen until you answer or close it."
+- Rejected: the list and a badge only; also a line in the schedule's conversation.
+
+### MC-16782 — #2601: closing the answer window without a choice keeps the question waiting, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Keep waiting": "Only the Deny button denies. You can look at the change and decide later, until the time limit."
+- Effect: replaces the line "any other answer counts as deny" of `Agents/stages/2323/DESIGN.md` section E. The approval window of a chat still denies when it is closed.
+- Rejected: closing denies.
+
+### MC-16783 — #2601: the answer window offers "always" for the assistant's file changes, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Offer it": "One press approves this change and turns the setting on. Later file changes by this assistant, scheduled or in chat, then run without asking, up to the existing limit for each reply."
+- Effect: replaces "a folder card gets no `always`" of `Agents/stages/2323/DESIGN.md` section E. The setting is the assistant's existing one.
+- Rejected: building it later; never.
+
+### MC-16784 — #2601: choosing "pause and ask me" asks for the notification permission, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Ask when chosen": "The browser's permission question appears once. If notifications are blocked or impossible there, the card says that you will see waiting questions only inside the app."
+- Rejected: only the line on the card; nothing.
+
+### MC-16785 — #2601: the notification shows the schedule's name, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Show the name": ""A scheduled run is waiting for your answer", with the schedule's name below." It never shows the file or its content.
+- Rejected: no name.
+
+### MC-16786 — #2601: the time limit is one of five fixed choices, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Fixed choices": "1 hour, 6 hours, 1 day, 3 days or 7 days." The default stays 24 hours (MC-14705).
+- Rejected: a field for the number of hours.
+
+### MC-16787 — #2601: the server run that never sends its message is fixed in this PR, 2026-12-26
+
+Kind: product ruling
+
+- Found in the manual try: on a Node server the request of a scheduled run holds the older conversation, but not the schedule's own message. It is in 0.1.4 and 0.1.5.
+- Ruling: "In this PR": PR #3015 fixes it too, with its own test and review.
+- Rejected: its own ticket and PR.
+
+### MC-16860 — Voices that got a speech server without a confirm in 0.1.4 or 0.1.5 stay as they are, 2026-12-26
+
+Kind: product ruling
+
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #3012. Asked what to do with voices that already got their server without a confirm in 0.1.4 or 0.1.5, with the caveat that the saved file does not show which voices were confirmed. Offered "Leave them as they are (Recommended)", "Ask only for unnamed ones" and "Ask once for every server voice", the maintainer chose the first. Date: 2026-12-26. Sweep ref: none.
+- Decided: existing voices keep working and nothing asks after the update. This covers a voice whose connection was switched to a speech server in the old version and that has no voice name yet: naming it asks nothing.
+- Related: `MC-13850` item 4, `MC-16696`, #2984.
+
+### MC-16850 — Ticket 3021, 2026-12-26: with Claude Batching on, background tasks are sent without batching
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: lane A's session (AskUserQuestion, 2026-12-26), when it offered #3021. Option chosen: "Without batching (Recommended)".
+- Alternatives rejected: waiting for the batch; building it later.
+- Related: `MC-16753`.
+
+**What was decided (maintainer).** "These tasks go out as normal requests at the normal price and answer at once. Chat replies still use batching." The tasks are translation, summaries and the other callers that asked for no stream. A chat reply keeps batching also when Response streaming is off.
+
+### MC-16851 — Ticket 3022, 2026-12-26: a refused follow-up fails the unstreamed Claude reply too, and its text stays
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 1 of the #3022 sizing. `MC-16750` decided this for Response streaming on only.
+- Alternatives rejected: showing only the error and storing no reply, as before.
+- Related: `MC-16750`.
+
+**What was decided (maintainer).** With Response streaming off, the chat behaves as with streaming on: the text Claude wrote before the tool and the remembered tool call are kept as the reply, the server's message is shown as an error, and output triggers and voice do not run.
+
+### MC-16852 — Ticket 3022, 2026-12-26: once a tool has run, the whole request is never repeated, for the OpenAI Responses API too
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 2 of the #3022 sizing. The unstreamed Responses API returned the refused follow-up as an ordinary failure, so the whole request was sent again (found by reading the code).
+- Alternatives rejected: a later ticket; leaving the Responses API as it is.
+- Related: `MC-16750`, `MC-16851`.
+
+**What was decided (maintainer).** Include it in the #3022 PR, as one rule in the shared retry code: once a tool has run, the whole request is never repeated and no fallback model takes over. The reply fails with the server's message.
+
+### MC-16853 — Ticket 3022, 2026-12-26: banned characters or a blank reply do not repeat a request whose tool has run
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 3 of the #3022 sizing. Both settings repeat the whole request for every provider with streaming off, also after a tool ran (found by reading the code).
+- Alternatives rejected: a later ticket; repeating the request although a tool may run again.
+- Related: `MC-16852`.
+
+**What was decided (maintainer).** When a tool already ran in that reply, a reply with banned characters, or a blank one, is accepted as it is. Replies without tools behave as before.
+
+### MC-16854 — Ticket 3022, 2026-12-26: a Claude chat reply without streaming keeps the text written before a tool
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: open item 1 of the #3022 plan. The unstreamed success stored only the text after the last tool; streamed Claude, OpenAI and Google keep the earlier text.
+- Alternatives rejected: a later ticket; showing only the final answer.
+- Related: `MC-16851`.
+
+**What was decided (maintainer).** Include it in the #3022 PR. Chat replies keep the text, as with streaming on. Translations, summaries and other background tasks still return only the final answer.
+
+### MC-16855 — Ticket 3022, 2026-12-26: a refused follow-up on the Responses API keeps the text too
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: open item 2 of the #3022 plan. `MC-16852` did not say what happens to the text.
+- Alternatives rejected: a later ticket; showing only the error.
+- Related: `MC-16851`, `MC-16852`.
+
+**What was decided (maintainer).** Include it in the #3022 PR. With streaming off, the text and the remembered tool call stay, the server's message is the error, and output triggers and voice do not run, as for Claude.
+
+### MC-16856 — Ticket 3022, 2026-12-26: Stop with streaming off still discards the reply for now
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: scope cut. Deferred part: with streaming off, a Stop after a tool ran keeps the text and the finished calls, for every provider. Follow-up issue: #3024.
+- Source: the independent question check of the #3022 plan.
+- Alternatives rejected: including it in the #3022 PR, which would wait for PR #3017; never.
+- Related: `MC-16751`, `MC-16851`.
+
+**What was decided (maintainer).** Not in this ticket, build later.
+
+### MC-16857 — Ticket 3022, 2026-12-26: a scheduled run's reply keeps the text written before a tool
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: the maintainer question of Gate 1. `MC-16854` keeps the text in chat replies and not for background tasks; a scheduled run's reply lands in its Utility conversation.
+- Alternatives rejected: only the final answer, as before; a later ticket.
+- Related: `MC-16850`, `MC-16854`.
+
+**What was decided (maintainer).** Keep the text, in the #3022 PR: the reply in the conversation shows everything Claude wrote, like a chat reply. The run still goes out without batching, because it asks for no stream.
+
+### MC-16830 — An Undo takes no room in the Undo history: an undone change and its Undo count as one change, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2983. Offered "Undo takes no room (Recommended)", "Undone changes go first", "Warn before the Undo" and "Leave it as it is", the maintainer chose the first. The question stated the cost: the history can grow to about twice its limit (100 entries, about 100 MiB of copies), also on a Node server whose operator set the limit; undoing an Undo still counts as a normal change; new AI changes still push out the oldest. It amends MC-8001 for the count of changes and bytes, and it takes the place of the scope cut MC-16633. MC-16630 stays: an open panel reserves nothing.
+
+### MC-16870 — The sidebar shows a simple chat list beside the plain-text view (#2995)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Simple list", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: while a chat is shown as plain text, the sidebar (docked on wide screens, drawer on narrow ones) shows the character's name, New Chat and all chats grouped by folder, the same on both chat screens. Choosing a chat shows it as plain text first (MC-16486). The list has no row menus.
+- Reason given in the question: rename, move, copy, import, export and folding act on the selected character, and nothing is selected while the view is open.
+- Rejected: each chat screen's own list, opening chats only; the full list with all actions.
+- Related: `MC-16481`, `MC-16486`. Replaces part (1) of the scope cut `MC-16485`.
+
+### MC-16871 — Back from the plain-text view returns to where the user came from (#2995)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Where you came from", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: Back and the Close button open the chat that was open normally before the view. They go to Home when the user came from Home, or when that chat did not finish opening. Choosing other chats in the view does not change this.
+- Rejected: always Home.
+- Related: `MC-505`, `MC-16482`. Replaces part (1) of the scope cut `MC-16485`.
+
+### MC-16872 — The view's "Chat List" button opens the sidebar (#2995)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "It opens the sidebar", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: there is one list. On a narrow screen the button opens the drawer with the chats. On a wide screen it is hidden while the sidebar is open.
+- Rejected: removing the button; keeping the view's own list beside the sidebar's.
+- Related: `MC-16870`.
+
+### MC-16940 — The native `.bin` import and `.rtb` restore keep separate copy runners, 2026-12-26
+
+Kind: product ruling
+
+- Tag: maintainer answer (AskUserQuestion, recommended option). Related: #2523, #2503, MC-15045, PR #2721.
+- Asked: what should happen with #2523. Offered "No change, close it (Recommended)", "Small fix only" (the import stops at once when a copy worker panics), "Build the shared engine", "Not now, keep it open". Answer: **No change, close it.**
+- Basis: `Agents/stages/2523/STAGE_HANDOFF.md`. No saved data was found that a user loses because the import lacks the restore's four additions.
+
+### MC-16880 — Ticket 3005, 2026-12-26: a recovered chat reply that broke off with a server error comes back as interrupted, with the failed note
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling. It amends MC-3557 and MC-3563 Q4 for recovered replies: such a reply no longer counts as arrived normally.
+- Source: `Agents/stages/3005/SIZING.md`. The recorded reply is replayed as a finished one, so the half reply looks finished.
+- Alternatives rejected: the text as a normal message with the note; as today.
+- Related: `MC-3560`, `MC-16752`, `MC-16761`.
+
+**What was decided (maintainer).** The received text comes back marked as interrupted, and the existing "Reply failed" note with the character's name appears once. No output triggers and no voice run. Without any text, only the note appears. This is what a recovered reply with a broken connection already gets.
+
+### MC-16881 — Ticket 3005, 2026-12-26: a scheduled reply that breaks off with a server error fails and its text is dropped
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: `Agents/stages/3005/SIZING.md`; the deferred part of MC-16764.
+- Alternatives rejected: keeping the half reply in the conversation as a failed reply; trying again after text had arrived.
+- Related: `MC-16764`, `MC-14040`.
+
+**What was decided (maintainer).** The run counts as failed and is reported as such, and nothing is added to the conversation, as after a broken connection. A run in the open app tries again only when no text had arrived. A run that Android did while the app was closed follows the same rule when the app opens; its "reply ready" notification has been shown by then.
+
+### MC-16882 — Ticket 3005, 2026-12-26: the Responses API is part of the ticket
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: `Agents/stages/3005/SIZING.md`. Its own stream reader replaces the received text with the raw JSON of the error, and the reply counts as finished.
+- Alternatives rejected: a later ticket; never.
+- Related: `MC-3563`, `MC-16761`.
+
+**What was decided (maintainer).** The Responses API gets the same behaviour in this ticket, live, after a restart and in scheduled runs.
+
+**Reading (derived, from the answers given together).** Live, the reply fails, shows the server's message and keeps its text. After a restart it follows MC-16880 (the note, not the server's message). In a scheduled run it follows MC-16881 (reported as failed, no text kept).
+
+### MC-16883 — Ticket 3005, 2026-12-26: recovered Claude replies follow the same rules
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: `Agents/stages/3005/SIZING.md`. After a restart, and after an Android scheduled run, the error is written into the text of the reply.
+- Alternatives rejected: a later ticket; never.
+- Related: `MC-3563`, `MC-16750`, `MC-16880`, `MC-16881`.
+
+**What was decided (maintainer).** MC-16880 and MC-16881 also apply to Claude replies, so an error never comes back as reply text.
+
+### MC-16440 — Tab S9 checks are isolated by one test folder, the device guard and a separate test app, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling, 2026-12-25, recorded in issue #2928 (asked by lane A before this session started). Related: MC-2776, MC-1683, MC-15037.
+- What was decided: agents run the import, export and workspace checks on the Tab S9 inside one dedicated test folder, enforced by the device guard, with a separate test app beside the maintainer's own RisuTanium. No second Android user is created. The Fold 7 stays untouched.
+- Limit named in the issue: the guard stops mistakes. It is not a lock by Android: anything with USB debugging access can reach shared storage.
+
+### MC-16441 — Once built and tested, the Tab S9 folder checks run without asking each time, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling, 2026-12-25, recorded in issue #2928 (asked by lane A before this session started). Amends MC-2776 for these checks only.
+- What was decided: once the guard profile of #2928 is built and tested, agents may use the tablet for these checks whenever it is connected and unlocked, without asking each time. Until then, and for everything outside these checks, every tablet run is still asked (MC-2776).
+- Derived (lane A's staging, not the maintainer's words): the standing permission starts when the #2928 PR is merged. The Wi-Fi window of #2437 is outside it and stays asked (MC-15074).
+
+### MC-16442 — The tablet test-folder guard may read lock, front-window and picker screen state on the Tab S9, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Allow for this guard (Recommended)", "Lock and front app only" and "Do not allow", the maintainer chose the first. Amends MC-1485 ("no dumpsys, full dumps") for this guard only; the old rule stays for everything else on the tablet.
+- What was decided: only the few fixed readings these checks need, only inside this guard. Names are filtered on the tablet and never reach an agent or a log. Stated in the question: a screen dump can briefly interrupt accessibility services.
+
+### MC-16443 — A tablet check may start from the home screen or the test app, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Home screen or test app (Recommended)" and "Only when test app is open", the maintainer chose the first.
+- What was decided: the test app opens by itself when the tablet is unlocked on the home screen. The guard never wakes or unlocks the tablet and never changes a setting. If the screen is dark, locked or showing another app, nothing happens. After a refusal there is one retry 30 minutes later, then the agent stops.
+
+### MC-16444 — The test app may be online with its normal start traffic during tablet checks, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Normal start traffic is fine (Recommended)" and "Only with Wi-Fi off", the maintainer chose the first. Amends MC-1485 ("Wi-Fi off via the guard") for these checks only.
+- What was decided: the update check and the home page preview that every install sends are accepted, with made-up data and no keys. The guard has no way to press Realm, Discord, link or update buttons.
+
+### MC-16445 — On the Tab S9 the guard may press "Use this folder" and "Allow" for the test app and test folder only, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Yes, this app and folder only (Recommended)" and "No, I press it myself", the maintainer chose the first. Extends MC-14172 and MC-14179 (Note 9 serials) to this one case; their proofs apply.
+- What was decided: only for RisuTanium Measure and the folder RisuSafSelftest, after proving the right screen. If the wrong folder was ever granted, the guard makes the app drop its folder access. Reason: every import makes the app forget its folder access, so allowing it one time is not enough.
+
+### MC-16446 — A short measuring visit on the tablet comes before the guard is built, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Short visit first (Recommended)" and "Everything in one later visit", the maintainer chose the first.
+- What was decided: the maintainer opens three file pickers and the Allow dialog by hand, and a small read-only tool records their layout without any names. The proof run is a second, later visit. This answer settles the order only: the maintainer is asked again for a time before anything touches the tablet (MC-2776).
+
+### MC-16447 — Installing new test builds on the tablet without asking is part of #2928, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion), #2928. Offered "Include in this PR", "Not in this ticket, build later (Recommended)" and "Never / not wanted", the maintainer chose the first.
+- What was decided: the guard gets an install step that must first prove the file is the test app and not the maintainer's own RisuTanium.
+
+### MC-16448 — The workspace check goes through the app's own file commands, with the gap written down, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Yes, with the gap written down (Recommended)" and "No, test the full path", the maintainer chose the first.
+- What was decided: create, read, change and delete run through the app's internal file commands on Android 16, checked from outside by the guard. The docs state that this does not test the approval question in the app or the assistant's tools.
+
+### MC-16449 — The guard may decline the test app's update offer, and may close the test app, 2026-12-25
+Kind: product ruling
+- Tag: decisions. Two maintainer rulings (AskUserQuestion, recommended options), #2928, recorded in one entry because the block has one id left.
+- 1. Update offer. Offered "Yes, decline only (Recommended)" and "No, I answer it myself", the maintainer chose the first. The guard may press "Not now" and then "Remind in 1 week", only in RisuTanium Measure. It can never press "Download and install". Amends MC-16444 ("no way to press update buttons") for these two presses only.
+- 2. Closing the test app. Offered "Yes, both cases (Recommended)", "Only at the start of a check" and "No, never", the maintainer chose the first. Every check starts by closing the test app and opening it again. If a check goes wrong while a file or folder screen is open, the guard closes the test app even when another app is in front, because only that ends an open folder request. This is the one exception to MC-16443 ("showing another app, nothing happens"). No other app is ever closed. Stated in the question: an Android file screen may stay open, and the maintainer then presses Back.
+- The same questions set the first measuring visit (MC-16446) to "Now", with the full list of hand steps given beforehand.
+
+### MC-16810 — The tablet guard stops honest mistakes and is not built out against an attacker, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (chat), #2928. Extends MC-16440 ("the guard stops mistakes"). Related: MC-16770.
+- What the maintainer said: the adversarial reviewer may be assuming that agents actively try to attack the tablet; this deserves a caution not to overdo the guard. Their example: several rounds of adversarial review once made the theme pack validator reject almost every theme. No separate pass on that validator or on the Note 9 guard is wanted.
+- Derived (this session's application, not the maintainer's words): cases that need a deliberate workaround or a same-second race get at most one line in the docs, and a refusal of ordinary use counts as a defect.
+
+### MC-16811 — The Android save screen fix for .rtb and the other own formats is part of #2928, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2928. Offered "Fix it in this PR (Recommended)", "Separate ticket first" and "Do not fix it", the maintainer chose the first.
+- What was decided: on Android the save screen for .rtb and the app's other own formats with the same cause opens in the last used folder, as it does for .bin. File contents do not change. Cause: Android knows no file type for these extensions, so the save screen matched no storage place and fell back to Downloads (Android 10 and 16 source; seen on a Note 9).
+
+### MC-16840 — Every conflict question waits for the running reply, and a line says at once that the tab saves nothing (#3006)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Clear line, at once", recommended; the wait itself was approved with "Build later, file an issue" on 2026-12-26, recorded in MC-16541). Date: 2026-12-26. Sweep ref: none.
+- Decided: a question about a character, a chat, the settings or another conversation waits until no Utility, Hybrid or scheduled reply runs or is being prepared on this page, as workspace questions do. While a question waits, a line in the top right corner says, without a delay, that this tab saves nothing until the reply has finished and that the person will then be asked which version to keep. The line also applies to workspace questions, which already waited.
+- Reason: during the wait the person's edits and the reply exist only in the open tab, and nothing else shows it. Before this ticket the dialog itself showed it.
+- Derived, not asked: in a side chat, which covers the whole screen and has its close button in that corner, the line is a row under the header. Other waits, where no question follows, keep their line and its 30 seconds. A reply on the chat screen is not stopped by an open question, so questions do not wait for it.
+- Rejected: the new text after 30 seconds; keeping the old line.
+- Related: `MC-16541`, `MC-16349`.
+
+### MC-16841 — A peer change to the replying conversation keeps its old waiting line (#3006)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Leave it as it is", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: when another tab changes the conversation whose reply is running in this tab, the tab waits as before and shows the old line after 30 seconds. The new line of MC-16840 promises a question, and here none may follow.
+- Rejected: a second new text at once that promises no question; the new line at once.
+- Related: `MC-16840`.
+
+### MC-16920 — Ticket 3024, 2026-12-26: a finished tool call stays after a Stop with Response streaming on too, for every provider
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question 1 of the independent question check of the #3000 and #3024 plan. The streamed loops of OpenAI chat, Google and the Responses API add the remembered calls only after the whole tool round, so a Stop can lose them and sending again can run the tool again (found by reading the code). `MC-16751` decided this for streamed Claude only.
+- Alternatives rejected: a later ticket; never.
+- Related: `MC-16751`, `MC-16856`.
+
+**What was decided (maintainer).** Include it in the #3024 PR. With "Remember tool usage" on, a finished call stays after a Stop with streaming on and off, for Claude, OpenAI chat, Google and the Responses API.
+
+### MC-16921 — Ticket 3024, 2026-12-26: with streaming off, a Stop during the first tool call keeps the text
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling.
+- Source: question Q2 of the #3024 plan. The issue says "after a tool ran" and does not say whether a running call, or an open approval card, counts.
+- Alternatives rejected: keeping the text only once a call has finished, with the rest in a later ticket; never.
+- Related: `MC-16751`, `MC-16856`.
+
+**What was decided (maintainer).** The text written so far stays in both cases, as with streaming on. The unfinished call is not recorded as finished.
+
+### MC-16922 — Ticket 3000, 2026-12-26: a Claude overload in a Hybrid reply is retried without the notice
+
+- Tag: decisions (maintainer answer via the ask tool). Date: 2026-12-26. Sweep ref: none.
+- Kind: product ruling for Hybrid. The normal chat keeps its notice.
+- Source: question Q1 of the #3000 plan. With "Anti-Server Overload" on, "Overload detected, retrying..." replaces the text on screen and could be read aloud.
+- Alternatives rejected: failing the reply and keeping its text; keeping the notice.
+- Related: `MC-16464`, `MC-16720`.
+
+**What was decided (maintainer).** Hybrid never shows the notice, also in chats without tools. An unfinished part disappears and is written again, and only the waiting line shows meanwhile. Reading aloud stops if the new text differs.
+
+### MC-16950 — No Wi-Fi window on the Tab S9: #2437 is dropped, 2026-12-26
+Kind: product ruling
+- Tag: decisions. Maintainer ruling (AskUserQuestion, recommended option), #2437. Offered "Drop it (Recommended)", "Build it as ruled" and "Not now, build later", the maintainer chose the first. Replaces MC-15074 ("build it") and ends the deferral of MC-14171. Related: MC-14170, MC-2776, MC-16444, MC-1485.
+- What was decided: the device guard gets no way to switch Wi-Fi on the Tab S9. It keeps refusing `svc` there (exit 95), with or without a scope file. The Note 9 window (MC-14170) is unchanged.
+- Stated in the question: no check was found that needs it. The only owed row that names it, DV-16 on Android 16 (#2305), needs a working network, which the tablet normally has; the test-folder checks run with normal Wi-Fi (MC-16444). If the PC or the cable stopped while Wi-Fi was off, the guard could switch it back on only at its next command with the tablet connected.
+- Derived (this session's reading, not the maintainer's words): DV-16 on Android 16 no longer waits for a guard change to the Wi-Fi rules. It still needs the maintainer's yes for the run (MC-2776), a validated network and a mock server reached through `reverse`; the lateness is the mock's arrival time behind the slot. Whether the tablet's restricted scope is enough to install and set up that run was not tested.
+- Derived: MC-1485 lists "Wi-Fi off via the guard" for tablet runs. The guard has no way to do that and gets none here; where a run needs Wi-Fi off, the maintainer switches it by hand, as in the 2026-11-30 look (MC-5979). Whether that line of MC-1485 still applies was not asked.
+
+### MC-16890 — #2623: only a setting of the Node server turns on MCP programs, 2026-12-26
+
+Kind: product ruling
+
+- Question: how the owner of a Node server allows it to start local MCP programs for its pages. The question stated that a started program has the server's own rights and can read the save folder, saved keys included, and that it is off by default (MC-14241).
+- Ruling ("Server setting", recommended option): an environment variable set where the server is started. No page, plugin or signed-in device can turn it on; a change needs a server restart.
+- Not chosen: the server setting plus a switch in the app; a switch in the app only.
+
+### MC-16891 — #2623: each MCP program on a Node server also needs its own yes, as on the desktop, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("Same as desktop", recommended option): the desktop's question with the exact command, for each workspace: Once, This session, Remember, Decline. The server keeps a remembered yes, so it counts on all devices of the person. A changed command asks again, and restoring a backup clears it.
+- Not chosen: asking again in every session; no question beyond the server setting.
+
+### MC-16892 — #2623: an MCP program on a Node server stops 2 minutes after the last page that uses it is gone, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("Stop after 2 minutes", recommended option): the program survives a reload or a short connection loss, then stops; the next use starts it again. With a page open it stops after 30 minutes without use, as on the desktop.
+- Not chosen: stopping at once; stopping only after 30 minutes.
+
+### MC-16893 — #2623: a Node server starts the same five programs as the desktop app, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("Same five as desktop", recommended option): node, npm, npx, uvx and docker, with any arguments, when the program is installed on the server. The question stated that the Docker image has only node, npm and npx.
+- Not chosen: the five plus names the owner lists; any program.
+
+### MC-16894 — #2623: the library says in one quiet line why program servers are missing when the server setting is off, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("One quiet line", recommended option): on a Node server with the setting off, program servers stay hidden in the Utility library and one muted line names the server setting. The question stated that Utility shows only on a Node server with a paired schedule runner and that #2623 does not change that.
+- Not chosen: saying nothing; listing the entries as unusable.
+
+### MC-16895 — #2623: programs named by modules also run on Node pages, in the same PR, 2026-12-26
+
+Kind: product ruling
+
+- Question: a module can name a local MCP program, for example for a roleplay chat; the desktop asks and starts it, a Node page refuses it. The recommended option was a later ticket; the question stated that including it needs a second consent and start path and makes the PR clearly larger.
+- Ruling ("Include in this PR"): Node pages ask for and start them as the desktop does, under the same server setting and server rules (MC-16890 to MC-16893, MC-16896), also without a paired runner.
+- Not chosen: building it later; never.
+
+### MC-16896 — #2623: a program on a Node server receives only basic environment variables and the record's own, 2026-12-26
+
+Kind: product ruling
+
+- Ruling ("Basics only", recommended option): things like PATH, the home folder, language and cache folders, plus what the person enters in the MCP server's entry. Proxy settings, tokens and `RISU_*` names of the server are not passed on; a program that needs one gets it when it is added to the entry.
+- Not chosen: the basics plus proxy settings; everything except `RISU_` names.
+
+### MC-16820 — The Windows desktop app allows notifications for its own main window without a question (#2934)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Allow, no question", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the app itself allows the notification permission for its main window; no prompt appears. Every other permission request keeps today's behavior. Windows Settings and the app's own reminder switch turn notifications off.
+- The question named the side effect: the desktop notice of a waiting chat (MC-13417) and the reply notices of a user who turned them on start to appear on Windows too, because the same block stops them today.
+- Rejected: a question of our own at the first reminder.
+- Related: `MC-13530`, `MC-13417`, `MC-13290`, `MC-16472`.
+
+### MC-16821 — The login test of the hidden start may write one temporary startup entry (#2667)
+
+Kind: scope cut
+
+- Tag: approval (maintainer answer via AskUserQuestion, 2026-12-26: "Yes, add and remove it", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: row P7 may add one per-user startup entry named RisuTanium on the maintainer's PC for a few minutes. It points at a test build with its own separate data and is removed right after; the startup list is read before and after. It covers this batch's run only.
+- Deferred part: none. A later run asks again.
+- Related: `MC-14722`, `MC-14791`.
+
+### MC-16822 — Notices of the Windows desktop app are real Windows notifications (#2934)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Real Windows notice", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: reminders, waiting-chat, blocked-tools and reply notices reach Windows as real notifications with the RisuTanium name and icon. No new library. When Windows cannot show one, the web view's own popup is the fallback. All of it is in this PR.
+- Why asked: the web view draws its own popup, labelled "tauri.localhost", which Windows does not treat as a notification.
+- Rejected: the popup alone; the popup now and the real notification later.
+- Related: `MC-16820`, `MC-13530`.
+
+### MC-16823 — The Windows rows may use a temporary shortcut and a temporary notification setting (#2934)
+
+Kind: scope cut
+
+- Tag: approval (maintainer answers via AskUserQuestion, 2026-12-26: "Yes, add and remove both" and "Now", both recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the rows may add a Start menu shortcut "RisuTanium notices test" and a Windows setting that turns notices off for the test build only; both are removed and checked afterwards. "Now" let the first diagnostic row open the notification list on the maintainer's screen and click the test notice in it. This batch only.
+- Added the same day ("Yes, for this batch" and "Now", both recommended): a temporary link type `risutaniumnoticestest` in the user's registry for the test build, removed and checked after each test session. The installed app's link type is not changed.
+- Deferred part: none. The time of a later run that opens the list is asked again.
+- Related: `MC-16821`.
+
+### MC-16824 — After Quit, reminders stay in the Windows notification list (#2934)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Keep reminders", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: unread reminders stay in the list after the app is quit, and a click on one starts RisuTanium without opening the conversation. "A chat is waiting" notices are removed at Quit, because the question ends with the app.
+- The question named the mechanism: a click in the list goes through the app's own link type `risutaniumlocal`, because a listed notice does not reach the running app otherwise.
+- Rejected: removing all; keeping all.
+- Related: `MC-16822`, `MC-13299`.
+
+### MC-16825 — A reminder that falls due while Windows notifications are off is recorded as on Android (#2934)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Like Android", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: when RisuTanium's notifications are off in Windows settings, a due reminder shows inside the app if the window is visible, and is otherwise listed as missed because notifications were off. The work is in this PR.
+- Reading: a reminder shown inside the app counts as delivered, as on every other page without permission today. "Missed" is only for one that was shown nowhere.
+- Rejected: recording it as notified although nothing appeared.
+- Related: `MC-16820`, `MC-13290`, `MC-13299`.
+
+### MC-16826 — A Windows reminder notice shows up to 500 characters (#2934)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Up to 500 characters", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: the reminder text is shown up to 500 characters, as on Android. On the lock screen it can be readable unless the user's Windows settings hide it; the Android lock-screen rule of MC-13299 does not apply to Windows.
+- Rejected: the word "Reminder" alone.
+- Related: `MC-13299`.
+
+### MC-16827 — A click on a reply notice does not open its chat in this batch (#2934, #2985)
+
+Kind: scope cut
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Not here, build later", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: on Windows and in Node pages a click on a "has replied" notice only brings the window forward, as today.
+- Deferred part: opening the chat that replied, as an Android tap does. Follow-up issue: #3040.
+- Related: `MC-16671`, `MC-1374`, `MC-1385`.
+
+### MC-16828 — A login start that stays in the tray shows no window first (#2667)
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, 2026-12-26: "Include in this PR", recommended). Date: 2026-12-26. Sweep ref: none.
+- Decided: at a login start with the tray on, the window is created hidden and is shown only when the tray icon is missing. The fix is part of this PR, and the hidden start is switched on with it.
+- Measured before: the window was visible for 0.46 to 1.57 s at each hidden start (debug build).
+- Related: `MC-13305`, `MC-14722`, `MC-14791`, `MC-16821`.
+
+### MC-16910 — #2602: a further new file with a name of the model's own needs a yes, also with "Always" on, 2026-12-26
+
+Kind: product ruling
+
+- Question: in the live check both OpenAI models often wrote a second file when they had chosen the file name themselves. A saved "Always" would let that second file through without a question.
+- Ruling: "Ask in that case": "If the run already made a file whose name is not in your schedule's message, another new file that your message does not name needs your yes, even with "Always" on. The question lists what the run already did. Files your message names are written without asking."
+- Effect: narrows MC-16783 for this case only.
+- Rejected: a question for every further new file; no extra question.
+
+### MC-16911 — #2602: after Deny the run goes on without the change, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Go on without it": "The run is told that this change was not allowed, does the rest of the task and replies. If it tries the same file change again, it is refused without asking you again."
+- Rejected: ending the run, now or with a follow-up.
+
+### MC-16912 — #2602: a question nobody answers in time ends the run, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "End the run": "As today: the change is not made, the conversation says that the time limit passed, and there is no reply. An old task does not start working again days later with nobody there."
+- Rejected: going on as after Deny, now or with a follow-up.
+
+### MC-16913 — #2602: one scheduled run asks at most three times, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Up to 3 times": "Each question gets the full time limit and its own notification. A task with many file changes can choose "Always" instead." After the third, further changes that need a yes are skipped and reported in the reply.
+- Rejected: up to 8 times; only once.
+
+MC-16914 to MC-16917 answer the open points of the grilling step (`Agents/stages/2602/GRILL.md`), asked before Gate 1.
+
+### MC-16914 — #2602: a run that goes on may call an outside server again, with a warning in its note, 2026-12-26
+
+Kind: product ruling
+
+- Question: the run used an outside server, then asked about a file change. The live check did not test this case.
+- Ruling: "Yes, with a warning": "The run is told which server it already used and not to repeat a call that sent something. It can read again and finish the task. Nothing in the app stops a second send if the model ignores this."
+- Rejected: refusing equal calls; no continuation for such a run.
+
+### MC-16915 — #2602: the schedule card says why a run of another model type gives no reply, 2026-12-26
+
+Kind: product ruling
+
+- Context given with the question: only the four request formats of the live check go on (Claude, Gemini, OpenAI Chat, OpenAI Responses, including other services that use the OpenAI Chat format).
+- Ruling: "Say why": "The card says that this model type can't continue after your answer yet, so only the change is made and there is no reply."
+- Rejected: stating only the effect; letting Vertex Gemini, Claude on Bedrock, Mistral and NanoGPT go on without a live check.
+
+### MC-16916 — #2602: a run that ends without a reply after an allowed change shows the usual failure notice, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Show a notice": "You see the usual "Scheduled run failed" notice in the app, as for other scheduled runs. The line in Settings still says that the run stopped to ask you."
+- Rejected: also changing the line in Settings; the conversation only.
+
+### MC-16917 — #2602: an old question may still be allowed after a newer run, and its window says so, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "Go on, but tell me": "The answer window says "This schedule has run again since", so you can choose Deny. If you allow it, the old run goes on and its reply comes after the newer one."
+- Rejected: making only the change; no hint.
+
+### MC-16918 — #2602: a run that goes on can be stopped with the Stop button, 2026-12-26
+
+Kind: product ruling
+
+- Ruling: "In this ticket": "You can stop such a run like any other. It adds a small change to how the server stores a stop request, with its own tests."
+- Rejected: building it later; not wanted.
+
+### Derived by the session, no ruling
+
+- MC-16910 starts only once a run has gone on after an answer. A run that never asked behaves as before under "Always".
+- MC-16911, "the same file change": every change that touches the denied file, and for a denied move both of its names.
