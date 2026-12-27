@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // T20: the strict transaction over the real localforage and fake-indexeddb. Synthetic records only.
 import 'fake-indexeddb/auto'
-import { IDBDatabase } from 'fake-indexeddb'
+import { IDBDatabase, IDBObjectStore } from 'fake-indexeddb'
 import localforage from 'localforage'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { flushForageDb } from '../../rtb/forageFlush'
@@ -31,11 +31,16 @@ describe('flushForageDb', () => {
             made.addEventListener('complete', () => order.push('complete'))
             return made
         })
+        // The engines sync only a commit that writes, so the transaction must write something.
+        const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+        const remove = vi.spyOn(IDBObjectStore.prototype, 'delete')
 
         await flushForageDb(storeName === undefined ? { name } : { name, storeName }).then(() => order.push('settled'))
 
         expect(spy.mock.calls.map(call => call[2])).toEqual([{ durability: 'strict' }])
         expect(order).toEqual(['complete', 'settled'])
+        expect(put).toHaveBeenCalledTimes(1)
+        expect(remove).toHaveBeenCalledTimes(1)
         spy.mockRestore()
         expect((await store.keys()).sort()).toEqual(['one', 'two'])
         expect(await store.getItem('one')).toEqual({ v: 1 })

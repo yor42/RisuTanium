@@ -310,6 +310,8 @@ describe('after an answer or a finding', () => {
         const world = await pulled(lsFill)
         world.a.sides.cut()
         const ask = await asksAbout(world)
+        // With the removal of the first expected receipt on disk, only the receipt the write-back arms can bring the question back.
+        world.a.sides.settle()
         expect(didOf(await world.sync(storesAnswer(ask, 'synced'))).held).toEqual([{ id: LS, state: 'restored' }])
         clearLandedPageForTests()
         world.a.sides.cut()
@@ -360,6 +362,16 @@ describe('the durability step of a pull', () => {
         expect(world.ops.slice(from)).not.toContain('native:pullAdvance')
         clearLandedPageForTests()
         expect(didOf(await world.sync()).action).toBe('pulled')
+    })
+
+    test('a page that cannot flush a browser database stops before the base moves', async () => {
+        const world = await waiting(forageFill(IRIS_STORE))
+        delete world.a.sides.backends.flushForage
+        const from = world.ops.length
+        const stop = stopOfResult(await world.sync())
+        expect(stop.code).toBe('replace-failed')
+        expect(stop.items).toEqual([{ kind: 'side', ref: IRIS, state: 'failed', cause: 'flush' }])
+        expect(world.ops.slice(from)).not.toContain('native:pullAdvance')
     })
 
     test('T14: when the base advances the stores are on disk and the receipt is the last write', async () => {

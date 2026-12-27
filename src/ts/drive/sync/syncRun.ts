@@ -47,8 +47,8 @@ import { readView, type SyncView } from './syncView'
  * A PC whose data differs from its base only in what opening does (`onlyOpened`) counts as unchanged: it asks nothing and
  * pushes nothing for that, and a sync above its base is pulled over it.
  *
- * A side store that a landed pull left half written, or whose restore was lost, is held: it is published as the whole copy it stands for, a change to it
- * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
+ * A side store that a landed pull left half written, or whose restore was lost, is held: it is published as the whole copy
+ * it stands for, a change to it since is asked about, and a run that ends without a pull writes it back (`heldSides`).
  *
  * A run that completes without a pull then cleans the folder, once; the cleaning never changes what the Sync ended in.
  *
