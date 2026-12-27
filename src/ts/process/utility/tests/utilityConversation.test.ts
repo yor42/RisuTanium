@@ -305,10 +305,10 @@ describe('refusals', () => {
     })
 
     test('formats outside the allowlist and a blank model are refused', () => {
-        h.models['mistral-m'] = { id: 'mistral-m', format: LLMFormat.Mistral }
+        h.models['cohere-m'] = { id: 'cohere-m', format: LLMFormat.Cohere }
         const base = { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }
 
-        expect(utilityRefusal({ model: 'mistral-m' }, base)).not.toBeNull()
+        expect(utilityRefusal({ model: 'cohere-m' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: '' }, base)).not.toBeNull()
         expect(utilityRefusal({ model: 'gpt4o' }, base)).toBeNull()
     })
@@ -345,15 +345,15 @@ describe('refusals', () => {
     })
 
     test('a send the model check refuses makes no request, adds no turn and returns the reason for the screen', async () => {
-        h.models['mistral-m'] = { id: 'mistral-m', format: LLMFormat.Mistral }
-        db().taskPresets = [preset({ model: 'mistral-m' })]
+        h.models['cohere-m'] = { id: 'cohere-m', format: LLMFormat.Cohere }
+        db().taskPresets = [preset({ model: 'cohere-m' })]
 
         const result = await sendUtility('p1', 'hello')
 
         expect(h.request).not.toHaveBeenCalled()
         expect(utilityConversation.turns).toEqual([])
         expect(result).toMatchObject({ status: 'refused', reason: 'model-refused' })
-        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'mistral-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
+        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'cohere-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
     })
 
     test('a first send refused by the model check creates no saved conversation', async () => {

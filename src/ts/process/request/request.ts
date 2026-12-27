@@ -31,6 +31,7 @@ import { wholeCharacterStream } from './wholeCharacterStream';
 import { requestOpenAI, requestOpenAILegacyInstruct, requestOpenAIResponseAPI } from "./openAI/requests";
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, type LLMParameter, type ModelModeExtended } from './shared';
 import { buildOllamaOptions } from './providerOptions';
+import { TEXT_ONLY_FORMATS } from '../utility/pureToolsGate';
 import { auxSlotModel } from './auxModelSlot';
 import { ConnectionPinError, leaseArgKey, limitedField, readKeyField, resolveRequestKey, sendArgKey, sendKeyLine, slotHasKey, type KeyFieldId } from './secretKey';
 import { requestTargetIdentity } from './requestTarget';
@@ -92,6 +93,9 @@ interface requestDataArgument{
     temperatureOverride?: number
     // Set only by a Utility run. Keeps the global JSON schema out of the request body.
     noJsonSchema?: boolean
+    // Set only by a Utility or Hybrid request, scheduled ones included: the reply is not cut at names and the main chat's web
+    // search switch does not apply. Never handed to a plugin: the plugin provider builds its own argument.
+    plainReply?: boolean
     // Set only by a Utility or Hybrid run, whose caller shows the reply while it streams and settles it itself: the
     // OpenAI-compatible, Claude and Gemini tool loops keep the text already shown unchanged and mark their tool rounds,
     // Claude retries an overload without its notice, taking the unfinished part away, refused answers of OpenAI's own host,
@@ -249,9 +253,14 @@ function ollamaCloudFetchFor(runSignal: AbortSignal | null | undefined): typeof 
     }
 }
 
-/** The local server's NDJSON is read by the SDK chunk by chunk; whole characters keep a split multibyte character intact. */
-async function ollamaLocalFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    return wholeCharacterStream(await globalThis.fetch(input, init))
+/**
+ * The Ollama client's fetch for the local server. The run's signal replaces the SDK's own, so Stop ends the request. The
+ * server's NDJSON is read by the SDK chunk by chunk; whole characters keep a split multibyte character intact.
+ */
+function ollamaLocalFetchFor(runSignal: AbortSignal | null | undefined): typeof fetch {
+    return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        return wholeCharacterStream(await globalThis.fetch(input, runSignal ? { ...init, signal: runSignal } : init))
+    }
 }
 
 function normalizeOllamaStreamResponse(response: Response): Response {
@@ -1016,6 +1025,10 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
     // Ollama Cloud chooses its own request format, and some of those carry tools.
     const sentFormat = targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format
+    // A text-only type is offered nothing, whoever sent the tools, so its stored calls also go out as text.
+    if(targ.plainReply && TEXT_ONLY_FORMATS.includes(format)){
+        targ.tools = []
+    }
     // Awaited only when there is a stored call: a request without one reaches its provider with no added tick.
     if(targ.formated.some((message) => message.content?.match(storedToolCall))){
         targ.formated = await undeclaredToolCallsAsText(targ.formated, declaredToolNames(targ.aiModel, sentFormat, targ.tools))
@@ -1770,7 +1783,7 @@ export async function requestOllama(arg:RequestDataArgumentExtended):Promise<req
         messages: messages,
         stream: arg.useStreaming,
         think: ollamaThinkMode,
-        options: buildOllamaOptions({ maxTokens: arg.maxTokens, mode: arg.mode, temperatureOverride: arg.temperatureOverride, modelId: arg.modelInfo.id }, db.generationSeed)
+        options: buildOllamaOptions({ maxTokens: arg.maxTokens, mode: arg.mode, temperatureOverride: arg.temperatureOverride, parameterOverrides: arg.parameterOverrides, modelId: arg.modelInfo.id }, db.generationSeed)
     }
 
     requestBody = applyAdditionalParameters(requestBody, customHeaders, getAdditionalParameters(arg.aiModel))
@@ -1793,7 +1806,7 @@ export async function requestOllama(arg:RequestDataArgumentExtended):Promise<req
     const ollama = new Ollama({
         host: isCloud ? 'https://ollama.com' : db.ollamaURL,
         headers: Object.keys(customHeaders).length > 0 ? customHeaders : undefined,
-        fetch: isCloud ? ollamaCloudFetchFor(arg.abortSignal) : ollamaLocalFetch
+        fetch: isCloud ? ollamaCloudFetchFor(arg.abortSignal) : ollamaLocalFetchFor(arg.abortSignal)
     })
 
     if(!arg.useStreaming){
@@ -1813,7 +1826,7 @@ export async function requestOllama(arg:RequestDataArgumentExtended):Promise<req
         const result = formatThinkingOutput(response.message?.thinking ?? '', response.message?.content ?? '')
         return {
             type: 'success',
-            result: unstringlizeChat(result, formated, arg.currentChar?.name ?? '', arg.subject),
+            result: arg.plainReply ? result : unstringlizeChat(result, formated, arg.currentChar?.name ?? '', arg.subject),
             model: arg.aiModel
         }
     }

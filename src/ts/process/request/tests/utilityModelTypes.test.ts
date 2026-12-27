@@ -1,0 +1,375 @@
+/**
+ * NanoGPT, Ollama (local, and cloud in its four request formats) and Mistral in Utility and Hybrid. NanoGPT carries tools;
+ * Ollama and Mistral are text only. Each body is what a Roleplay request sends for the same messages.
+ *
+ * Drives the real `sendUtility`, `requestChatDataMain` and provider request paths. Mocked: as in `interceptorSkip.test.ts`;
+ * the page's `fetch` answers every request with a fake reply of the format it was sent in.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { writable } from 'svelte/store'
+import type { Database } from '../../../storage/database.svelte'
+import '../../../polyfill'
+
+//#region module mocks
+
+const h = vi.hoisted(() => ({
+    interceptors: [] as Array<{ id: string, callback: (body: unknown, type: string) => Promise<unknown> }>,
+    seen: [] as string[],
+    sent: [] as Array<{ url: string, body: string }>,
+    formated: [] as unknown[],
+    signals: [] as Array<AbortSignal | undefined>,
+    reply: '' as string,
+    hang: false,
+    release: [] as Array<() => void>,
+}))
+
+// The token service is not under test here: a Vertex request gets a fixed token.
+vi.mock('../vertexToken', () => ({ vertexAccessToken: async () => ({ kind: 'token', token: 'cached-token' }), vertexTokenTicket: () => 0 }))
+vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
+vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: vi.fn((p: string) => p), invoke: vi.fn() }))
+vi.mock('@tauri-apps/api/path', () => ({ appDataDir: vi.fn(async () => '/appdata'), join: vi.fn(async (...p: string[]) => p.join('/')), basename: vi.fn(async (p: string) => p.split('/').pop()) }))
+vi.mock('@tauri-apps/plugin-shell', () => ({ open: vi.fn(async () => {}) }))
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn(() => ({ listen: vi.fn(), setTitle: vi.fn() })) }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
+vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn(async () => null), open: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => vi.fn()) }))
+vi.mock('src/ts/vendor/streamSaver', () => ({ default: { useBlobFallback: false, createWriteStream: () => ({ ready: Promise.resolve(), writable: { getWriter: () => ({ write: async () => {}, close: async () => {} }) } }) } }))
+vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
+vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
+vi.mock('../../../platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
+vi.mock('../../../storage/characterSaveMarks', () => ({ markCharacterForSave: vi.fn(), installCharacterSaveMarks: vi.fn(), appendIfAbsent: vi.fn() }))
+
+vi.mock('../../../stores.svelte', () => ({
+    DBState: { db: {} },
+    CharEmotion: writable({}), selectedCharID: writable(-1), selIdState: { selId: 0 },
+    CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
+    HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''),
+    botMakerMode: writable(false), LoadingStatusState: { text: '' }, savingStoppedReason: writable(null),
+    frozenSaveKeysStore: writable([]), peerWaitingStatus: writable(null), MobileGUI: writable(false), loadedStore: writable(false),
+    bodyIntercepterStore: h.interceptors,
+}))
+
+vi.mock('../../../alert', () => ({
+    alertError: vi.fn(), alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(), alertSelect: vi.fn(async () => ''),
+    alertConfirm: vi.fn(async () => true), alertClear: vi.fn(), alertModuleSelect: vi.fn(async () => -1), alertStore: writable({ type: '', msg: '' }), alertWait: vi.fn(),
+    alertMd: vi.fn(), waitAlert: vi.fn(async () => {}), alertNormalWait: vi.fn(), alertAddCharacter: vi.fn(),
+}))
+
+vi.mock('../../../storage/nodeStorage', () => ({ getNodeServerProxyAuth: vi.fn(async () => null) }))
+vi.mock('../../../update', () => ({ checkRisuUpdate: vi.fn(async () => {}) }))
+vi.mock('../../../plugins/plugins.svelte', () => ({
+    loadPlugins: vi.fn(async () => {}),
+    pluginV2: {
+        editdisplay: new Set(), editoutput: new Set(), editprocess: new Set(), editinput: new Set(), chatOutput: new Set(),
+        replacerbeforeRequest: new Set(), replacerafterRequest: new Set(), providers: new Map(),
+    },
+    pluginProcess: vi.fn(),
+}))
+vi.mock('../../../characterCards', () => ({ characterURLImport: vi.fn(), hubURL: 'https://example.invalid' }))
+vi.mock('../../../storage/dbChangeEffects.svelte', () => ({ registerDbChangeEffects: vi.fn() }))
+vi.mock('../../../storage/autoStorage', () => ({ AutoStorage: class { async getItem() { return null } async setItem() {} async keys() { return [] as string[] } async removeItem() {} } }))
+vi.mock('../../../gui/animation', () => ({ updateAnimationSpeed: vi.fn() }))
+vi.mock('../../../gui/colorscheme', () => ({ updateColorScheme: vi.fn(), updateTextThemeAndCSS: vi.fn() }))
+vi.mock('../../../observer.svelte', () => ({ startObserveDom: vi.fn() }))
+vi.mock('../../../gui/guisize', () => ({ updateGuisize: vi.fn() }))
+vi.mock('../../../hotkey', () => ({ initMobileGesture: vi.fn() }))
+vi.mock('../../modules', () => ({ moduleUpdate: vi.fn(async () => {}) }))
+vi.mock('../../coldstorage.svelte', () => ({ getColdStorageItem: vi.fn() }))
+
+vi.mock('../../../tokenizer', () => ({
+    ChatTokenizer: class { constructor(_a: number, _b: string) {} async tokenizeChat() { return 1 } },
+    tokenize: vi.fn(async (s: string) => (s?.length ?? 0)), tokenizeNum: vi.fn(async () => [] as number[]),
+}))
+
+vi.mock('../../../characters', () => ({ createBlankChar: vi.fn(() => ({ name: '', chaId: '' })), getCharImage: vi.fn(), updateLorebooks: vi.fn((v: unknown) => v) }))
+vi.mock('../../command', () => ({ processMultiCommand: vi.fn(async () => {}) }))
+vi.mock('../../files/inlays', () => ({
+    getInlayAsset: vi.fn(), getInlayAssetBlob: vi.fn(async () => undefined), writeInlayImage: vi.fn(async () => 'x'), supportsInlayImage: vi.fn(() => false),
+    saveInlayedSignature: vi.fn(), setInlayAsset: vi.fn(),
+}))
+vi.mock('../../../media', () => ({ compressImage: vi.fn(async (v: unknown) => v) }))
+vi.mock('../../tts', () => ({ sayTTS: vi.fn() }))
+vi.mock('../../mcp/mcp', () => ({ getTools: vi.fn(async () => []), callTool: vi.fn(async () => [{ type: 'text', text: 'listing' }]), decodeToolCall: vi.fn(async () => undefined), encodeToolCall: vi.fn() }))
+vi.mock('../../utility/workspace/workspaceModel.svelte', () => ({ hasWorkspace: vi.fn(() => true) }))
+vi.mock('../../utility/workspace/instructionSources', () => ({ buildWorkspaceInstructions: vi.fn(async () => ({ text: '' })) }))
+
+vi.mock('../../../util', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../util')>()),
+    sleep: async () => {},
+}))
+
+vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()),
+    isDesktopTransport: () => true,
+}))
+
+vi.mock('../../../storage/database.svelte', async () => {
+    const stores = await import('../../../stores.svelte')
+    const state = stores.DBState as unknown as { db: object }
+    return {
+        appVer: '0.0.0', appSubVer: '', presetTemplate: {}, defaultSdDataFunc: vi.fn(() => ({})), changeToPreset: vi.fn(), setCurrentChat: vi.fn(), setDatabase: vi.fn(),
+        getDatabase: vi.fn(() => state.db), getCurrentCharacter: vi.fn(() => undefined), getCurrentChat: vi.fn(() => undefined),
+    }
+})
+
+vi.mock('../request', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../request')>()
+    return {
+        ...actual,
+        // Records the messages of each request the conversation engine makes, so a Roleplay request can send the same ones.
+        requestChatDataMain: (...args: Parameters<typeof actual.requestChatDataMain>) => {
+            h.formated.push(structuredClone(args[0].formated))
+            return actual.requestChatDataMain(...args)
+        },
+    }
+})
+//#endregion
+
+let DBState: { db: Database }
+let setPageStorageMode: (typeof import('../../../storage/pageStorageMode'))['setPageStorageMode']
+let setBuiltinToolsEnabled: (typeof import('../../utility/builtinToolsPref.svelte'))['setBuiltinToolsEnabled']
+let utility: typeof import('../../utility/utilityConversation.svelte')
+let request: typeof import('../request')
+let LLMFormat: (typeof import('../../../model/modellist'))['LLMFormat']
+let language: (typeof import('../../../../lang'))['language']
+
+beforeAll(async () => {
+    DBState = (await import('../../../stores.svelte')).DBState as unknown as { db: Database }
+    setPageStorageMode = (await import('../../../storage/pageStorageMode')).setPageStorageMode
+    setBuiltinToolsEnabled = (await import('../../utility/builtinToolsPref.svelte')).setBuiltinToolsEnabled
+    utility = await import('../../utility/utilityConversation.svelte')
+    request = await import('../request')
+    LLMFormat = (await import('../../../model/modellist')).LLMFormat
+    language = (await import('../../../../lang')).language
+}, 60000)
+
+const realFetch = globalThis.fetch
+
+/** The format of a fake reply follows the URL the request went to. */
+function replyFor(url: string): unknown {
+    const text = h.reply || 'ok'
+    if (url.includes('/api/chat')) {
+        return { model: 'm', message: { role: 'assistant', content: text }, done: true }
+    }
+    if (url.includes('/v1/responses')) {
+        return { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }] }
+    }
+    if (url.includes('/v1/messages')) {
+        return { content: [{ type: 'text', text }] }
+    }
+    return { choices: [{ message: { role: 'assistant', content: text } }] }
+}
+
+function installFetch(): void {
+    globalThis.fetch = (vi.fn(async (input: string, init: { body?: unknown, headers?: Record<string, string>, signal?: AbortSignal }) => {
+        const proxied = init.headers?.['risu-url']
+        const url = proxied === undefined ? String(input) : decodeURIComponent(proxied)
+        const body = typeof init.body === 'string' ? init.body : init.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : ''
+        h.sent.push({ url, body })
+        h.signals.push(init.signal)
+        if (h.hang) {
+            await new Promise<void>((resolve, reject) => {
+                h.release.push(resolve)
+                init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+            })
+        }
+        return new Response(JSON.stringify(replyFor(url)), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }) as unknown as typeof fetch)
+}
+
+type Row = { name: string, db: Record<string, unknown>, model: string }
+
+const ROWS: Row[] = [
+    { name: 'NanoGPT', model: 'nanogpt', db: {} },
+    { name: 'Ollama local', model: 'ollama-hosted', db: {} },
+    { name: 'Ollama Cloud, OpenAI format', model: 'ollama-cloud', db: { ollamaRequestFormat: 0 } },
+    { name: 'Ollama Cloud, Responses format', model: 'ollama-cloud', db: { ollamaRequestFormat: 18 } },
+    { name: 'Ollama Cloud, Anthropic format', model: 'ollama-cloud', db: { ollamaRequestFormat: 2 } },
+    { name: 'Ollama Cloud, Ollama format', model: 'ollama-cloud', db: { ollamaRequestFormat: 15 } },
+    { name: 'Mistral', model: 'mistral-small-latest', db: {} },
+    { name: 'Mistral through the Custom API', model: 'reverse_proxy', db: { customAPIFormat: 4 } },
+]
+
+const TEXT_ONLY = ROWS.filter((row) => row.name !== 'NanoGPT')
+
+function installDb(row: Row, extra: Record<string, unknown> = {}): void {
+    DBState.db = {
+        characters: [], enabledModules: [], modules: [], templateDefaultVariables: '', fallbackModels: {}, requestRetrys: 0, banCharacterset: [],
+        aiModel: row.model, subModel: row.model, maxResponse: 100, temperature: 80, maxContext: 4000, username: 'GlobalUser', personas: [], selectedPersona: 0,
+        seperateModelsForAxModels: false, seperateModels: {}, globalChatVariables: {}, customModels: [], additionalParams: [],
+        cipherChat: false, newOAIHandle: false, useStreaming: false, openAIKey: 'k', claudeAPIKey: 'k', mistralKey: 'mk', nanogptKey: 'nk', proxyKey: 'pk', ollamaApiKey: 'ok',
+        nanogptRequestModel: 'nano/model', ollamaURL: 'http://ollama.test', ollamaModel: 'local-m', ollamaCloudModel: 'cloud-m', ollamaThinkingMode: 'default',
+        top_k: 1, top_p: 1, frequencyPenalty: 0, PresensePenalty: 0, reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
+        modelTools: [], customAPIFormat: 0, customProxyRequestModel: 'proxy-m', forceReplaceUrl: 'http://proxy.test/v1/chat/completions',
+        proxyConnectionId: 'conn-1', connections: [{ id: 'conn-1', name: 'C', provider: 'reverse_proxy', url: 'http://proxy.test/v1/chat/completions', key: 'pk' }],
+        jsonSchemaEnabled: false, jsonSchema: '', extractJson: '', useInstructPrompt: false,
+        utilityWorkspaces: [{ id: 'ws-1', name: 'W', createdAt: 1, files: [] }],
+        taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model: row.model, temperature: 0.3 }],
+        ...row.db,
+        ...extra,
+    } as unknown as Database
+}
+
+beforeEach(async () => {
+    h.sent.length = 0
+    h.signals.length = 0
+    h.formated.length = 0
+    h.release.length = 0
+    h.reply = ''
+    h.hang = false
+    h.seen.length = 0
+    h.interceptors.length = 0
+    setPageStorageMode({ kind: 'store2' })
+    setBuiltinToolsEnabled(false)
+    installFetch()
+})
+
+afterEach(() => {
+    globalThis.fetch = realFetch
+    setBuiltinToolsEnabled(false)
+    utility.setUtilityMode('utility')
+})
+
+async function send(row: Row, extra: Record<string, unknown> = {}, workspaceId: string | null = null, mode = 'utility'): Promise<void> {
+    installDb(row, extra)
+    await utility.newUtilityConversation(async () => true)
+    utility.setUtilityMode(mode)
+    utility.setUtilityWorkspace(workspaceId)
+    await utility.sendUtility('p1', 'hello')
+}
+
+type Body = Record<string, any>
+const bodies = (): Body[] => h.sent.map((sent) => JSON.parse(sent.body) as Body)
+const messagesOf = (body: Body): Body[] => (body.messages ?? body.input) as Body[]
+const temperatureOf = (body: Body): unknown => body.options?.temperature ?? body.temperature
+const lastReply = () => utility.utilityConversation.turns[utility.utilityConversation.turns.length - 1]
+
+describe.each(ROWS)('$name', (row) => {
+    test('T1 and T2: a Utility send goes where a Roleplay request goes, with the same messages and model, and the preset temperature', async () => {
+        await send(row)
+        expect(h.sent).toHaveLength(1)
+        const utilitySent = { url: h.sent[0].url, body: bodies()[0] }
+        const formated = h.formated[0]
+        h.sent.length = 0
+
+        const result = await request.requestChatDataMain({ formated: formated as never, bias: {}, useStreaming: false, noMultiGen: true, maxTokens: 100 }, 'model', null)
+
+        expect(result.type).toBe('success')
+        const roleplay = bodies()[0]
+        expect(utilitySent.url).toBe(h.sent[0].url)
+        expect(utilitySent.body.model).toBe(roleplay.model)
+        expect(utilitySent.body.model).toBeTruthy()
+        expect(messagesOf(utilitySent.body)).toEqual(messagesOf(roleplay))
+        expect(utilitySent.body.system).toEqual(roleplay.system)
+        expect(temperatureOf(utilitySent.body)).toBe(0.3)
+        expect(temperatureOf(roleplay)).not.toBe(0.3)
+    })
+})
+
+test('the Custom API names its own model to Mistral, in Utility and in Roleplay', async () => {
+    await send(ROWS.find((row) => row.name === 'Mistral through the Custom API')!)
+
+    expect(bodies()[0].model).toBe('proxy-m')
+})
+
+describe('T3: Hybrid with a workspace and the built-in tools switched on', () => {
+    test.each(TEXT_ONLY)('$name offers no tool and says so once', async (row) => {
+        setBuiltinToolsEnabled(true)
+
+        await send(row, { modelTools: ['search'] }, 'ws-1', 'hybrid')
+
+        expect(utility.utilityConversation.mode).toBe('hybrid')
+        expect(h.sent).toHaveLength(1)
+        const body = bodies()[0]
+        expect(body.tools).toBeUndefined()
+        for (const message of messagesOf(body)) {
+            expect(message.role).not.toBe('tool')
+            expect(message.tool_calls).toBeUndefined()
+            expect(message.type).not.toBe('function_call')
+            expect(message.content).not.toBe('')
+        }
+        expect(utility.utilityConversation.serverNotices).toEqual([{ key: 'model-type-no-tools', text: language.modelTypeNoTools }])
+    })
+
+    test('NanoGPT carries the tools and has no notice', async () => {
+        setBuiltinToolsEnabled(true)
+
+        await send(ROWS[0], {}, 'ws-1', 'hybrid')
+
+        expect(bodies()[0].tools.length).toBeGreaterThan(0)
+        expect(utility.utilityConversation.serverNotices).toEqual([])
+    })
+
+    test.each(TEXT_ONLY)('$name: tools a caller passes are not sent either', async (row) => {
+        installDb(row)
+
+        await utility.requestWithPreset(
+            { id: 'p1', name: 'F', instructions: 'x', model: row.model, temperature: 0.3, maxTokens: undefined, persona: '', connectionPin: null, parameterOverrides: undefined, thinkingOverrides: undefined } as never,
+            { formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true, tools: [{ name: 'calc', description: 'd', inputSchema: { type: 'object', properties: {} } }] } as never,
+            null,
+        )
+
+        expect(bodies()[0].tools).toBeUndefined()
+    })
+})
+
+describe('T4: a stored call of an earlier turn', () => {
+    test.each(TEXT_ONLY)('$name sends it as text', async (row) => {
+        h.reply = 'done <tool_call>c1\uf100lookup</tool_call>'
+        await send(row)
+        h.sent.length = 0
+
+        await utility.sendUtility('p1', 'again')
+
+        const sent = JSON.stringify(messagesOf(bodies()[0]))
+        expect(sent).toContain('[Tool call: lookup]')
+        expect(sent).not.toContain('<tool_call>')
+    })
+})
+
+describe('T5: an unstreamed Ollama reply that names a speaker', () => {
+    const reply = 'first\nsystem: rule\nGlobalUser: said'
+
+    test.each(ROWS.filter((row) => row.name === 'Ollama local' || row.name === 'Ollama Cloud, Ollama format'))('$name keeps it whole in Utility and cuts it without plainReply', async (row) => {
+        h.reply = reply
+        await send(row)
+        expect(lastReply().content).toBe(reply)
+
+        const result = await request.requestChatDataMain({ formated: [{ role: 'user', content: 'hi' }], bias: {}, useStreaming: false, noMultiGen: true }, 'model', null)
+
+        expect(result.type).toBe('success')
+        expect(result.result).not.toContain('system:')
+    })
+})
+
+test('T6: Stop aborts the signal the local Ollama fetch received', async () => {
+    h.hang = true
+    installDb(ROWS[1])
+    await utility.newUtilityConversation(async () => true)
+    const sending = utility.sendUtility('p1', 'hello')
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+
+    utility.stopUtility()
+
+    try {
+        await vi.waitFor(() => expect(h.signals[0]?.aborted).toBe(true))
+    }
+    finally {
+        h.release.forEach((release) => release())
+        await sending
+    }
+})
+
+test('T7: every format that was refused stays refused, a new one included', () => {
+    const accepted: number[] = [LLMFormat.OpenAICompatible, LLMFormat.Anthropic, LLMFormat.GoogleCloud, LLMFormat.VertexAIGemini, LLMFormat.NanoGPT, LLMFormat.Ollama, LLMFormat.Mistral]
+    const refused = Object.values(LLMFormat).filter((format): format is number => typeof format === 'number' && !accepted.includes(format))
+    expect(refused.length).toBeGreaterThan(5)
+    for (const format of refused) {
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), LLMFormat[format]).toBe(language.utility.refusalFormat)
+    }
+    for (const format of accepted) {
+        expect(utility.utilityRefusal({ model: 'reverse_proxy' }, { customAPIFormat: format, useInstructPrompt: false }), LLMFormat[format]).toBeNull()
+    }
+    expect(utility.utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: true })).toBe(language.utility.refusalOpenRouterInstruct)
+})

@@ -8,12 +8,13 @@
  *    reasoning-tokens and .../prompt-caching. `stream_options.include_usage` is deprecated there and has no effect, so it is not sent.
  *  - OpenAI `prompt_cache_key`: developers.openai.com/api/docs/guides/prompt-caching and the Chat Completions and Responses references.
  */
-import { applyParameters, type ModelModeExtended } from './shared'
+import { applyParameters, type LLMParameter, type ModelModeExtended } from './shared'
 
 type OllamaOptionSource = {
     maxTokens?: number
     mode: ModelModeExtended
     temperatureOverride?: number
+    parameterOverrides?: Partial<Record<LLMParameter, number>>
     modelId: string
 }
 
@@ -24,7 +25,7 @@ export function buildOllamaOptions(arg: OllamaOptionSource, seed: number): Recor
         ['temperature', 'top_p', 'top_k', 'min_p', 'frequency_penalty', 'presence_penalty', 'repetition_penalty'],
         { repetition_penalty: 'repeat_penalty' },
         arg.mode,
-        { modelId: arg.modelId, ignoreTopKIfZero: true, temperature: arg.temperatureOverride },
+        { modelId: arg.modelId, ignoreTopKIfZero: true, temperature: arg.temperatureOverride, parameterOverrides: arg.parameterOverrides },
     ) as Record<string, number>
     const options: Record<string, number> = { ...shaped }
     if (typeof arg.maxTokens === 'number' && arg.maxTokens > 0) {

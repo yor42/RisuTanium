@@ -7008,7 +7008,7 @@ export const languageChinese = {
         "markdownTitleHybrid": "混合对话",
         "markdownFileName": "utility-conversation.md",
         "refusalNoModel": "此任务预设没有模型。",
-        "refusalFormat": "工具仅支持 OpenAI 兼容、Anthropic、Google 和插件模型。",
+        "refusalFormat": "工具无法使用此模型类型。它支持 OpenAI 兼容、Anthropic、Google、NanoGPT、Ollama、Mistral 和插件模型。",
         "refusalOpenRouterInstruct": "工具不支持开启 instruct 提示词的 OpenRouter。",
         "failureUnsupportedReply": "模型返回了不受支持的回复。",
         "failureUnavailable": "工具在此页面上不可用。",

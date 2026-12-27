@@ -7189,7 +7189,7 @@ export const languageEnglish = {
         markdownTitleHybrid: "Hybrid conversation",
         markdownFileName: "utility-conversation.md",
         refusalNoModel: "This task preset has no model.",
-        refusalFormat: "Utility supports OpenAI-compatible, Anthropic, Google and plugin models only.",
+        refusalFormat: "Utility can't use this model type. It supports OpenAI-compatible, Anthropic, Google, NanoGPT, Ollama, Mistral and plugin models.",
         refusalOpenRouterInstruct: "Utility does not support OpenRouter with the instruct prompt on.",
         failureUnsupportedReply: "The model returned an unsupported reply.",
         failureUnavailable: "Utility is not available on this page.",
