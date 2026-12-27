@@ -74,6 +74,45 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 - That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
 - Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.
 
+# Part 3: PDFs and images (L15), PR 1 of 3
+
+- Review: one independent review of b7dcc64a4, no defect; two wording points and one test row were taken.
+- Deliverable: PR #3101 of branch `claude/limits7`, "Refs #3057". PDF text in real folders. The issue stays open for PR 2 and 3 of L15.
+- Rulings: MC-17300 to MC-17302 in `Agents/mc/limits7.md`; that it is built: MC-17082. Sizing of all three PRs: `Agents/stages/3057/SIZING-L15.md`.
+
+## How it works
+
+- `folder_read` (`folderclient.ts`) knows a PDF by its bytes, not its name, and answers with its text: one line `--- Page N of M ---` before each page, then the same line numbers, `limit` and 64 KiB per call as for a text file. `pdfPages` is the number of pages; `pdfCut` says that not all were read.
+- `dynamicutils/pdfText.ts` reads the PDF in a pdfjs worker made for that one read. The worker is terminated directly at the end, after 60 s, at Stop and on every error. Keep it that way: pdfjs `destroy()` waits for an answer that a hung worker never gives.
+- `dynamicutils/pdfCMaps.ts` holds the character maps that many Korean, Japanese and Chinese PDFs need. They ship with the app (licence in `THIRD_PARTY_NOTICES.md`), so a read makes no network request.
+- The text of the last whole PDF stays in memory, by its hash. The file itself is still read, and all its checks run, at every call.
+- No saved format, setting, permission or native code changed.
+
+## Windows check (2026-12-28, code of b7dcc64a4)
+
+Debug app with its own identifier and an empty profile, a folder picked in the real dialog, made-up files, network blocked. The page came from the development server, so the built bundle was not part of this check.
+
+| File | Result |
+|---|---|
+| 3 pages, English and Korean | text and page marks right; also when named `.txt` |
+| Korean through a predefined character map | text right, no outside request |
+| scan without text, cut-off file, other binary, file above 5 MiB | plain error for each |
+| 4,000 pages (0.8 MB) | 4.5 s; the page never paused longer than 23 ms; the next read took 18 ms |
+| Stop after 0.7 s | ended at 0.7 s |
+
+Every worker that was started was also ended. Not tried: a phone, the Node server, a password-protected file (tests only).
+
+## For PR 2 (images and scanned pages in folders)
+
+- Only the Claude builders pass an image in a tool result on. The OpenAI-compatible, Responses and Google builders keep text only, live and when a stored call is replayed. Tell lane A before editing `process/request/**`.
+- A stored tool call is sent again with later messages; keep a short text there instead of the image.
+- A model that cannot see images gets the file name, type and size and is told so (MC-17301).
+- `pdf-no-text` is the place where page pictures come in (MC-17300).
+
+## For PR 3 (in-app workspaces)
+
+- Stored as text, no format change (MC-17302): the text of a PDF, and an image coded as text. `readPdfText` can be used as it is.
+
 # Part 3b: skills and servers without a workspace (L16)
 
 - Deliverable: the PR of branch `claude/limits8`, "Refs #3057". Row L16 only. The issue stays open until L15 (`claude/limits7`) is done too.
