@@ -1,46 +1,28 @@
 /**
- * The notice of a finished Hybrid or Utility reply on Windows and Node pages: the chip, chime and system notification of a
- * finished character reply, posted when the conversation is not on screen. Android posts none.
+ * The notice of a finished Hybrid or Utility reply: the chip, chime and system notification of a finished character reply,
+ * posted when the conversation is not on screen. On Android the notification goes away when the conversation is on screen
+ * again, also one that an earlier process posted.
  *
  * Invariants:
  * - Whether the conversation is on screen is read and the notice posted in the same tick as the reply's end: a hidden page
  *   may load no module, so nothing here waits or imports on demand before the notice.
  * - No static import reaches the conversation engine; the end event carries what is read from it.
  */
-import { get } from 'svelte/store'
 import { language } from '../../../lang'
 import { fillLang } from '../../../lang/fill'
-import { sideChatLayer } from '../../../lib/SideChat/sideChatLayerState.svelte'
-import { utilityOpen, utilityScreenMounts } from '../../../lib/Utility/utilityGate'
-import { quickChatCompact } from '../../quickChat/compactController.svelte'
-import { pageStorageModeStore } from '../../storage/pageStorageMode'
+import { cancelReplyNotification, conversationNotificationKey, notifyReplyState } from '../../android/replyNotifications.svelte'
 import { isAndroidTransport } from '../../storage/tauriByteTransport'
-import { PlaygroundStore, selectedCharID } from '../../stores.svelte'
-import { chatViewShowing, isPageVisible } from '../chatOnScreen.svelte'
-import { announceFinished } from '../replyNotice'
+import { announceFinished, announceFinishedOnAndroid } from '../replyNotice'
 import { assistantLabel, findAssistant } from './assistants/assistantModel'
 import { getSavedConversation } from './conversations/conversationStore'
 import { conversationTitle } from './conversations/conversationTitle'
 import { openReplyConversation } from './schedules/conversationOpen'
+import { openConversationShowing, watchShownConversation } from './utilityOnScreen.svelte'
 import { onUtilityReplyEnd, type UtilityReplyEnd } from './utilityReplyEnd'
 
-/**
- * Whether the reply's conversation is on screen: the page is visible, it is the open conversation, and the Quick Chat
- * compact layer, the side-chat layer or the uncovered Utility screen shows it.
- */
+/** Whether the reply's conversation is on screen: it is the open conversation, and that one can be seen. */
 function conversationOnScreen(end: UtilityReplyEnd): boolean {
-    if (!isPageVisible() || end.openConversationId() !== end.conversationId) {
-        return false
-    }
-    if (quickChatCompact.view.shown || sideChatLayer.shown) {
-        return true
-    }
-    return chatViewShowing() && utilityScreenMounts({
-        selectedCharID: get(selectedCharID),
-        playground: get(PlaygroundStore),
-        utilityOpen: get(utilityOpen),
-        pageMode: get(pageStorageModeStore),
-    })
+    return openConversationShowing() && end.openConversationId() === end.conversationId
 }
 
 /** The assistant's name, or the mode's when the conversation has none that can be read. */
@@ -53,14 +35,30 @@ function speakerOf(end: UtilityReplyEnd): string {
 }
 
 function onReplyEnd(end: UtilityReplyEnd): void {
-    if (isAndroidTransport() || conversationOnScreen(end)) {
+    if (conversationOnScreen(end)) {
         return
     }
     const saved = getSavedConversation(end.conversationId)
     const conversation = (saved === undefined ? '' : conversationTitle(saved)) || language.utility.history.untitled
     const conversationId = end.conversationId
+    const name = speakerOf(end)
+    const title = fillLang(language.replyFinishedElsewhere, { name })
+    if (isAndroidTransport()) {
+        // The notification never carries the conversation's title: it is made from what the person wrote.
+        announceFinishedOnAndroid(title, conversation, (silent) => notifyReplyState({
+            v: 2,
+            key: conversationNotificationKey(conversationId),
+            name,
+            text: language.replyNoticeText,
+            publicTitle: language.replyNoticePublicTitle,
+            conversationId,
+            avatar: null,
+            silent,
+        }))
+        return
+    }
     announceFinished({
-        title: fillLang(language.replyFinishedElsewhere, { name: speakerOf(end) }),
+        title,
         sub: conversation,
         body: conversation,
         open: () => openReplyConversation(conversationId),
@@ -75,8 +73,12 @@ export function installUtilityReplyNotices(): () => void {
         return remove
     }
     const stopListening = onUtilityReplyEnd(onReplyEnd)
+    const stopWatching = isAndroidTransport()
+        ? watchShownConversation((conversationId) => cancelReplyNotification(conversationNotificationKey(conversationId)))
+        : () => { }
     const stop = (): void => {
         stopListening()
+        stopWatching()
         remove = null
     }
     remove = stop

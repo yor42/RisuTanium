@@ -135,6 +135,10 @@ vi.mock(import('src/ts/storage/tauriByteTransport'), () => ({
     isAndroidTransport: () => true,
 }) as unknown as typeof import('src/ts/storage/tauriByteTransport'))
 
+vi.mock(import('src/ts/process/utility/utilityConversation.svelte'), () => ({
+    utilityConversation: { conversationId: 'fresh' },
+}) as unknown as typeof import('src/ts/process/utility/utilityConversation.svelte'))
+
 //#endregion
 
 import * as appStores from 'src/ts/stores.svelte'
@@ -815,5 +819,80 @@ describe('a tapped reminder conversation', () => {
         expect(restorePicks()).toEqual([0])
         expect(entry.open).not.toHaveBeenCalled()
         expect(get(settingsOpen)).toBe(false)
+    })
+})
+
+describe('#3042: a tapped reply of a Hybrid or Utility conversation', () => {
+    const tap = { replyConversationId: 'conv-1' }
+
+    const save = (...ids: string[]): void => {
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = ids.map((id) => ({ id }))
+    }
+    const coldTap = async (value: unknown = tap): Promise<void> => {
+        installLaunchTarget(hostWith(vi.fn()))
+        answer(value)
+        await startLaunchNavigation()
+        await whenLaunchSettled()
+    }
+
+    test('a cold tap opens the conversation and claims the launch', async () => {
+        writeLastChaId('zero')
+        save('conv-0', 'conv-1')
+
+        await coldTap()
+
+        expect(entry.open).toHaveBeenCalledTimes(1)
+        expect(entry.open).toHaveBeenCalledWith('conv-1')
+        expect(pickMock).not.toHaveBeenCalled()
+        expect(get(settingsOpen)).toBe(false)
+    })
+
+    test.each<[string, () => void]>([
+        ['was deleted', () => save('conv-0')],
+        ['is in no list', () => { }],
+    ])('a cold tap whose conversation %s is no tap: the last character is restored', async (_name, arrange) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => { })
+        writeLastChaId('zero')
+        arrange()
+
+        await coldTap()
+
+        expect(entry.open).not.toHaveBeenCalled()
+        expect(restorePicks()).toEqual([0])
+        expect(get(settingsOpen)).toBe(false)
+    })
+
+    test('a warm tap opens the conversation', async () => {
+        await coldTap(null)
+
+        answer(tap)
+
+        await vi.waitFor(() => expect(entry.leave).toHaveBeenCalledTimes(1))
+        expect(entry.open).toHaveBeenCalledWith('conv-1')
+    })
+
+    test('a warm tap whose conversation was deleted leaves the app where it was', async () => {
+        await coldTap(null)
+        entry.open.mockResolvedValue(false)
+
+        answer(tap)
+
+        await vi.waitFor(() => expect(entry.open).toHaveBeenCalledTimes(1))
+        await new Promise<void>((resolve) => { setTimeout(resolve, 20) })
+        expect(entry.leave).not.toHaveBeenCalled()
+        expect(get(settingsOpen)).toBe(false)
+    })
+
+    test.each([
+        ['a reminder too', { ...tap, conversationId: 'conv-1' }],
+        ['a chat too', { ...tap, chaId: 'alpha', chatId: 'alpha-chat' }],
+        ['an id that does not fit', { replyConversationId: 'c'.repeat(201) }],
+    ])('an answer that names %s is no target', async (_name, value) => {
+        save('conv-1')
+
+        await coldTap(value)
+
+        expect(entry.open).not.toHaveBeenCalled()
+        expect(openPicks()).toEqual([])
     })
 })
