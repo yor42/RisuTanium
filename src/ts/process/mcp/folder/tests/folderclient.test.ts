@@ -532,6 +532,17 @@ describe('reading a PDF', () => {
         expect(pdf.terminated).toBe(1)
     })
 
+    test('pdfjs gets the stand-in for the page, which takes nothing more once the read is over', async () => {
+        serveFiles({ 'a.pdf': made('stand-in') })
+        await call('folder_read', { path: 'a.pdf' })
+        const before = document.body.childElementCount
+
+        const { ownerDocument } = pdf.opened[0] as { ownerDocument: HTMLDocument }
+        ownerDocument.body.append(ownerDocument.createElement('div'))
+
+        expect(document.body.childElementCount).toBe(before)
+    })
+
     test('offset, limit and truncated work on the lines of the PDF text', async () => {
         serveFiles({ 'a.pdf': made('window') })
 

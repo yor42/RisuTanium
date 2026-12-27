@@ -32,7 +32,7 @@ export interface PdfPageSource {
     getTextContent(): Promise<{ items: ReadonlyArray<object> }>
     /** `getViewport` and `render` are what drawing a page needs; reading its text does not. */
     getViewport?(params: { scale: number }): PdfViewport
-    render?(params: { canvasContext: CanvasRenderingContext2D, viewport: PdfViewport, intent: 'print' }): PdfRenderTask
+    render?(params: { canvasContext: CanvasRenderingContext2D, viewport: PdfViewport, intent?: string }): PdfRenderTask
 }
 
 export interface PdfDocumentSource {

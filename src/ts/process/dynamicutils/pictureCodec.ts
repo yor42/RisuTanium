@@ -3,6 +3,8 @@
  * canvas after `release`.
  */
 
+import { canvasToBytes } from '../../media/canvasEncode'
+
 const JPEG_QUALITY = 0.85
 
 export interface DecodedPicture {
@@ -40,10 +42,7 @@ export const makePageSurface: PageSurfaceMaker = (width, height) => {
     return {
         context,
         release,
-        toJpeg: async () => {
-            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY))
-            return blob === null || blob.size === 0 ? null : new Uint8Array(await blob.arrayBuffer())
-        },
+        toJpeg: async () => canvasToBytes(canvas, 'image/jpeg', JPEG_QUALITY),
     }
 }
 
