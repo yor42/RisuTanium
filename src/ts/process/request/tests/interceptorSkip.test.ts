@@ -3,7 +3,7 @@
  * interceptor, on every Utility format's first request, and a send without a workspace still does.
  *
  * Drives the real `sendUtility`, `requestChatDataMain`, the real OpenAI-compatible, Anthropic and Google (including
- * Vertex), NanoGPT, Mistral and Ollama request paths and the real `globalFetch` and `fetchNative` of `globalApi.svelte.ts` (the interceptor
+ * Vertex), NanoGPT, Mistral, Ollama, OpenAI Responses, AWS Bedrock Claude and Cohere request paths and the real `globalFetch` and `fetchNative` of `globalApi.svelte.ts` (the interceptor
  * decision lives there). Mocked: the platform packages, the `fetch` of the page (a fake proxy that records what it is
  * sent), the stores and the collaborators of the request path that these tests do not exercise.
  *
@@ -181,10 +181,16 @@ const FORMATS = [
     { name: 'NanoGPT', model: 'nanogpt', interceptor: 'openai_basic', host: 'nano-gpt.com' },
     { name: 'Mistral', model: 'mistral-small-latest', interceptor: 'mistral', host: 'api.mistral.ai' },
     { name: 'Ollama Cloud', model: 'ollama-cloud', interceptor: 'ollama_sdk', host: 'ollama.com' },
+    { name: 'OpenAI Responses', model: 'gpt4o-response-api', interceptor: 'openai_response_api', host: 'api.openai.com/v1/responses' },
+    { name: 'AWS Bedrock Claude', model: 'anthropic.claude-3-5-sonnet-20241022-v2:0', interceptor: 'anthropic_bedrock', host: 'bedrock-runtime.us-east-1.amazonaws.com' },
 ]
 
 async function send(model: string, workspaceId: string | null): Promise<void> {
-    installDb({ taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model }] })
+    // A Bedrock key is one line of three parts; a request without it is not sent.
+    const connections = model.startsWith('anthropic.')
+        ? { connections: [{ id: 'conn-1', name: 'A', provider: 'anthropic', key: 'AKIDTEST:SECRETTEST:us-east-1' }] }
+        : {}
+    installDb({ taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix text', model }], ...connections })
     await utility.newUtilityConversation(async () => true)
     utility.setUtilityWorkspace(workspaceId)
     await utility.sendUtility('p1', 'hello')
@@ -204,6 +210,17 @@ describe('the first request of a Utility send', () => {
 
             expect(h.sent.some((request) => request.url.includes(format.host))).toBe(true)
             expect(h.seen).toContain(format.interceptor)
+        })
+    }
+
+    for (const [title, workspaceId] of [['a workspace run', 'ws-1'], ['a run without a workspace', null]] as const) {
+        test(`Cohere names no interceptor: ${title} sends its own body and reaches none`, async () => {
+            await send('cohere-command-r-08-2024', workspaceId)
+
+            const sent = h.sent.filter((request) => request.url.includes('api.cohere.com'))
+            expect(sent).toHaveLength(1)
+            expect(JSON.parse(sent[0].body).message).toBe('hello')
+            expect(h.seen).toEqual([])
         })
     }
 

@@ -1931,7 +1931,9 @@ async function requestCohere(arg:RequestDataArgumentExtended):Promise<requestDat
         'top_k': 'k',
         'top_p': 'p',
     }, arg.mode, {
-        modelId: arg.aiModel
+        modelId: arg.aiModel,
+        temperature: arg.temperatureOverride,
+        parameterOverrides: arg.parameterOverrides
     })
 
     if(aiModel !== 'cohere-command-r-03-2024' && aiModel !== 'cohere-command-r-plus-04-2024'){
@@ -1950,7 +1952,6 @@ async function requestCohere(arg:RequestDataArgumentExtended):Promise<requestDat
     }
 
     body = applyAdditionalParameters(body, headers, getAdditionalParameters(arg.aiModel))
-    console.log(body)
 
     if(arg.previewBody){
         return {

@@ -185,6 +185,12 @@ describe('T2: which routes stream a reply that offers tools', () => {
         expect(streamsWithTools({ ...route, simplifiedToolUse: true })).toBe(false)
     })
 
+    test('an OpenAI Responses model with tools does not stream', () => {
+        const responses: ToolStreamRoute = { pin: null, model: { id: 'gpt4o-response-api', provider: LLMProvider.OpenAI, format: LLMFormat.OpenAIResponseAPI } }
+        expect(streamsWithTools(openAI)).toBe(true)
+        expect(streamsWithTools(responses)).toBe(false)
+    })
+
     test('NanoGPT streams with tools unpinned, and not pinned', () => {
         const nanogpt: ToolStreamRoute = { pin: null, model: { id: 'nanogpt', provider: LLMProvider.NanoGPT, format: LLMFormat.NanoGPT } }
         expect(streamsWithTools(nanogpt)).toBe(true)

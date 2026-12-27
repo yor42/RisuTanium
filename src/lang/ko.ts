@@ -7015,7 +7015,7 @@ export const languageKorean = {
         markdownTitleHybrid: "하이브리드 대화",
         markdownFileName: "utility-conversation.md",
         refusalNoModel: "이 작업 프리셋에는 모델이 없습니다.",
-        refusalFormat: "유틸리티에서는 이 모델 유형을 사용할 수 없습니다. OpenAI 호환, Anthropic, Google, NanoGPT, Ollama, Mistral, 플러그인 모델을 지원합니다.",
+        refusalFormat: "유틸리티에서는 이 모델 유형을 사용할 수 없습니다. OpenAI 호환, OpenAI Responses, Anthropic, AWS Bedrock Claude, Google, NanoGPT, Ollama, Mistral, Cohere, 플러그인 모델을 지원합니다.",
         refusalOpenRouterInstruct: "유틸리티는 instruct 프롬프트가 켜진 OpenRouter를 지원하지 않습니다.",
         failureUnsupportedReply: "모델이 지원되지 않는 응답을 반환했습니다.",
         failureUnavailable: "이 페이지에서는 유틸리티를 사용할 수 없습니다.",

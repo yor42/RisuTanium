@@ -1,7 +1,7 @@
 /**
  * The set of Utility formats is the set the interceptor-skip tests drive (`interceptorSkip.test.ts`): a format added
- * to `UTILITY_FORMATS` without a first-request skip test, or one removed, fails here. Bedrock and the Responses API
- * are outside the set, so a workspace run can never reach a request path that test does not cover.
+ * to `UTILITY_FORMATS` without a first-request skip test, or one removed, fails here, so a workspace run can never reach
+ * a request path that test does not cover.
  *
  * Mocked: the request path and the collaborators of the conversation module, none of which this test sends through.
  */
@@ -25,6 +25,9 @@ const TESTED_FORMATS = [
     LLMFormat.NanoGPT,
     LLMFormat.Mistral,
     LLMFormat.Ollama,
+    LLMFormat.OpenAIResponseAPI,
+    LLMFormat.AWSBedrockClaude,
+    LLMFormat.Cohere,
 ]
 
 describe('UTILITY_FORMATS', () => {
@@ -32,8 +35,14 @@ describe('UTILITY_FORMATS', () => {
         expect([...UTILITY_FORMATS].sort()).toEqual([...TESTED_FORMATS].sort())
     })
 
-    test('excludes Bedrock and the Responses API', () => {
-        expect(UTILITY_FORMATS).not.toContain(LLMFormat.AWSBedrockClaude)
-        expect(UTILITY_FORMATS).not.toContain(LLMFormat.OpenAIResponseAPI)
+    test('excludes the formats that stay refused', () => {
+        const refused = [
+            LLMFormat.AnthropicLegacy, LLMFormat.OpenAILegacyInstruct, LLMFormat.NovelAI, LLMFormat.NovelList, LLMFormat.Horde,
+            LLMFormat.WebLLM, LLMFormat.Kobold, LLMFormat.Ooba, LLMFormat.OobaLegacy, LLMFormat.Echo,
+        ]
+        for (const format of refused) {
+            expect(format).not.toBeUndefined()
+            expect(UTILITY_FORMATS).not.toContain(format)
+        }
     })
 })

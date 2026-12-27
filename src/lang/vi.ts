@@ -7014,7 +7014,7 @@ export const languageVietnamese = {
         markdownTitleHybrid: "Cuộc trò chuyện Kết hợp",
         markdownFileName: "utility-conversation.md",
         refusalNoModel: "Cài đặt trước tác vụ này không có mô hình.",
-        refusalFormat: "Tiện ích không thể dùng loại mô hình này. Tiện ích hỗ trợ các mô hình tương thích OpenAI, Anthropic, Google, NanoGPT, Ollama, Mistral và mô hình plugin.",
+        refusalFormat: "Tiện ích không thể dùng loại mô hình này. Tiện ích hỗ trợ các mô hình tương thích OpenAI, OpenAI Responses, Anthropic, AWS Bedrock Claude, Google, NanoGPT, Ollama, Mistral, Cohere và mô hình plugin.",
         refusalOpenRouterInstruct: "Tiện ích không hỗ trợ OpenRouter khi bật lời nhắc instruct.",
         failureUnsupportedReply: "Mô hình đã trả về một phản hồi không được hỗ trợ.",
         failureUnavailable: "Tiện ích không khả dụng trên trang này.",

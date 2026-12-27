@@ -7044,7 +7044,7 @@ export const languageGerman = {
         "markdownTitleHybrid": "Hybrid-Unterhaltung",
         "markdownFileName": "utility-conversation.md",
         "refusalNoModel": "Diese Aufgaben-Voreinstellung hat kein Modell.",
-        "refusalFormat": "Das Dienstprogramm kann diesen Modelltyp nicht verwenden. Es unterstützt OpenAI-kompatible, Anthropic-, Google-, NanoGPT-, Ollama-, Mistral- und Plugin-Modelle.",
+        "refusalFormat": "Das Dienstprogramm kann diesen Modelltyp nicht verwenden. Es unterstützt OpenAI-kompatible, OpenAI-Responses-, Anthropic-, AWS-Bedrock-Claude-, Google-, NanoGPT-, Ollama-, Mistral-, Cohere- und Plugin-Modelle.",
         "refusalOpenRouterInstruct": "Das Dienstprogramm unterstützt OpenRouter nicht, wenn die Instruct-Anweisung aktiviert ist.",
         "failureUnsupportedReply": "Das Modell hat eine nicht unterstützte Antwort zurückgegeben.",
         "failureUnavailable": "Das Dienstprogramm ist auf dieser Seite nicht verfügbar.",

@@ -55,7 +55,7 @@ vi.mock('src/ts/model/modellist', async () => {
         LLMFormat: types.LLMFormat,
         getModelInfo: (id: string) => ({
             id,
-            format: id.startsWith('pluginmodel:::') ? types.LLMFormat.Plugin : id.startsWith('cohere') ? types.LLMFormat.Cohere : types.LLMFormat.OpenAICompatible,
+            format: id.startsWith('pluginmodel:::') ? types.LLMFormat.Plugin : id.startsWith('kobold') ? types.LLMFormat.Kobold : types.LLMFormat.OpenAICompatible,
         }),
         isResolvedModelId: () => true,
     }
@@ -295,7 +295,7 @@ describe('sending, stopping and errors', () => {
     })
 
     test('(R) a model refusal shows its text, keeps the typed input and adds no turn', async () => {
-        seed([{ ...GOOD, model: 'cohere-x' }])
+        seed([{ ...GOOD, model: 'kobold-x' }])
         const root = open(UtilityScreen)
 
         await pickAndSend(root, 'hello')
