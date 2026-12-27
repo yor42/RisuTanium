@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * The take-back of a paused run's message, a crash between each step, the claim that is on disk before the change, and the
- * auto-approve choice of a continuation. REAL and FAKE: see `desktopPauseRig.ts`.
+ * The take-back of a paused run's message, a crash between each step, the claim that is on disk before the change, the
+ * auto-approve choice of a continuation, a landing whose save is not covered and a landing kept in memory over a restore.
+ * REAL and FAKE: see `desktopPauseRig.ts`.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { rig as runRig } from './scheduledRunRig'
+import type { RunCommitDeps } from 'src/ts/storage/commitWait'
 
 const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
 const posted = vi.hoisted(() => ({ toasts: [] as Array<{ kind: string, text: string, sub?: string }>, notified: [] as string[], alerts: [] as string[] }))
@@ -73,6 +75,8 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 import { setAutoApprove } from '../../../mcp/autoApprove.svelte'
 import { getSavedConversation } from '../../conversations/conversationStore'
 import { startUtilityRun } from '../../utilityRuns.svelte'
+import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
+import { clearScheduleArmsForRestore } from '../scheduleState'
 import { pageReplyRun } from '../scheduleToolReport'
 import { scheduledPairOf } from '../scheduleIntake'
 import { schedRunId } from '../schedTools'
@@ -281,13 +285,26 @@ describe('T29: the claim is on disk before the change', () => {
             return await original(key, bytes, condition)
         }
 
+        let opens = 0
+        const reply = desk.folder.fw.reply
+        desk.folder.fw.reply = (cmd, args, options) => {
+            if (cmd === 'folder_run_open') {
+                opens += 1
+            }
+            return reply(cmd, args, options)
+        }
+
         const pass = desk.runner.trigger()
         await vi.waitFor(() => expect(held).toBe(true))
         await new Promise((resolve) => setTimeout(resolve, 100))
+        // Nothing of the call starts before the claim is on disk: no folder is opened and nothing is sent.
+        expect(opens).toBe(0)
+        expect(desk.openRuns()).toBe(0)
         expect(desk.writes()).toEqual([])
         release()
         await pass
 
+        expect(opens).toBeGreaterThan(0)
         expect(desk.writes()).toHaveLength(1)
     })
 
@@ -358,5 +375,168 @@ describe('T18: auto-approve and the desktop', () => {
         await furtherNewFile(async () => { await own('assistant', 'ask'); await own('chat', 'files') })
         expect(desk.entry()).toBeUndefined()
         expect(Object.keys(desk.folder.fake.dump().files)).toContain('n2.txt')
+    })
+})
+
+/** The run's save, which reads as not covered while `failing` is set; the conversation itself can still be changed. */
+function uncoverableSave() {
+    const failing = { value: false }
+    const save = () => desk.harness.loop.deps
+    const commitDeps: RunCommitDeps = {
+        getMarkCount: () => save().getMarkCount(),
+        getCommittedMarkCount: () => save().getCommittedMarkCount(),
+        afterNextCommit: (callback) => save().afterNextCommit(callback),
+        requestSaveNow: () => save().requestSaveNow(),
+        isStopped: () => failing.value || save().isStopped(),
+        onStopped: (callback) => {
+            if (failing.value) {
+                callback()
+            }
+            return save().onStopped(callback)
+        },
+        setTimer: (fn, ms) => save().setTimer(fn, ms),
+        clearTimer: (handle) => save().clearTimer(handle),
+        now: () => save().now(),
+    }
+    return { failing, commitDeps }
+}
+
+describe('T12: a landing is finished only after a save covers it', () => {
+    const claim = () => ({ id: 'gone-claim', at: desk.now })
+    const STATES: Array<[string, () => Promise<void>]> = [
+        ['a question whose time is over', async () => { desk.harness.clock.now += 6 * HOUR }],
+        ['a claimed call of another page life', async () => {
+            expect((await desk.answer()).status).toBe(200)
+            desk.editEntry((entry) => { Object.assign(entry, { state: 'resuming', claim: claim() }) })
+        }],
+        ['a run cut off after its change', async () => {
+            expect((await desk.answer()).status).toBe(200)
+            desk.editEntry((entry) => { Object.assign(entry, { state: 'continuing', claim: claim() }) })
+        }],
+        ['a run cut off after a denial', async () => {
+            expect((await desk.answer('deny')).status).toBe(200)
+            desk.editEntry((entry) => { Object.assign(entry, { state: 'continuing', claim: claim() }) })
+        }],
+    ]
+
+    /** A stored question with a refused call before it, so the landed pair owes a report. */
+    async function owing(reach: () => Promise<void>) {
+        const save = uncoverableSave()
+        await desk.start({
+            deps: { commitDeps: save.commitDeps },
+            round: async (loop, n) => {
+                if (n === 1) {
+                    await write(loop, 'x.txt', 'y', 'nope')
+                    await write(loop)
+                }
+            },
+        })
+        await desk.pause()
+        await reach()
+        desk.newRunner()
+        save.failing.value = true
+        await desk.runner.trigger()
+        return save
+    }
+
+    test.each(STATES)('%s: the pair is written once, the notice and the removal wait for the covered save', async (_name, reach) => {
+        const save = await owing(reach)
+
+        expect(desk.turnIds()).toEqual(['t1', 't2', ...PAIR_IDS])
+        expect(desk.entry()).toBeDefined()
+        expect(desk.reports).toEqual([])
+
+        save.failing.value = false
+        await desk.runner.trigger()
+
+        expect(desk.turnIds()).toEqual(['t1', 't2', ...PAIR_IDS])
+        expect(desk.entry()).toBeUndefined()
+        expect(desk.reports).toHaveLength(1)
+        await desk.runner.trigger()
+        expect(desk.reports).toHaveLength(1)
+    })
+
+    test.each(STATES)('%s: a pair saved before the app started adds nothing and gives no notice', async (_name, reach) => {
+        const save = await owing(reach)
+        const before = JSON.stringify(desk.turns())
+        desk.newRunner()
+        save.failing.value = false
+
+        await desk.runner.trigger()
+
+        expect(JSON.stringify(desk.turns())).toBe(before)
+        expect(desk.entry()).toBeUndefined()
+        expect(desk.reports).toEqual([])
+    })
+})
+
+describe('T16: a reply kept in memory and a restore', () => {
+    /** An allowed change whose run goes on, with saving parked by the time its reply is ready, so the record is kept. */
+    async function kept(): Promise<void> {
+        await desk.start()
+        desk.setRound(async (loop, n) => {
+            if (n === 1) {
+                await write(loop)
+            } else {
+                runRig.parked = true
+            }
+        })
+        await desk.pause()
+        expect((await desk.answer()).status).toBe(200)
+        await desk.runner.trigger()
+        runRig.parked = false
+        expect(desk.providerRequests()).toBe(2)
+        expect(desk.turns()).toHaveLength(2)
+        expect(desk.entry()).toMatchObject({ state: 'continuing' })
+    }
+
+    /** A pass while a restore holds the seal: the record stays. */
+    async function passUnderSeal(): Promise<void> {
+        const sealed = await clearScheduleArmsForRestore()
+        if (sealed.ok === false) {
+            throw new Error(sealed.detail)
+        }
+        await desk.runner.trigger()
+        expect(desk.turns()).toHaveLength(2)
+        sealed.release()
+    }
+
+    test('the clear of the waiting calls fails: the next pass lands the reply once', async () => {
+        await kept()
+        await passUnderSeal()
+        const store = h.store!
+        const original = store.write.bind(store)
+        store.write = async (key, bytes, condition) => {
+            if (key === TOOL_PAUSES_STORE_KEY) {
+                throw new Error('disk full')
+            }
+            return await original(key, bytes, condition)
+        }
+
+        const disarmed = await disarmSchedulesForRestore()
+
+        expect(disarmed.ok).toBe(false)
+        store.write = original
+        await desk.runner.trigger()
+        await desk.runner.trigger()
+        expect(desk.turnIds()).toEqual(['t1', 't2', ...PAIR_IDS])
+        expect(last().content).toBe('Done.')
+        expect(desk.entry()).toBeUndefined()
+    })
+
+    test('the clear succeeds: the record is forgotten and nothing is written', async () => {
+        await kept()
+
+        const disarmed = await disarmSchedulesForRestore()
+        if (disarmed.ok === false) {
+            throw new Error(disarmed.detail)
+        }
+        await desk.runner.trigger()
+        disarmed.release()
+        await desk.runner.trigger()
+        await desk.runner.trigger()
+
+        expect(desk.turns()).toHaveLength(2)
+        expect(desk.entry()).toEqual({ state: 'dropped', id: ITEM_ID })
     })
 })

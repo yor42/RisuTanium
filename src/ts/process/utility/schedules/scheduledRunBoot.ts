@@ -513,11 +513,35 @@ async function bootNodeRunner(): Promise<void> {
         block('runner-start')
     }
 }
+
 /**
  * The waiting questions of the desktop app show whether or not the schedule switch is on, and so does the notice for the ones
- * a restore dropped. A load that fails leaves the runner as it is.
+ * a restore dropped. The watcher and its modules load only once there is a waiting call: one in the file at boot, or the first
+ * one written later. A load that fails leaves the runner as it is.
  */
 async function startDesktopPauseWatch(): Promise<void> {
+    try {
+        const { decodeToolPauses, openToolPausesStore, setToolPausesListener, TOOL_PAUSES_KEY } = await import('./toolPausesFile')
+        // Listening before the read, so a call written meanwhile is not missed. The watcher then puts its own listener in place.
+        let loading = false
+        const load = (): void => {
+            if (!loading) {
+                loading = true
+                void loadDesktopPauseWatch()
+            }
+        }
+        setToolPausesListener(load)
+        stopNodeTriggers.push(() => setToolPausesListener(null))
+        const held = decodeToolPauses((await (await openToolPausesStore()).read(TOOL_PAUSES_KEY)).bytes)
+        if (held.kind === 'loaded' && Object.keys(held.doc.items).length > 0) {
+            load()
+        }
+    } catch (error) {
+        console.error('Schedules: The waiting questions could not be looked up:', error)
+    }
+}
+
+async function loadDesktopPauseWatch(): Promise<void> {
     try {
         const [{ startPauseWatch }, { createDesktopPauseWatch, noticeDroppedPauses }] = await Promise.all([import('./pauseWatch'), import('./desktopPauses')])
         stopNodeTriggers.push(startPauseWatch(createDesktopPauseWatch({

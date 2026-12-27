@@ -80,7 +80,9 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 import { afterNextSaveCommit, getCommittedSaveMarkCount, getSaveMarkCount, requestSaveNow } from '../../../../globalApi.svelte'
 import { createDesktopPauseWatch } from '../desktopPauses'
 import { answerPausedQuestion, pausedQuestions, resetPausedQuestionsForTests } from '../pausedQuestions.svelte'
+import * as pausedQuestionsModule from '../pausedQuestions.svelte'
 import { startPauseWatch } from '../pauseWatch'
+import { emptyToolPauses, writeToolPauses } from '../toolPausesFile'
 import { stopRun } from '../runCommands'
 import { resetScheduledRunBootForTests, scheduledRunsAtBoot } from '../scheduledRunBoot'
 import { ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
@@ -160,6 +162,23 @@ describe('T20: the watcher of the desktop app', () => {
         await vi.waitFor(() => expect(desk.writes()).toHaveLength(1), { timeout: 5_000 })
         await vi.waitFor(() => expect(desk.entry()).toBeUndefined(), { timeout: 5_000 })
         expect(desk.fileText()).toBe('new\n')
+    })
+
+    test('a start with no waiting call leaves the watcher unloaded until the first one is written', async () => {
+        await desk.start()
+        desk.runner.stop()
+        const state = JSON.parse(new TextDecoder().decode((await desk.harness.store.read('consent/schedule-state.json')).bytes!)) as { runs: { on: boolean } }
+        state.runs.on = false
+        await desk.harness.store.write('consent/schedule-state.json', new TextEncoder().encode(JSON.stringify(state)), 'unconditional')
+        const bound = vi.spyOn(pausedQuestionsModule, 'bindPauseWatcher')
+
+        await boot()
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        expect(bound).not.toHaveBeenCalled()
+
+        await writeToolPauses(desk.harness.store, emptyToolPauses())
+        await vi.waitFor(() => expect(bound).toHaveBeenCalledTimes(1), { timeout: 5_000 })
+        bound.mockRestore()
     })
 
     test('the waiting question shows when the app starts with scheduled runs off', async () => {
