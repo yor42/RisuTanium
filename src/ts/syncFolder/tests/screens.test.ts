@@ -97,6 +97,39 @@ describe('screenOf: a run that did not land', () => {
             .toEqual({ kind: 'restart', lines: ['This PC now has Test PC\'s data from <1002>.'] })
     })
 
+    test('a pull without a question names the PC and the time of the sync it took', async () => {
+        const world = await syncedWorld()
+        await world.pushOnB(async b => { await editPreset(b.backend, 'two') })
+        const result = await world.sync()
+        expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled', pulled: { device: 'Test PC' } } })
+        const { createdAt } = (result as Extract<SyncResult, { kind: 'done' }>).did.pulled!
+        expect(of(result, { landed: true })).toEqual({ kind: 'restart', lines: [`This PC now has Test PC's data from <${createdAt}>.`] })
+    })
+
+    test('an answer of an earlier question does not name the sync that landed', async () => {
+        const world = await syncedWorld()
+        await world.pushOnB(async b => { await editPreset(b.backend, 'two') })
+        const held = await SCENES.diverged.make()
+        const earlier = askOfResult(await held.world.sync())
+        const named = { ...earlier, tips: earlier.tips.map(tip => ({ ...tip, device: 'Elsewhere', createdAt: 7 })) }
+        // The answer no longer fits anything, so the run takes the newest sync without it.
+        const answer = useAnswer(named, named.tips[0].snapId)
+        const result = await world.sync(answer)
+        expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled' } })
+        const screen = of(result, { landed: true, answered: { ask: named, answer } })
+        expect(screen.kind === 'restart' && screen.lines[0]).toMatch(/^This PC now has Test PC's data from <\d+>\.$/)
+    })
+
+    test('a pull finished after a crash, with no question, names the sync it finished', async () => {
+        const world = await runWorld({ targetInlay: null })
+        await cutPull(world, 'after:pullLanded')
+        const result = await world.sync()
+        expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled', resumed: true, pulled: { device: 'Test PC' } } })
+        const { createdAt } = (result as Extract<SyncResult, { kind: 'done' }>).did.pulled!
+        const screen = of(result, { landed: true })
+        expect(screen.kind === 'restart' && screen.lines[0]).toBe(`This PC now has Test PC's data from <${createdAt}>.`)
+    })
+
     test('the finish of an old pull names the interrupted sync', async () => {
         const held = await MORE_SCENES['restored-pull that can finish'].make()
         const ask = askOfResult(await held.world.sync())
@@ -139,7 +172,7 @@ describe('T1-LANDED, screen half: every landed end has "Restart now"', () => {
     test('a first pull: the result, with "Restart now"', async () => {
         const { world } = await targetWorld()
         const { screen } = await screenAfter(world)
-        expect(screen).toEqual({ kind: 'restart', lines: ['This PC now has the folder\'s data.'] })
+        expect(screen).toEqual({ kind: 'restart', lines: ['This PC now has Test PC\'s data from <1002>.'] })
     })
 
     test.each([

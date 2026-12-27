@@ -111,7 +111,7 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
             return results.shift() ?? {
                 kind: 'done',
                 did: {
-                    action: 'pushed', resumed: false, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
+                    action: 'pushed', resumed: false, pulled: null, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
                     sweep: null, ownGap: false,
                 },
             }

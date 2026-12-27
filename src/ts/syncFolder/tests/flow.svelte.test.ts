@@ -135,7 +135,7 @@ function rig(options: RigOptions = {}): Rig {
 const done = (patch: Partial<Extract<SyncResult, { kind: 'done' }>['did']> = {}): SyncResult => ({
     kind: 'done',
     did: {
-        action: 'pushed', resumed: false, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
+        action: 'pushed', resumed: false, pulled: null, notice: null, omitted: [], omittedUnits: [], superseding: null, held: [], repair: null,
         sweep: null, ownGap: false, ...patch,
     },
 })

@@ -3,12 +3,14 @@ import { formatDecimalSize } from '../../lang/formatByteLimit'
 import { appDateFormat } from '../appIntl.svelte'
 import type { SideSectionId } from '../drive/rtb/entryNames'
 import type { OmittedCount, OmittedKind } from '../drive/sync/snapshotRoot'
+import type { CheckReport } from '../drive/sync/syncCheck'
 import type {
     CharacterDiff, DiffChange, StoreChoice, SyncAsk, SyncCase, SyncDiff, TipChoice,
 } from '../drive/sync/syncAsk'
-import type { NotOpened } from '../drive/sync/syncKeys'
+import type { NotOpened, PruneOutcome, RewrapResult } from '../drive/sync/syncKeys'
 import type {
-    InitBeginState, InitCommitState, PullItem, RetentionStop, SweepStop, SyncFolderState,
+    CleanApplyReply, CleanItem, CleanKind, CleanListReply, CleanStop, HeldFile, InitBeginState, InitCommitState, NamedSync,
+    PullItem, RetentionStop, SweepStop, SyncFolderCommands, SyncFolderState, SyncGap,
 } from '../drive/sync/syncNative'
 import type { SyncDid, SyncStop, SyncStopCode } from '../drive/sync/syncRun'
 import {
@@ -73,7 +75,8 @@ export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     canceled: 'canceled',
 }
 
-export type StopAction = 'ok' | 'choose-folder' | 'restart'
+/** `forget`: the way out is to forget this folder, which the message offers. */
+export type StopAction = 'ok' | 'choose-folder' | 'restart' | 'forget'
 
 export interface StopText {
     readonly text: string
@@ -101,7 +104,7 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     busy: () => ok(texts().stop.busy),
     newer: () => ok(texts().stop.newer),
     twice: () => ok(texts().stop.twice),
-    other: () => ok(texts().stop.otherFolder),
+    other: () => ({ text: texts().stop.otherFolder, action: 'forget' }),
     none: () => ({ text: texts().stop.noFolder, action: 'choose-folder' }),
     identity: () => ok(texts().stop.identity),
     verify: () => ok(texts().stop.verify),
@@ -159,6 +162,41 @@ export function thrownText(landed: boolean): StopText {
     return landed ? restart(texts().stop.landedUnsure) : ok(texts().stop.error)
 }
 
+// ---------------------------------------------------------------- stops of a clean-up, a Check and a password change
+
+/** Null: the sentence of a Sync is right here too. */
+const RETRY_GROUP_TEXTS: Readonly<Record<StopGroup, ((stop: SyncStop) => StopText) | null>> = {
+    error: () => ok(texts().retry.error),
+    storage: () => ok(texts().retry.storage),
+    disk: () => ok(texts().retry.disk),
+    store: () => ok(texts().retry.store),
+    changed: () => ok(texts().retry.changed),
+    busy: () => ok(texts().retry.busy),
+    newer: () => ok(texts().folder.markerNewer),
+    twice: () => ok(texts().retry.twice),
+    other: null,
+    none: null,
+    identity: () => ok(texts().folder.markerDamaged),
+    verify: () => ok(texts().retry.verify),
+    arriving: stop => {
+        const device = named(stop.device)
+        return ok(device === null ? texts().retry.arrivingUnnamed : texts().retry.arriving(device))
+    },
+    damaged: null,
+    tooMany: null,
+    declined: () => ok(texts().retry.canceled),
+    replace: null,
+    restart: () => restart(texts().retry.restart),
+    canceled: () => ok(texts().retry.canceled),
+}
+
+/** The stop of a clean-up, a Check or a password change: none of them says that a Sync stopped or asks to sync again for nothing. */
+export function retryStopText(stop: SyncStop): StopText {
+    const group = Object.hasOwn(STOP_GROUPS, stop.code) ? STOP_GROUPS[stop.code] : 'error'
+    const own = RETRY_GROUP_TEXTS[group]
+    return own === null ? GROUP_TEXTS[group](stop, { landed: false, afterQuestion: false }) : own(stop)
+}
+
 // ---------------------------------------------------------------- unlock
 
 export interface UnlockText {
@@ -191,6 +229,20 @@ export function unlockText(result: NotOpened): UnlockText {
     }
     const read = UNLOCK_TEXTS[result.kind] as (held: NotOpened) => UnlockText
     return read(result)
+}
+
+/** The unlock of a clean-up, a Check or a password change, where a sentence of a Sync would ask to sync again. */
+export function retryUnlockText(result: NotOpened): UnlockText {
+    if (result.kind === 'newer' || (result.kind === 'marker' && result.state === 'newer')) {
+        return once(texts().folder.markerNewer)
+    }
+    if (result.kind === 'marker' && result.state === 'damaged') {
+        return once(texts().folder.markerDamaged)
+    }
+    if (result.kind === 'marker' && result.state === 'absent' && result.copies) {
+        return once(texts().retry.twice)
+    }
+    return unlockText(result)
 }
 
 // ---------------------------------------------------------------- the folder: pick, status, set-up
@@ -248,8 +300,7 @@ export type SweepCode = SweepStop | RetentionStop
 
 type Sweep = NonNullable<SyncDid['sweep']>
 
-function clockText(sweep: Sweep, formats: Formats): string {
-    const by = 'by' in sweep ? sweep.by : null
+function clockText(by: NamedSync | null, formats: Formats): string {
     if (by === null) {
         return texts().sweep.clockUnknown
     }
@@ -258,11 +309,10 @@ function clockText(sweep: Sweep, formats: Formats): string {
     return device === null ? texts().sweep.clockUnnamed(time) : texts().sweep.clock(device, time)
 }
 
-function incompleteText(sweep: Sweep, ownGap: boolean, formats: Formats): string {
+function incompleteText(gap: SyncGap | undefined, ownGap: boolean, formats: Formats): string {
     if (ownGap) {
         return texts().sweep.ownGap
     }
-    const gap = 'gaps' in sweep ? sweep.gaps[0] : undefined
     if (gap === undefined) {
         return texts().sweep.incompleteUnknown
     }
@@ -276,8 +326,8 @@ export const SWEEP_TEXTS: Readonly<Record<SweepCode, ((sweep: Sweep, ownGap: boo
     newer: () => texts().sweep.appUpdate,
     'delete-rules': () => texts().sweep.appUpdate,
     'set-up-twice': () => texts().sweep.twice,
-    clock: (sweep, _ownGap, formats) => clockText(sweep, formats),
-    incomplete: incompleteText,
+    clock: (sweep, _ownGap, formats) => clockText('by' in sweep ? sweep.by : null, formats),
+    incomplete: (sweep, ownGap, formats) => incompleteText('gaps' in sweep ? sweep.gaps[0] : undefined, ownGap, formats),
     'damaged-root': () => texts().sweep.unreadable,
     'damaged-index': () => texts().sweep.unreadable,
     io: null,
@@ -339,14 +389,7 @@ function itemName(item: PullItem): string {
 
 // ---------------------------------------------------------------- results
 
-/** The sync whose data a pull brought in, as the question it was answered from showed it; null when it cannot be told. */
-export interface PulledFrom {
-    readonly device: string | null
-    readonly createdAt: number | null
-}
-
 export interface ResultContext {
-    readonly from: PulledFrom | null
     /** The page holds a landed pull, so a step left over waits for the restart. */
     readonly landed: boolean
     readonly formats: Formats
@@ -382,8 +425,8 @@ function actionLine(did: SyncDid, context: ResultContext): string {
     if (did.action !== 'pulled') {
         return result.uploaded
     }
-    const device = named(context.from?.device)
-    const createdAt = timed(context.from?.createdAt)
+    const device = named(did.pulled?.device)
+    const createdAt = timed(did.pulled?.createdAt)
     return device === null || createdAt === null ? result.pulledUnnamed : result.pulled(device, context.formats.time(createdAt))
 }
 
@@ -408,10 +451,10 @@ function noticeLines(did: SyncDid): string[] {
  * A pull leaves units out as `omittedUnits`; its other omissions are what this PC kept, if it had them. A run that uploaded
  * nothing of its own reports the omissions of the sync this PC last had, which another PC may have made.
  */
-function omittedLines(did: SyncDid, context: ResultContext): string[] {
+function omittedLines(did: SyncDid): string[] {
     const result = texts().result
     const lines: string[] = []
-    const device = named(context.from?.device) ?? named(did.notice?.device)
+    const device = named(did.pulled?.device) ?? named(did.notice?.device)
     if (did.action === 'unchanged' || (did.action === 'resolved' && did.superseding === 'published')) {
         const absent = leftOutList(did.omitted)
         return absent === null ? [] : [result.notInLastSync(absent.list, absent.total)]
@@ -455,7 +498,7 @@ export function resultLines(did: SyncDid, context: ResultContext): string[] {
     if (did.superseding === 'pending') {
         lines.push(context.landed ? result.oneStepLeft : result.oneStepLeftNow)
     }
-    lines.push(...omittedLines(did, context))
+    lines.push(...omittedLines(did))
     for (const held of did.held) {
         const store = storeName(held.id)
         lines.push(held.state === 'restored'
@@ -1077,4 +1120,216 @@ export function unsavedPrompt(): PromptText {
         confirm: texts().dialog.discard,
         danger: true,
     }
+}
+
+// ---------------------------------------------------------------- the clean-up
+
+interface CleanFacts {
+    readonly by: NamedSync | null
+    readonly gaps?: readonly SyncGap[]
+}
+
+export const CLEAN_STOP_TEXTS: Readonly<Record<CleanStop, (facts: CleanFacts, formats: Formats) => string>> = {
+    newer: () => texts().sweep.appUpdate,
+    'delete-rules': () => texts().sweep.appUpdate,
+    'set-up-twice': () => texts().sweep.twice,
+    clock: (facts, formats) => clockText(facts.by, formats),
+    incomplete: (facts, formats) => incompleteText(facts.gaps?.[0], false, formats),
+    'damaged-root': () => texts().clean.unreadable,
+    'damaged-index': () => texts().clean.unreadable,
+    absence: () => texts().clean.absence,
+    io: () => texts().clean.unsettled,
+    blocked: () => texts().clean.unsettled,
+    vanished: () => texts().clean.unsettled,
+    arriving: () => texts().clean.unsettled,
+    'no-head': () => texts().clean.unsettled,
+    record: () => texts().clean.record,
+}
+
+/** A code that is in no table (a newer Rust part) shows the `error` text. */
+function cleanStopText(stop: CleanStop, facts: CleanFacts, formats: Formats): string {
+    return Object.hasOwn(CLEAN_STOP_TEXTS, stop) ? CLEAN_STOP_TEXTS[stop](facts, formats) : texts().retry.error
+}
+
+/**
+ * The line of a list: why nothing is offered, or why only moves are (a stop beside items closes the deletes alone). Null for
+ * a list with items and no stop.
+ */
+export function cleanListLine(reply: CleanListReply, formats: Formats): string | null {
+    if (reply.items.length > 0) {
+        return reply.stop === null ? null : joined(texts().clean.closed, cleanStopText(reply.stop, reply, formats))
+    }
+    if (reply.stop !== null) {
+        return cleanStopText(reply.stop, reply, formats)
+    }
+    const waiting = reply.waiting
+    return waiting !== null && waiting.count > 0
+        ? texts().clean.nothingYet(waiting.count, formats.size(waiting.bytes))
+        : texts().clean.nothing
+}
+
+/** A damaged sync or index is moved aside; everything else is deleted. */
+const CLEAN_MOVED: Readonly<Record<CleanKind, boolean>> = {
+    root: true, index: true, pack: false, half: false, temp: false, stray: false,
+}
+
+export const CLEAN_KIND_TEXTS: Readonly<Record<CleanKind, (why: CleanItem['why']) => string>> = {
+    root: why => (why === 'body' ? texts().clean.kinds.rootOtherVersion : texts().clean.kinds.root),
+    index: () => texts().clean.kinds.index,
+    pack: () => texts().clean.kinds.pack,
+    half: () => texts().clean.kinds.half,
+    temp: () => texts().clean.kinds.temp,
+    stray: () => texts().clean.kinds.stray,
+}
+
+export function cleanItemLine(item: CleanItem, formats: Formats): string {
+    const kind = Object.hasOwn(CLEAN_KIND_TEXTS, item.kind) ? CLEAN_KIND_TEXTS[item.kind](item.why) : texts().clean.kinds.stray
+    return texts().clean.item(kind, item.name, formats.size(item.bytes))
+}
+
+export function cleanHeldLine(held: HeldFile, formats: Formats): string {
+    return texts().clean.held(held.name, formats.size(held.size))
+}
+
+const bytesOf = (items: readonly CleanItem[]): number => items.reduce((sum, item) => sum + item.bytes, 0)
+
+/** The confirm of `selected`, which are of `listed`: it says of each part only what is true for the selection. */
+export function cleanConfirm(listed: readonly CleanItem[], selected: readonly CleanItem[], formats: Formats): PromptText {
+    const clean = texts().clean
+    const moved = selected.filter(item => CLEAN_MOVED[item.kind])
+    const deleted = selected.filter(item => !CLEAN_MOVED[item.kind])
+    const otherVersion = listed.filter(item => item.why === 'body').length
+    const closing = selected.length === 0
+        ? null
+        : joined(clean.everyPc, moved.length > 0 ? clean.undoMove : null, deleted.length > 0 ? clean.noUndo : null)
+    return {
+        title: clean.title,
+        lines: [
+            ...(deleted.length > 0 ? [clean.willDelete(deleted.length, formats.size(bytesOf(deleted)))] : []),
+            ...(moved.length > 0 ? [clean.willMove(moved.length, formats.size(bytesOf(moved)))] : []),
+            ...(otherVersion > 0 ? [clean.otherVersion(otherVersion)] : []),
+            ...(closing === null ? [] : [closing]),
+        ],
+        cancel: language.cancel,
+        confirm: texts().tools.cleanUp,
+        danger: true,
+    }
+}
+
+/** What an apply did. */
+export function cleanResultLines(reply: CleanApplyReply, formats: Formats): string[] {
+    const clean = texts().clean
+    const done = reply.deleted + reply.moved + reply.failed
+    const lines: string[] = []
+    if (reply.deleted > 0) {
+        lines.push(clean.deleted(reply.deleted, formats.size(reply.freedBytes)))
+    }
+    if (reply.moved > 0) {
+        lines.push(clean.moved(reply.moved))
+    }
+    if (reply.failed > 0) {
+        lines.push(clean.failed(reply.failed))
+    }
+    // A stop for everything counts every chosen item as skipped, which says nothing about a change.
+    if (reply.skipped > 0 && (reply.stop === null || done > 0)) {
+        lines.push(reply.stop === null ? clean.changed(reply.skipped) : clean.left(reply.skipped))
+    }
+    if (reply.stop !== null) {
+        lines.push(cleanStopText(reply.stop, reply, formats))
+    }
+    return lines.length > 0 ? lines : [clean.noneDone]
+}
+
+// ---------------------------------------------------------------- Check and repair
+
+/** The lines of a finished or canceled Check; only those that apply. */
+export function checkLines(report: CheckReport, formats: Formats): string[] {
+    const check = texts().check
+    const lines: string[] = []
+    if (report.cancelled) {
+        lines.push(check.canceled)
+        if (report.checked < report.total) {
+            lines.push(check.checkedSoFar(report.checked, report.total))
+        }
+    } else if (report.repaired === 0 && report.unrepaired === 0 && report.unchecked === 0 && report.elsewhere.length === 0) {
+        lines.push(check.allFine(report.total))
+    }
+    if (report.repaired > 0) {
+        lines.push(check.repaired(report.repaired))
+    }
+    for (const sync of report.elsewhere) {
+        const device = named(sync.device)
+        const time = formats.time(sync.createdAt)
+        lines.push(device === null ? check.elsewhereUnnamed(time, sync.count) : check.elsewhere(device, time, sync.count))
+    }
+    if (report.unrepaired > 0) {
+        lines.push(report.cancelled ? check.notRepaired(report.unrepaired) : check.unrepaired(report.unrepaired))
+    }
+    if (report.unchecked > 0) {
+        lines.push(check.unchecked(report.unchecked))
+    }
+    if (report.incomplete) {
+        lines.push(check.incomplete)
+    }
+    return lines
+}
+
+// ---------------------------------------------------------------- password change
+
+export const PRUNE_TEXTS: Readonly<Record<PruneOutcome, () => string>> = {
+    done: () => texts().password.changed,
+    skipped: () => texts().password.oldMayOpen,
+    failed: () => texts().password.oldMayOpen,
+}
+
+type RewrapStage = Extract<RewrapResult, { kind: 'failed' }>['stage']
+
+export const REWRAP_STAGE_TEXTS: Readonly<Record<RewrapStage, () => string>> = {
+    'created-overflow': () => texts().password.failed,
+    verify: () => texts().password.failed,
+    publish: () => texts().password.unsure,
+    readback: () => texts().password.unsure,
+}
+
+/** `retry`: the current password is asked for again. */
+export function rewrapText(result: RewrapResult): UnlockText {
+    switch (result.kind) {
+        case 'ok':
+            return once(PRUNE_TEXTS[result.prune]())
+        case 'unlock':
+            return retryUnlockText(result.result)
+        case 'newer':
+            return { text: texts().password.newer, retry: true }
+        case 'failed':
+            return once(REWRAP_STAGE_TEXTS[result.stage]())
+    }
+}
+
+// ---------------------------------------------------------------- forget, and the saved list
+
+export function forgetPrompt(): PromptText {
+    return {
+        title: texts().forget.title,
+        lines: [texts().forget.text],
+        cancel: language.cancel,
+        confirm: texts().forget.confirm,
+        danger: true,
+    }
+}
+
+type SavedList = Awaited<ReturnType<SyncFolderCommands['saveRemoved']>>
+
+/** Null: nothing is said, since the person closed the dialog. */
+export const SAVED_LIST_TEXTS: Readonly<Record<SavedList, (() => string) | null>> = {
+    saved: () => texts().savedList.saved,
+    empty: () => texts().savedList.empty,
+    cancelled: null,
+}
+
+/** The text of a save that the command refused with `code`. */
+export function savedListErrorText(code: string): string {
+    if (code === 'app-data') {
+        return texts().savedList.insideAppData
+    }
+    return code === 'folder-unsupported' ? texts().folder.desktopOnly : texts().savedList.failed
 }
