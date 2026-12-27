@@ -1,3 +1,5 @@
+import { withOwnReasoning } from '../../model/ownServerReasoning'
+import { noticeToolsLeftOut } from '../leftOutNotices'
 import { Ollama } from 'ollama/dist/browser.mjs';
 import { language } from "../../../lang";
 import { fillLang } from "../../../lang/fill";
@@ -22,6 +24,7 @@ import { createRunSubject, type RunSubject } from "../chatOrigin";
 import { moduleLoadFailedText, unloadedModulesOf } from "../moduleRefList";
 import { requestClaude } from './anthropic';
 import { claudeMidSystemOn, midSystemPlacement } from './claudeMidSystem';
+import { readToolRounds } from '../utility/toolRounds';
 import { newToolLoop, rootOf, stoppedResult, type KeptRounds, type ToolLoopState } from './toolLoop';
 import { requestGoogleCloudVertex } from './google';
 import { wholeCharacterStream } from './wholeCharacterStream';
@@ -368,7 +371,13 @@ export async function requestChatData(arg:requestDataArgument, model:ModelModeEx
     }
     const db = getDatabase()
     const fallBackModels:string[] = safeStructuredClone(db?.fallbackModels?.[model] ?? [])
-    arg.toolLoop ??= newToolLoop(abortSignal)
+    if(arg.toolLoop === undefined){
+        arg.toolLoop = newToolLoop(abortSignal)
+        // A chat reply spends the user's own number of tool rounds; every other request keeps the fixed default.
+        if(arg.mainSend){
+            arg.toolLoop.maxRounds = readToolRounds(db)
+        }
+    }
     // A turn may already have spent rounds (a nested call starts with the outer turn's), so only a change counts.
     const loopRoot = rootOf(arg.toolLoop)
     const roundsBefore = loopRoot.rounds
@@ -883,6 +892,10 @@ async function applyConnectionPin(targ:RequestDataArgumentExtended, db:ReturnTyp
     }
     targ.modelInfo.internalID = entry.target.requestModel
     targ.modelInfo.format = entry.target.format as LLMFormat
+    if(targ.aiModel === 'reverse_proxy'){
+        // A pinned connection may send in another format than the Custom API setting the parameters were built for.
+        targ.modelInfo.parameters = withOwnReasoning(targ.modelInfo.parameters, targ.modelInfo.format, db.customApiReasoning)
+    }
     targ.customURL = entry.target.url
     targ.key = await resolveRequestKey(targ, pickLine(undefined, entry.field, await connectionKey(entry.conn)))
     targ.keyField = undefined
@@ -969,6 +982,9 @@ async function requestChatDataByFormat(arg:requestDataArgument, model:ModelModeE
     targ.claudeBatched = db.claudeBatching === true && wantsStream
     targ.claudeMidSystem = claudeMidSystemOn(targ.modelInfo, getDatabase(), targ.claudeBatched)
     targ.formated = reformater(targ.formated, targ.modelInfo, targ.claudeMidSystem)
+
+    // Ollama Cloud chooses its own request format, and some of those carry tools.
+    await noticeToolsLeftOut(targ, targ.aiModel === 'ollama-cloud' ? db.ollamaRequestFormat : format)
 
     switch(format){
         case LLMFormat.OpenAICompatible:

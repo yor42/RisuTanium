@@ -259,7 +259,7 @@ export const PRESET_FIELDS: { readonly [P in PresetFieldPath]: PresetFieldSpec }
     presetAuxEmotion: inSeperateModels('emotion'),
     presetAuxOtherAx: inSeperateModels('otherAx'),
     presetMaxContext: plain('maxContext', 'number', 'keeps', { range: { min: 0 } }),
-    presetMaxResponse: plain('maxResponse', 'number', 'keeps', { range: { min: 0, max: 2048 } }),
+    presetMaxResponse: plain('maxResponse', 'number', 'keeps', { range: { min: 0 } }),
     presetThinkingType: plain('thinkingType', 'text', { default: 'budget' }, { options: ['off', 'budget', 'adaptive'] }),
     presetDeepseekThinkingType: plain('deepseekThinkingType', 'text', { default: 'off' }, { options: ['off', 'enabled'] }),
     presetThinkingTokens: plain('thinkingTokens', 'number', 'notSet', { range: { min: -1, max: 64000, disableable: true }, unset: 'null' }),

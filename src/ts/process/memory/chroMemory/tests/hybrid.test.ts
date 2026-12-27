@@ -50,7 +50,7 @@ async function lexicalRun(texts: string[], d0: number) {
 interface Rig {
     embedder: ConceptEmbedder
     indexer: ReturnType<typeof directIndexer>
-    send(spec?: { texts?: string[], raws?: string[], chatId?: string, embedder?: ShadowDeps['embedder'] }): Promise<{ block: string | null, trace: ChroMemoryTrace }>
+    send(spec?: { texts?: string[], raws?: string[], chatId?: string, embedder?: ShadowDeps['embedder'], waitMs?: number }): Promise<{ block: string | null, trace: ChroMemoryTrace }>
 }
 
 /** A hybrid chat: the first send finds no vectors and schedules the test indexer; later sends recall by meaning. */
@@ -62,6 +62,7 @@ function rig(c: { target: string, query: string }, embedder: ConceptEmbedder = c
         indexer,
         async send(spec = {}) {
             const b = await buildSend({ texts: spec.texts ?? base.texts, d0: base.d0, raws: spec.raws, chatId: spec.chatId })
+            if (spec.waitMs !== undefined) b.args.ltmSettings = { ...(b.args.ltmSettings as object), queryWaitMs: spec.waitMs }
             const placed = await runChroMemorySafely(b.args, deps({ embedder: spec.embedder ?? (() => ({ embedder, reason: null })), scheduleDense: indexer.schedule }).d)
             await indexer.idle()
             return { block: placed?.block ?? null, trace: getLastChroMemoryTrace() as ChroMemoryTrace }
@@ -183,6 +184,21 @@ describe('R3 a hung query is cut at the time limit', () => {
         await vi.advanceTimersByTimeAsync(1500)
         await fourth
         expect(queries).toBe(2)
+    }, 20_000)
+})
+
+describe('the wait the user set', () => {
+    test.each([[4000, 3999], [500, 499]])('a hung query is cut after %i ms instead of the default', async (waitMs, before) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+        const r = rig(EN, conceptEmbedder('concept-v1', { embedQuery: () => new Promise<Float32Array>(() => {}) }))
+        await r.send()
+        const pending = r.send({ waitMs })
+        let settled = false
+        void pending.then(() => { settled = true })
+        await vi.advanceTimersByTimeAsync(before)
+        expect(settled).toBe(false)
+        await vi.advanceTimersByTimeAsync(1)
+        expect((await pending).trace.dense).toMatchObject({ state: 'paused', reason: 'timeout' })
     }, 20_000)
 })
 

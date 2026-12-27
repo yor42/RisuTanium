@@ -120,7 +120,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     if (auth === null || !auth.tools) {
         return null
     }
-    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }] = await Promise.all([
+    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }, { readToolRounds }, { DBState }] = await Promise.all([
         import('../../request/toolLoop'),
         import('../turnScope'),
         import('../runScope'),
@@ -130,6 +130,8 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
         import('../pureToolsGate'),
         import('../conversations/conversationStore'),
         import('../conversations/conversationModel'),
+        import('../toolRounds'),
+        import('../../../stores.svelte'),
     ])
     const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files, signal: run.signal })
     const assistantFolder = folders.assistantFolder
@@ -143,6 +145,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun): Promise<Recordin
     })
     const runId = schedRunId(run.id, run.slot, run.slotAt)
     const loop = newToolLoop(run.signal)
+    loop.maxRounds = readToolRounds(DBState.db)
     loop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
     loop.conversation = { key: `${run.mode}:${run.conversationId}`, mode: run.mode, assistantId: run.assistantId }
     applyTurnScope(loop, scope)

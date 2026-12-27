@@ -5,7 +5,7 @@ import { DBState } from '../../../stores.svelte'
 import { bundledFor } from '../../../skills/registry'
 import { defHash } from '../../mcp/library/mcpServerHash'
 import { invalidateServerClients } from '../../mcp/runServerClients'
-import { admitServerUrl, isServerId, readServerList } from '../../mcp/library/mcpServerRecord'
+import { couldAdmitServerUrl, isServerId, readServerList } from '../../mcp/library/mcpServerRecord'
 import { readLibraryList } from '../library/libraryRecord'
 import { isCapabilityClass } from '../../mcp/toolCapability'
 import {
@@ -499,7 +499,7 @@ export function enableMcpServer(workspaceId: string, recordId: string, at: numbe
         return refuse('unreadable-entry')
     }
     const record = found.read.record
-    if (record.kind === 'http' && (record.http === undefined || admitServerUrl(record.http.url, true).ok === false)) {
+    if (record.kind === 'http' && (record.http === undefined || !couldAdmitServerUrl(record.http.url))) {
         return refuse('not-admitted')
     }
     const existing = listOf(target.stored, 'enabledMcp')
@@ -559,7 +559,7 @@ export function acceptMcpChange(workspaceId: string, id: string): ConfigMutation
     const live = readServerList(servers)
     const record = live.ok ? live.entries.find(item => isPlainObject(item.raw) && item.raw.id === id)?.read : undefined
     if (record !== undefined && record.ok && record.record.kind === 'http'
-        && (record.record.http === undefined || admitServerUrl(record.record.http.url, true).ok === false)) {
+        && (record.record.http === undefined || !couldAdmitServerUrl(record.record.http.url))) {
         return refuse('not-admitted')
     }
     const next: McpRef = { ...found.ref, hash: found.current.hash }

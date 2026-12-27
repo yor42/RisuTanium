@@ -12,6 +12,8 @@ vi.mock('../../ts/stores.svelte', () => ({ DBState: { db: { language: 'en', task
 import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import { BUILTIN_TOOLS_KEY, builtinToolsEnabled, reloadBuiltinToolsPref, setBuiltinToolsEnabled } from 'src/ts/process/utility/builtinToolsPref.svelte'
+import { UI_PREFS_KEYS } from 'src/ts/drive/rtb/sideStoreConfig'
+import { OWN_SERVER_TOOLS_KEY, ownServerToolsEnabled } from 'src/ts/process/utility/ownServerToolsPref.svelte'
 import BuiltinToolsToggle from './BuiltinToolsToggle.svelte'
 
 let instances: unknown[] = []
@@ -72,6 +74,23 @@ describe('BuiltinToolsToggle', () => {
         expect(localStorage.getItem(BUILTIN_TOOLS_KEY)).toBeNull()
 
         expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    // Guards: tools reaching the user's own servers without their choice, and a switch that writes the profile.
+    test('the switch for own servers is off by default, explained, and stored on this device only', () => {
+        const before = JSON.stringify(DBState.db)
+        const root = render()
+        const box = root.querySelector('[data-testid="own-server-tools-toggle"] input') as HTMLInputElement
+        expect(box.checked).toBe(false)
+        expect(root.querySelector('[data-testid="own-server-tools-help"]')!.textContent).toBe(language.utility.ownServerToolsHelp)
+
+        flip(box, true)
+        expect(ownServerToolsEnabled()).toBe(true)
+        expect(localStorage.getItem(OWN_SERVER_TOOLS_KEY)).toBe('1')
+        flip(box, false)
+        expect(localStorage.getItem(OWN_SERVER_TOOLS_KEY)).toBeNull()
+        expect(JSON.stringify(DBState.db)).toBe(before)
+        expect([...UI_PREFS_KEYS]).not.toContain(OWN_SERVER_TOOLS_KEY)
     })
 
     // Guards: the box going stale when the choice changes elsewhere.

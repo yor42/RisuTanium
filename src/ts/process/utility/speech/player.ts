@@ -62,6 +62,8 @@ export interface SpeechSession {
     skip(): boolean
     retry(): SpeechPlayResult
     snapshot(): SpeechSessionSnapshot
+    /** How many items have been handed to playback; it is not a sign that any sound was heard. */
+    begun(): number
     /** Settles when the session is done or stopped; it stays pending while the session is failed. */
     idle(): Promise<void>
 }
@@ -77,11 +79,9 @@ export interface OpenSpeechSession extends SpeechSession {
      * closed or ended session, on a failed one, or when called from adapter code inside an effect.
      */
     withdraw(): number | null
-    /** How many items have been handed to playback; it is not a sign that any sound was heard. */
-    begun(): number
 }
 
-type OpenControls = Pick<OpenSpeechSession, 'append' | 'close' | 'withdraw' | 'begun'>
+type OpenControls = Pick<OpenSpeechSession, 'append' | 'close' | 'withdraw'>
 
 interface Job {
     id: number
@@ -492,6 +492,7 @@ function createSession(
             return drain({ type: 'retry' }) as SpeechPlayResult
         },
         snapshot,
+        begun: () => begunCount,
         idle: () => idlePromise,
     }
 
@@ -508,7 +509,6 @@ function createSession(
             if (dispatching) return null
             return drain({ type: 'withdraw' }) as number | null
         },
-        begun: () => begunCount,
     }
 
     const previous = activeSession

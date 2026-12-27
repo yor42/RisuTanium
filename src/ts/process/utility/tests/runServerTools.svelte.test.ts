@@ -13,7 +13,7 @@
  * hand in the test, labelled "hand-edited", the way a restored record from another build arrives.
  */
 import { writable } from 'svelte/store'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { Database } from '../../../storage/database.svelte'
 import type { ByteStore } from '../../../storage/store/contract'
 import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
@@ -154,10 +154,15 @@ import {
 import type { McpServerRecord } from '../../mcp/library/mcpServerRecord'
 import { beginRunServerClients, endRunServerClients, getRunServerClient, invalidateServerClients } from '../../mcp/runServerClients'
 import { clearWorkspaceStdioApprovalsForRestore, resetWorkspaceStdioDecline } from '../../mcp/stdioApproval'
-import { callWorkspaceStdio, resetWorkspaceStdioForTests, WORKSPACE_STDIO_IDLE_MS, WORKSPACE_STDIO_START_MS } from '../../mcp/workspaceStdio'
+import { FIRST_START_SECONDS, MCP_LIMIT_DEFAULTS, resetMcpLimitsForTests, setMcpLimit } from '../../mcp/mcpLimits'
+import { callWorkspaceStdio, resetWorkspaceStdioForTests, WORKSPACE_STDIO_IDLE_MS } from '../../mcp/workspaceStdio'
 import { advertisedToolKey, newToolLoop, type ToolLoopState } from '../../request/toolLoop'
 import { enableMcpServer, removeMcpServer } from '../workspace/workspaceConfig'
-import { listWorkspaceServerTools, SERVER_LISTING_BUDGET_MS, type ServerListing } from '../runServerTools'
+import { listWorkspaceServerTools, type ServerListing } from '../runServerTools'
+
+const SERVER_LISTING_BUDGET_MS = MCP_LIMIT_DEFAULTS.startSeconds * 1000
+/** A program that has not started since the app opened gets the longer first start, for its start and for its listing. */
+const WORKSPACE_STDIO_START_MS = FIRST_START_SECONDS * 1000
 
 type Call = { url: string, origin: string, method: string, headers: Record<string, string>, body: string | undefined, rpc: string | undefined }
 type Handler = (call: Call) => Response | Promise<Response>
@@ -334,6 +339,7 @@ afterEach(() => {
     for (const child of sh.children) { expect(child.violations).toEqual([]) }
     endRunServerClients(toolLoop)
     resetWorkspaceStdioForTests()
+    resetMcpLimitsForTests()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -442,8 +448,8 @@ describe('listing', () => {
 
 describe('T24b the address of a record', () => {
     test.each([
-        ['http://nas.local/mcp', 'publicHttp'],
-        ['http://printer/mcp', 'publicHttp'],
+        ['http://nas.local/mcp', 'needsConsent'],
+        ['http://100.100.1.2/mcp', 'needsConsent'],
         ['http://8.8.8.8/mcp', 'publicHttp'],
         ['ftp://files.example.invalid/mcp', 'invalidAddress'],
         ['https://user:pw@a.example.invalid/mcp', 'invalidAddress'],
@@ -458,7 +464,7 @@ describe('T24b the address of a record', () => {
         const listing = await list()
 
         expect(keys(listing)).toEqual([`${kind}:srv-a`])
-        expect(textOf(listing, `${kind}:srv-a`)).toBe(kind === 'publicHttp' ? language.utility.servers.publicHttp('Alpha') : language.utility.servers.invalidAddress('Alpha'))
+        expect(textOf(listing, `${kind}:srv-a`)).toBe(kind === 'publicHttp' ? language.utility.servers.publicHttp('Alpha') : kind === 'needsConsent' ? language.utility.servers.needsConsent('Alpha') : language.utility.servers.invalidAddress('Alpha'))
         expect(listing.tools).toEqual([])
         expect(rig.calls).toEqual([])
     })
@@ -485,6 +491,23 @@ describe('T24b the address of a record', () => {
         toolLoop = newToolLoop(controller.signal)
         const byToggle = await list()
         expect(byToggle.tools.map((offered) => offered.name)).toEqual(['lan_tool'])
+    })
+
+    test('an http host name needs this server\'s own yes: the global LAN switch does not replace it', async () => {
+        add('srv-a', 'Alpha', 'http://nas.local:3000/mcp')
+        rig.handlers.set('http://nas.local:3000', server([tool('nas_tool')]))
+        enable('w', 'srv-a')
+        h.allowPrivate = true
+
+        const refused = await list()
+        expect(keys(refused)).toEqual(['needsConsent:srv-a'])
+        expect(rig.calls).toEqual([])
+
+        h.allowPrivate = false
+        h.lanGrants.add('srv-a')
+        endRunServerClients(toolLoop)
+        toolLoop = newToolLoop(controller.signal)
+        expect((await list()).tools.map((offered) => offered.name)).toEqual(['nas_tool'])
     })
 
     test('T25 a record that carries a hand-added lanAllowed flag still needs the consent store', async () => {
@@ -558,10 +581,31 @@ describe('T26 caps and collisions in reference order', () => {
         expect(listing.tools.slice(0, 64).map((offered) => offered.name)).toEqual(named('a', 64).map((offered) => offered.name))
         expect(listing.tools.slice(64).map((offered) => offered.name)).toEqual(named('b', 64).map((offered) => offered.name))
         expect(textOf(listing, 'skippedTools:srv-a')).toBe('Skipped 2 tools from Alpha: invalid or duplicate names.')
-        expect(textOf(listing, 'serverCap:srv-a')).toBe('Alpha offers more than 64 tools; 2 were left out.')
+        expect(textOf(listing, 'serverCap:srv-a')).toBe('Alpha offers more tools than your limit of 64; 2 were left out.')
         expect(textOf(listing, 'skippedTools:srv-c')).toBe('Skipped 1 tool from Gamma: invalid or duplicate name.')
-        expect(textOf(listing, 'runCap')).toBe('Only 128 server tools fit in one reply; 1 was left out.')
+        expect(textOf(listing, 'runCap')).toBe('Your limit is 128 server tools per reply; 1 was left out.')
         expect(keys(listing).filter((key) => key.startsWith('skippedTools:'))).toEqual(['skippedTools:srv-a', 'skippedTools:srv-c'])
+    })
+
+    test('the user\'s own limits decide how many tools are offered, and the notices name them', async () => {
+        onTestFinished(async () => {
+            await setMcpLimit('toolsPerServer', MCP_LIMIT_DEFAULTS.toolsPerServer)
+            await setMcpLimit('toolsPerReply', MCP_LIMIT_DEFAULTS.toolsPerReply)
+        })
+        await setMcpLimit('toolsPerServer', 3)
+        await setMcpLimit('toolsPerReply', 4)
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        add('srv-b', 'Beta', `${ORIGIN_B}/mcp`)
+        enable('w', 'srv-a')
+        enable('w', 'srv-b')
+        rig.handlers.set(ORIGIN_A, server(['a0', 'a1', 'a2', 'a3'].map(tool)))
+        rig.handlers.set(ORIGIN_B, server(['b0', 'b1'].map(tool)))
+
+        const listing = await list()
+
+        expect(listing.tools.map((offered) => offered.name)).toEqual(['a0', 'a1', 'a2', 'b0'])
+        expect(textOf(listing, 'serverCap:srv-a')).toBe(language.utility.servers.serverCap('Alpha', 1, 3))
+        expect(textOf(listing, 'runCap')).toBe(language.utility.servers.runCap(1, 4))
     })
 
     test('a name that an earlier server already offered is skipped in the later one', async () => {
@@ -670,6 +714,23 @@ describe('Stop, run end and the budget', () => {
         expect(h.transports.every((transport) => transport.closed)).toBe(true)
     })
 
+    test('the start time setting decides how long an HTTP server may take, and the notice names it', async () => {
+        onTestFinished(async () => { await setMcpLimit('startSeconds', MCP_LIMIT_DEFAULTS.startSeconds) })
+        await setMcpLimit('startSeconds', 45)
+        vi.useFakeTimers()
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        rig.handlers.set(ORIGIN_A, () => new Promise<Response>(() => {}))
+        const pending = list()
+        await vi.waitFor(() => expect(callsTo(ORIGIN_A)).toHaveLength(1))
+
+        vi.advanceTimersByTime(44_000)
+        expect(h.transports[0].closed).toBe(false)
+        vi.advanceTimersByTime(1_000)
+
+        expect(textOf(await pending, 'timedOut:srv-a')).toBe(language.utility.servers.timedOut('Alpha', 45))
+    })
+
     test('T64c the budget closes a pending creation at once, names the server, and no timer outlives the phase', async () => {
         vi.useFakeTimers()
         add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
@@ -685,7 +746,7 @@ describe('Stop, run end and the budget', () => {
         expect(aTransport.closed).toBe(true)
         const listing = await pending
 
-        expect(textOf(listing, 'timedOut:srv-a')).toBe(language.utility.servers.timedOut('Alpha'))
+        expect(textOf(listing, 'timedOut:srv-a')).toBe(language.utility.servers.timedOut('Alpha', 20))
         expect(listing.tools.map((offered) => offered.name)).toEqual(['b_tool'])
         expect(vi.getTimerCount()).toBe(0)
     })
@@ -997,7 +1058,7 @@ describe('the stdio servers of the workspace', () => {
         expect(sh.children).toEqual([])
     })
 
-    test('T27g (i) a server that answers the handshake but never `tools/list`: timedOut 20 s after the admission, the next server is still listed, the first stays running', async () => {
+    test('T27g (i) a server that answers the handshake but never `tools/list`: timedOut when the first-start time after the admission is over, the next server is still listed, the first stays running', async () => {
         vi.useFakeTimers()
         addStdio('s1', 'First')
         addStdio('s2', 'Second')
@@ -1006,11 +1067,11 @@ describe('the stdio servers of the workspace', () => {
         const pending = list()
         await until(() => sh.children.length === 1 && sh.children[0].writes.some((write) => write.includes('tools/list')))
 
-        await vi.advanceTimersByTimeAsync(SERVER_LISTING_BUDGET_MS)
+        await vi.advanceTimersByTimeAsync(WORKSPACE_STDIO_START_MS)
         const listing = await pending
 
         expect(keys(listing)).toEqual(['timedOut:s1'])
-        expect(textOf(listing, 'timedOut:s1')).toBe(language.utility.servers.timedOut('First'))
+        expect(textOf(listing, 'timedOut:s1')).toBe(language.utility.servers.timedOut('First', 120))
         expect(names(listing)).toEqual(['two'])
         expect(sh.children).toHaveLength(2)
         expect(sh.children[0].killed).toBe(0)
@@ -1137,9 +1198,14 @@ describe('the stdio servers of the workspace', () => {
     test('T-DN a run that shared the prompt of the run that asked shows no notice either', async () => {
         addStdio('s1', 'First')
         h.policy = () => null
+        const admit = vi.spyOn(await import('../../mcp/stdioApproval'), 'admitWorkspaceStdio')
+        onTestFinished(() => admit.mockRestore())
         const one = listIn(newRun())
         const two = listIn(newRun())
         await vi.waitFor(() => expect(h.open).toHaveLength(1))
+        // The second run has joined the open question once both have reached the approval.
+        await vi.waitFor(() => expect(admit).toHaveBeenCalledTimes(2))
+        await new Promise((resolve) => setTimeout(resolve, 20))
 
         h.open[0](false)
         const [a, b] = await Promise.all([one, two])

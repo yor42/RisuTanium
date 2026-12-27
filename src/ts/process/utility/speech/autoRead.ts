@@ -3,7 +3,7 @@
  * and the ordered player. It decides whether the reply is read at all, builds one request per spoken sentence (never a request
  * with the whole reply) and hands back a starter for the player session; the caller owns the session, the bar and the notice.
  *
- * Fail closed: nothing is spoken unless the assistant's binding opted in to After reply (early speech: to Streaming), and no other voice is substituted. A
+ * Fail closed: nothing is spoken unless the assistant's binding opted in to After reply (early speech: to Streaming) for the surface that reads, and no other voice is substituted. A
  * result that carries `notify` or a notifying kind is only reached after the opt-in is known; before that, a throw rejects and the
  * caller stays silent. The player and the segmenter are imported statically here, and this module is loaded lazily by its caller,
  * so the eager graph carries none of them. Node-safe at load.
@@ -14,12 +14,14 @@ import { openSpeechSession, startSpeechSession, type OpenSpeechSession, type Spe
 import type { ReadAloudLimit } from './readAloudText'
 import type { ReadingSource, UnusableVoice } from './readAloud'
 import { prepareSpeechPayloads, segmentSpeech, type SpeechLimit } from './segmenter'
-import { resolveVoice, type VoiceSnapshot } from './voiceResolve'
+import { effectiveLevel, resolveVoice, type ReadingSurface, type VoiceSnapshot } from './voiceResolve'
 import type { AssistantLookup, VoiceLevel, VoiceRepair, VoiceSilentReason } from './voiceTypes'
 import type { SpeechAdapter, SpeechFailure, SpeechRequest } from './types'
 
 export interface AutoReadInput {
     assistantId: string
+    /** Where the chat shows; its level decides whether the reply is read. */
+    surface: ReadingSurface
     /** The final reply text, copied when the reply finished. */
     text: string
     /** Whether the reply is still the one the page shows; asked again after every awaited step. */
@@ -50,7 +52,7 @@ export type AutoReadResult =
     /** An unexpected throw after the opt-in was known. */
     | { kind: 'error' }
 
-export type EarlyReadInput = Pick<AutoReadInput, 'assistantId' | 'isCurrent'>
+export type EarlyReadInput = Pick<AutoReadInput, 'assistantId' | 'surface' | 'isCurrent'>
 
 export type EarlyReadResult =
     | {
@@ -94,20 +96,20 @@ async function refreshed(env: AutoReadEnv): Promise<void> {
 async function prepareVoice(
     input: EarlyReadInput,
     env: AutoReadEnv,
-    admits: (mode: VoiceLevel) => boolean,
+    admits: (level: VoiceLevel) => boolean,
 ): Promise<PreparedVoice | Exclude<AutoReadResult, { kind: 'ready' | 'empty' }>> {
     await refreshed(env)
     if (!input.isCurrent()) return { kind: 'dropped' }
     const snapshot = env.snapshot()
     const raw = isPlain(snapshot.raw) ? snapshot.raw : emptyVoiceDoc()
     const binding = readBinding(entryOf(mapOf(raw, 'bindings'), input.assistantId))
-    if (binding === null || !admits(binding.mode)) return { kind: 'off' }
+    if (binding === null || !admits(effectiveLevel(binding, input.surface))) return { kind: 'off' }
     try {
         const resolution = resolveVoice({
             assistantId: input.assistantId,
             expectedAssistantId: input.assistantId,
             trigger: 'auto',
-            surface: 'hybrid',
+            surface: input.surface,
             snapshot,
             lookup: env.lookup,
         })
@@ -137,7 +139,7 @@ async function prepareVoice(
 }
 
 export async function prepareAutoReading(input: AutoReadInput, env: AutoReadEnv): Promise<AutoReadResult> {
-    const voice = await prepareVoice(input, env, (mode) => levelRank(mode) >= levelRank('after-reply'))
+    const voice = await prepareVoice(input, env, (level) => levelRank(level) >= levelRank('after-reply'))
     if (voice.kind !== 'voice') return voice
     try {
         const items = segmentSpeech(input.text).flatMap((segment) => voice.requestsOf(segment.text))
@@ -161,7 +163,7 @@ export async function prepareAutoReading(input: AutoReadInput, env: AutoReadEnv)
  * to the reading after it finishes, and the caller shows nothing.
  */
 export async function prepareEarlyReading(input: EarlyReadInput, env: AutoReadEnv): Promise<EarlyReadResult> {
-    const voice = await prepareVoice(input, env, (mode) => mode === 'streaming')
+    const voice = await prepareVoice(input, env, (level) => level === 'streaming')
     if (voice.kind !== 'voice') return voice
     try {
         if (!input.isCurrent()) return { kind: 'dropped' }

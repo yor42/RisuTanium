@@ -10,6 +10,7 @@ import {
     type LLMModel,
     GPT5XHighParameters
 } from './types'
+import { withOwnReasoning } from './ownServerReasoning'
 import { OpenAIModels } from './providers/openai'
 import { AnthropicModels } from './providers/anthropic'
 import { GoogleModels } from './providers/google'
@@ -823,6 +824,9 @@ function withUserFlags(model: LLMModel, db: ReturnType<typeof getDatabase>): LLM
     if(db.enableCustomFlags){
         copy.flags = db.customFlags
     }
+    if(copy.id === 'reverse_proxy'){
+        copy.parameters = withOwnReasoning(copy.parameters, db.customAPIFormat, db.customApiReasoning)
+    }
     return copy
 }
 
@@ -892,7 +896,7 @@ export function getModelInfo(id?: string | null): LLMModel{
                 provider: LLMProvider.AsIs,
                 format: found.format,
                 flags: found.flags,
-                parameters: ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'repetition_penalty', 'min_p', 'top_a', 'top_k', 'thinking_tokens'],
+                parameters: withOwnReasoning(['temperature', 'top_p', 'frequency_penalty', 'presence_penalty', 'repetition_penalty', 'min_p', 'top_a', 'top_k', 'thinking_tokens'], found.format, found.reasoning),
                 tokenizer: found.tokenizer
             }
         }

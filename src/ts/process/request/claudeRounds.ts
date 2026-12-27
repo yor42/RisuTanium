@@ -399,7 +399,7 @@ export function claudeRoundStream(options: {
                 const charged = beginToolRound(arg)
                 if(charged !== 'go'){
                     if(charged === 'cap'){
-                        await fail(capError())
+                        await fail(capError(arg.toolLoop))
                     }
                     break
                 }
@@ -423,7 +423,7 @@ export function claudeRoundStream(options: {
                 })
                 if(answered !== 'go'){
                     if(answered === 'cap'){
-                        await fail(capError())
+                        await fail(capError(arg.toolLoop))
                     }
                     break
                 }

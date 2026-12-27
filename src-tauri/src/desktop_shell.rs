@@ -46,6 +46,11 @@ pub(crate) const MENU_QUICK_CHAT: &str = "quickchat";
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) const TRAY_NAVIGATE_EVENT: &str = "desktop-tray-navigate";
 
+/// The page-bound event sent after the main window was hidden (`true`) or shown (`false`). The page's
+/// `DESKTOP_WINDOW_HIDDEN_EVENT` spells the same name.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) const WINDOW_HIDDEN_EVENT: &str = "desktop-window-hidden";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClosePref {
     Exit,
@@ -600,7 +605,7 @@ fn prefs_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 }
 
 #[cfg(desktop)]
-pub(crate) use imp::{on_page_load, on_window_event, setup};
+pub(crate) use imp::{on_page_load, on_window_event, setup, show_main_window};
 #[cfg(target_os = "macos")]
 pub(crate) use imp::reveal_main;
 
@@ -612,7 +617,7 @@ mod imp {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::webview::{PageLoadEvent, PageLoadPayload};
-    use tauri::{AppHandle, Emitter, Manager, Runtime, Webview, Window, WindowEvent};
+    use tauri::{AppHandle, Emitter, Manager, Runtime, Webview, WebviewWindow, Window, WindowEvent};
 
     use super::*;
 
@@ -620,12 +625,32 @@ mod imp {
     const TRAY_TOOLTIP: &str = "RisuTanium";
     const TRAY_BUILD_WAIT: Duration = Duration::from_secs(5);
 
+    /// Runs a window's hide or show and tells the page only after the call succeeded. A failed announcement is logged
+    /// and does not change the result.
+    pub(super) fn then_announce<R: Runtime, E>(window: &WebviewWindow<R>, hidden: bool, call: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
+        call()?;
+        if let Err(error) = window.emit(WINDOW_HIDDEN_EVENT, hidden) {
+            eprintln!("the window state was not sent to the page: {}", error);
+        }
+        Ok(())
+    }
+
+    /// Every hide of the main window goes through here.
+    fn hide_main_window<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+        then_announce(window, true, || window.hide())
+    }
+
+    /// Every show of the main window goes through here.
+    pub(crate) fn show_main_window<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+        then_announce(window, false, || window.show())
+    }
+
     pub(super) struct AppEffects<R: Runtime>(pub(super) AppHandle<R>);
 
     impl<R: Runtime> Effects for AppEffects<R> {
         fn hide(&self) {
             if let Some(window) = self.0.get_webview_window("main") {
-                if let Err(error) = window.hide() {
+                if let Err(error) = hide_main_window(&window) {
                     eprintln!("the main window was not hidden: {}", error);
                 }
             }
@@ -633,7 +658,7 @@ mod imp {
 
         fn show(&self) {
             if let Some(window) = self.0.get_webview_window("main") {
-                if let Err(error) = window.show() {
+                if let Err(error) = show_main_window(&window) {
                     eprintln!("the main window was not shown: {}", error);
                 }
             }
@@ -1525,5 +1550,99 @@ mod tests {
     #[test]
     fn the_quit_bound_is_ten_seconds() {
         assert_eq!(QUIT_FLUSH_BOUND, Duration::from_secs(10));
+    }
+
+    /// A mock app with a `main` window, and the order in which the page-bound events left.
+    #[cfg(desktop)]
+    fn app_with_main_window() -> (tauri::App<tauri::test::MockRuntime>, std::sync::Arc<Mutex<Vec<String>>>) {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::Listener;
+        let app = mock_builder().build(mock_context(noop_assets())).expect("the mock app builds");
+        tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .build()
+            .expect("a mock window");
+        let log = std::sync::Arc::new(Mutex::new(Vec::new()));
+        for name in ["desktop-window-hidden", "risu-quick-chat"] {
+            let log = log.clone();
+            app.listen_any(name, move |event| log.lock().unwrap().push(format!("{} {}", name, event.payload())));
+        }
+        (app, log)
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn hiding_and_showing_the_main_window_is_announced_to_the_page() {
+        let (app, log) = app_with_main_window();
+        let fx = super::imp::AppEffects(app.handle().clone());
+        let take = || std::mem::take(&mut *log.lock().unwrap());
+        fx.hide();
+        assert_eq!(take(), vec!["desktop-window-hidden true"]);
+        fx.show();
+        assert_eq!(take(), vec!["desktop-window-hidden false"]);
+        fx.reveal();
+        assert_eq!(take(), vec!["desktop-window-hidden false"]);
+        fx.open_quick_chat();
+        let order = take();
+        assert_eq!(order.len(), 2, "{:?}", order);
+        assert_eq!(order[0], "desktop-window-hidden false");
+        assert!(order[1].starts_with("risu-quick-chat"), "{:?}", order);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn the_page_is_told_only_after_the_window_call_succeeded() {
+        use tauri::Manager;
+        let (app, log) = app_with_main_window();
+        let window = app.get_webview_window("main").expect("the mock window");
+        let seen = log.clone();
+        let done: Result<(), String> = super::imp::then_announce(&window, true, || {
+            assert!(seen.lock().unwrap().is_empty(), "nothing is told before the call");
+            Ok(())
+        });
+        assert_eq!(done, Ok(()));
+        assert_eq!(std::mem::take(&mut *log.lock().unwrap()), vec!["desktop-window-hidden true"]);
+        let failed = super::imp::then_announce(&window, false, || Err("refused"));
+        assert_eq!(failed, Err("refused"));
+        assert!(log.lock().unwrap().is_empty(), "a failed call tells the page nothing");
+    }
+
+    // Every hide and show of a window goes through the two announcing helpers.
+    #[test]
+    fn no_other_code_hides_or_shows_a_window() {
+        let mut found = Vec::new();
+        let mut pending = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if !name.ends_with(".rs") || name.starts_with("tests") || name.ends_with("_tests.rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+                for line in text[..text.find("\nmod tests {").unwrap_or(text.len())].lines() {
+                    let line = line.trim();
+                    if !line.starts_with("//") && [".hide()", ".show()", "::hide(", "::show("].iter().any(|call| line.contains(call)) {
+                        found.push(format!("{}: {}", name, line));
+                    }
+                }
+            }
+        }
+        found.sort();
+        // The `fx` lines call `Effects`, and the reveal step calls `Revealable`, whose window implementation is a helper.
+        let mut expected = vec![
+            "desktop_shell.rs: CloseAction::Hide => fx.hide(),",
+            "desktop_shell.rs: fx.hide();",
+            "desktop_shell.rs: fx.hide();",
+            "desktop_shell.rs: fx.show();",
+            "desktop_shell.rs: then_announce(window, false, || window.show())",
+            "desktop_shell.rs: then_announce(window, true, || window.hide())",
+            "quick_chat_shortcut.rs: (\"show\", window.show()),",
+        ];
+        expected.sort();
+        assert_eq!(found, expected);
     }
 }

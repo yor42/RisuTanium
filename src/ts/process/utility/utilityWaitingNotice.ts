@@ -1,9 +1,10 @@
 import { language } from '../../../lang'
+import { inTray, onTrayChange } from '../../desktopShell/trayState.svelte'
 import { readNotificationStatus, requestNotifications } from '../../gui/notificationPermission'
 import { isDesktopTransport } from '../../storage/tauriByteTransport'
 
 // The system notice of a parked Utility question on the desktop app and on a secure Node page: silent, one per parked entry,
-// closed when the entry leaves. Android keeps its own hidden-page notice and a page without a Notification API shows the badge
+// closed when the entry leaves. A run that waits for the person while the window is in the tray posts one as well. Android keeps its own hidden-page notice and a page without a Notification API shows the badge
 // and pill only.
 
 // Each notice has its own tag: a shared tag would make the host replace the older notice, so one per parked question
@@ -62,6 +63,52 @@ export function openWaitingNotice(key: object): void {
                 }
             }
         })
+    }
+}
+
+/** The one notice for the runs that wait while the window is in the tray. */
+const trayKey = {}
+let trayWaits = 0
+let stopFollowingTray: (() => void) | null = null
+
+/** Posts nothing while a parked question has its own notice: one question is not announced twice. */
+function openTrayNotice(): void {
+    if (trayWaits === 0 || !inTray() || [...waiting].some((key) => key !== trayKey)) {
+        return
+    }
+    openWaitingNotice(trayKey)
+}
+
+/**
+ * Marks one wait of a run on the person. While the window is in the tray the desktop notice stands, once for all open
+ * waits; it closes when the window is shown or the last wait ends. The returned function ends the wait and is idempotent.
+ */
+export function waitInTray(): () => void {
+    trayWaits += 1
+    if (trayWaits === 1) {
+        stopFollowingTray = onTrayChange((hidden) => {
+            if (hidden) {
+                openTrayNotice()
+            }
+            else {
+                closeWaitingNotice(trayKey)
+            }
+        })
+    }
+    // The question of this wait parks, and posts its own notice, before this runs.
+    queueMicrotask(openTrayNotice)
+    let ended = false
+    return () => {
+        if (ended) {
+            return
+        }
+        ended = true
+        trayWaits -= 1
+        if (trayWaits === 0) {
+            stopFollowingTray?.()
+            stopFollowingTray = null
+            closeWaitingNotice(trayKey)
+        }
     }
 }
 

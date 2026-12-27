@@ -823,7 +823,7 @@ export async function requestHTTPOpenAI(
 
                 const round = beginToolRound(arg)
                 if(round !== 'go'){
-                    return gateResult(round)
+                    return gateResult(round, arg.toolLoop)
                 }
 
                 const messages = body.messages as OpenAIChatExtra[]
@@ -844,7 +844,7 @@ export async function requestHTTPOpenAI(
                 for(const toolCall of toolCalls){
                     const blockGate = toolBlockGate(arg)
                     if(blockGate !== 'go'){
-                        return gateResult(blockGate)
+                        return gateResult(blockGate, arg.toolLoop)
                     }
                     if(!toolCall.function || !toolCall.function.name || toolCall.function.arguments === undefined || toolCall.function.arguments === null){
                         continue
@@ -922,7 +922,7 @@ export async function requestHTTPOpenAI(
                 // A Stop that landed during the last attempt, or a spent budget, must not reach the alert below.
                 const afterRetries = toolBlockGate(arg)
                 if(afterRetries !== 'go'){
-                    return gateResult(afterRetries)
+                    return gateResult(afterRetries, arg.toolLoop)
                 }
                 if(resRec.type === 'fail' && resRec.endsTurn){
                     return resRec
@@ -1140,7 +1140,7 @@ function wrapToolStream(
             }
         }
 
-        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError()) : endStreamForGate(controller, gate)
+        const endForGate = (gate:'aborted'|'cap') => gate === 'cap' ? fail(controller, capError(arg.toolLoop)) : endStreamForGate(controller, gate)
 
         const readRefused = async (response:Response) => {
             const bodyReader = response.body?.getReader()

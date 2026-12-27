@@ -12,9 +12,11 @@
         content: string
         /** The conversation, assistant and mode the page shows now. */
         contextNow: () => ReadingContext
+        /** Runs before a notice's button opens the voice settings, for a view that would lie over them. */
+        beforeSettings?: () => Promise<void>
     }
 
-    let { turn, assistantId, content, contextNow }: Props = $props()
+    let { turn, assistantId, content, contextNow, beforeSettings }: Props = $props()
 
     const text = $derived(language.utility.voice)
     const mine = $derived(readAloudUi.turn === turn && readAloudUi.phase !== 'idle')
@@ -60,7 +62,21 @@
             void import('src/ts/process/utility/speech/voiceUiEntry').then((api) => api.openSpeechSettings()).catch(() => {})
             return
         }
-        openManager({ tab: 'assistants', focusAssistantId: assistantId, mode: 'hybrid', focusVoice: true })
+        openVoiceSettings()
+    }
+
+    function openVoiceSettings(): void {
+        // Read now: the step before may remove this component.
+        const focusAssistantId = assistantId
+        const open = () => { openManager({ tab: 'assistants', focusAssistantId, mode: 'hybrid', focusVoice: true }) }
+        if (beforeSettings === undefined) {
+            open()
+            return
+        }
+        // The settings open also when the step fails, so the button never does nothing.
+        void beforeSettings()
+            .catch((error: unknown) => console.error('Read aloud: the full chat did not open before the voice settings:', error))
+            .then(open)
     }
 
     const buttonClass = 'risu-focus-ring min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-sm text-textcolor2 hover:bg-darkbg disabled:opacity-50'

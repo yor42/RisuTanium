@@ -28,6 +28,7 @@
 
 <script lang="ts">
     import { ArrowLeft } from '@lucide/svelte'
+    import { untrack } from 'svelte'
     import { fillLang } from 'src/lang/fill'
     import { alertConfirm, alertToast } from 'src/ts/alert'
     import { copyPlainText } from 'src/ts/chatCopy'
@@ -68,6 +69,7 @@
         setUtilityMode,
         restoreUtilitySelection,
         stopUtility,
+        quietLiveReply,
         subscribeFinalReplies,
         utilityCannotSave,
         utilityConversation,
@@ -102,7 +104,8 @@
     import type { Place } from 'src/ts/process/utility/memory/memorySources'
     import UtilityReadAloud from './UtilityReadAloud.svelte'
     import UtilityReadingBar from './UtilityReadingBar.svelte'
-    import { attachAutoReading, leaveReading, watchReadingContext } from './readAloudState.svelte'
+    import { attachAutoReading, coverReading, leaveReading, watchReadingContext } from './readAloudState.svelte'
+    import { chatSurface } from '../ChatScreens/chatSurface.svelte'
     import type { ReadingContext } from 'src/ts/process/utility/speech/voiceUiEntry'
     import ReminderEditor from './ReminderEditor.svelte'
     import ScheduleRunCard from './ScheduleRunCard.svelte'
@@ -115,6 +118,7 @@
     import AppDataReadingChip from './AppDataReadingChip.svelte'
     import ToolApprovalChoice from './ToolApprovalChoice.svelte'
     import ToolRoundsSetting from './ToolRoundsSetting.svelte'
+    import McpLimitsSetting from './McpLimitsSetting.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import { assistantHoldsFolderAccess, refreshFolderGrants } from 'src/ts/manager/assistantFolders.svelte'
     import { openManager } from 'src/ts/manager/managerOpen'
@@ -217,8 +221,14 @@
     }
     $effect(() => { watchReadingContext(readingContext()) })
     $effect(() => leaveReading)
-    // Automatic reading belongs to this screen: it listens to the Hybrid replies only while mounted and ends with it.
-    $effect(() => attachAutoReading(subscribeFinalReplies))
+    // The screen stays mounted behind Settings, Studio and the manager. Declared before the attach, so a mount that is
+    // already covered never counts as showing the chat.
+    $effect(() => {
+        const hidden = chatSurface.hidden
+        untrack(() => coverReading(hidden))
+    })
+    // Automatic reading listens to the Hybrid replies while the screen is mounted, or Quick Chat is.
+    $effect(() => attachAutoReading(subscribeFinalReplies, { surface: 'hybrid', quiet: quietLiveReply }))
     let reminderFor = $state<string | null>(null)
     const reminderOpen = $derived(saved && reminderFor === conversationId)
     // A scheduled run needs the app's arm store; off the app the Schedule entry is absent. Same ownership rule as a reminder.
@@ -725,6 +735,7 @@
             <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
             <ConversationLimits />
             <ToolRoundsSetting />
+            <McpLimitsSetting />
             <ToolApprovalChoice chatKey={`${mode}:${conversationId}`} assistantId={boundAssistantId} />
             <BuiltinToolsToggle />
         {/if}

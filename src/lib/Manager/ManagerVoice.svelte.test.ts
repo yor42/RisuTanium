@@ -66,6 +66,14 @@ vi.mock('src/ts/process/utility/speech/voiceStore', async (importOriginal) => {
 })
 
 import { language } from 'src/lang'
+import { languageChinese } from 'src/lang/cn'
+import { languageGerman } from 'src/lang/de'
+import { languageEnglish } from 'src/lang/en'
+import { languageSpanish } from 'src/lang/es'
+import { languageJapanese } from 'src/lang/ja'
+import { languageKorean } from 'src/lang/ko'
+import { languageVietnamese } from 'src/lang/vi'
+import { languageChineseTraditional } from 'src/lang/zh-Hant'
 import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { closeManager, openManager } from 'src/ts/manager/managerOpen'
 import { resetAssistantDeleteSteps } from 'src/ts/process/utility/assistants/assistantLifecycle'
@@ -322,8 +330,8 @@ describe('T-M4: the controls follow what the voice supports', () => {
     })
 })
 
-describe('T18: After reply is offered under Read replies only', () => {
-    test('the Read replies select offers After reply and writes it; the Quick Chat select does not offer it', async () => {
+describe('T18: After reply is offered under both selects', () => {
+    test('the Read replies select offers After reply and writes it without touching the Quick Chat choice', async () => {
         await seedVoices()
         const id = makeAssistant('Xena')
         await setBinding(id, { selection: 'profile', profileId: 'V' })
@@ -331,13 +339,14 @@ describe('T18: After reply is offered under Read replies only', () => {
         const mode = byId(root, 'manager-voice-mode') as HTMLSelectElement
         const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
         expect(Array.from(mode.options).map((option) => option.value)).toContain('after-reply')
-        expect(Array.from(quick.options).map((option) => option.value)).not.toContain('after-reply')
+        expect(Array.from(quick.options).map((option) => option.value)).toContain('after-reply')
         expect(Array.from(mode.options).find((option) => option.value === 'after-reply')!.textContent).toBe(t.levelAfterReply)
 
         await setValue(mode, 'after-reply')
         await vi.waitFor(() => expect(fileJson().bindings[id].mode).toBe('after-reply'))
         expect(mode.value).toBe('after-reply')
-        expect(fileJson().bindings[id].quickChat).not.toBe('after-reply')
+        expect(quick.value).toBe('manual')
+        expect(fileJson().bindings[id].quickChat).toBe('manual')
     })
 
     test('a stored After reply shows as the chosen option, not as a kept level', async () => {
@@ -350,7 +359,7 @@ describe('T18: After reply is offered under Read replies only', () => {
 })
 
 describe('the As the reply is written option of Read replies', () => {
-    test('it is the fourth option, is written as streaming, shows its help while chosen and is not offered for Quick Chat', async () => {
+    test('it is the fourth option, is written as streaming and shows its help while chosen', async () => {
         await seedVoices()
         const id = makeAssistant('Xena')
         await setBinding(id, { selection: 'profile', profileId: 'V' })
@@ -359,7 +368,7 @@ describe('the As the reply is written option of Read replies', () => {
         const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
         expect(Array.from(mode.options).map((option) => option.value)).toEqual(['off', 'manual', 'after-reply', 'streaming'])
         expect(Array.from(mode.options)[3].textContent).toBe(t.levelStreaming)
-        expect(Array.from(quick.options).map((option) => option.value)).not.toContain('streaming')
+        expect(Array.from(quick.options).map((option) => option.value)).toContain('streaming')
         expect(root.textContent).not.toContain(t.levelStreamingHelp)
         expect(mode.getAttribute('aria-describedby')).toBeNull()
 
@@ -372,6 +381,110 @@ describe('the As the reply is written option of Read replies', () => {
         await setValue(mode, 'after-reply')
         await vi.waitFor(() => expect(fileJson().bindings[id].mode).toBe('after-reply'))
         expect(root.textContent).not.toContain(t.levelStreamingHelp)
+    })
+})
+
+const LEVELS = ['off', 'manual', 'after-reply', 'streaming'] as const
+
+describe('the Quick Chat level of an assistant (#2924)', () => {
+    test('offers the four levels in order, shows a stored higher level as itself and writes the chosen one', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'streaming', quickChat: 'after-reply' })
+        const before = voiceWrites()
+        const root = await openDetail(id)
+        const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
+        expect(Array.from(quick.options).map((option) => option.value)).toEqual([...LEVELS])
+        expect(Array.from(quick.options).map((option) => option.textContent)).toEqual([t.levelOff, t.levelManual, t.levelAfterReply, t.levelStreaming])
+        expect(Array.from(quick.options).some((option) => option.disabled)).toBe(false)
+        expect(quick.value).toBe('after-reply')
+        expect(voiceWrites()).toBe(before)
+
+        for (const level of ['streaming', 'manual', 'after-reply'] as const) {
+            await setValue(quick, level)
+            await vi.waitFor(() => {
+                flushSync()
+                expect(fileJson().bindings[id].quickChat).toBe(level)
+                expect(quick.disabled).toBe(false)
+            })
+            expect(quick.value).toBe(level)
+        }
+    })
+
+    test('a file holding higher Quick Chat levels loads unchanged, and a new choice changes that member only', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const other = makeAssistant('Yara')
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'after-reply', quickChat: 'streaming' })
+        await setBinding(other, { selection: 'profile', profileId: 'S', quickChat: 'after-reply' })
+        const stored = fileJson()
+        const before = voiceWrites()
+        const root = await openDetail(id)
+        const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
+        expect(quick.value).toBe('streaming')
+        expect(voiceWrites()).toBe(before)
+
+        await setValue(quick, 'after-reply')
+        await vi.waitFor(() => expect(fileJson().bindings[id].quickChat).toBe('after-reply'))
+        const expected: FileShape = { ...stored, bindings: { ...stored.bindings, [id]: { ...stored.bindings[id], quickChat: 'after-reply' } } }
+        expect(fileJson()).toEqual(expected)
+    })
+
+    test('a line shows below the help only while Quick Chat is set higher than Read replies, and the select names it', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V', mode: 'off', quickChat: 'off' })
+        const root = await openDetail(id)
+        const mode = byId(root, 'manager-voice-mode') as HTMLSelectElement
+        const quick = byId(root, 'manager-voice-quickchat') as HTMLSelectElement
+        const described = () => (quick.getAttribute('aria-describedby') ?? '').split(' ').map((element) => document.getElementById(element))
+        const check = async (read: typeof LEVELS[number], chat: typeof LEVELS[number]) => {
+            await vi.waitFor(() => expect(fileJson().bindings[id]).toMatchObject({ mode: read, quickChat: chat }))
+            await tick()
+            const above = LEVELS.indexOf(chat) > LEVELS.indexOf(read)
+            expect(root.textContent!.includes(t.quickChatAboveReplies), `${read}/${chat}`).toBe(above)
+            expect(described().every((element) => element !== null), `${read}/${chat}`).toBe(true)
+            expect(described().map((element) => element!.textContent), `${read}/${chat}`)
+                .toEqual(above ? [t.quickChatHelp, t.quickChatAboveReplies] : [t.quickChatHelp])
+        }
+        // A select is disabled while its write runs, so the next change waits for it.
+        const choose = async (select: HTMLSelectElement, field: 'mode' | 'quickChat', level: typeof LEVELS[number]) => {
+            await setValue(select, level)
+            await vi.waitFor(() => {
+                flushSync()
+                expect(fileJson().bindings[id][field]).toBe(level)
+                expect(select.disabled).toBe(false)
+            })
+        }
+        // Every pair, reached once by changing the Quick Chat select and once by changing the Read replies select.
+        for (const read of LEVELS) {
+            await choose(mode, 'mode', read)
+            for (const chat of LEVELS) {
+                await choose(quick, 'quickChat', chat)
+                await check(read, chat)
+            }
+        }
+        for (const chat of LEVELS) {
+            await choose(quick, 'quickChat', chat)
+            for (const read of LEVELS) {
+                await choose(mode, 'mode', read)
+                await check(read, chat)
+            }
+        }
+    })
+
+    test('an assistant with no binding has no line', async () => {
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        const root = await openDetail(id)
+        expect(root.textContent).not.toContain(t.quickChatAboveReplies)
+    })
+
+    test.each([
+        ['en', languageEnglish], ['ko', languageKorean], ['cn', languageChinese], ['zh-Hant', languageChineseTraditional],
+        ['vi', languageVietnamese], ['de', languageGerman], ['es', languageSpanish], ['ja', languageJapanese],
+    ])('the line names the Read replies control of the %s table', (_code, table) => {
+        expect(table.utility.voice.quickChatAboveReplies).toContain(table.utility.voice.readReplies)
     })
 })
 

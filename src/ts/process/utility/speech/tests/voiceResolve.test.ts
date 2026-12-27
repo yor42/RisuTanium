@@ -184,7 +184,7 @@ describe('precedence matrix (T5)', () => {
             return 'reading-off'
         }
         if (!surfaceOk) {
-            return trigger === 'manual' ? 'reading-off' : 'surface-denied'
+            return 'surface-denied'
         }
         return trigger === 'auto' && muted ? 'muted' : 'speak'
     }
@@ -212,7 +212,7 @@ describe('precedence matrix (T5)', () => {
     test('manual replay ignores mute, and a Quick Chat ceiling of off blocks even manual', () => {
         const snapshot = snapshotOf(doc(`{"a1":${binding({ mode: 'streaming', quickChat: 'off' })}}`))
         expect(resolveVoice(input({ snapshot, trigger: 'manual', muted: true })).kind).toBe('speak')
-        expect(reasonOf(resolveVoice(input({ snapshot, trigger: 'manual', surface: 'quick-chat' })))).toBe('reading-off')
+        expect(reasonOf(resolveVoice(input({ snapshot, trigger: 'manual', surface: 'quick-chat' })))).toBe('surface-denied')
     })
 
     test('a surface never raises: the effective level is the lower of mode and the Quick Chat ceiling', () => {

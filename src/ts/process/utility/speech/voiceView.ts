@@ -5,7 +5,7 @@
  */
 import { adapterFeatures, DEVICE_SPEECH_ADAPTER, profileRate, readServerSettings, SPEECH_SERVER_ADAPTER, type SpeechServerSettings } from './voiceAdapters'
 import { affectedAssistants, affectedProfiles, type VoiceSnapshot } from './voiceResolve'
-import { defaultProfileOf, entryOf, mapOf, readBinding, readConnection, readProfile } from './voiceDoc'
+import { defaultProfileOf, entryOf, levelRank, mapOf, readBinding, readConnection, readProfile } from './voiceDoc'
 import type {
     VoiceAffected, VoiceConnection, VoiceLevel, VoiceProfile, VoiceRepair, VoiceSilentReason, VoiceStoreStatus,
 } from './voiceTypes'
@@ -13,7 +13,7 @@ import type { SpeechFailure, SpeechFailureKind, VoiceChoice } from './types'
 
 export type UnusableReason = 'unknown-adapter' | 'needs-key' | 'settings' | 'endpoint'
 
-export type SilentKey = 'silentSetUp' | 'silentRepair' | 'silentOff' | 'silentReadingOff' | 'silentAssistant'
+export type SilentKey = 'silentSetUp' | 'silentRepair' | 'silentOff' | 'silentReadingOff' | 'silentQuickChatOff' | 'silentAssistant'
 export type ActionKey = 'setUpVoice' | 'fixVoice'
 export type FailureKey =
     | 'failDevice' | 'failPlayback' | 'failVoiceMissing' | 'failServer' | 'failPrivate' | 'failUnplayable' | 'failGeneric'
@@ -32,7 +32,7 @@ const SILENT: Record<VoiceSilentReason, SilentKey> = {
     'connection-malformed': 'silentRepair',
     'voice-off': 'silentOff',
     'reading-off': 'silentReadingOff',
-    'surface-denied': 'silentReadingOff',
+    'surface-denied': 'silentQuickChatOff',
     'muted': 'silentReadingOff',
     'background': 'silentReadingOff',
     'no-assistant': 'silentAssistant',
@@ -217,14 +217,7 @@ export function dialogView(snapshot: VoiceSnapshot): DialogView {
     return { defaultProfileId, connections, profiles }
 }
 
-/** What a level shows: Off, On demand, or a higher level this build keeps but does not offer. */
-export type LevelChoice = 'off' | 'manual' | 'kept'
-
-export function levelChoice(level: VoiceLevel): LevelChoice {
-    return level === 'off' ? 'off' : level === 'manual' ? 'manual' : 'kept'
-}
-
-/** What the Read replies select shows: it offers every level, the two automatic ones there only. */
+/** What the Read replies select shows: it offers every level. */
 export type ReadRepliesChoice = VoiceLevel
 
 export function readRepliesChoice(level: VoiceLevel): ReadRepliesChoice {
@@ -241,7 +234,9 @@ export interface SectionView {
     /** The profile that is reached but not readable (missing profile or connection). */
     broken: boolean
     readReplies: ReadRepliesChoice
-    quickChat: LevelChoice
+    quickChat: VoiceLevel
+    /** Quick Chat is set higher than Read replies, so it reads no more than Read replies allows. */
+    quickChatAboveReplies: boolean
     showLanguage: boolean
     language: string | null
     showRate: boolean
@@ -263,7 +258,7 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
     const raw = snapshot.raw
     const binding = readBinding(entryOf(mapOf(raw, 'bindings'), assistantId))
     const blank: SectionView = {
-        selection: 'unset', profileId: null, broken: false, readReplies: 'off', quickChat: 'off',
+        selection: 'unset', profileId: null, broken: false, readReplies: 'off', quickChat: 'off', quickChatAboveReplies: false,
         showLanguage: false, language: null, showRate: false, rate: null, sharedWith: [],
     }
     if (binding === null) return blank
@@ -280,7 +275,8 @@ export function sectionView(snapshot: VoiceSnapshot, assistantId: string): Secti
     } else {
         selection = 'missing'
     }
-    const view: SectionView = { ...blank, selection, profileId, readReplies: readRepliesChoice(binding.mode), quickChat: levelChoice(binding.quickChat) }
+    const view: SectionView = { ...blank, selection, profileId, readReplies: readRepliesChoice(binding.mode),
+        quickChat: binding.quickChat, quickChatAboveReplies: levelRank(binding.quickChat) > levelRank(binding.mode) }
     if (profileId === null) return view
     const found = profileOf(snapshot, profileId)
     if (found === null) return { ...view, broken: true }
