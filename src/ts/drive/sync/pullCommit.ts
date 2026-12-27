@@ -20,6 +20,7 @@ import { buildPortable } from './portable'
 import { omittedSizeKey } from './pullClasses'
 import { leafFrameStop } from './pullTree'
 import { pullWriteSet } from './pullWriteSet'
+import { browserSidesOf, settleBrowserSide } from './sideDurable'
 import type { OmittedItem } from './snapshotRoot'
 import { SyncNativeError, type PullReplacing, type SyncSessionNative } from './syncNative'
 import { localOidOf, markOfKey, type LocalRun } from './syncPush'
@@ -794,7 +795,10 @@ async function writeSide(ctx: LandedContext<PullDone | PullDoneUnlisted>, stage:
     return result.status === 'ok' && result.skipped.length === 0
 }
 
-/** The entries of `replacing` with a key N24 did not answer `flushed`. */
+/**
+ * The entries of `replacing` that are not durable: a file key N24 did not answer `flushed`, or a browser store that could
+ * not be settled. Every browser side of the record counts, written by this run or not.
+ */
 async function flushFailures(ctx: LandedContext<PullDone | PullDoneUnlisted>, replacing: readonly PullReplacing[]): Promise<PullReplacing[]> {
     const { session, deps } = ctx
     const perEntry: string[][] = []
@@ -802,7 +806,14 @@ async function flushFailures(ctx: LandedContext<PullDone | PullDoneUnlisted>, re
         perEntry.push([...(await pullWriteSet({ items: [], replacing: [entry], flushOwed: false, readInlayBody: deps.readInlayBody })).post])
     }
     const bad = new Set(await unflushedOf(session.native, session.token, [...new Set(perEntry.flat())]))
-    return replacing.filter((_, index) => perEntry[index].some(key => bad.has(key)))
+    const failed = new Set(replacing.filter((_, index) => perEntry[index].some(key => bad.has(key))))
+    const backends = deps.sideBackends ?? defaultSideBackends
+    for (const entry of browserSidesOf(replacing)) {
+        if (!await settleBrowserSide(backends, entry.ref)) {
+            failed.add(entry)
+        }
+    }
+    return replacing.filter(entry => failed.has(entry))
 }
 
 /**
@@ -870,7 +881,7 @@ export async function landedPhase<D extends PullDone | PullDoneUnlisted>(ctx: La
         return stopped(stageFailed ? 'io' : 'replace-failed', 'Some items could not be replaced after the commit.', { items: states, count: states.length })
     }
 
-    // W2: every replacing item of the record is durable before the base moves.
+    // W2: every replacing item of the record is durable, or its loss will be seen, before the base moves.
     const record = await readRecord(native, token)
     const failedFlush = await flushFailures(ctx, record.record.pending?.replacing ?? [])
     if (failedFlush.length > 0) {
