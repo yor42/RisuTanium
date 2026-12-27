@@ -7,7 +7,8 @@ Refs #3041. Agent-prepared. The agent holds no key, starts no release build, pub
 | Check | Result |
 |---|---|
 | Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.6, versionCode 1006, upstream base up2026.12.242 |
-| Main CI | `160e51bcb` success; the version merge commit is read before the dispatch |
+| Freeze | main `79674e57a`, merged into this branch; lane A merges nothing but #3043 until the build is dispatched |
+| Main CI | the version merge commit is read before the dispatch |
 | `android-release` environment | the four `ANDROID_KEY*` secrets and the variable `ANDROID_RELEASE_CERT_SHA256` are present |
 | `desktop-release` environment | the two `TAURI_SIGNING_PRIVATE_KEY*` secrets are present |
 | Release workflows | `release-desktop.yml` and the Android workflow it calls have no change since 0.1.5 |
@@ -20,8 +21,8 @@ Two pairs had to ship together, and both are complete on main: #3011 with #3018 
 
 ## 2. Before the dispatch
 
-1. **The real-app check of the new chat storage has passed:** `ROWS-REROLL.md` in this folder (session of worktree rel016rows). After this release #3011 cannot be reverted, so a failed row holds the build.
-2. **The maintainer's Claude run (section 8) is done**, or the maintainer has decided to build without it.
+1. **The real-app check of the new chat storage has passed:** `ROWS-REROLL.md` in this folder: PASS on a Node server, Windows and the Note 9. After this release #3011 cannot be reverted.
+2. **The run with a real Claude key (section 8) is done:** PASS, one step after a fix (#3067).
 3. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch: the build uses whatever `main` holds at that moment.
 4. Section 1 is read again. Section 5 of `DATA-COMPARISON.md` is repeated on the merge commit.
 
@@ -47,7 +48,7 @@ The 0.1.5 run needed 9 attempts, because the macOS jobs got no runner. Use "Re-r
 - APK signer SHA-256 `c8619986a8e1d0a782c35d7d5104bb9354b7d68064949d8ef2afc4b623ecb2e0`, the signer of every earlier release.
 - APK permissions: the same list as the published 0.1.5 APK (`aapt2 dump permissions` on both).
 - The versions in the uploaded `Cargo.lock` files equal the tracked lock.
-- The page scripts inside the APK hold no `sync_folder_` text (sync folder not reachable). The scripts are normally packed into the native library; then search the page scripts of a production build of the same commit instead. Do not search the library itself: the native command names match.
+- The sync folder is not offered: in rows A1 and W1, Settings, Data & Backup shows no sync folder row, and a settings search for "sync folder" finds none. The scripts do hold `sync_folder_` text since #3039, so that search proves nothing (`DATA-COMPARISON.md` section 5).
 - SHA-256 of the APK and of the x64 installer equal the files tested in section 6.
 
 ## 6. Install over 0.1.5 (MC-350), before publishing
@@ -102,7 +103,20 @@ The maintainer publishes the draft as the latest release. Then:
 4. Wiki: name 0.1.6 as the latest release in `docs/wiki/Changes-from-upstream.md`, with the limit from `DATA-COMPARISON.md` section 1. Merge it only after publishing, because a merge publishes the wiki.
 5. Update Live-State. #3041 stays open until this is done.
 
-## 8. One run with a real Claude key (maintainer only)
+## 8. One run with a real Claude key: PASS
+
+Result, reported by lane A on 2026-12-27, Windows, made-up chats:
+
+| Steps | Result | Who and on which build |
+|---|---|---|
+| 1 to 4 | PASS | the maintainer, `160e51bcb` |
+| 5 | FAILED on `160e51bcb` with a CORS header error (#3064). PASS at 13:16 on `3911052ef`, the head of the fix #3067: a translation that was not streamed came back in correct Korean with one request, and a second one with a tool step worked. The connection test found 16 models | not named in the report |
+| 6 to 8 | PASS | lane A, `160e51bcb` |
+| 9 | the key was cleared and stayed gone after a restart | lane A |
+
+Not tried: opening the chat again after Stop, and macOS, Linux and Android with a real key. Found on the way, not new and not a blocker: #3071 (a translation can run the tools of the chat).
+
+The steps as they were given:
 
 Why: Claude replies with tools were changed in #3010, #3027 and #3036, and so far only a fake server has answered them. You type the key yourself; no agent reads it. Use the Windows test installation with made-up chats, not your own data. It costs a few short requests. A batched reply can take several minutes.
 

@@ -1,6 +1,6 @@
 # Saved data, server files and permissions: 0.1.5 against 0.1.6
 
-Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` (main on 2026-12-27) on the diff and the merged PRs. "Ran" means that a ticket ran the released code; everything else is read from source. An independent check compared both sides (2026-12-27; it did not read the request, UI and speech playback changes in full): it found no path where data is lost, and its corrections are in.
+Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` on the diff and the merged PRs, then the merges up to the freeze commit `79674e57a` (2026-12-27); those change no saved format. "Ran" means that a ticket ran the released code; everything else is read from source. An independent check compared both sides (2026-12-27; it did not read the request, UI and speech playback changes in full): it found no path where data is lost, and its corrections are in.
 
 ## 1. One change that older versions refuse
 
@@ -15,7 +15,8 @@ Refs #3041. Compared `038304591` (0.1.5) with `160e51bcb` (main on 2026-12-27) o
 - `.bin` is unchanged, so a `.bin` made by 0.1.6 is the way back, with losses that the app names before the export, among them: kept replies the chat did not continue from, Utility and Hybrid conversations, assistants and their memory, workspaces, task presets, schedules and reminders, custom slash commands, MCP servers, the skill library, Iris conversations and theme packs. A kept reply that was continued becomes an extra chat.
 - Other ways to the new form: copying such a chat, deleting messages that re-attaches kept replies, keeping this page's version after a conflict between two pages, and an import.
 - On a Node server the refusal also meets a tab that still runs 0.1.5 after the server was updated.
-- The real-app check is `ROWS-REROLL.md` (session of worktree rel016rows).
+- The real-app check passed on a Node server, Windows and a Note 9 with synthetic data (`ROWS-REROLL.md`). 0.1.5 refused the converted data and changed no data file. Not tried: images, and restoring a `.rtb` of 0.1.6 in 0.1.5.
+- **Size:** the current data shrank to less than a quarter, but the whole save folder grew at first (Node 19.8 to 26.7 MB, Windows 20.2 to 23.0 MB, phone 20.3 to 32.1 MB), because up to 20 earlier states are kept as restore points and some still hold the old form.
 
 ## 2. Other saved data
 
@@ -33,6 +34,7 @@ No other change makes an older version refuse the data.
 | Studio History | same format, smaller steps (#2989, #3008) | 0.1.4 and 0.1.5 read it (ran). 0.1.3 already could not read a history with onboarding edits |
 | Android `noBackupFilesDir/remind/state-v1.json` | new file (#2975), with set-aside copies `state-v1.json.kept-<n>` and the `SharedPreferences` file `reminders` | not read |
 | Browser or web view `localStorage` | `risutanium.chat.opening` (#2970), the browser's own voice (#3013), `risu-pause-notified` (#3015) | not read. In no backup |
+| Record of the sync folder on this PC | optional `name`, this PC's name (#3039). Only a set-up of the sync folder writes it, which no release build offers (section 5) | a folder entry may hold members they do not know |
 | Module icon | shown and editable; the field existed (#2991). A `.risum` file no longer carries its path | unchanged |
 
 ## 3. Node server (`server/node`)
@@ -59,13 +61,13 @@ A damaged token or program file is renamed to `<name>.unreadable`; the token cop
 - **Tauri:** no capability or permission file changed. Two crates became direct dependencies at the versions already in the lock file (`webview2-com`, `windows`).
 - **npm packages:** `pnpm-lock.yaml` and the package list are unchanged.
 
-## 5. The sync folder is not reachable (#2587)
+## 5. The sync folder is not offered (#2587)
 
-Holds for `160e51bcb`; repeat it on the release commit, because #3039 may merge first.
+Since #3039 the app has pages for the sync folder. Checked on `79674e57a`, merged into this branch.
 
-1. **No caller.** The imports of all 2,568 non-test source files were resolved. No such file outside `src/ts/drive/sync` imports a file in it, and no such file names a native `sync_folder_*` command.
-2. **The one entry is for development builds.** `devSyncSandbox.ts` is loaded only by hand in a development session and refuses to install unless `import.meta.env.DEV` is set. Two tests guard this (`syncPull.test.ts`, S4b-DEVENTRY: 2 passed).
-3. **One text, not reachable.** `folderRefusedSyncFolder` (also in 0.1.5) shows only when a sync folder is bound, and only the uncalled commands can bind one.
-4. **What is in the build:** the native commands are compiled in and registered, but no page of the app calls them. Plugins run in a sandboxed frame without access to them. Someone who types native calls into the developer tools can reach them, as in 0.1.5.
-
-Still to do on a production build: search the built page scripts for `sync_folder_` and expect no match (PRECHECKS section 5).
+1. **One switch.** `syncFolderOffered()` (`src/ts/syncFolder/offered.ts`) is `import.meta.env.DEV`, which is false in every production build. It decides the section, the row and the search entry of the Data page (`dataShellSettingsData.ts`).
+2. **One way in.** Only that row loads the code that starts a Sync. `src/ts/syncFolder/tests/callers.test.ts` checks the imports of all source files for this and that no other file names a `sync_folder_` command.
+3. **Production build:** SYNCBUILD
+4. **The other entry is for development builds.** `devSyncSandbox.ts` refuses to install unless `import.meta.env.DEV` is set (`syncPull.test.ts`, S4b-DEVENTRY).
+5. **What is in the build:** the native commands and the page code of the sync folder are packed, but nothing on screen starts them. Plugins run in a sandboxed frame without access to them. Someone who types native calls into the developer tools can reach them, as in 0.1.5.
+6. **Shared code that #3039 touched:** writes of plugins to their own storage pass a gate that only taking over another PC's data closes, so it stays open in a release build.
