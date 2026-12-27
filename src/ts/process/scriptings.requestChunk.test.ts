@@ -131,3 +131,21 @@ test('a request chunk that fails to load gives the script its failure shape, one
   expect(requestChatData).toHaveBeenCalledTimes(2)
   expect(h.alerts).toHaveLength(2)
 })
+
+test('every Lua model call asks for the chat\'s tools, axLLM in the translate mode too', async () => {
+  const requestChatData = vi.fn(async (_arg: { chatTools?: boolean }, _mode: string) => ({ type: 'success' as const, result: 'reply' }))
+  h.loader = createChunkLoader(async () => ({ requestChatData }) as never)
+
+  await runScripted(`
+    onStart = async(function(id)
+      LLM(id, { { role = "user", content = "prompt" } })
+      simpleLLM(id, "prompt"):await()
+      axLLM(id, { { role = "user", content = "prompt" } })
+      axLLM(id, { { role = "user", content = "prompt" } }, false, { mode = "translate" })
+    end)
+  `, { char: {} as never, chat: { message: [] } as never, setVar: () => false, getVar: () => 'null', lowLevelAccess: true, mode: 'start' })
+
+  expect(requestChatData.mock.calls.map(([arg, mode]) => [mode, arg.chatTools])).toEqual([
+    ['model', true], ['model', true], ['otherAx', true], ['translate', true],
+  ])
+})

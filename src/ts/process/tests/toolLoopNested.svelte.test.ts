@@ -314,7 +314,7 @@ type Outcome = { result: Result, error: Error | null }
 async function run(outer: Outer, options: { controller?: AbortController, main?: boolean, arg?: Fixture } = {}): Promise<Outcome> {
     const send = options.main ? requestChatDataMain : requestChatData
     const result = await send({
-        formated: prompt(), bias: {}, useStreaming: outer.streaming, noMultiGen: true, ...options.arg,
+        formated: prompt(), bias: {}, useStreaming: outer.streaming, noMultiGen: true, chatTools: true, ...options.arg,
     }, 'model', options.controller?.signal ?? null)
     if (result.type !== 'streaming') {
         return { result, error: null }

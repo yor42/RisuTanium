@@ -259,7 +259,7 @@ afterEach(() => {
 describe('a hook on the request path that never settles', () => {
     test('MCP-1: the tool list never settles, the abort ends the request Aborted and nothing is sent', async () => {
         h.getToolsImpl = hang
-        const run = await stopped()
+        const run = await stopped({ chatTools: true })
 
         expect(run.before).toBe(false)
         expect(run.after).toBe(true)

@@ -348,7 +348,7 @@ describe('a reload while a request waits on a plugin hook', () => {
         await registerMCPModule({ identifier: 'plugin:list', name: 'l', version: '1', description: '' }, page.kept[0] as never, async () => [])
         h.mcpEntries.push({ url: 'plugin:list', moduleId: 'm', moduleName: 'm' })
 
-        const result = requestChatData({ formated: [{ role: 'user', content: 'hello' }], bias: {} }, 'model', new AbortController().signal)
+        const result = requestChatData({ formated: [{ role: 'user', content: 'hello' }], bias: {}, chatTools: true }, 'model', new AbortController().signal)
         await page.waiting()
         reload(page.host)
 

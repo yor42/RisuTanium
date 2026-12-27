@@ -928,6 +928,7 @@ export async function runScripted(code:string, arg:{
                     forceStreaming: options.streaming === true,
                     noMultiGen: true,
                     subject: ScriptingEngineState.subject ?? undefined,
+                    chatTools: true,
                 }, 'model')
 
                 if(result.type === 'fail'){
@@ -977,6 +978,7 @@ export async function runScripted(code:string, arg:{
                     useStreaming: false,
                     noMultiGen: true,
                     subject: ScriptingEngineState.subject ?? undefined,
+                    chatTools: true,
                 }, 'model')
 
                 if(result.type === 'fail'){
@@ -1323,6 +1325,7 @@ export async function runScripted(code:string, arg:{
                     forceStreaming: options.streaming === true,
                     noMultiGen: true,
                     subject: ScriptingEngineState.subject ?? undefined,
+                    chatTools: true,
                 }, mode as 'emotion' | 'memory' | 'otherAx' | 'submodel' | 'translate')
 
                 if(result.type === 'fail'){

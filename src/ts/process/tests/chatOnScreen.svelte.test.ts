@@ -38,7 +38,7 @@ vi.mock(import('../../storage/characterSaveMarks'), () => ({
 import { DBState, DynamicGUI, selectedCharID, settingsOpen, ShowRealmFrameStore, sideBarStore } from '../../stores.svelte'
 import { chatSurface, installChatSurface, resetChatSurfaceForTests } from '../../../lib/ChatScreens/chatSurface.svelte'
 import { studioOpen } from '../../studio/studioOpen'
-import { setInTray } from '../../desktopShell/trayState.svelte'
+import { setInTray, setWindowMinimized } from '../../desktopShell/trayState.svelte'
 import { createHostChannelFake } from '../../android/hostChannelFake'
 
 // The leaf is loaded with a caught import, so a run on the code before S1d reaches the assertions about the defect (a mark
@@ -186,6 +186,18 @@ describe('isChatOnScreen', () => {
         DynamicGUI.set(false)
         sideBarStore.set(true)
         expect(isChatOnScreen(originOf('a'))).toBe(true)
+    })
+
+    test('a minimized window does not count as off screen; only the tray and a hidden page do', () => {
+        showChat('a')
+        setWindowMinimized(true)
+        try {
+            expect(isPageVisible()).toBe(true)
+            expect(isChatOnScreen(originOf('a'))).toBe(true)
+        }
+        finally {
+            setWindowMinimized(false)
+        }
     })
 
     test('new API (C4): the open Realm browser is a full-screen cover, so the chat under it is off screen', () => {

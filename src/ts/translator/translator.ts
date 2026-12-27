@@ -655,8 +655,15 @@ async function translateLLM(text:string, arg:{to:string, from:string, regenerate
     }
     const styleDecodeRegex = /\<risu-style\>(.+?)\<\/risu-style\>/gms
     let styleDecodes:string[] = []
+    // The cache is looked up with the text as passed in, so it is stored under that too.
+    const cacheKey = text
     text = text.replace(styleDecodeRegex, (match, p1) => {
         styleDecodes.push(p1)
+        return `<style-data style-index="${styleDecodes.length-1}"></style-data>`
+    })
+    // A stored tool call is kept out of the request and put back whole in the result.
+    text = text.replace(/<tool_call>(.*?)<\/tool_call>/gs, (match) => {
+        styleDecodes.push(match)
         return `<style-data style-index="${styleDecodes.length-1}"></style-data>`
     })
 
@@ -722,7 +729,7 @@ async function translateLLM(text:string, arg:{to:string, from:string, regenerate
     const result = rq.result.replace(/<style-data style-index="(\d+)" ?\/?>/g, (match, p1) => {
         return styleDecodes[parseInt(p1)] ?? ''
     }).replace(/<\/style-data>/g, '')
-    await LLMCacheStorage.setItem(text, result)
+    await LLMCacheStorage.setItem(cacheKey, result)
     return result
 }
 
