@@ -2,6 +2,7 @@ import { withBusy, type BusyHandle } from '../../process/memory/busyActions'
 import { decidedEntries, heldInput, heldReport, writeBackHeld, type HeldResult } from './heldSides'
 import { readBase, type BaseInfoSummary, type BaseRead, type BaseSummary, type PendingSummary } from './baseRecord'
 import { pageHoldsLandedPull, pullCommitRun } from './pullCommit'
+import { onlyOpened } from './openedOnly'
 import { heldEntriesOf, pullRecover, pullUseNamed, type RecoverInput, type RecoverResult } from './pullRecovery'
 import type { OmittedItem, RootBody } from './snapshotRoot'
 import {
@@ -39,6 +40,9 @@ import { readView, type SyncView } from './syncView'
  *  - the superseding root a landed pull still owes is published, or its choice dropped when it no longer settles the folder;
  *  - a push that was answered is finished, kept for its warning or dropped (the choice is judged by `judgeChoice`);
  *  - anything else: this PC's state against the roots (`tableT`), ending in a push, a pull or a question.
+ *
+ * A PC whose data differs from its base only in what opening does (`onlyOpened`) counts as unchanged: it asks nothing and
+ * pushes nothing for that, and a sync above its base is pulled over it.
  *
  * A side store that a landed pull left half written is held: it is published as the whole copy it stands for, a change to it
  * since is asked about, and a run that ends without a pull writes it back (`heldSides`).
@@ -283,6 +287,8 @@ interface Standing extends Seen {
     readonly base: BaseInfoSummary | null
     readonly table: SyncTable | null
     readonly build: PushBuild
+    /** This PC's data differs from its base in more than what opening does; true without a base. */
+    readonly changed: boolean
     readonly mark: string
     /** The held stores' entries the build was made with, each one's value now, and those that changed since. */
     readonly held: HeldSides
@@ -406,14 +412,16 @@ class Run {
         }
         const held = record === null ? {} : await heldEntriesOf({ session: this.session, deps: this.deps }, record)
         const build = await buildLocal(runOf(this.session, this.deps), table, new Set(), heldInput(record, seen.view, held))
-        return { ...seen, record, base, table, build, mark, held, ...heldReport(build.sides, held) }
+        const changed = base === null || (build.state !== base.state && !await onlyOpened(runOf(this.session, this.deps), build, base))
+        return { ...seen, record, base, table, build, changed, mark, held, ...heldReport(build.sides, held) }
     }
 
     /** The standing built again with other held entries, as a decision about a store leaves them. */
     private async rebuilt(standing: Standing, held: HeldSides): Promise<Standing> {
         const input = { ...heldInput(standing.record, standing.view, held), bytes: standing.build.heldBytes }
         const build = await buildLocal(runOf(this.session, this.deps), standing.table, new Set(), input)
-        return { ...standing, build, held }
+        // A rebuilt standing only publishes what the person chose, so it is not judged again and counts as changed.
+        return { ...standing, build, held, changed: true }
     }
 
     // ---- the record is damaged
@@ -506,7 +514,7 @@ class Run {
         const snapId = pending.snapId
         const pull: PullFacts = { snapId, phase: phaseOf(pending), lineage: pending.lineage ?? [], supersedes: pending.supersedes }
         const recorded = pending.choice === null ? null : parseChoice(pending.choice)
-        const dirty = base === null || build.state !== base.state || standing.stores.length > 0
+        const dirty = standing.changed || standing.stores.length > 0
         const warnings = warningsOf({
             publishable: restored !== null || dirty, restored, tableBad: base !== null && table === null, recordDamaged: false,
         })
@@ -649,7 +657,7 @@ class Run {
 
         const { base, build, record, view, mark, table } = standing
         const push = record?.pending?.kind === 'push' ? record.pending : null
-        const dirty = base !== null && (build.state !== base.state || standing.stores.length > 0)
+        const dirty = base !== null && (standing.changed || standing.stores.length > 0)
         const tableBad = base !== null && table === null
         const restored = keptRestored || restoredSince(
             { mark: record?.mark ?? null, hasBase: base !== null }, mark,
@@ -684,7 +692,8 @@ class Run {
                 if (base === null) {
                     return stopped('internal', { message: 'A pull without a question needs a base.' })
                 }
-                return await this.pull(outcome.snapId, { expect: { state: base.state, held: standing.values } }, outcome.notice, repair)
+                // The state that was judged, so an edit saved since then stops the pull.
+                return await this.pull(outcome.snapId, { expect: { state: build.state, held: standing.values } }, outcome.notice, repair)
             }
         }
     }
@@ -765,7 +774,7 @@ class Run {
         const asked = askOf({
             case: question.case, base, kept: view.kept, pull: null, recorded: question.recorded, broken, mark: standing.mark,
             warnings: question.warnings, stores: standing.stores, interrupted: this.interrupted,
-            dirty: base === null || build.state !== base.state || standing.stores.length > 0, items: [], unreadable: this.unreadable(view),
+            dirty: standing.changed || standing.stores.length > 0, items: [], unreadable: this.unreadable(view),
             state: build.state, held: standing.values,
         })
         const answer = this.answer
