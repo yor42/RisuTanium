@@ -11,12 +11,12 @@ Branch `claude/claudecors`, one PR, Tier 1 bug fix. Nothing follows in this tick
 - A new flag, not a wider `deliverWhileFrozen`: that one is set for every provider and would move all of them on desktop.
 
 ## What the route changes on desktop
-Same: no time limit, at most 10 redirects, system proxy, User-Agent, interceptors (run once, in `globalFetch`), the request log, JSON and error results. Different: no `Origin`, no cookie jar, the platform's TLS, and a header that the plugin drops as forbidden (a custom `header::` line such as `Cookie`) is now sent, as it already was for a streamed request.
+Same: no time limit, at most 10 redirects, system proxy, TLS backend, User-Agent, interceptors (run once, in `globalFetch`), the request log, JSON and error results. Different: no `Origin`, no cookie jar, and a header that the plugin drops as forbidden (a custom `header::` line such as `Cookie`) is now sent, as it already was for a streamed request. A header value with a non-ASCII character is now refused with an error, also as for a streamed request.
 
 ## Changed
 - `src/ts/globalApi.svelte.ts`: the flag and the route condition.
 - `src/ts/process/request/anthropic.ts`: the unstreamed request (Anthropic, Vertex Claude, custom Anthropic-format addresses).
-- `src/ts/observer.svelte.ts`: the cache keep-alive had the same fault. It also no longer repeats `stream: true`: that reply is not JSON, reads as failed and would be sent up to four times.
+- `src/ts/observer.svelte.ts`: the cache keep-alive had the same fault. It also no longer repeats `stream: true`: that reply is not JSON, reads as failed and would be sent up to four times. It now reaches Anthropic on desktop and Android, so its requests are billed; it runs only with the setting `claudeRetrivalCaching`.
 - `src/ts/connections/connectionTest.ts`: the Anthropic connection test.
 
 ## Not changed
