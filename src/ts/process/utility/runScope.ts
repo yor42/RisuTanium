@@ -1,5 +1,5 @@
 import type { ToolLoopFolder, ToolLoopGrants } from '../request/toolLoop'
-import type { AdvertisedTool } from './advertisedFor'
+import type { AdvertisedTool, LooseTools } from './advertisedFor'
 import type { RunSkill } from './library/runSkills'
 import type { NodeRunFolder } from './nodeWorkspace/nodeWorkspace'
 import type { TurnScopeInput } from './turnScope'
@@ -103,6 +103,8 @@ export type RunScopeAssembly = Record<'appData', boolean> & {
     servers?: readonly AdvertisedTool[]
     /** The tools of the servers picked for a scheduled run; offered only without a workspace. */
     services?: readonly AdvertisedTool[]
+    /** The user's skills and servers for chats without a workspace; only the attended conversation passes them. */
+    loose?: LooseTools
     grants?: ToolLoopGrants | null
 }
 
@@ -126,6 +128,7 @@ export function assembleRunScope(input: RunScopeAssembly): TurnScopeInput {
         scripts: input.scripts,
         servers: input.servers,
         services: input.services,
+        ...(input.loose === undefined ? {} : { loose: input.loose }),
         pure,
         checklist: input.checklistAllowed,
         remind: pure && input.canRemind,

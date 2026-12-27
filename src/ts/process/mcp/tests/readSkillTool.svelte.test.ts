@@ -25,6 +25,8 @@ import { DBState } from '../../../stores.svelte'
 import { libraryContentHash, clearLibraryReadMemo } from '../../utility/library/libraryRead'
 import { newToolLoop } from '../../request/toolLoop'
 import { READ_FILE_MAX_BYTES, WorkspaceClient } from '../workspaceclient'
+import { markLooseRun } from '../../utility/library/looseRun'
+import { LOOSE_TOOLS_KEY, refreshLooseTools } from '../../utility/library/looseTools.svelte'
 
 // T9: read_skill resolves only against the skills enabled in the run's workspace, read live at call time.
 
@@ -159,5 +161,47 @@ describe('read_skill reading', () => {
         seed([ref('user', 'u1', made.hash)], [made.record])
 
         expect(await readSkill({ name: 'my-skill' }, 'other')).toMatchObject({ error: 'The workspace no longer exists.' })
+    })
+})
+
+describe('read_skill without a workspace (#3057 L16)', () => {
+    async function readLoose(args: unknown, marked = true): Promise<Record<string, unknown>> {
+        const toolLoop = newToolLoop(null)
+        if (marked) {
+            markLooseRun(toolLoop)
+        }
+        const [first] = await new WorkspaceClient().callTool('read_skill', args, { toolLoop })
+        return JSON.parse((first as { text: string }).text) as Record<string, unknown>
+    }
+
+    async function tick(refs: unknown[]): Promise<void> {
+        world.files.set(LOOSE_TOOLS_KEY, encoder.encode(JSON.stringify({ v: 1, enabledSkills: refs })))
+        await refreshLooseTools()
+    }
+
+    test('a marked run reads any text file of a ticked skill, and a skill only a workspace has on is not found', async () => {
+        const made = makeSkill('u1', 'my-skill', [{ path: 'ref/a.md', text: 'alpha' }])
+        const other = makeSkill('u2', 'other')
+        seed([ref('user', 'u2', other.hash)], [made.record, other.record])
+        await tick([ref('user', 'u1', made.hash)])
+
+        expect(await readLoose({ name: 'my-skill', path: 'ref/a.md' })).toMatchObject({ text: 'alpha' })
+        expect(await readLoose({ name: 'other' })).toMatchObject({ code: 'not-found' })
+    })
+
+    test('an own skill whose content changed since the tick is not read', async () => {
+        const made = makeSkill('u1', 'my-skill')
+        seed([], [made.record])
+        await tick([ref('user', 'u1', 'e'.repeat(64))])
+
+        expect(await readLoose({ name: 'my-skill' })).toMatchObject({ code: 'not-found' })
+    })
+
+    test('a run nobody marked reads nothing', async () => {
+        const made = makeSkill('u1', 'my-skill')
+        seed([], [made.record])
+        await tick([ref('user', 'u1', made.hash)])
+
+        expect(await readLoose({ name: 'my-skill' }, false)).toEqual({ error: 'No workspace is bound to this run.' })
     })
 })

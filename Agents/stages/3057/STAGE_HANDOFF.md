@@ -112,3 +112,25 @@ Every worker that was started was also ended. Not tried: a phone, the Node serve
 ## For PR 3 (in-app workspaces)
 
 - Stored as text, no format change (MC-17302): the text of a PDF, and an image coded as text. `readPdfText` can be used as it is.
+
+# Part 3b: skills and servers without a workspace (L16)
+
+- Deliverable: the PR of branch `claude/limits8`, "Refs #3057". Row L16 only. The issue stays open until L15 (`claude/limits7`) is done too.
+- Rulings: MC-17310, MC-17311 in `Agents/mc/limits8.md`; that it is built at all: MC-17082. Sizing: `SIZING-L16.md`.
+
+## How it works
+
+- "Skills and servers" beside the workspace choice opens one list for all Utility and Hybrid chats without a workspace (`LooseTools.svelte`). It is `consent/loose-tools.json` on the device (`library/looseTools.svelte.ts`), never in the database, `.bin` or `.rtb`. A file this build cannot read offers nothing and is never overwritten.
+- A tick holds the content hash. A server or own skill changed since, by an edit, a restore or a sync, offers nothing until it is ticked again, so a restored or synced change needs a new tick (for an own skill the hash in its record is compared). Bundled skills follow app updates.
+- `LOOSE_SCOPE` (`library/looseRun.ts`) stands where a workspace id stands: server clients, program start and its approval, saved "always" grants. It is never put on `toolLoop.workspace`, so these runs have no workspace file tool, script, deny rule or hook. Keep it that way.
+- `markLooseRun` is the only way a run gets the scope, and only the attended conversation calls it. `loose` is its own input of `assembleRunScope` and `advertisedFor`, so `skills` and `servers` still offer nothing without a workspace.
+- Every question of before is still asked. A chat with something ticked is hidden from request plugins the user did not allow, like a workspace chat; the hint of that plugin setting says so.
+
+## Checked
+
+- One independent review of 9db6ba27d (two blocking points, both about CI and one hint text; nothing on saved data, keys or outsiders), all fixed in one round.
+- Real app on Windows, own identifier and empty profile, synthetic skill, program server and model, 2026-12-28: panel, program and tool questions, "always", skill file, untick, Hybrid, restart, workspace chat with its own list, server changed after its tick.
+
+## For #3046 (scheduled runs)
+
+- A scheduled run gets nothing from this list; `unattendedRun.test.ts` proves it for Utility and Hybrid. A schedule keeps its own ticks. Do not call `markLooseRun` there.

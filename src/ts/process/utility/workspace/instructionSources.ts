@@ -105,6 +105,15 @@ function cutToBytes(text: string, maxBytes: number): string {
     return new TextDecoder().decode(bytes).replace(/�+$/, '')
 }
 
+/** The index of enabled library skills, by label and description only; the text of a skill is read later with `read_skill`. */
+export function librarySkillIndex(skills: readonly RunSkill[], place: 'workspace' | 'chat'): string {
+    const lines = skills.map(skill => {
+        const description = oneLine(skill.description, SKILL_DESCRIPTION_MAX_CHARS)
+        return `- ${oneLine(skill.label, SKILL_NAME_MAX_CHARS)}${description === '' ? '' : `: ${description}`}`
+    })
+    return `Library skills enabled for this ${place}. Read one with read_skill before you use it; its scripts are never run.\n${lines.join('\n')}`
+}
+
 /**
  * The instruction text of one workspace: every AGENTS.md root first with its path as the label, then an index of the
  * SKILL.md files (name and description only). A skill's own text is never included; the model reads it with
@@ -162,11 +171,7 @@ export async function buildWorkspaceInstructions(
     }
     const librarySkills = options.librarySkills ?? []
     if (librarySkills.length > 0) {
-        const lines = librarySkills.map(skill => {
-            const description = oneLine(skill.description, SKILL_DESCRIPTION_MAX_CHARS)
-            return `- ${oneLine(skill.label, SKILL_NAME_MAX_CHARS)}${description === '' ? '' : `: ${description}`}`
-        })
-        blocks.push(`Library skills enabled for this workspace. Read one with read_skill before you use it; its scripts are never run.\n${lines.join('\n')}`)
+        blocks.push(librarySkillIndex(librarySkills, 'workspace'))
     }
     if (damaged.length > 0) {
         blocks.push(`Skipped because their text is lost: ${damaged.join(', ')}`)

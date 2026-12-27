@@ -53,6 +53,8 @@ import type { McpServerRecord } from '../library/mcpServerRecord'
 import { addDenyEntry, addHookRule, enableMcpServer, removeMcpServer } from '../../utility/workspace/workspaceConfig'
 import { deleteWorkspace } from '../../utility/workspace/workspaceModel.svelte'
 import { beginRunServerClients, endRunServerClients } from '../runServerClients'
+import { LOOSE_SCOPE, markLooseRun } from '../../utility/library/looseRun'
+import { resetLooseToolsForTests, setLooseServer } from '../../utility/library/looseTools.svelte'
 import { resetAutoApproveForTests, setAutoApprove, type AutoApproveMode } from '../autoApprove.svelte'
 
 const WS = 'internal:workspace'
@@ -859,5 +861,78 @@ describe('what a stored or shown value carries (T68)', () => {
         expect(audit).not.toContain(canary)
         expect(grants).not.toContain(canary)
         expect(url).not.toContain(canary)
+    })
+})
+
+describe('a run without a workspace and the user\'s own list (#3057 L16)', () => {
+    /** Built like the run owner builds it: no workspace, the scope marked, the clients begun under the list's scope. */
+    function looseRun(marked = true): ToolLoopState {
+        const loop = newToolLoop(null)
+        loop.advertised = new Set([
+            advertisedToolKey('echo', urlOf()),
+            ...['read_file', 'write_file', 'read_skill'].map((tool) => advertisedToolKey(tool, WS)),
+        ])
+        if (marked) {
+            markLooseRun(loop)
+        }
+        beginRunServerClients(loop, LOOSE_SCOPE)
+        runs.push(loop)
+        return loop
+    }
+
+    beforeEach(async () => {
+        resetLooseToolsForTests()
+        addRecord('srv', 'http', [])
+        expect(await setLooseServer('srv', true)).toEqual({ ok: true })
+    })
+
+    test('a ticked server is asked about like a workspace server, with "always" worded for these chats', async () => {
+        expect(await call(looseRun(), 'echo', {}, urlOf())).toBeNull()
+        expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view).toMatchObject({ offerAlways: true, offerRun: true, noWorkspace: true })
+    })
+
+    test('"always" is saved for these chats and asks no more there, and still asks in a workspace', async () => {
+        h.answer = 'always'
+        await call(looseRun(), 'echo', {}, urlOf())
+        expect((await listToolGrants()).map((row) => row.workspaceId)).toEqual([LOOSE_SCOPE])
+        expect(await call(looseRun(), 'echo', {}, urlOf())).toBeNull()
+        expect(h.asked).toHaveLength(1)
+        enableMcpServer('ws1', 'srv', 1)
+        await call(startRun(), 'echo', {}, urlOf())
+        expect(h.asked).toHaveLength(2)
+        expect(h.asked[1].view?.noWorkspace).toBeUndefined()
+    })
+
+    test('a run nobody marked, as a scheduled run is, is refused with no question', async () => {
+        expect(textOf(await call(looseRun(false), 'echo', {}, urlOf()))).toBe(NOT_AVAILABLE('echo'))
+        expect(h.asked).toEqual([])
+    })
+
+    test('an untick, and an untick followed by a new tick, end the server for the running reply', async () => {
+        const loop = looseRun()
+        await setLooseServer('srv', false)
+        expect(textOf(await call(loop, 'echo', {}, urlOf()))).toBe(SERVER_CHANGED('echo'))
+        await setLooseServer('srv', true)
+        expect(textOf(await call(loop, 'echo', {}, urlOf()))).toBe(SERVER_CHANGED('echo'))
+        expect(h.asked).toEqual([])
+    })
+
+    test('a server whose definition changed during the reply without an untick, as a sync can do it, is refused', async () => {
+        const loop = looseRun()
+        const list = DBState.db.utilityMcpServers as unknown as Array<{ http: { url: string } }>
+        list[0] = { ...list[0], http: { url: 'https://other.example.invalid/x' } }
+        loop.advertised = new Set([...loop.advertised!, advertisedToolKey('echo', urlOf())])
+        expect(textOf(await call(loop, 'echo', {}, urlOf()))).toBe(SERVER_CHANGED('echo'))
+        expect(h.asked).toEqual([])
+    })
+
+    test('the workspace file tools stay refused, and only read_skill passes', async () => {
+        const loop = looseRun()
+        expect(textOf(await call(loop, 'read_file', { path: 'a' }, WS))).toBe(NOT_AVAILABLE('read_file'))
+        expect(textOf(await call(loop, 'write_file', { path: 'a', text: 'b' }, WS))).toBe(NOT_AVAILABLE('write_file'))
+        expect(await call(loop, 'read_skill', { name: 'x' }, WS)).toBeNull()
+        expect(textOf(await call(looseRun(false), 'read_skill', { name: 'x' }, WS))).toBe(NOT_AVAILABLE('read_skill'))
+        expect(h.asked).toEqual([])
     })
 })

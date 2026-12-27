@@ -406,6 +406,22 @@ describe('workspace rows', () => {
         expect(h.listReads).toEqual([])
     })
 
+    test('a program of the chats without a workspace is listed under their own name', async () => {
+        const { LOOSE_SCOPE } = await import('../../utility/library/looseRun')
+        const { setLooseServer } = await import('../../utility/library/looseTools.svelte')
+        const { language } = await import('../../../../lang')
+        addStdio('free1', [])
+        expect(await setLooseServer('free1', true)).toEqual({ ok: true })
+        await rememberWorkspace(LOOSE_SCOPE, 'free1')
+
+        const groups = await listing()
+
+        expect(groups).toHaveLength(1)
+        expect(groups[0].ownerKey).toBe(`ws:${LOOSE_SCOPE}`)
+        expect(JSON.stringify(groups[0])).toContain(language.utility.looseTools.scopeName)
+        expect(JSON.stringify(groups[0])).toContain('Server free1')
+    })
+
     test('R12: owners are listed modules first, then workspaces, then owners that are gone; rows newest first', async () => {
         vi.useFakeTimers({ toFake: ['Date'] })
         addStdio('free1', ['w1'])

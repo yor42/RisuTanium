@@ -12,6 +12,7 @@
     import { FOLDER_CHANGE_LIMIT_MAX, FOLDER_CHANGE_LIMIT_MIN, FOLDER_DELETE_KEY, FOLDER_TIER_KEY, FOLDER_TIER_URL, readFolderChangeLimit, writeFolderChangeLimit } from "src/ts/process/mcp/folder/folderTier";
     import { readFolderDeleteSwitch, setFolderDeleteSwitch } from "src/ts/process/mcp/folder/folderDeleteSwitch";
     import { parseNodeWorkspaceScope } from "src/ts/process/utility/nodeWorkspace/nodeWorkspaceAddress";
+    import { LOOSE_SCOPE } from "src/ts/process/utility/library/looseRun";
     import { findAssistant } from "src/ts/process/utility/assistants/assistantModel";
 
     const text = $derived(language.utility.toolGrants);
@@ -72,6 +73,7 @@
                 assistant: assistantId !== null,
                 name: assistantId !== null
                     ? (assistantName !== null && assistantName !== "" ? text.assistantFolderName(assistantName) : null)
+                    : workspaceId === LOOSE_SCOPE ? language.utility.looseTools.scopeName
                     : DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId)?.name ?? null,
                 tools,
             };

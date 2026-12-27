@@ -219,6 +219,8 @@ describe('T6/T6b: Send on a page that cannot save', () => {
         expect(notices(screen.root)).toContain(PARKED)
         h.parked = false
         pressSend(screen.root)
+        // A send without a workspace first reads the user's list of skills and servers from the store.
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(1))
         await settle()
 
         expect(h.request).toHaveBeenCalledTimes(1)

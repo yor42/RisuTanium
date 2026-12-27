@@ -29,7 +29,9 @@ import { DELEGATE_TOOL } from '../mcp/delegateclient'
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { buildWorkspaceServerUrl } from '../mcp/workspaceServerUrl'
 import type { ToolLoopState } from '../request/toolLoop'
-import { resolveMcpRefs } from './workspace/workspaceConfig'
+import { resolveMcpRefs, type ResolvedMcpRef } from './workspace/workspaceConfig'
+import { LOOSE_SCOPE } from './library/looseRun'
+import { looseConfig } from './library/looseTools.svelte'
 import type { AdvertisedTool } from './advertisedFor'
 
 /**
@@ -90,12 +92,23 @@ type ListingRoute = 'native' | 'node'
 const WORKSPACE_TOOL_NAMES = [...WORKSPACE_TOOLS, READ_SKILL_TOOL].map((tool) => tool.name)
 
 function workspaceConfigOf(workspaceId: string): unknown {
+    if (workspaceId === LOOSE_SCOPE) {
+        return looseConfig()
+    }
     const list: unknown = DBState.db.utilityWorkspaces
     if (!Array.isArray(list)) {
         return undefined
     }
     const found = (list as unknown[]).find((item) => typeof item === 'object' && item !== null && (item as { id?: unknown }).id === workspaceId)
     return (found as { config?: unknown } | undefined)?.config
+}
+
+/**
+ * Whether a resolved reference may offer its server. A workspace follows a definition the user edited since the enable; a tick
+ * for chats without a workspace holds only for the definition it was made for.
+ */
+function mayOffer(workspaceId: string, resolved: ResolvedMcpRef): boolean {
+    return resolved.state === 'ok' || (resolved.state === 'changed' && workspaceId !== LOOSE_SCOPE)
 }
 
 /** The live record of `id` when exactly one readable entry holds it. */
@@ -121,7 +134,7 @@ export function isServerOffered(workspaceId: string, url: string): boolean {
         if (resolved.shadowed || resolved.ref === null || resolved.current === undefined) {
             continue
         }
-        if (resolved.state !== 'ok' && resolved.state !== 'changed') {
+        if (!mayOffer(workspaceId, resolved)) {
             continue
         }
         const record = liveRecord(resolved.ref.id)
@@ -145,7 +158,7 @@ export function workspaceStdioCandidates(workspaceId: string): WorkspaceStdioCan
         if (resolved.shadowed || resolved.ref === null || resolved.current === undefined) {
             continue
         }
-        if (resolved.state !== 'ok' && resolved.state !== 'changed') {
+        if (!mayOffer(workspaceId, resolved)) {
             continue
         }
         const record = liveRecord(resolved.ref.id)
@@ -168,7 +181,7 @@ export function stdioDefHashNow(entryId: string): string | null {
 }
 
 export type WorkspaceStdioResolution =
-    | { kind: 'ready', spec: WorkspaceStdioSpec, spawnHash: string, workspaceName: string, serverName: string, stamp: ServerStamp }
+    | { kind: 'ready', spec: WorkspaceStdioSpec, spawnHash: string, /** Null for a run without a workspace. */ workspaceName: string | null, serverName: string, stamp: ServerStamp }
     | { kind: 'needsSecret' | 'secretUnavailable' | 'changed' | 'stopped' }
 
 /**
@@ -200,7 +213,7 @@ export async function resolveWorkspaceStdio(input: {
     if (gone()) {
         return { kind: 'stopped' }
     }
-    if (ref === undefined || (ref.state !== 'ok' && ref.state !== 'changed') || record === null || record.kind !== 'stdio'
+    if (ref === undefined || !mayOffer(workspaceId, ref) || record === null || record.kind !== 'stdio'
         || record.stdio === undefined || defHash(record) !== hash || ref.current?.hash !== hash || moved()) {
         return { kind: 'changed' }
     }
@@ -241,7 +254,7 @@ export async function resolveWorkspaceStdio(input: {
         kind: 'ready',
         spec: { command: record.stdio.command, args: [...record.stdio.args], plainEnv, secretEnv },
         spawnHash: workspaceSpawnHash(hash, secretEnv),
-        workspaceName: typeof workspace?.name === 'string' ? workspace.name : workspaceId,
+        workspaceName: workspaceId === LOOSE_SCOPE ? null : typeof workspace?.name === 'string' ? workspace.name : workspaceId,
         serverName: record.name,
         stamp,
     }
@@ -290,7 +303,7 @@ function changedNotice(ref: OfferedRef): ServerNotice {
  * The notice a stdio server's listing outcome gives, or null for none. A refusal the user gave on this run and the restore
  * seal say nothing; the decline is shown only on the later runs that skip the question.
  */
-function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioListing['kind'], 'tools'>, seconds: number): ServerNotice | null {
+function stdioListingNotice(workspaceId: string, ref: OfferedRef, outcome: Exclude<WorkspaceStdioListing['kind'], 'tools'>, seconds: number): ServerNotice | null {
     const servers = language.utility.servers
     switch (outcome) {
         case 'declined':
@@ -298,7 +311,7 @@ function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioList
         case 'stopped':
             return null
         case 'declinedEarlier':
-            return notice(`declinedOnPage:${ref.id}`, servers.declinedOnPage(ref.name))
+            return notice(`declinedOnPage:${ref.id}`, (workspaceId === LOOSE_SCOPE ? servers.declinedTick : servers.declinedOnPage)(ref.name))
         case 'changed':
             return changedNotice(ref)
         case 'timedOut':
@@ -351,7 +364,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         if (resolved.shadowed || resolved.ref === null) {
             continue
         }
-        const record = resolved.state === 'ok' || resolved.state === 'changed' ? liveRecord(resolved.ref.id) : null
+        const record = mayOffer(workspaceId, resolved) ? liveRecord(resolved.ref.id) : null
         if (record === null || resolved.current === undefined) {
             unavailable = true
             continue
@@ -367,7 +380,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         })
     }
     if (unavailable) {
-        notices.push(notice('unavailableEntry', servers.unavailableEntry))
+        notices.push(notice('unavailableEntry', workspaceId === LOOSE_SCOPE ? servers.unavailableTick : servers.unavailableEntry))
     }
 
     const prepared: Array<{ ref: OfferedRef, result: Prepared }> = []
@@ -507,7 +520,8 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
 
     // Results in reference order, so the caps and the name collisions never depend on which server answered first.
     // A name that an approved script of this run already holds is taken too, so the script wins over a server tool.
-    const taken = new Set<string>([...WORKSPACE_TOOL_NAMES, CHECKLIST_TOOL.name, DELEGATE_TOOL.name, ...(reservedNames ?? [])])
+    // Without a workspace its file tools are not offered, so a server may use their names.
+    const taken = new Set<string>([...(workspaceId === LOOSE_SCOPE ? [READ_SKILL_TOOL.name] : WORKSPACE_TOOL_NAMES), CHECKLIST_TOOL.name, DELEGATE_TOOL.name, ...(reservedNames ?? [])])
     let overRunCap = 0
     const offer = (ref: OfferedRef, value: unknown[]): void => {
         const admitted = admitTools(value, taken, limits.toolsPerReply - tools.length, limits.toolsPerServer)
@@ -538,7 +552,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
                 offer(ref, listed.tools)
                 continue
             }
-            const stdioNotice = stdioListingNotice(ref, listed.kind, stdioSeconds.get(ref.id) ?? limits.startSeconds)
+            const stdioNotice = stdioListingNotice(workspaceId, ref, listed.kind, stdioSeconds.get(ref.id) ?? limits.startSeconds)
             if (stdioNotice !== null) {
                 notices.push(stdioNotice)
             }
