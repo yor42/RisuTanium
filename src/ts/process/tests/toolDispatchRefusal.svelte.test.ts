@@ -81,6 +81,7 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
             let onLine: ((line: string) => void) | null = null
             return {
                 stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
+                on: () => {},
                 spawn: async () => ({
                     write: async (data: string) => {
                         const message = JSON.parse(data) as { id: string, method?: string }

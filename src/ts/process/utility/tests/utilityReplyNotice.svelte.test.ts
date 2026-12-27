@@ -43,6 +43,7 @@ import { holdChatView, installChatOnScreen, resetChatOnScreenForTests } from 'sr
 import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { DBState, PlaygroundStore, selectedCharID } from 'src/ts/stores.svelte'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
+import { setInTray } from 'src/ts/desktopShell/trayState.svelte'
 import { noteUtilityReplyEnd, type UtilityReplyEnd } from '../utilityReplyEnd'
 import { installUtilityReplyNotices } from '../utilityReplyNotice'
 import { installReplyNotifications, state as replyNotificationState } from 'src/ts/android/replyNotifications.svelte'
@@ -163,6 +164,21 @@ describe('R7: when the notice is posted', () => {
         arrange()
 
         noteUtilityReplyEnd(end())
+
+        expectPosted(1)
+    })
+
+    test.each<[string, () => void]>([
+        ['the Utility screen', () => { utilityOpen.set(true) }],
+        ['the compact view', () => { world.compact = true }],
+    ])('one notice while the window is in the tray with %s open', (_name, arrange) => {
+        arrange()
+        setInTray(true)
+        try {
+            noteUtilityReplyEnd(end())
+        } finally {
+            setInTray(false)
+        }
 
         expectPosted(1)
     })

@@ -9,7 +9,7 @@ import { limitText, projectReadAloudText } from './readAloudText'
 import {
     sameReadingContext, startManualReading, type ManualReading, type ReadingContext,
 } from './manualReader'
-import { resolveProfile, resolveVoice, type VoiceSnapshot } from './voiceResolve'
+import { resolveProfile, resolveVoice, type ReadingSurface, type VoiceSnapshot } from './voiceResolve'
 import type { AssistantLookup, VoiceEvent, VoiceRepair, VoiceSilentReason } from './voiceTypes'
 import type { SpeechFailure } from './types'
 
@@ -42,6 +42,8 @@ export interface ReadAloudEnv extends BuildEnv {
 
 export interface ReadAloudInput {
     assistantId: string
+    /** Where the button was tapped; its level decides whether it may read. */
+    surface: ReadingSurface
     content: string
     context: ReadingContext
 }
@@ -61,7 +63,7 @@ export async function readAloudTurn(input: ReadAloudInput, env: ReadAloudEnv): P
         assistantId: input.assistantId,
         expectedAssistantId: input.assistantId,
         trigger: 'manual',
-        surface: 'hybrid',
+        surface: input.surface,
         snapshot: env.snapshot(),
         lookup: env.lookup,
     })

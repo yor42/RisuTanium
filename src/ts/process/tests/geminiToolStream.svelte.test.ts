@@ -453,6 +453,21 @@ describe('text that is queued when the reply fails', () => {
     })
 })
 
+describe('the round limit of the turn', () => {
+    test('a limit other than the default stops the reply after that many rounds, and the error names it', async () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.maxRounds = 3
+        answer(event([X('One'), C('c1')]), event([X('Two'), C('c2')]), event([X('Three'), C('c3')]), event([X('Four'), C('c4')]))
+
+        const out = await drain(await live({ toolLoop }))
+
+        expect(out.error?.message).toBe(fillLang(language.errors.toolLoopLimit, { rounds: 3 }))
+        expect(out.last).toContain('Four')
+        expect(m.callTool).toHaveBeenCalledTimes(3)
+        expect(h.bodies).toHaveLength(4)
+    })
+})
+
 describe('a refused follow-up', () => {
     test.each([
         ['an object body', '{"error":{"message":"quota spent"}}', 'quota spent'],

@@ -44,7 +44,7 @@ const attach = (found: AssistantView | undefined = view) =>
 const emit = (event: FinalReplyEvent) => { for (const listener of [...listeners]) listener(event) }
 
 function reply(turnId: string, isCurrent: () => boolean = () => true, conversationId = 'c1'): FinalReplyEvent {
-    return { kind: 'final', owner: { conversationId, turnId, assistantId: 'a1', mode: 'hybrid', epoch: 1 }, text: turnId, isCurrent }
+    return { kind: 'final', owner: { conversationId, turnId, assistantId: 'a1', mode: 'hybrid', epoch: 1 }, text: turnId, isCurrent, quiet: false }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))

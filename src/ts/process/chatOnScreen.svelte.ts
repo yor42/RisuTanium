@@ -1,6 +1,7 @@
 import { untrack } from 'svelte'
 import { cancelReplyNotification, replyNotificationKey } from '../android/replyNotifications.svelte'
 import { chatSurface } from '../../lib/ChatScreens/chatSurface.svelte'
+import { inTray } from '../desktopShell/trayState.svelte'
 import { DBState, DynamicGUI, selectedCharID, ShowRealmFrameStore, sideBarStore } from '../stores.svelte'
 import { isShownChat, type Origin } from './chatOrigin'
 import { isColdChat } from './coldstorageData'
@@ -8,7 +9,7 @@ import { clearReplyMark, replyMarkOf } from './replyMarks'
 
 /**
  * Whether a chat is on screen: only while its chat view is actually showing (CHORE-685 R9). All five hold:
- * 1. the page is visible;
+ * 1. the page is visible: the document says so and the desktop window is not in the tray;
  * 2. `ChatScreen` is mounted (App unmounts it while the grid is open);
  * 3. the chat surface is not covered by Settings or Studio (`chatSurface.hidden`);
  * 4. the selection is this chat, so Home (nothing selected) is off screen;
@@ -46,10 +47,10 @@ export function holdChatView(): () => void {
     }
 }
 
-/** Whether the page is visible. Reactive: it reruns on `visibilitychange` once `installChatOnScreen()` ran. */
+/** Whether the page is visible. Reactive: it reruns on `visibilitychange` once `installChatOnScreen()` ran, and on a tray change. */
 export function isPageVisible(): boolean {
     void view.visibility
-    return typeof document === 'undefined' || document.visibilityState === 'visible'
+    return !inTray() && (typeof document === 'undefined' || document.visibilityState === 'visible')
 }
 
 /** Conditions 1, 2, 3 and 5: the chat view shows something the selection can be in. */
@@ -63,6 +64,19 @@ export function isChatOnScreen(origin: Origin): boolean {
         return true
     }
     return chatViewShowing() && isShownChat(origin)
+}
+
+/**
+ * `isChatOnScreen` for a command that may wait for the person: a window in the tray still holds its chat, so the command
+ * waits there instead of being refused.
+ */
+export function isChatOnScreenOrInTray(origin: Origin): boolean {
+    if (installed === null) {
+        return true
+    }
+    void view.visibility
+    return (typeof document === 'undefined' || document.visibilityState === 'visible')
+        && view.holders > 0 && !chatSurface.hidden && !view.covered && isShownChat(origin)
 }
 
 /**

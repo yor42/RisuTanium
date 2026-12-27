@@ -3,7 +3,7 @@
     import { onDestroy } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
-    import { buildLoreFlag, buildLoreNumber, buildUseGlobal, LORE_NUMBER_RANGE, type LoreFlag, type LoreNumber } from '../../ts/studio/edit/loreSettingsOps'
+    import { buildLoreFlag, buildLoreNumber, buildUseGlobal, LORE_NUMBER_MIN, type LoreFlag, type LoreNumber } from '../../ts/studio/edit/loreSettingsOps'
     import { clampLorePicks, LORE_PICKS_DEFAULT, LORE_PICKS_RANGE } from '../../ts/process/memory/chroMemory/lorePicks'
     import { loreProviderNotice, loreStatusOf, loreStatusText, ownerLoreTrace } from '../../ts/process/memory/chroMemory/loreStatus'
     import { LORE_REMOTE_DENSE } from '../../ts/process/memory/chroMemory/loreDense'
@@ -193,8 +193,7 @@
                             <NumberInput
                                 size="md"
                                 fullwidth
-                                min={LORE_NUMBER_RANGE.scanDepth.min}
-                                max={LORE_NUMBER_RANGE.scanDepth.max}
+                                min={LORE_NUMBER_MIN}
                                 labelId="{uid}-scan-depth"
                                 disabled={!editable}
                                 bind:value={() => numberOf('scanDepth') ?? undefined, (value) => writeNumber('scanDepth', value)}
@@ -208,8 +207,7 @@
                             <NumberInput
                                 size="md"
                                 fullwidth
-                                min={LORE_NUMBER_RANGE.tokenBudget.min}
-                                max={LORE_NUMBER_RANGE.tokenBudget.max}
+                                min={LORE_NUMBER_MIN}
                                 labelId="{uid}-token-budget"
                                 disabled={!editable}
                                 bind:value={() => numberOf('tokenBudget') ?? undefined, (value) => writeNumber('tokenBudget', value)}

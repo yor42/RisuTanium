@@ -1088,3 +1088,29 @@ describe('Remediation r1: a start that is not a reading, and where focus goes', 
         messageBox.remove()
     })
 })
+
+describe('a Stop while the voice is being looked up', () => {
+    test.each(['utility-reading-stop', 'utility-reading-stop-all'])('%s during "Getting the voice ready" starts nothing', async (stop) => {
+        const speech = installSpeech()
+        await seedVoices()
+        const id = makeAssistant('Xena')
+        await setBinding(id, { selection: 'profile', profileId: 'V' })
+        const root = open(id)
+        await tick()
+        let release: () => void = () => {}
+        rig.gate = new Promise<void>((resolve) => { release = resolve })
+        await click(byId(root, 'utility-read-aloud'))
+        await vi.waitFor(() => expect(byId(root, stop)).not.toBeNull())
+        // The speech code has loaded and the voice file is being read.
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        await click(byId(root, stop))
+        rig.gate = null
+        release()
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        await tick()
+
+        expect(speech.utterances).toHaveLength(0)
+        expect(byId(root, 'utility-reading-bar')).toBeNull()
+        expect(byId(root, 'utility-read-aloud-notice')).toBeNull()
+    })
+})

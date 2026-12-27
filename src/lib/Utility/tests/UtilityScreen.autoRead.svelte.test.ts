@@ -507,3 +507,20 @@ describe('T26: an automatic start clears a stale notice from an earlier reply', 
         expect(byId(root, 'utility-read-aloud-notice')).toBeNull()
     })
 })
+
+describe('a minimized window is not the tray', () => {
+    test('a page that turns hidden without the tray goes on reading', async () => {
+        const speech = installSpeech()
+        const id = await afterReplyAssistant()
+        const root = open(id)
+        await send(root, 'Hello')
+        await vi.waitFor(() => expect(speech.utterances).toHaveLength(1))
+
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+        await tick()
+        speech.utterances[0].onend?.()
+
+        await vi.waitFor(() => expect(speech.utterances).toHaveLength(2))
+    })
+})

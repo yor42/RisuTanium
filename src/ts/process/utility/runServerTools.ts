@@ -19,7 +19,8 @@ import {
     armServerBudget, beginRunServerClients, createRunServerClient, getRunServerClient, readServerStamp,
     type CreateResult, type ServerStamp,
 } from '../mcp/runServerClients'
-import { admitTools, SERVER_TOOL_LIMITS } from '../mcp/serverToolText'
+import { programStartMs, readMcpLimits } from '../mcp/mcpLimits'
+import { admitTools } from '../mcp/serverToolText'
 import { nodeProgramState } from '../mcp/nodePrograms'
 import { workspaceSpawnHash, type WorkspaceStdioSpec } from '../mcp/stdioSpec'
 import type { WorkspaceStdioListing } from '../mcp/workspaceStdio'
@@ -37,9 +38,6 @@ import type { AdvertisedTool } from './advertisedFor'
  * client that belongs to the run (`runServerClients`), in parallel under one budget; the order of tools, notices and caps is
  * always the order of the workspace's references. It never throws: a server that cannot be listed gives a notice and no tools.
  */
-
-/** How long the HTTP servers together may take to connect and list their tools. */
-export const SERVER_LISTING_BUDGET_MS = 20_000
 
 export type ServerNotice = { key: string, text: string }
 
@@ -76,7 +74,7 @@ type PreparedRef = OfferedRef & {
 type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
 
 /** Why an HTTP server cannot be connected to; `stopped` is the caller's own stop and says nothing about the server. */
-export type HttpAccessCode = 'changed' | 'invalid' | 'needs-lan' | 'public-http' | 'needs-secret' | 'secret-unavailable' | 'stopped'
+export type HttpAccessCode = 'changed' | 'invalid' | 'needs-lan' | 'needs-consent' | 'public-http' | 'needs-secret' | 'secret-unavailable' | 'stopped'
 
 export type HttpAccess =
     | { ok: true, url: string, rawUrl: string, origin: string, slots: TransportSlot[] }
@@ -292,7 +290,7 @@ function changedNotice(ref: OfferedRef): ServerNotice {
  * The notice a stdio server's listing outcome gives, or null for none. A refusal the user gave on this run and the restore
  * seal say nothing; the decline is shown only on the later runs that skip the question.
  */
-function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioListing['kind'], 'tools'>): ServerNotice | null {
+function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioListing['kind'], 'tools'>, seconds: number): ServerNotice | null {
     const servers = language.utility.servers
     switch (outcome) {
         case 'declined':
@@ -304,7 +302,7 @@ function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioList
         case 'changed':
             return changedNotice(ref)
         case 'timedOut':
-            return notice(`timedOut:${ref.id}`, servers.timedOut(ref.name))
+            return notice(`timedOut:${ref.id}`, servers.timedOut(ref.name, seconds))
         case 'needsSecret':
             return notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name))
         case 'secretUnavailable':
@@ -377,6 +375,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     const order: Array<{ ref: OfferedRef, prep: number }> = []
     let appOnly = false
     const caps = tauri ? null : await nodeLibraryCaps()
+    const limits = await readMcpLimits()
     if (stopped()) {
         return
     }
@@ -424,7 +423,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     // The HTTP phase: every client connects in parallel under one budget. Each call's synchronous prefix (the stamp compare,
     // the build and the live registration) runs before the next call starts.
     const budget = new AbortController()
-    const timer = setTimeout(() => budget.abort(), seams.budgetMs ?? SERVER_LISTING_BUDGET_MS)
+    const timer = setTimeout(() => budget.abort(), seams.budgetMs ?? limits.startSeconds * 1000)
     const disarm = armServerBudget(toolLoop, budget.signal)
     type Created = CreateResult<unknown[]>
     const created: Array<Created | 'skipped'> = []
@@ -478,6 +477,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     // The stdio phase runs after the HTTP phase, one server at a time. A server's consent has no budget; its own budget
     // starts once the workspace admitted it, so a prompt left open never uses it up.
     const stdioResults = new Map<string, WorkspaceStdioListing>()
+    const stdioSeconds = new Map<string, number>()
     if (order.some((item) => item.prep < 0)) {
         const { listWorkspaceStdio } = await import('../mcp/workspaceStdio')
         for (const { ref, prep } of order) {
@@ -491,9 +491,11 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
                 stdioResults.set(ref.id, { kind: 'failed' })
                 continue
             }
+            const startMs = programStartMs(ref.wsUrl, limits)
+            stdioSeconds.set(ref.id, startMs / 1000)
             const result = await listWorkspaceStdio(
                 ref.wsUrl,
-                { toolLoop, workspaceId, stamp: ref.stamp, budgetMs: seams.budgetMs ?? SERVER_LISTING_BUDGET_MS },
+                { toolLoop, workspaceId, stamp: ref.stamp, budgetMs: seams.budgetMs ?? startMs },
                 { desktop, connectionKey: readKey },
             )
             if (stopped()) {
@@ -508,12 +510,12 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     const taken = new Set<string>([...WORKSPACE_TOOL_NAMES, CHECKLIST_TOOL.name, DELEGATE_TOOL.name, ...(reservedNames ?? [])])
     let overRunCap = 0
     const offer = (ref: OfferedRef, value: unknown[]): void => {
-        const admitted = admitTools(value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)
+        const admitted = admitTools(value, taken, limits.toolsPerReply - tools.length, limits.toolsPerServer)
         if (admitted.skipped > 0) {
             notices.push(notice(`skippedTools:${ref.id}`, servers.skippedTools(ref.name, admitted.skipped)))
         }
         if (admitted.overServerCap > 0) {
-            notices.push(notice(`serverCap:${ref.id}`, servers.serverCap(ref.name, admitted.overServerCap)))
+            notices.push(notice(`serverCap:${ref.id}`, servers.serverCap(ref.name, admitted.overServerCap, limits.toolsPerServer)))
         }
         overRunCap += admitted.overRunCap
         for (const tool of admitted.tools) {
@@ -536,7 +538,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
                 offer(ref, listed.tools)
                 continue
             }
-            const stdioNotice = stdioListingNotice(ref, listed.kind)
+            const stdioNotice = stdioListingNotice(ref, listed.kind, stdioSeconds.get(ref.id) ?? limits.startSeconds)
             if (stdioNotice !== null) {
                 notices.push(stdioNotice)
             }
@@ -557,7 +559,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
             if (stopped()) {
                 continue
             }
-            notices.push(budgetExpired ? notice(`timedOut:${ref.id}`, servers.timedOut(ref.name)) : changedNotice(ref))
+            notices.push(budgetExpired ? notice(`timedOut:${ref.id}`, servers.timedOut(ref.name, limits.startSeconds)) : changedNotice(ref))
             continue
         }
         if ('refused' in outcome) {
@@ -576,7 +578,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         offer(ref, outcome.value)
     }
     if (overRunCap > 0) {
-        notices.push(notice('runCap', servers.runCap(overRunCap)))
+        notices.push(notice('runCap', servers.runCap(overRunCap, limits.toolsPerReply)))
     }
 }
 
@@ -611,10 +613,21 @@ export async function prepareHttpAccess(input: {
     if (input.stale()) {
         return no('changed')
     }
-    const admission = admitServerUrl(rawUrl, lan)
+    let admission = admitServerUrl(rawUrl, lan)
+    if (admission.ok === false && admission.reason === 'needs-consent') {
+        // An http host name needs the user's yes for this server and origin; no general permission covers it.
+        const confirmed = await hasServerLanConsent(input.id, rawUrl)
+        if (input.stopped()) {
+            return no('stopped')
+        }
+        if (input.stale()) {
+            return no('changed')
+        }
+        admission = admitServerUrl(rawUrl, lan, confirmed)
+    }
     if (admission.ok === false) {
-        if (admission.reason === 'needs-lan') {
-            return no('needs-lan')
+        if (admission.reason === 'needs-lan' || admission.reason === 'needs-consent') {
+            return no(admission.reason)
         }
         return no(admission.reason === 'public-http' ? 'public-http' : 'invalid')
     }
@@ -698,6 +711,7 @@ async function prepareHttpRef(
             case 'needs-lan': return skip(route === 'node'
                 ? notice(`needsServerLan:${ref.id}`, servers.needsServerLan(ref.name))
                 : notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
+            case 'needs-consent': return skip(notice(`needsConsent:${ref.id}`, servers.needsConsent(ref.name)))
             case 'public-http': return skip(notice(`publicHttp:${ref.id}`, servers.publicHttp(ref.name)))
             case 'secret-unavailable': return skip(notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name)))
             case 'needs-secret': return skip(notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))

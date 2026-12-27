@@ -92,7 +92,7 @@ import {
 } from "./globalApi.svelte";
 import { flushSync } from "svelte";
 import { flushPageBeforeLeaving } from "./process/saveOnHide";
-import { confirmQuit, pageDesktopQuitDeps, registerDesktopQuit, registerTrayNavigation } from "./desktopShell/desktopShellNative";
+import { confirmQuit, followTray, pageDesktopQuitDeps, registerDesktopQuit, registerTrayNavigation } from "./desktopShell/desktopShellNative";
 import { startTrayMenuSync } from "./desktopShell/trayMenu.svelte";
 import { navigateFromTray, pageTrayNavigationDeps } from "./desktopShell/trayNavigation";
 import { runQuitHandshake } from "./desktopShell/quitHandshake";
@@ -707,6 +707,7 @@ export async function loadData() {
             // registered first and the page then reports ready. A read-only page registers the same way and its handler
             // confirms at once (no live loop). Never awaited, so a slow bridge cannot hold up boot.
             if (isTauriDesktop) {
+                void followTray()
                 void registerDesktopQuit(pageDesktopQuitDeps(() => runQuitHandshake({
                     flushPage: flushPageBeforeLeaving,
                     settle: flushSync,

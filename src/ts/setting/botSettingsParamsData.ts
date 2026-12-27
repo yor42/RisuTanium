@@ -31,7 +31,7 @@ export const basicParameterItems: SettingItem[] = [
         type: 'number',
         labelKey: 'maxResponseSize',
         bindKey: 'maxResponse',
-        options: { min: 0, max: 2048 },
+        options: { min: 0 },
         keywords: ['response', 'size', 'output', 'length'],
     },
 ];

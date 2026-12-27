@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { BUDGET_CAP_TOKENS, LORE_RECALL_CAP_DEFAULT, SEARCH_LORE_DEFAULT, budgetInputValue, defaultBudgetTokens, loreRecallCapInputValue, normalizeBudgetInput, readLtmSettings, writeLtmSettings } from '../settings'
+import { BUDGET_CAP_TOKENS, LORE_RECALL_CAP_DEFAULT, SEARCH_LORE_DEFAULT, budgetInputValue, defaultBudgetTokens, loreRecallCapInputValue, normalizeBudgetInput, queryWaitMsOf, readLtmSettings, waitMsFromSeconds, writeLtmSettings } from '../settings'
 
 describe('defaultBudgetTokens', () => {
     test('new rule: caps at the S0 budget and scales with a small context', () => {
@@ -161,5 +161,29 @@ describe('loreRecallCapInputValue', () => {
             expect(loreRecallCapInputValue({ loreRecallCap: v }), String(v)).toBeNull()
         }
         for (const raw of [undefined, null, 'x', [], 7]) expect(loreRecallCapInputValue(raw), JSON.stringify(raw)).toBeNull()
+    })
+})
+
+describe('the wait for the embedding model', () => {
+    test('a positive whole number is used; anything else is the default, and a huge one stays within a timer', () => {
+        expect(queryWaitMsOf({ queryWaitMs: 4000 })).toBe(4000)
+        for (const bad of [undefined, null, 5, 'x', [], {}, { queryWaitMs: 0 }, { queryWaitMs: -1 }, { queryWaitMs: 'x' }]) {
+            expect(queryWaitMsOf(bad), JSON.stringify(bad)).toBe(1500)
+        }
+        expect(queryWaitMsOf({ queryWaitMs: 1e12 })).toBe(2_147_483_647)
+    })
+
+    test('typed seconds become milliseconds, and an empty field, zero or less means not set', () => {
+        expect(waitMsFromSeconds(2.5)).toBe(2500)
+        expect(waitMsFromSeconds(1e12)).toBe(2_147_483_647)
+        for (const none of [Number.NaN, 0, -4, 0.0001]) expect(waitMsFromSeconds(none)).toBeNull()
+    })
+
+    test('the writer sets and removes the key and keeps the others', () => {
+        const db = { ltmSettings: { budgetTokens: 900, future: 1 } as unknown }
+        writeLtmSettings(db as never, { queryWaitMs: 4000 })
+        expect(db.ltmSettings).toEqual({ budgetTokens: 900, future: 1, queryWaitMs: 4000 })
+        writeLtmSettings(db as never, { queryWaitMs: null })
+        expect(db.ltmSettings).toEqual({ budgetTokens: 900, future: 1 })
     })
 })

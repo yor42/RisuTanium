@@ -44,7 +44,8 @@
     } from "src/ts/process/memory/hypaV3Presets";
     import { chroMemoryOn, legacyEngineFields, memoryEngineOf, setMemoryEngine, type MemoryEngine } from "src/ts/process/memory/memoryEngine";
     import { dropVectorsUnlessWanted } from "src/ts/process/memory/chroMemory/vectorPersist";
-    import { budgetInputValue, defaultBudgetTokens, LORE_RECALL_CAP_DEFAULT, loreRecallCapInputValue, normalizeBudgetInput, writeLtmSettings } from "src/ts/process/memory/chroMemory/settings";
+    import { budgetInputValue, defaultBudgetTokens, LORE_RECALL_CAP_DEFAULT, loreRecallCapInputValue, normalizeBudgetInput, queryWaitMsOf, waitMsFromSeconds, writeLtmSettings } from "src/ts/process/memory/chroMemory/settings";
+    import { QUERY_TIMEOUT_MS } from "src/ts/process/memory/chroMemory/dense";
 
     // One hold per reference image; they end with the page.
     const lookups = useCharImageLookups();
@@ -1459,6 +1460,16 @@
             <span class="text-textcolor" id="{uid}-f37">{fillLang(language.settingsPage.nameApiKey, { name: 'Voyage' })}</span>
             <SlotKeyField keySlot={'voyageApiKey'} labelId="{uid}-f37" marginBottom />
             <ServiceConnectionRow service="voyageApiKey" />
+        {/if}
+
+        {#if chroMemoryOn(DBState.db) || DBState.db.useExperimental}
+            <span class="text-textcolor" id="{uid}-query-wait">{language.embeddingWait}</span>
+            <NumberInput labelId="{uid}-query-wait" describedBy="{uid}-query-wait-desc" size="sm" min={0} value={queryWaitMsOf(DBState.db.ltmSettings) / 1000} onChange={(e) => {
+                const input = e.currentTarget
+                writeLtmSettings(DBState.db, { queryWaitMs: waitMsFromSeconds(input.valueAsNumber) })
+                input.value = String(queryWaitMsOf(DBState.db.ltmSettings) / 1000)
+            }} />
+            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" id="{uid}-query-wait-desc">{fillLang(language.embeddingWaitDesc, { seconds: QUERY_TIMEOUT_MS / 1000 })}</span>
         {/if}
 
     </Accordion>

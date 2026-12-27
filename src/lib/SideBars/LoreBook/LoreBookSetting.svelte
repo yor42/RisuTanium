@@ -144,9 +144,9 @@
             }} name={language.cjkWordStart}><Help key="cjkWordStart"/></Check>
         </div>
         <span id="{uid}-scan-depth" class="text-textcolor mt-4 mb-2">{language.loreBookDepth}</span>
-        <NumberInput size="sm" min={0} max={20} labelId="{uid}-scan-depth" bind:value={DBState.db.characters[$selectedCharID].loreSettings.scanDepth} />
+        <NumberInput size="sm" min={0} labelId="{uid}-scan-depth" bind:value={DBState.db.characters[$selectedCharID].loreSettings.scanDepth} />
         <span id="{uid}-token-budget" class="text-textcolor">{language.loreBookToken}</span>
-        <NumberInput size="sm" min={0} max={4096} labelId="{uid}-token-budget" bind:value={DBState.db.characters[$selectedCharID].loreSettings.tokenBudget} />
+        <NumberInput size="sm" min={0} labelId="{uid}-token-budget" bind:value={DBState.db.characters[$selectedCharID].loreSettings.tokenBudget} />
     {:else}
         <div class="flex items-center mt-4">
             <Check check={true} onChange={() => {

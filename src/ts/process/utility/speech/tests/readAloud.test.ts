@@ -20,6 +20,7 @@ import { previewVoice, readAloudTurn, readingShouldStop, type ReadAloudEnv, type
 import { resetVoiceEventsForTests } from '../voiceEvents'
 import { getVoiceSnapshot, refreshVoiceSnapshot, resetVoiceStoreForTests, setBinding, setDefaultProfile, upsertConnection, upsertProfile } from '../voiceStore'
 import { VOICE_STORE_KEY, type AssistantLookup, type VoiceEvent } from '../voiceTypes'
+import type { VoiceLevel } from '../voiceTypes'
 import { cancelTTSPlayback } from '../../../ttsPlayback'
 import { resetInFlightForTest } from '../../../inFlightWork'
 
@@ -66,10 +67,10 @@ function makeRig(host: NativeHost | null = null): Rig {
 }
 
 /** Fixtures come from the real writers over a memory byte store. */
-async function seed(mode: 'off' | 'manual' = 'manual'): Promise<void> {
+async function seed(mode: VoiceLevel = 'manual', quickChat: VoiceLevel = 'off'): Promise<void> {
     await upsertConnection('dev', { adapter: 'device-speech' })
     await upsertProfile('pdev', { connectionId: 'dev', voice: null, language: 'en-US', settings: { rate: 1.25 } })
-    await setBinding('a1', { selection: 'profile', profileId: 'pdev', mode, quickChat: 'off', content: 'conversation' })
+    await setBinding('a1', { selection: 'profile', profileId: 'pdev', mode, quickChat, content: 'conversation' })
 }
 
 beforeEach(() => {
@@ -91,7 +92,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
     it('T-R1: reads the projected reply through the resolved voice with its options, and reports a cut or a skip', async () => {
         await seed()
         const { env, spoken } = makeRig()
-        const result = await readAloudTurn({ assistantId: 'a1', content: 'Hello there. See https://example.com now.', context: CONTEXT }, env)
+        const result = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hello there. See https://example.com now.', context: CONTEXT }, env)
         if (result.kind !== 'reading') throw new Error(result.kind)
         expect(result.skipped).toBe(true)
         expect(result.cut).toBe(false)
@@ -108,7 +109,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         await seed()
         const { env, spoken } = makeRig()
         const content = '<Thoughts>\nThe user greets me.\n</Thoughts>\n\nHello there.'
-        const result = await readAloudTurn({ assistantId: 'a1', content, context: CONTEXT }, env)
+        const result = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content, context: CONTEXT }, env)
         if (result.kind !== 'reading') throw new Error(result.kind)
         expect(result.skipped).toBe(false)
         await flush()
@@ -122,20 +123,20 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         const edited = JSON.parse(new TextDecoder().decode(store.files.get(VOICE_STORE_KEY))) as { bindings: Record<string, { mode: string }> }
         edited.bindings.a1.mode = 'off'
         store.files.set(VOICE_STORE_KEY, new TextEncoder().encode(JSON.stringify(edited)))
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env))
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env))
             .toEqual({ kind: 'silent', reason: 'reading-off', repair: 'none' })
         expect(spoken).toHaveLength(0)
     })
 
     it('T-R2: no binding, an unset device default and Off are silent with their repair', async () => {
         const { env, spoken } = makeRig()
-        const none = await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
+        const none = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
         expect(none).toEqual({ kind: 'silent', reason: 'no-binding', repair: 'set-up' })
         await setBinding('a1', { selection: 'device-default', mode: 'manual', quickChat: 'off', content: 'conversation' })
-        const unset = await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
+        const unset = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
         expect(unset).toEqual({ kind: 'silent', reason: 'default-unset', repair: 'set-up' })
         await setBinding('a1', { selection: 'off' })
-        const off = await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
+        const off = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
         expect(off).toEqual({ kind: 'silent', reason: 'voice-off', repair: 'none' })
         expect(spoken).toHaveLength(0)
     })
@@ -143,11 +144,11 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
     it('T-R3: Read replies Off is silent even with a voice; the device default is followed', async () => {
         await seed('off')
         const { env } = makeRig()
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env))
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env))
             .toEqual({ kind: 'silent', reason: 'reading-off', repair: 'none' })
         await setBinding('a1', { selection: 'device-default', mode: 'manual' })
         await setDefaultProfile('pdev')
-        const result = await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
+        const result = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
         expect(result.kind).toBe('reading')
     })
 
@@ -156,7 +157,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         await upsertProfile('pk', { connectionId: 'keyed', voice: 'nova' })
         await setBinding('a1', { selection: 'profile', profileId: 'pk', mode: 'manual', quickChat: 'off', content: 'conversation' })
         const { env } = makeRig()
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'unusable', reason: 'needs-key' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'unusable', reason: 'needs-key' })
         expect(currentManualReading()).toBeNull()
     })
 
@@ -165,7 +166,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         const none: NativeHost | null = null
         const { env } = makeRig()
         env.seams = { native: { host: () => none } }
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'unavailable' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'unavailable' })
         expect(currentManualReading()).toBeNull()
     })
 
@@ -173,11 +174,11 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         await seed()
         const { env, spoken, context } = makeRig()
         context.value = { ...CONTEXT, mode: 'utility' }
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
         context.value = CONTEXT
         let moved = false
         env.refresh = async () => { if (!moved) { moved = true; context.value = { ...CONTEXT, conversationId: 'c2' } } }
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
         expect(spoken).toHaveLength(0)
         expect(currentManualReading()).toBeNull()
     })
@@ -187,7 +188,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
         const { env, spoken } = makeRig()
         let calls = 0
         env.currentContext = () => (calls++ === 0 ? CONTEXT : { ...CONTEXT, conversationId: 'c2' })
-        expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
         expect(calls).toBe(2)
         expect(spoken).toHaveLength(0)
         expect(currentManualReading()).toBeNull()
@@ -201,10 +202,10 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
             const { env, context } = makeRig()
             env.seams = undefined
             context.value = { ...CONTEXT, assistantId: 'other' }
-            expect(await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
+            expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)).toEqual({ kind: 'dropped' })
             expect(reads).toBe(0)
             context.value = CONTEXT
-            await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
+            await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: 'Hi.', context: CONTEXT }, env)
             expect(reads).toBeGreaterThan(0)
         } finally {
             delete (globalThis as { speechSynthesis?: unknown }).speechSynthesis
@@ -226,7 +227,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
             },
         }
         const sentence = 'This is one sentence of the reply. '
-        const result = await readAloudTurn({ assistantId: 'a1', content: sentence.repeat(200), context: CONTEXT }, env)
+        const result = await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: sentence.repeat(200), context: CONTEXT }, env)
         if (result.kind !== 'reading') throw new Error(result.kind)
         expect(result.cut).toBe(true)
         await flush()
@@ -238,7 +239,7 @@ describe('readAloudTurn (T-R1 to T-R8)', () => {
     it('T-R8: a reply of only code or addresses is empty and starts nothing', async () => {
         await seed()
         const { env } = makeRig()
-        expect(await readAloudTurn({ assistantId: 'a1', content: '```\ncode\n```\nhttps://example.com', context: CONTEXT }, env)).toEqual({ kind: 'empty' })
+        expect(await readAloudTurn({ surface: 'hybrid', assistantId: 'a1', content: '```\ncode\n```\nhttps://example.com', context: CONTEXT }, env)).toEqual({ kind: 'empty' })
         expect(currentManualReading()).toBeNull()
     })
 })
@@ -291,5 +292,25 @@ describe('readingShouldStop', () => {
         expect(event({ type: 'assistant-deleting', assistantId: 'a2' })).toBe(false)
         expect(event({ type: 'status-changed', status: 'session-only' })).toBe(false)
         expect(readingShouldStop({ type: 'binding-changed', assistantId: 'a1' }, { ...source, assistantId: null })).toBe(false)
+    })
+})
+
+describe('Read aloud by the surface it is tapped on (#2924)', () => {
+    const LEVELS: readonly VoiceLevel[] = ['off', 'manual', 'after-reply', 'streaming']
+
+    it('is refused in Quick Chat for a Quick Chat level of Off, with its own reason, and never on the full screen', async () => {
+        for (const mode of LEVELS) {
+            for (const quickChat of LEVELS) {
+                await seed(mode, quickChat)
+                for (const surface of ['hybrid', 'quick-chat'] as const) {
+                    resetManualReaderForTests()
+                    const { env } = makeRig()
+                    const result = await readAloudTurn({ assistantId: 'a1', content: 'Hi.', context: CONTEXT, surface }, env)
+                    const expected = mode === 'off' ? 'reading-off'
+                        : surface === 'quick-chat' && quickChat === 'off' ? 'surface-denied' : 'reading'
+                    expect([surface, mode, quickChat, result.kind === 'silent' ? result.reason : result.kind]).toEqual([surface, mode, quickChat, expected])
+                }
+            }
+        }
     })
 })

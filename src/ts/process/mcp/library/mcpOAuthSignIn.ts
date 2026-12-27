@@ -349,7 +349,10 @@ async function run(entryId: string, ui: SignInUi, seams: TransportSeams, context
         binding: initial.record.oauth === undefined ? null : { ...initial.record.oauth },
     }
     const lan = caps !== null ? caps.privateProxy === true : (await getAllowPrivate()) || await hasServerLanConsent(entryId, httpUrl)
-    const admission = admitServerUrl(httpUrl, lan)
+    let admission = admitServerUrl(httpUrl, lan)
+    if (admission.ok === false && admission.reason === 'needs-consent') {
+        admission = admitServerUrl(httpUrl, lan, await hasServerLanConsent(entryId, httpUrl))
+    }
     if (admission.ok === false) {
         context.host = hostOf(httpUrl)
         return { ok: false, reason: caps !== null && admission.reason === 'needs-lan' ? 'needs-server-lan' : 'endpoint-refused' }

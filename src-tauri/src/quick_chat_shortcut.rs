@@ -419,7 +419,7 @@ mod imp {
         }
 
         fn show(&self) -> Result<(), String> {
-            WebviewWindow::show(self).map_err(|e| e.to_string())
+            crate::desktop_shell::show_main_window(self).map_err(|e| e.to_string())
         }
 
         fn set_focus(&self) -> Result<(), String> {

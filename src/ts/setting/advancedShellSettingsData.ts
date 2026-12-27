@@ -84,6 +84,7 @@ export const ADVANCED_SHELL_SECTIONS: readonly ShellSection[] = [
         rows: [
             relabelled('adv.genTime', 'settingsShellAdvGenTime', { hintKey: 'settingsShellAdvGenTimeHint' }),
             relabelled('adv.visionQual', 'settingsShellAdvVisionQual'),
+            plain('adv.attachedImageSize'),
             relabelled('adv.autoCont', 'settingsShellAdvAutoCont'),
             relabelled('adv.autoContinueMin', 'settingsShellAdvAutoContinueMin', { hintKey: 'settingsShellAdvAutoContinueMinHint' }),
             relabelled('adv.remIncomp', 'settingsShellAdvRemIncomp'),

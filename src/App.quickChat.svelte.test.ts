@@ -14,7 +14,13 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const stub = vi.hoisted(() => () => ({ default: () => { } }))
-const h = vi.hoisted(() => ({ failCompactLoad: false, restore: vi.fn(), alertError: vi.fn() }))
+const h = vi.hoisted(() => ({
+    failCompactLoad: false,
+    restore: vi.fn(),
+    alertError: vi.fn(),
+    openFull: vi.fn(async () => {}),
+    compactProps: null as { onopenfull: () => unknown } | null,
+}))
 const countingStub = (kind: string) => async () => {
     const { default: Counting } = await import('./App.keepChatCountingStub.svelte')
     return { default: (anchor: Parameters<typeof Counting>[0], props: object) => Counting(anchor, { ...props, kind }) }
@@ -30,7 +36,13 @@ vi.mock('./lib/QuickChat/QuickChatCompact.svelte', async () => {
     if (h.failCompactLoad) {
         throw new Error('chunk load failed')
     }
-    return countingStub('quickchat')()
+    const counting = await countingStub('quickchat')()
+    return {
+        default: (anchor: Parameters<typeof counting.default>[0], props: object) => {
+            h.compactProps = props as { onopenfull: () => unknown }
+            return counting.default(anchor, props)
+        },
+    }
 })
 vi.mock('./lib/Setting/Settings.svelte', stub)
 vi.mock('./lib/SettingsShell/SettingsShell.svelte', stub)
@@ -57,7 +69,7 @@ vi.mock('./lib/Others/CustomSidebarConfig.svelte', stub)
 
 vi.mock('./ts/quickChat/compactController.svelte', () => {
     const view = $state({ shown: false, busy: false })
-    return { quickChatCompact: { view, dismiss: async () => { }, restore: h.restore, openFull: async () => { } } }
+    return { quickChatCompact: { view, dismiss: async () => { }, restore: h.restore, openFull: h.openFull } }
 })
 
 vi.mock('./ts/stores.svelte', async () => {
@@ -206,6 +218,15 @@ describe('App hosts the Quick Chat compact layer over the screen chain', () => {
         expect(isInert(wrapper)).toBe(false)
         expect(root.querySelector('[data-stub="quickchat"]')).toBeNull()
         expect(stubCount('quickchat').destroys).toBe(1)
+    })
+
+    test('the layer gets the promise of the open-full step, so it can wait for it', async () => {
+        const opening = Promise.resolve()
+        h.openFull.mockReturnValueOnce(opening)
+        await showApp()
+        setShown(true)
+        await settleLazyImports()
+        expect(h.compactProps!.onopenfull()).toBe(opening)
     })
 
     test('guard: with the view hidden from the start the chain is live and no layer is mounted', async () => {
