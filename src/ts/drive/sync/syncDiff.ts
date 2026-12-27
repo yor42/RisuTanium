@@ -69,7 +69,7 @@ const PARTS: Readonly<Record<string, (fixed: Manifest['fixed']) => unknown>> = {
     conversations: f => f.utilityConversations ?? [],
 }
 
-function localFrames(run: LocalRun, build: PushBuild): Frames {
+export function localFrames(run: LocalRun, build: PushBuild): Frames {
     return async oids => {
         const keys = oids.flatMap(oid => {
             const source = build.portable.sources.get(oid)
@@ -87,7 +87,7 @@ function localFrames(run: LocalRun, build: PushBuild): Frames {
 }
 
 /** Reads objects of the folder by oid text, in requests of bounded size; null for one that cannot be read. */
-async function readFolder(run: LocalRun, wanted: readonly string[]): Promise<Map<string, Uint8Array | null>> {
+export async function readFolder(run: LocalRun, wanted: readonly string[]): Promise<Map<string, Uint8Array | null>> {
     const got = new Map<string, Uint8Array | null>()
     let queue = [...new Set(wanted)]
     while (queue.length > 0) {

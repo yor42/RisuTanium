@@ -27,7 +27,8 @@ import type { PushDeps, PushInput, PushResult } from '../syncPush'
 import type { PullDeps, PullResult, PullStore } from '../syncPull'
 import type { RecoverResult } from '../pullRecovery'
 import type { Committer, CommitResult } from 'src/ts/storage/store2/commit'
-import type { Manifest, Ref, ShardEntry } from 'src/ts/storage/store2/format'
+import { canonicalJson } from 'src/ts/storage/store2/format/canonicalJson'
+import type { Manifest, Ref, ShardEntry, UnitType } from 'src/ts/storage/store2/format'
 
 /**
  * A recording fake of the whole native surface of the sync folder (#410 S3b): the slot commands and the key session, over an
@@ -3253,6 +3254,60 @@ export async function editShards(
             const next = change(structuredClone(entries), name => add(UNIT_TYPE.chatCore, { v: 1, f: { name } }))
             const shards = body.shards.map((_, index) => add(UNIT_TYPE.shard, { v: 1, entries: index === 0 ? next : [] }))
             return { units, manifest: { key: context.mint.manifest(), body: { ...body, shards, seq: context.seq, createdAt: context.now } } }
+        },
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The edit ended ${result.status}.`)
+    }
+}
+
+/** Writes a new unit body and answers its ref. */
+export type AddUnit = (type: UnitType, body: object) => Ref
+
+/**
+ * Commits the characters of a profile as `change` leaves them, each entry in the shard it is in: a shard with no change keeps
+ * its Ref. `change` edits the entries in place and may not add or remove one. `restore` commits as a tree-replacing write does.
+ */
+export async function editEntries(
+    backend: MemoryBackend, change: (entries: ShardEntry[], add: AddUnit) => void, how: 'save' | 'restore' = 'save',
+): Promise<void> {
+    const { encodeUnit, keyOfTail, readUnit, refOfFrame, UNIT_TYPE } = await import('src/ts/storage/store2/format')
+    const { committerOf, createClock } = await import('src/ts/storage/tests/store2/commitFixtures')
+    const { from, body } = await shardsOf(backend)
+    const shards: ShardEntry[][] = []
+    for (const ref of body.shards) {
+        const key = keyOfTail(ref[0])
+        const parsed = readUnit((await backend.readUnits([key])).get(key) as Uint8Array, UNIT_TYPE.shard)
+        if (parsed.status !== 'ok') {
+            throw new Error(`The shard ${key} does not parse.`)
+        }
+        shards.push((parsed.value.body as unknown as { entries: ShardEntry[] }).entries)
+    }
+    const changedBy = (add: AddUnit): { next: ShardEntry[][], changed: number[] } => {
+        const next = structuredClone(shards)
+        change(next.flat(), add)
+        return { next, changed: next.flatMap((held, index) => (canonicalJson(held) === canonicalJson(shards[index]) ? [] : [index])) }
+    }
+    const committer = committerOf(backend, createClock(), ++editSeed)
+    const read = await committer.readCommit()
+    // The build must hold exactly the declared number of units, so the change is run once first to count them.
+    let added = 0
+    const counted = changedBy(() => (added++, ['', 0, 0])).changed.length
+    const result = await committer.commit(read, {
+        newUnits: added + counted + 1, ...(how === 'restore' ? { label: 'import', force: true } : {}), carry: { from, units: 0 },
+        build: context => {
+            const units: { key: string, bytes: Uint8Array }[] = []
+            const add: AddUnit = (type, unit) => {
+                const key = context.mint.unit()
+                const bytes = encodeUnit(type, unit as never)
+                units.push({ key, bytes })
+                return refOfFrame(key, bytes)
+            }
+            const { next, changed } = changedBy(add)
+            const refs = body.shards.map((ref, index) => (
+                changed.includes(index) ? add(UNIT_TYPE.shard, { v: 1, entries: next[index] }) : ref
+            ))
+            return { units, manifest: { key: context.mint.manifest(), body: { ...body, shards: refs, seq: context.seq, createdAt: context.now } } }
         },
     })
     if (result.status !== 'committed') {

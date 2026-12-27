@@ -5,8 +5,8 @@ import { unreadableSideOid } from './syncSides'
 /**
  * The local state values of the sync folder (#410 S3, DESIGN 0.4). Two digests use the same form:
  *
- *  - `localState`: what this PC holds now, items at the oids this run built for them. Compared with `base.state` it says
- *    whether the PC changed since it last agreed with the folder.
+ *  - `localState`: what this PC holds now, items at the oids this run built for them. Equal to `base.state`, the PC is as it
+ *    last agreed with the folder; unequal, it may still differ only in what opening does (`onlyOpened`).
  *  - `baseState`: the value recorded before a push's effect and adopted as `base.state` after it: the digest of the
  *    entries the root carries, plus each permanently omitted item at the local oid this push built for it.
  *
