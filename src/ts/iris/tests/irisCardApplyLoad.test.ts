@@ -26,6 +26,8 @@ vi.mock('src/ts/personaList', () => {
 })
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: { characters: [], utilityConversations: [], temperature: 80 } }, selIdState: { selId: -1 } }))
 vi.mock('src/ts/globalApi.svelte', () => ({ requestSaveNow: () => {}, getSaveMarkCount: () => 0 }))
+// The settings parser reads the model list; these tests suggest no model, so the list stays empty and the app graph behind it unloaded.
+vi.mock('src/ts/model/modellist', () => ({ getModelList: () => [], getModelInfo: (id: string) => ({ id, name: id, fullName: id }), LLMFormat: {} }))
 vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 
 import { DBState } from 'src/ts/stores.svelte'

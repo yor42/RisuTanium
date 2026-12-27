@@ -43,6 +43,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/process\/utility\/(typedThoughts|utilityConversation\.svelte)\.ts$/,
     // The streaming rule for replies with tools takes simplifiedToolUse as an argument when a Hybrid or Utility request is built; it never runs in row creation (the render-path import check still guards it).
     /^ts\/process\/utility\/turnScope\.ts$/,
+    // Iris's settings suggestions and the settings read tool name reasoningEffort and verbosity when a tool call or a suggestion card is handled; none runs in row creation (the render-path import check still guards them).
+    /^ts\/iris\/(irisOwnedKind|irisSettingText)\.ts$/, /^ts\/process\/mcp\/appdata\/appDataClient\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]

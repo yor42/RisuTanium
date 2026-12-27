@@ -47,6 +47,8 @@ vi.mock('src/ts/globalApi.svelte', () => ({
 
 vi.mock('src/ts/tokenizer', () => ({ tokenize: vi.fn(async () => 1) }))
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
+// The settings parser reads the model list; these tests suggest no model, so the list stays empty and the app graph behind it unloaded.
+vi.mock('src/ts/model/modellist', () => ({ getModelList: () => [], getModelInfo: (id: string) => ({ id, name: id, fullName: id }), LLMFormat: {} }))
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
 vi.mock('src/ts/util', () => ({

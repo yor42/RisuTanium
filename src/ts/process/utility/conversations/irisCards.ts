@@ -1,6 +1,7 @@
 import type { JsonObject, JsonValue } from '../../../storage/blockFrame'
 import { utf8Length } from '../../../storage/store2/codec/normalize'
 import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import { IRIS_SCALAR_SETTING_KEYS } from '../../../iris/irisOwnedKind'
 import type { Conversation, Turn } from './conversationModel'
 
 /**
@@ -14,7 +15,8 @@ import type { Conversation, Turn } from './conversationModel'
  * Read rule: absent reads as no cards. A member that is not `v: 1`, whose items are not a list, or whose items carry a
  * missing, non-integer or repeated `n` reads as `newer`: shown read-only, never written, so no writer can address an
  * ambiguous item. An item with an unknown `tool` or target kind, or a malformed shape, reads as `unknown` and is carried
- * unchanged by every outcome write. A leaf: only types, `canonicalJson` and `utf8Length` are imported.
+ * unchanged by every outcome write. A leaf: it imports only types and modules
+ * without app state (`canonicalJson`, `utf8Length` and the setting keys).
  */
 
 export const IRIS_CARDS_KEY = 'irisCards'
@@ -63,7 +65,7 @@ export const IRIS_OWNED_TOOLS: readonly string[] = [IRIS_SETTINGS_TOOL, IRIS_PER
 const FIELD_ARGS: readonly string[] = ['name', 'description', 'greeting', 'replaceGlobalNote', 'backgroundEmbedding', 'creatorNotes']
 
 /** The tool arguments of a settings suggestion that name a setting, in apply order, and of a persona suggestion that name a field. */
-const SETTINGS_ARGS: readonly string[] = ['temperature', 'maxResponse', 'theme', 'lineHeight']
+const SETTINGS_ARGS: readonly string[] = IRIS_SCALAR_SETTING_KEYS
 const PERSONA_ARGS: readonly string[] = ['name', 'description', 'note']
 /** The tool arguments of a module suggestion and of a preset suggestion that name a field, in apply order. */
 const MODULE_ARGS: readonly string[] = ['name', 'description', 'backgroundEmbedding', 'customModuleToggle']

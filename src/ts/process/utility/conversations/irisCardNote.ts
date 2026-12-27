@@ -2,6 +2,7 @@ import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { DBState } from '../../../stores.svelte'
 import { IRIS_PROPOSAL_FIELDS, irisFieldLabel, type IrisProposalArg } from '../../../iris/irisProposal'
+import { settingLabels } from '../../../iris/irisSettingText'
 import { noteName } from '../../../iris/irisListProposal'
 import { lifecycleSubjectState } from '../../../iris/irisLifecycleState'
 import { getSavedConversation } from './conversationStore'
@@ -152,7 +153,7 @@ function ownedLabels(item: DecidedIrisItem): string[] {
     const parts: Record<string, unknown> = item.parts
     const labels: string[] = []
     if (item.tool === IRIS_SETTINGS_TOOL) {
-        const wording: Record<string, string> = { temperature: language.temperature, maxResponse: language.maxResponseSize, theme: language.theme, lineHeight: language.lineHeight }
+        const wording: Record<string, string> = settingLabels()
         for (const key of Array.isArray(parts.keys) ? parts.keys as unknown[] : []) {
             if (typeof key === 'string' && Object.hasOwn(wording, key)) {
                 labels.push(wording[key])

@@ -8,6 +8,8 @@ import { flushSync, mount, unmount } from 'svelte'
 
 const h = vi.hoisted(() => ({ opened: [] as Array<[string, number]> }))
 
+// The settings parser reads the model list; these tests suggest no model, so the list stays empty and the app graph behind it unloaded.
+vi.mock('src/ts/model/modellist', () => ({ getModelList: () => [], getModelInfo: (id: string) => ({ id, name: id, fullName: id }), LLMFormat: {} }))
 vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => 0, requestSaveNow: () => {} }))
 vi.mock('src/ts/characterPick', () => ({

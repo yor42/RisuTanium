@@ -193,8 +193,8 @@ export const REPORT_RULES: { readonly [K in keyof Required<StoredDatabase>]: Rep
 
     //#region memory and lorebook
     loreBookDepth: num, loreBookToken: num, localActivationInGlobalLorebook: bool, ltmEngine: bool,
-    ltmSettings: group<{ budgetTokens: number, shadow: boolean, searchLore: boolean, loreRecallCap: number, retrieval: string, queryWaitMs: number }>({
-        queryWaitMs: num, budgetTokens: num, shadow: bool, searchLore: bool, loreRecallCap: num, retrieval: choice('lexical', 'hybrid'),
+    ltmSettings: group<{ budgetTokens: number, shadow: boolean, searchLore: boolean, loreRecallCap: number, retrieval: string, queryWaitMs: number, customLoreFloor: number }>({
+        queryWaitMs: num, customLoreFloor: num, budgetTokens: num, shadow: bool, searchLore: bool, loreRecallCap: num, retrieval: choice('lexical', 'hybrid'),
     }),
     supaModelType: choice('none', 'distilbart', 'instruct35', 'subModel'), maxSupaChunkSize: num, memoryAlgorithmType: text,
     memoryLimitThickness: num, showMemoryLimit: bool, hypaMemory: bool, hypav2: bool, hypaV3: bool, hypaV3Settings: out,
