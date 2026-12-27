@@ -813,6 +813,24 @@ describe('a custom run by a trigger asks for what it does (T5.6, T5.14, T5.17)',
         expect(contents()).toEqual(['Hi', 'OOC: hi', 'R'])
     })
 
+    test('guard: a trigger that asks while the window is in the tray waits for the answer there', async () => {
+        const { setInTray } = await import('src/ts/desktopShell/trayState.svelte')
+        installWorld()
+        mockReply('R')
+        setCustoms(rec('ooc', 'OOC: {{arg}}'))
+        withTrigger('/ooc hi')
+        setInTray(true)
+        try {
+            await runManual()
+            await until(() => contents().includes('R'), 'the reply')
+        } finally {
+            setInTray(false)
+        }
+
+        expect(promptTexts()).toHaveLength(1)
+        expect(contents()).toEqual(['Hi', 'OOC: hi', 'R'])
+    })
+
     test('reproducer T5.14: a No to a text custom posts nothing, answers nothing and is silent', async () => {
         installWorld()
         setCustoms(rec('ooc', 'OOC: {{arg}}'))

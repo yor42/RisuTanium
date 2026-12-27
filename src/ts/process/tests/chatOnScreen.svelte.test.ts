@@ -38,6 +38,7 @@ vi.mock(import('../../storage/characterSaveMarks'), () => ({
 import { DBState, DynamicGUI, selectedCharID, settingsOpen, ShowRealmFrameStore, sideBarStore } from '../../stores.svelte'
 import { chatSurface, installChatSurface, resetChatSurfaceForTests } from '../../../lib/ChatScreens/chatSurface.svelte'
 import { studioOpen } from '../../studio/studioOpen'
+import { setInTray } from '../../desktopShell/trayState.svelte'
 import { createHostChannelFake } from '../../android/hostChannelFake'
 
 // The leaf is loaded with a caught import, so a run on the code before S1d reaches the assertions about the defect (a mark
@@ -54,7 +55,7 @@ const leaf: OnScreenLeaf = (await import(/* @vite-ignore */ LEAF_PATH).catch(() 
     isPageVisible: missing('isPageVisible'),
     chatViewShowing: missing('chatViewShowing'),
 }
-const { holdChatView, installChatOnScreen, isChatOnScreen, isPageVisible, resetChatOnScreenForTests } = leaf
+const { chatViewShowing, holdChatView, installChatOnScreen, isChatOnScreen, isPageVisible, resetChatOnScreenForTests } = leaf
 
 //#region fixtures
 
@@ -415,5 +416,48 @@ describe('the clear of a mark (T20b)', () => {
                 expect(chat.unseenReply, `${character.name}/${chat.name}`).toBeUndefined()
             }
         }
+    })
+})
+
+describe('a window in the tray', () => {
+    afterEach(() => setInTray(false))
+
+    test('the page is not visible and nothing is on screen, reactively; a mark set there stays until the window is shown', async () => {
+        showChat('a')
+        const seen: boolean[] = []
+        const stopEffect = $effect.root(() => {
+            $effect(() => {
+                seen.push(isPageVisible())
+            })
+        })
+        flushSync()
+
+        setInTray(true)
+        flushSync()
+        expect(isChatOnScreen(originOf('a'))).toBe(false)
+        expect(chatViewShowing()).toBe(false)
+        chatOf('a').unseenReply = 'reply'
+        flushSync()
+        expect(chatOf('a').unseenReply).toBe('reply')
+
+        setInTray(false)
+        flushSync()
+        stopEffect()
+        expect(seen).toEqual([true, false, true])
+        expect(chatOf('a').unseenReply).toBeUndefined()
+    })
+
+    test('the chat that a command waits on is still there in the tray, and nowhere else than the chat on screen', async () => {
+        const { isChatOnScreenOrInTray } = await import('../chatOnScreen.svelte')
+        showChat('a')
+        setInTray(true)
+        expect(isChatOnScreenOrInTray(originOf('a'))).toBe(true)
+        expect(isChatOnScreenOrInTray(originOf('b'))).toBe(false)
+        settingsOpen.set(true)
+        expect(isChatOnScreenOrInTray(originOf('a'))).toBe(false)
+        settingsOpen.set(false)
+        await settle()
+        setVisibility('hidden')
+        expect(isChatOnScreenOrInTray(originOf('a'))).toBe(false)
     })
 })

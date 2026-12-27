@@ -46,9 +46,12 @@ import { reminderSinkOf } from '../../mcp/reminderSink'
 import { createAssistant } from '../assistants/assistantStore'
 import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import {
-    continueUtility, deleteSavedConversation, newUtilityConversation, openUtilityConversation, resetSpeechEventsForTests, sendUtility, setUtilityAssistant, setUtilityPrompts,
+    continueUtility, deleteSavedConversation, newUtilityConversation, openUtilityConversation, quietLiveReply, reloadOpenConversation, resetSpeechEventsForTests, sendUtility, setUtilityAssistant, setUtilityPrompts,
     setUtilityWorkspace, stopUtility, subscribeFinalReplies, utilityAvailable, utilityConversation, utilityRefusal, type FinalReplyEvent, type SendResult,
 } from '../utilityConversation.svelte'
+import { setInTray } from '../../../desktopShell/trayState.svelte'
+import { attachAutoReading, resetReadAloudForTests } from '../../../../lib/Utility/readAloudState.svelte'
+import { onUtilityReplyEnd } from '../utilityReplyEnd'
 
 type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
@@ -985,13 +988,102 @@ describe('final reply delivery', () => {
             expect(lastTurn().state).toBe('done')
         })
 
-        test('a send without the hybrid surface delivers no final', async () => {
+        test('a send with no surface delivers no final; a Quick Chat send delivers one', async () => {
             const events = record()
 
             await sendUtility('p1', 'broken')
-            await sendUtility('p1', 'again', { surface: 'quick-chat' })
-
             expect(finalsOf(events)).toEqual([])
+
+            await sendUtility('p1', 'again', { surface: 'quick-chat' })
+            expect(finalsOf(events)).toHaveLength(1)
+        })
+    })
+
+    describe('a reply that is made quiet', () => {
+        const quietOf = (events: FinalReplyEvent[]) => events.flatMap((event) => event.kind === 'final' || event.kind === 'streaming' ? [[event.kind, event.quiet, event.isCurrent()]] : [])
+
+        /** The finished replies the run reports, which the notice of a finished reply listens to. */
+        function announced(): () => number {
+            const seen = vi.fn()
+            const stop = onUtilityReplyEnd(seen)
+            announcements.push(stop)
+            return () => seen.mock.calls.length
+        }
+        const announcements: Array<() => void> = []
+        afterEach(() => { for (const stop of announcements.splice(0)) stop() })
+
+        test('while the send is preparing: the reply is delivered quiet, saved and announced once, and the result is that of an undisturbed run', async () => {
+            const undisturbed = await sendUtility('p1', 'broken', HYBRID)
+            const events = record()
+            const count = announced()
+
+            const sending = sendUtility('p1', 'broken', HYBRID)
+            // Still before the request: the send has only been accepted.
+            quietLiveReply()
+            const result = await sending
+
+            expect(result).toEqual(undisturbed)
+            expect(quietOf(events)).toEqual([['final', true, true]])
+            expect(lastTurn().state).toBe('done')
+            expect(getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)?.content).toBe('fixed')
+            expect(count()).toBe(1)
+        })
+
+        test.each([
+            ['streamed', { type: 'streaming', quiet: [['streaming', true, true], ['final', true, true]] }],
+            ['not streamed', { type: 'success', quiet: [['final', true, true]] }],
+        ] as const)('while the request is out, %s: the events say quiet and the next send is not quiet', async (_name, { type, quiet }) => {
+            setBuiltinToolsEnabled(false)
+            h.models['gpt4o'] = { id: 'gpt4o', format: LLMFormat.OpenAICompatible, provider: LLMProvider.OpenAI } as never
+            const answer = () => (type === 'streaming'
+                ? { type, result: streamOf([{ '0': 'text' }]) }
+                : { type, result: 'text' })
+            h.request.mockImplementation(async () => { quietLiveReply(); return answer() })
+            const events = record()
+            try {
+                expect((await sendUtility('p1', 'go', { surface: 'quick-chat' })).status).toBe('sent')
+                expect(quietOf(events).map(([kind, value]) => [kind, value])).toEqual(quiet.map(([kind, value]) => [kind, value]))
+
+                events.length = 0
+                h.request.mockImplementation(async () => answer())
+                await sendUtility('p1', 'again', HYBRID)
+                expect(quietOf(events).map(([, value]) => value)).toEqual(quiet.map(() => false))
+            } finally {
+                setBuiltinToolsEnabled(true)
+                delete h.models['gpt4o']
+            }
+        })
+
+        test('the tray during a send, shown before it ends: the reply is written and saved, and its final is still current and quiet', async () => {
+            resetReadAloudForTests()
+            const detach = attachAutoReading(subscribeFinalReplies, { surface: 'hybrid', quiet: quietLiveReply })
+            const events = record()
+            const count = announced()
+            h.request.mockImplementation(async () => {
+                setInTray(true)
+                setInTray(false)
+                return { type: 'success', result: 'fixed' }
+            })
+            try {
+                expect(await sendUtility('p1', 'go', HYBRID)).toEqual({ status: 'sent', saved: true })
+            } finally {
+                detach()
+                resetReadAloudForTests()
+                setInTray(false)
+            }
+
+            expect(quietOf(events)).toEqual([['final', true, true]])
+            expect(getSavedConversation(utilityConversation.conversationId)?.turns.at(-1)?.content).toBe('fixed')
+            expect(count()).toBe(1)
+        })
+
+        test('a scheduled run writing into the open conversation emits no speech event', async () => {
+            await sendUtility('p1', 'go', HYBRID)
+            const events = record()
+
+            expect(reloadOpenConversation(utilityConversation.conversationId)).toBe(true)
+
+            expect(events).toEqual([])
         })
     })
 
@@ -1221,7 +1313,6 @@ describe('final reply delivery', () => {
 
         test.each([
             ['an ineligible model', async () => { delete h.models['gpt4o'] }, HYBRID],
-            ['a Quick Chat send', async () => { }, { surface: 'quick-chat' } as const],
             ['a send with no surface', async () => { }, undefined],
             ['an unbound Hybrid chat', async () => { await startHybrid(false) }, HYBRID],
             ['a Utility-mode send', async () => { await startHybrid(); utilityConversation.mode = 'utility' }, HYBRID],
@@ -1234,6 +1325,15 @@ describe('final reply delivery', () => {
 
             expect(lastTurn()).toMatchObject({ state: 'done', content: 'text' })
             expect(names(events).filter((name) => name === 'streaming' || name === 'ended')).toEqual([])
+        })
+
+        test('a Quick Chat send is announced and delivered like a Hybrid one', async () => {
+            h.request.mockImplementation(async () => ({ type: 'streaming', result: streamOf([{ '0': 'text' }]) }))
+            const events = record()
+
+            await sendUtility('p1', 'go', { surface: 'quick-chat' })
+
+            expect(names(events)).toEqual(['cancel:new-send', 'streaming', 'final'])
         })
 
         test('an eligible stream that is stopped or fails after a quick chat send stays silent too', async () => {

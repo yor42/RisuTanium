@@ -2,7 +2,7 @@ import {
     defaultProfileOf, emptyVoiceDoc, entryOf, hasOwn, isPlain, isValidId, levelRank, mapOf, readBinding, readConnection, readProfile,
 } from './voiceDoc'
 import type {
-    AssistantLookup, VoiceAffected, VoiceConnection, VoiceLevel, VoiceProfile, VoiceRaw, VoiceRepair, VoiceResolution,
+    AssistantLookup, VoiceAffected, VoiceBinding, VoiceConnection, VoiceLevel, VoiceProfile, VoiceRaw, VoiceRepair, VoiceResolution,
     VoiceSilentReason, VoiceSurface, VoiceTrigger,
 } from './voiceTypes'
 import { VOICE_LEVELS } from './voiceTypes'
@@ -93,6 +93,14 @@ function minLevel(a: VoiceLevel, b: VoiceLevel): VoiceLevel {
     return VOICE_LEVELS[Math.min(levelRank(a), levelRank(b))]
 }
 
+/** The surfaces a chat can be heard on. */
+export type ReadingSurface = Exclude<VoiceSurface, 'background'>
+
+/** The level a surface reads at: a surface only reduces what the binding allows, never raises it. */
+export function effectiveLevel(binding: Pick<VoiceBinding, 'mode' | 'quickChat'>, surface: VoiceSurface): VoiceLevel {
+    return minLevel(binding.mode, surface === 'quick-chat' ? binding.quickChat : 'streaming')
+}
+
 function resolveChecked(input: ResolveInput): VoiceResolution {
     const { assistantId } = input
     if (assistantId === null || assistantId === undefined) {
@@ -147,11 +155,10 @@ function resolveChecked(input: ResolveInput): VoiceResolution {
     if (resolved.ok === false) {
         return silent(resolved.reason)
     }
-    // A surface only reduces what the binding allows, never raises it.
-    const effective = minLevel(binding.mode, input.surface === 'quick-chat' ? binding.quickChat : 'streaming')
+    const effective = effectiveLevel(binding, input.surface)
     if (input.trigger === 'manual') {
         if (levelRank(effective) < levelRank('manual')) {
-            return silent('reading-off')
+            return silent(levelRank(binding.mode) >= levelRank('manual') ? 'surface-denied' : 'reading-off')
         }
     } else {
         if (levelRank(effective) < levelRank('after-reply')) {

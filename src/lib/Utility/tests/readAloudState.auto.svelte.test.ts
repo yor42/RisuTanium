@@ -7,10 +7,13 @@
  * notices, the drop of a start a stop overtook, the load failure that stays silent, the end of a session on every path.
  *
  * REAL: readAloudState, the copy functions of voiceView and, for early reading, the early reader and segmenter. MOCKED: the lazy voice entry, the assistant lookup and the
- * stop-everything function.
+ * stop-everything function. The surface, move, cover and tray rows also run the real tray leaf and the real level functions.
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failureCopy, silentCopy, unusableCopy } from 'src/ts/process/utility/speech/voiceView'
+import { effectiveLevel, type ReadingSurface } from 'src/ts/process/utility/speech/voiceResolve'
+import { levelRank } from 'src/ts/process/utility/speech/voiceDoc'
+import type { VoiceLevel } from 'src/ts/process/utility/speech/voiceTypes'
 import { EARLY_PASS_MS, startEarlyReader } from 'src/ts/process/utility/speech/earlyRead'
 import type { SpeechSessionSnapshot } from 'src/ts/process/utility/speech/player'
 import type { FinalReplyEvent } from 'src/ts/process/utility/utilityConversation.svelte'
@@ -60,7 +63,7 @@ async function fresh(api: Record<string, unknown> | null = fakeApi()): Promise<S
 }
 
 function finalEvent(isCurrent: () => boolean = () => true): Extract<FinalReplyEvent, { kind: 'final' }> {
-    return { kind: 'final', owner: { conversationId: 'c1', turnId: 't1', assistantId: 'a', mode: 'hybrid', epoch: 0 }, text: 'Hello there.', isCurrent }
+    return { kind: 'final', owner: { conversationId: 'c1', turnId: 't1', assistantId: 'a', mode: 'hybrid', epoch: 0 }, text: 'Hello there.', isCurrent, quiet: false }
 }
 
 /** `subscribe` for `attachAutoReading`: records the listener and counts the unsubscribes. */
@@ -537,8 +540,8 @@ async function earlyRig() {
         if (reply.failNext) throw new Error('the reply cannot be read')
         return reply.text
     })
-    const streaming = (): FinalReplyEvent => ({ kind: 'streaming', owner: OWNER, isCurrent: () => reply.current, read })
-    const final = (text = reply.text): Extract<FinalReplyEvent, { kind: 'final' }> => ({ kind: 'final', owner: OWNER, text, isCurrent: () => true })
+    const streaming = (): Extract<FinalReplyEvent, { kind: 'streaming' }> => ({ kind: 'streaming', owner: OWNER, isCurrent: () => reply.current, read, quiet: false })
+    const final = (text = reply.text): Extract<FinalReplyEvent, { kind: 'final' }> => ({ kind: 'final', owner: OWNER, text, isCurrent: () => true, quiet: false })
     h.prepare.mockResolvedValue({ kind: 'off' })
     return {
         ...mounted, fake, open, prepare, ready, requestsOf, concerns, reply, read, streaming, final,
@@ -815,7 +818,7 @@ describe('T28: the order of the teardowns, two mounts and left-over state', () =
         const rig = await reach('heard')
         rig.detach()
         state.attachAutoReading(rig.subscription.subscribe)
-        rig.fire({ kind: 'final', owner: { ...OWNER, turnId: 't2' }, text: 'Later.', isCurrent: () => true })
+        rig.fire({ kind: 'final', owner: { ...OWNER, turnId: 't2' }, text: 'Later.', isCurrent: () => true, quiet: false })
         await settle()
         expect(h.prepare).toHaveBeenCalledTimes(1)
     })
@@ -827,3 +830,551 @@ describe('T28: the order of the teardowns, two mounts and left-over state', () =
         expect(h.stopManual).toHaveBeenCalledTimes(1)
     })
 })
+
+/**
+ * One speaker for two surfaces: what a move, a close, a cover and the tray do to a reading, and the one record a finished reply
+ * has. NEW behaviour: the evidence is the named mutants, not a base run.
+ */
+type Phase = 'preparing' | 'loading' | 'playing'
+
+/** A finished-reply reading whose session the test steps; `begun` answers what has been handed to playback. */
+function finishedRig() {
+    const made: Array<{ stop: ReturnType<typeof vi.fn>, begin: () => void, change: (snapshot: SpeechSessionSnapshot) => void }> = []
+    const start = vi.fn((options: { onChange?: (snapshot: SpeechSessionSnapshot) => void }) => {
+        let begun = 0
+        let stopped = false
+        const stop = vi.fn(() => {
+            if (stopped) return
+            stopped = true
+            options.onChange?.(snap('stopped'))
+        })
+        made.push({ stop, begin: () => { begun = 1 }, change: (snapshot) => options.onChange?.(snapshot) })
+        return { stop, begun: () => begun }
+    })
+    return { result: { kind: 'ready', items: [], source: SOURCE, start }, start, made }
+}
+
+/** The tray leaf R reads; the same module instance as the one the fresh state imported. */
+async function tray() {
+    return await import('src/ts/desktopShell/trayState.svelte')
+}
+
+const quiet = vi.fn()
+
+async function hybridAttached() {
+    const finished = finishedRig()
+    h.prepare.mockResolvedValue(finished.result)
+    const mounted = await attached()
+    return { ...mounted, ...finished }
+}
+
+const attachQuick = (subscription: ReturnType<typeof fakeSubscribe>) => state.attachAutoReading(subscription.subscribe, { surface: 'quick-chat', quiet })
+
+/** The page's manual reading, which never ends by itself. */
+function manualReading() {
+    h.readAloudTurn.mockResolvedValue({
+        kind: 'reading', reading: { id: 1, phase: 'playing', ended: new Promise<never>(() => { }) }, source: SOURCE, cut: false, skipped: false,
+    })
+    const context = { conversationId: 'c1', assistantId: 'a', mode: 'hybrid' } as const
+    return state.startReadAloud({ turn: 'c1:manual', assistantId: 'a', content: 'manual text', context, currentContext: () => context })
+}
+
+/** A finished reply at `phase`, fired at the attached state. */
+async function readingAt(phase: Phase) {
+    const rig = await hybridAttached()
+    let release: () => void = () => {}
+    if (phase === 'preparing') {
+        h.prepare.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(rig.result) }))
+    }
+    rig.fire(finalEvent())
+    await settle()
+    if (phase === 'playing') {
+        rig.made[0].begin()
+        rig.made[0].change(snap('running'))
+    }
+    return { ...rig, release: () => release() }
+}
+
+describe('two surfaces and one speaker', () => {
+    afterEach(async () => {
+        quiet.mockReset()
+        ;(await tray()).setInTray(false)
+        document.body.innerHTML = ''
+    })
+
+    test.each(['preparing', 'loading', 'playing'] as const)('Quick Chat over the full screen while %s: the reading goes on, also when the screen under it leaves', async (phase) => {
+        const rig = await readingAt(phase)
+        attachQuick(rig.subscription)
+        rig.detach()
+        state.leaveReading()
+        rig.release()
+        await settle()
+
+        expect(rig.start).toHaveBeenCalledTimes(1)
+        expect(rig.made[0].stop).not.toHaveBeenCalled()
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test('with both attached, a finished reply is prepared for Quick Chat, and a manual reading goes on', async () => {
+        const rig = await hybridAttached()
+        attachQuick(rig.subscription)
+        await manualReading()
+        state.leaveReading()
+        expect(h.stopManual).not.toHaveBeenCalled()
+
+        h.prepare.mockResolvedValue({ kind: 'off' })
+        rig.fire(finalEvent())
+        await settle()
+        expect(h.prepare.mock.calls.at(-1)?.[0]).toMatchObject({ surface: 'quick-chat' })
+    })
+
+    test.each(['open', 'heard'] as const)('Quick Chat over an early %s reading: the session goes on and is not prepared again', async (column) => {
+        const rig = await reach(column)
+        attachQuick(rig.subscription)
+        rig.detach()
+        await nextPass()
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+        expect(rig.prepare).toHaveBeenCalledTimes(1)
+        expect(rig.open).toHaveBeenCalledTimes(1)
+    })
+
+    test.each(['preparing', 'loading', 'playing'] as const)('Quick Chat closes while %s, with and without the screen below: the reading is stopped once and the reply marked quiet', async (phase) => {
+        for (const below of [true, false]) {
+            const rig = await readingAt(phase)
+            const close = attachQuick(rig.subscription)
+            if (!below) rig.detach()
+            quiet.mockClear()
+            close()
+            close()
+            rig.release()
+            await settle()
+
+            expect(quiet).toHaveBeenCalledTimes(1)
+            expect(state.readAloudUi.phase).toBe('idle')
+            if (phase === 'preparing') expect(rig.start).not.toHaveBeenCalled()
+            else expect(rig.made[0].stop).toHaveBeenCalledTimes(1)
+            state.resetReadAloudForTests()
+        }
+    })
+
+    test('Quick Chat closing stops the manual reading of the page', async () => {
+        const rig = await hybridAttached()
+        const close = attachQuick(rig.subscription)
+        await manualReading()
+        close()
+        expect(h.stopManual).toHaveBeenCalledTimes(1)
+    })
+
+    test.each(['open', 'heard'] as const)('Quick Chat closing stops an early %s reading', async (column) => {
+        const rig = await reach(column)
+        const close = attachQuick(rig.subscription)
+        close()
+        await nextPass()
+        expect(rig.fake.session.stop).toHaveBeenCalledTimes(1)
+    })
+
+    test.each(['preparing', 'loading', 'playing'] as const)('the tray while %s stops the reading; nothing starts there, and nothing when the window is shown', async (phase) => {
+        const rig = await readingAt(phase)
+        attachQuick(rig.subscription)
+        const { setInTray } = await tray()
+        setInTray(true)
+        rig.release()
+        await settle()
+        if (phase === 'preparing') expect(rig.start).not.toHaveBeenCalled()
+        else expect(rig.made[0].stop).toHaveBeenCalledTimes(1)
+        const starts = rig.start.mock.calls.length
+
+        rig.fire(finalEvent())
+        await settle()
+        setInTray(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(starts)
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+
+    test('the tray stops the manual reading, also with no surface attached', async () => {
+        const rig = await hybridAttached()
+        await manualReading()
+        rig.detach()
+        const { setInTray } = await tray()
+        setInTray(true)
+        expect(h.stopManual).toHaveBeenCalledTimes(1)
+    })
+
+    test('a quiet reply reads nothing: neither announced, nor finished, nor held behind a cover', async () => {
+        const rig = await earlyRig()
+        rig.fire({ ...rig.streaming(), quiet: true })
+        await nextPass()
+        expect(rig.prepare).not.toHaveBeenCalled()
+        rig.fire({ ...rig.final('Hello.'), quiet: true })
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+
+        state.coverReading(true)
+        rig.fire({ ...rig.final('Hello.'), quiet: true })
+        state.coverReading(false)
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+    })
+
+    test('the focus moves to the copy of a control that is not inert', async () => {
+        const rig = await hybridAttached()
+        document.body.innerHTML = '<div inert><button data-read-aloud-turn="c1:t1">under</button><textarea data-reading-return></textarea></div>'
+            + '<button data-read-aloud-turn="c1:t1">over</button><div data-reading-bar><button id="bar-stop">stop</button></div>'
+        rig.fire(finalEvent())
+        await settle()
+        document.getElementById('bar-stop')!.focus()
+        state.stopOwnReading()
+        expect((document.activeElement as HTMLElement).textContent).toBe('over')
+    })
+})
+
+describe('the move from Quick Chat to the full chat', () => {
+    afterEach(() => { vi.useRealTimers() })
+
+    test.each(['preparing', 'loading', 'playing'] as const)('a move while %s with no full screen mounted yet goes on until the screen arrives', async (phase) => {
+        const rig = await readingAt(phase)
+        const close = attachQuick(rig.subscription)
+        rig.detach()
+        const moved = vi.fn()
+        void state.handOverReading().then(moved)
+        close()
+        rig.release()
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+        expect(rig.made[0].stop).not.toHaveBeenCalled()
+        expect(rig.subscription.unsubscribed).not.toHaveBeenCalled()
+        expect(moved).not.toHaveBeenCalled()
+
+        state.attachAutoReading(rig.subscription.subscribe)
+        await settle()
+        expect(moved).toHaveBeenCalledTimes(1)
+        expect(rig.made[0].stop).not.toHaveBeenCalled()
+    })
+
+    test('a finished reply during the gap still reaches the open reader, which closes its session', async () => {
+        const rig = await reach('heard')
+        const close = attachQuick(rig.subscription)
+        rig.detach()
+        void state.handOverReading()
+        close()
+        expect(rig.subscription.unsubscribed).not.toHaveBeenCalled()
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        await settle()
+        expect(rig.fake.session.close).toHaveBeenCalledTimes(1)
+        expect(rig.fake.session.stop).not.toHaveBeenCalled()
+    })
+
+    test.each(['automatic', 'manual'] as const)('a full screen that never appears ends the %s reading after five seconds, not before', async (kind) => {
+        const rig = await readingAt('playing')
+        const close = attachQuick(rig.subscription)
+        rig.detach()
+        if (kind === 'manual') await manualReading()
+        const stopped = kind === 'manual' ? h.stopManual : rig.made[0].stop
+        stopped.mockClear()
+        vi.useFakeTimers()
+        const moved = vi.fn()
+        void state.handOverReading().then(moved)
+        close()
+        await vi.advanceTimersByTimeAsync(4999)
+        expect(stopped).not.toHaveBeenCalled()
+        expect(moved).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(stopped).toHaveBeenCalledTimes(1)
+        expect(moved).toHaveBeenCalledTimes(1)
+        expect(rig.subscription.unsubscribed).toHaveBeenCalledTimes(1)
+    })
+
+    test('a screen that arrives in time clears the timer: nothing ends later', async () => {
+        const rig = await readingAt('playing')
+        const close = attachQuick(rig.subscription)
+        rig.detach()
+        vi.useFakeTimers()
+        void state.handOverReading()
+        close()
+        const detach = state.attachAutoReading(rig.subscription.subscribe)
+        await vi.advanceTimersByTimeAsync(1000)
+        detach()
+        expect(rig.made[0].stop).toHaveBeenCalledTimes(1)
+        // The next Quick Chat press is a close, not a leftover move.
+        expect(vi.getTimerCount()).toBe(0)
+    })
+})
+
+/** The voice binding of a reply, resolved by the real level functions for whichever surface a preparation names. */
+function levelled(rig: Awaited<ReturnType<typeof reach>>, binding: { mode: VoiceLevel, quickChat: VoiceLevel }) {
+    const finished = finishedRig()
+    rig.prepare.mockImplementation(async (input?: unknown) => effectiveLevel(binding, (input as { surface: ReadingSurface }).surface) === 'streaming' ? rig.ready : { kind: 'off' })
+    h.prepare.mockImplementation(async (input: { surface: ReadingSurface }) =>
+        levelRank(effectiveLevel(binding, input.surface)) >= levelRank('after-reply') ? finished.result : { kind: 'off' })
+    return finished
+}
+
+describe('Quick Chat opens before the first sentence', () => {
+    test.each([
+        ['preparing', 'manual', 'silent'], ['polling', 'manual', 'silent'],
+        ['preparing', 'after-reply', 'once'], ['polling', 'after-reply', 'once'],
+        ['preparing', 'streaming', 'written'], ['polling', 'streaming', 'written'],
+    ] as const)('while %s, Quick Chat at %s: the reply is %s', async (column, quickChat, outcome) => {
+        const rig = await reach(column)
+        const finished = levelled(rig, { mode: 'streaming', quickChat })
+        attachQuick(rig.subscription)
+        rig.release()
+        await settle()
+        rig.reply.text = 'Alpha one. Beta'
+        await nextPass()
+        expect(rig.open).toHaveBeenCalledTimes(outcome === 'written' ? 1 : 0)
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        await settle()
+
+        expect(finished.start).toHaveBeenCalledTimes(outcome === 'once' ? 1 : 0)
+        expect(rig.open).toHaveBeenCalledTimes(outcome === 'written' ? 1 : 0)
+        if (outcome === 'written') expect(rig.fake.session.append).toHaveBeenCalledWith([{ text: 'Beta two.' }])
+    })
+})
+
+describe('behind Settings, Studio and the manager', () => {
+    test('a reply that finishes covered is silent, then read once on return and not again at a second visit', async () => {
+        const rig = await hybridAttached()
+        state.coverReading(true)
+        rig.fire(finalEvent())
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+        rig.made[0].change(snap('done'))
+        state.coverReading(true)
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('a held reading that is heard after the return is not started again by a further visit', async () => {
+        const rig = await hybridAttached()
+        state.coverReading(true)
+        rig.fire(finalEvent())
+        state.coverReading(false)
+        await settle()
+        rig.made[0].begin()
+        state.coverReading(true)
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('an announcement behind a cover is ignored, and the finished reply is held', async () => {
+        const rig = await earlyRig()
+        const finished = finishedRig()
+        h.prepare.mockResolvedValue(finished.result)
+        state.coverReading(true)
+        rig.fire(rig.streaming())
+        await nextPass()
+        expect(rig.prepare).not.toHaveBeenCalled()
+        state.coverReading(false)
+        await settle()
+        expect(finished.start).not.toHaveBeenCalled()
+        rig.fire(rig.final('Hello.'))
+        await settle()
+        expect(finished.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('a heard reading goes on to its end, and is not read again on return', async () => {
+        const rig = await readingAt('playing')
+        state.coverReading(true)
+        expect(rig.made[0].stop).not.toHaveBeenCalled()
+        rig.made[0].change(snap('done'))
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('a reading whose first audio still loads, though it says running, is stopped and read once on return', async () => {
+        const rig = await readingAt('loading')
+        rig.made[0].change(snap('running'))
+        state.coverReading(true)
+        expect(rig.made[0].stop).toHaveBeenCalledTimes(1)
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(2)
+    })
+
+    test('a preparation that is released after the cover leaves the hold alone: exactly one start on return', async () => {
+        const rig = await readingAt('preparing')
+        state.coverReading(true)
+        rig.release()
+        await settle()
+        expect(rig.start).not.toHaveBeenCalled()
+        state.coverReading(false)
+        await settle()
+        expect(rig.start).toHaveBeenCalledTimes(1)
+    })
+
+    test('a manual reading goes on', async () => {
+        const rig = await hybridAttached()
+        await manualReading()
+        state.coverReading(true)
+        expect(h.stopManual).not.toHaveBeenCalled()
+        expect(rig.start).not.toHaveBeenCalled()
+    })
+
+    test.each(['open', 'heard'] as const)('an early %s reading: heard goes on to the final flush, unheard is dropped and read once on return', async (column) => {
+        const rig = await reach(column)
+        const finished = finishedRig()
+        h.prepare.mockResolvedValue(finished.result)
+        state.coverReading(true)
+        rig.reply.text = 'Alpha one. Beta two. Gamma'
+        await nextPass()
+        rig.fire(rig.final('Alpha one. Beta two. Gamma'))
+        await settle()
+        state.coverReading(false)
+        await settle()
+
+        if (column === 'heard') {
+            expect(rig.fake.session.stop).not.toHaveBeenCalled()
+            expect(rig.fake.session.close).toHaveBeenCalledTimes(1)
+            expect(finished.start).not.toHaveBeenCalled()
+        } else {
+            expect(rig.fake.session.stop).toHaveBeenCalledTimes(1)
+            expect(finished.start).toHaveBeenCalledTimes(1)
+        }
+    })
+
+    /** A held reply, then one end of it; on return nothing starts. */
+    const HELD_ENDS: Array<[string, (rig: Awaited<ReturnType<typeof hybridAttached>>, reply: { current: boolean }) => void | Promise<void>]> = [
+        ['a new send', (rig) => rig.fire({ kind: 'cancel', reason: 'new-send' })],
+        ['New conversation', (rig) => rig.fire({ kind: 'cancel', reason: 'cleared' })],
+        ['another conversation opened', (rig) => rig.fire({ kind: 'cancel', reason: 'opened' })],
+        ['another assistant or mode', (_rig, reply) => { reply.current = false }],
+        ['leaving the screen', (rig) => { rig.detach(); state.attachAutoReading(rig.subscription.subscribe) }],
+        ['the tray', async () => { const leaf = await tray(); leaf.setInTray(true); leaf.setInTray(false) }],
+        ['Quick Chat closed', (rig) => { h.prepare.mockResolvedValueOnce({ kind: 'off' }); attachQuick(rig.subscription)() }],
+        ['a manual reading', () => manualReading()],
+    ]
+
+    test.each(HELD_ENDS)('a held reply is dropped by %s', async (_name, end) => {
+        const rig = await hybridAttached()
+        const reply = { current: true }
+        state.coverReading(true)
+        rig.fire(finalEvent(() => reply.current))
+        await end(rig, reply)
+        await settle()
+        const prepared = h.prepare.mock.calls.length
+        const starts = rig.start.mock.calls.length
+        state.coverReading(false)
+        await settle()
+        expect(h.prepare).toHaveBeenCalledTimes(prepared)
+        expect(rig.start).toHaveBeenCalledTimes(starts)
+        ;(await tray()).setInTray(false)
+    })
+
+    test('a reply that finishes with no full screen mounted is not held', async () => {
+        const rig = await hybridAttached()
+        rig.detach()
+        state.coverReading(true)
+        rig.fire(finalEvent())
+        state.attachAutoReading(rig.subscription.subscribe)
+        state.coverReading(false)
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+    })
+
+    test.each([['after-reply', 1], ['manual', 0]] as const)('Quick Chat over the covered screen reads the held reply by its own choice: %s', async (quickChat, reads) => {
+        const rig = await reach('polling')
+        rig.fire({ kind: 'cancel', reason: 'cleared' })
+        const finished = levelled(rig, { mode: 'streaming', quickChat })
+        state.coverReading(true)
+        rig.fire(rig.final('Hello.'))
+        const close = attachQuick(rig.subscription)
+        await settle()
+        expect(finished.start).toHaveBeenCalledTimes(reads)
+        close()
+        state.coverReading(false)
+        await settle()
+        expect(finished.start).toHaveBeenCalledTimes(reads)
+    })
+
+    test('a move from Quick Chat while still covered does not end until the cover is gone, and keeps a preparation alive', async () => {
+        const rig = await hybridAttached()
+        const close = attachQuick(rig.subscription)
+        state.coverReading(true)
+        let release: () => void = () => {}
+        h.prepare.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(rig.result) }))
+        rig.fire(finalEvent())
+        await settle()
+        const moved = vi.fn()
+        void state.handOverReading().then(moved)
+        close()
+        await settle()
+        expect(moved).not.toHaveBeenCalled()
+        state.coverReading(false)
+        release()
+        await settle()
+        expect(moved).toHaveBeenCalledTimes(1)
+        expect(rig.start).toHaveBeenCalledTimes(1)
+    })
+
+    /** A reply that is dealt with before it finishes behind a cover is never held. */
+    const DEALT: Array<[string, Column, (rig: Rig) => void | Promise<void>]> = [
+        ['Stop on an open early reading', 'open', () => state.stopOwnReading()],
+        ['Stop on a heard early reading', 'heard', () => state.stopOwnReading()],
+        ['a voice edit after it was heard', 'heard', (rig) => { state.coverReading(true); rig.voice() }],
+        ['Read aloud of an earlier reply', 'heard', (rig) => startManualReadingOfPage(rig)],
+    ]
+
+    test.each(DEALT)('%s: the reply finishing behind a cover is not held', async (_name, column, ending) => {
+        const rig = await reach(column)
+        await ending(rig)
+        await settle()
+        state.coverReading(true)
+        const stops = h.stopManual.mock.calls.length
+        rig.fire(rig.final('Alpha one. Beta two.'))
+        state.coverReading(false)
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+        expect(rig.open).toHaveBeenCalledTimes(1)
+        expect(h.stopManual).toHaveBeenCalledTimes(stops)
+    })
+
+    test('early work nothing was heard of, then a cover and the tray: the quiet reply is not held', async () => {
+        const rig = await reach('open')
+        const leaf = await tray()
+        state.coverReading(true)
+        leaf.setInTray(true)
+        leaf.setInTray(false)
+        rig.fire({ ...rig.final('Alpha one. Beta two.'), quiet: true })
+        state.coverReading(false)
+        await settle()
+        expect(h.prepare).not.toHaveBeenCalled()
+        expect(rig.open).toHaveBeenCalledTimes(1)
+    })
+
+    test('a finished heard reading ended by a voice edit behind a cover is not held again', async () => {
+        const rig = await readyWithVoice()
+        rig.fire(finalEvent())
+        await settle()
+        rig.made[0].begin()
+        state.coverReading(true)
+        rig.voice()
+        for (let visit = 0; visit < 2; visit++) {
+            state.coverReading(false)
+            await settle()
+            state.coverReading(true)
+        }
+        expect(h.prepare).toHaveBeenCalledTimes(1)
+    })
+})
+
+/** A finished-reply reading with a voice-event channel. */
+async function readyWithVoice() {
+    let listener: ((event: unknown) => void) | null = null
+    const finished = finishedRig()
+    h.prepare.mockResolvedValue(finished.result)
+    const mounted = await attached({
+        ...fakeApi(),
+        subscribeVoiceEvents: (next: (event: unknown) => void) => { listener = next; return () => {} },
+        readingShouldStop: () => true,
+    })
+    return { ...mounted, ...finished, voice: () => listener?.({ type: 'profile-changed', profileId: 'p', affectedAssistants: [] }) }
+}
