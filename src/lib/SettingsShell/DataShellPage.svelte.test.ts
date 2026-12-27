@@ -142,13 +142,13 @@ afterEach(() => {
 })
 
 describe('the page', () => {
-    test('S1-R6: three sections in order and the six action rows', () => {
+    test('S1-R6: four sections in order and the seven action rows', () => {
         const target = show()
         expect(target.querySelector('[data-part="settings-data-page"]')).not.toBeNull()
         const headings = [...target.querySelectorAll('[data-part="settings-section-heading"]')].map((el) => el.textContent?.trim())
-        expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataTransfer, language.settingsShellDataStorage])
-        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(6)
-        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage']) {
+        expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataSyncFolder, language.settingsShellDataTransfer, language.settingsShellDataStorage])
+        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(7)
+        for (const id of ['data.backup', 'data.restoreFile', 'data.restoreSnapshot', 'data.syncFolder', 'data.dataset', 'data.cleanUp', 'data.pluginImport', 'acc.goCharacterOnImport', 'adv.coldstorage']) {
             expect(target.querySelector(`[data-setting-row="${id}"]`), id).not.toBeNull()
         }
     })
@@ -157,8 +157,20 @@ describe('the page', () => {
         offer.cleanUp = false
         const target = show()
         expect(target.querySelector('[data-setting-row="data.cleanUp"]')).toBeNull()
-        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(5)
+        expect(target.querySelectorAll('[data-part="settings-data-action"]')).toHaveLength(6)
         expect(target.querySelector('[data-setting-row="data.pluginImport"]'), 'the plugin import row stays when saving is off').not.toBeNull()
+    })
+
+    test('T1-GATE: a release build has no sync section and no sync row', () => {
+        vi.stubEnv('DEV', false)
+        try {
+            const target = show()
+            const headings = [...target.querySelectorAll('[data-part="settings-section-heading"]')].map((el) => el.textContent?.trim())
+            expect(headings).toEqual([language.settingsShellDataBackup, language.settingsShellDataTransfer, language.settingsShellDataStorage])
+            expect(target.querySelector('[data-setting-row="data.syncFolder"]')).toBeNull()
+        } finally {
+            vi.unstubAllEnvs()
+        }
     })
 })
 

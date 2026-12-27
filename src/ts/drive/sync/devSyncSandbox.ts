@@ -1,13 +1,11 @@
 import { withBusy } from '../../process/memory/busyActions'
-import type { ByteStore } from '../../storage/store/contract'
-import type { FilePlatform } from '../../storage/store/keyRules'
-import { pullCommitDepsOf } from './pullCommit'
 import { pullRecover, type RecoverResult } from './pullRecovery'
 import { readBase } from './baseRecord'
-import { pageLegacyInlayIds, pullRun, type PullDeps, type PullResult, type PullStore } from './syncPull'
+import { syncPageDeps } from './pageDeps'
+import { pullRun, type PullDeps, type PullResult } from './syncPull'
 import type { SyncAnswer } from './syncAsk'
 import { syncRun, type SyncResult } from './syncRun'
-import { pushSnapshot, randomSnapId, type PushResult } from './syncPush'
+import { pushSnapshot, type PushResult } from './syncPush'
 import { tauriSyncNative, tauriSyncSessionNative, type CleanApplyReply, type CleanItem, type CleanListReply } from './syncNative'
 import { syncCleanApply, syncCleanList, type CleanResult } from './syncClean'
 import { syncCheck, type CheckResult, type SyncCheckInput } from './syncCheck'
@@ -44,68 +42,28 @@ export interface SyncSandbox {
 
 const DEVICE_LABEL = 'Sandbox PC'
 
-const hasWriter = (store: ByteStore): store is PullStore => store.openWriter !== undefined
-
 const bytesOf = (password: string): Uint8Array => new TextEncoder().encode(password)
 
 function deviceTag(): string {
     return Array.from(crypto.getRandomValues(new Uint8Array(4)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** The deps of a whole pull and push over this page's stores, built from the page's own modules. */
+/** The sandbox's own values: its label, `cancel` for low space, and a restart as soon as a pull has landed. */
 async function pageDeps(): Promise<PullDeps> {
-    const { getAppStore, getAppStoreKind } = await import('../../storage/store/appStore')
-    if (await getAppStoreKind() !== 'tauri') {
-        throw new Error('The sync sandbox runs on the desktop app only.')
-    }
-    const store = await getAppStore()
-    if (!hasWriter(store)) {
-        throw new Error('The app store has no piece writer.')
-    }
-    const { getStore2BootSession } = await import('../../storage/store2/bootActive')
-    const session = getStore2BootSession()
-    if (session === null || session.backend === null) {
-        throw new Error('The page has no store2 session.')
-    }
-    const { listAssetsSized } = await import('../../storage/tauriAssetBatch')
-    const { listAppInlayKeys, readAppInlayRecord } = await import('../../process/files/inlayStore')
-    const { openInlay } = await import('../inlayBackupExport')
-    const { acquireRestoreHold, isRtbBusyAbort, rtbGuardedCommitter } = await import('../rtbRestoreHold')
     const { saveFirst, SAVE_FIRST_BOUND_MS } = await import('../storeRestore')
     const { reloadAfterRestore } = await import('../restoreReload')
     const { markAppInitiatedReload } = await import('../../reloadGuard')
-    const { noteAndSettleAssetWrite } = await import('../../globalApi.svelte')
-    const { livePlatform } = await import('../rtbExportSources')
-    const platform: FilePlatform = /Windows/.test(navigator.userAgent) ? 'windows' : 'posix'
-    const device = { label: DEVICE_LABEL, platform: livePlatform().platform, tag: deviceTag() }
-    return {
-        backend: session.backend,
-        assets: { listSized: () => listAssetsSized() },
-        inlays: {
-            ids: async () => (await listAppInlayKeys(store)).ids,
-            open: id => openInlay(store, id, false, true),
-        },
-        flush: () => saveFirst(SAVE_FIRST_BOUND_MS),
-        device,
+    return await syncPageDeps({
+        device: { label: DEVICE_LABEL, tag: deviceTag() },
         writer: 'sandbox',
-        now: () => Date.now(),
-        newSnapId: () => randomSnapId(),
-        store,
-        legacyInlayIds: () => pageLegacyInlayIds(),
-        platform,
-        noteAndSettle: key => noteAndSettleAssetWrite(key),
+        flush: () => saveFirst(SAVE_FIRST_BOUND_MS),
         onLowSpace: async () => 'cancel',
-        ...pullCommitDepsOf(session),
-        acquireHold: busy => acquireRestoreHold(busy),
-        guardCommitter: (committer, busy) => rtbGuardedCommitter(committer, busy),
-        isBusyAbort: error => isRtbBusyAbort(error),
         finishLanded: async hold => {
             await hold?.release(true)
             markAppInitiatedReload()
             await reloadAfterRestore()
         },
-        readInlayBody: async id => (await readAppInlayRecord(store, id))?.body ?? null,
-    }
+    })
 }
 
 export const syncSandbox: SyncSandbox = {
