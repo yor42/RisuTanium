@@ -156,6 +156,7 @@ Neither hook has a permission prompt. Both unregister automatically when the plu
 ## Body interceptors
 
 - **`registerBodyIntercepter(callback: (body, type) => any): Promise<{id}|null>`**: Lets a plugin read and rewrite the outgoing HTTP body of LLM requests. Sensitive fields such as API keys are excluded from what the app hands to `callback`. **It needs the `replacer` permission.** It returns `null` if the user denies it. <!-- src/ts/plugins/apiV3/v3.svelte.ts:1057-1075 -->
+- **Guarded requests** (RisuTanium only): Requests of Hybrid chats, of Utility chats with a workspace, and of chats with an assistant reach the callback only if the user turned on **Edit Hybrid and assistant requests** for the plugin in Settings > Plugins. Scheduled replies of these chats are included. The switch is off by default, stays on this device, and ends when the script of the plugin changes. The safety check of auto-approve and the choice of an assistant's emotion image never reach a plugin. Replies that a paired runner of a self-hosted server sends reach no plugin. <!-- src/ts/process/request/interceptorSuppression.ts; src/ts/plugins/apiV3/pluginRequestEdits.svelte.ts -->
 - **`unregisterBodyIntercepter(id)`**. <!-- src/ts/plugins/apiV3/v3.svelte.ts:1077-1082 -->
 
 ## Assets

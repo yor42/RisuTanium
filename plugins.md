@@ -1274,6 +1274,8 @@ if (interceptor) {
 }
 ```
 
+In RisuTanium, requests of Hybrid chats, of Utility chats with a workspace and of chats with an assistant reach your callback only if the user turned on **Edit Hybrid and assistant requests** for your plugin. It is off by default and ends when the plugin's script changes.
+
 ### Embedding / Similarity Search
 
 Rank texts by how close they are to a query, using the user's own embedding model (the same setting Lua `similarity` uses). Both calls need the `'embedding'` permission:

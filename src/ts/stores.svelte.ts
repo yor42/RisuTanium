@@ -168,6 +168,8 @@ export const additionalChatMenu = $state([] as MenuDef[])
 export const chatPanelStore = $state([] as ChatPanelDef[])
 export const bodyIntercepterStore = $state([] as {
     id: string,
+    /** Hash of the registering plugin's script, set by the host and never by the plugin. */
+    scriptHash?: string,
     callback: (body: any, type: string) => Promise<any>
 }[])
 export const easyPanelStore = $state({

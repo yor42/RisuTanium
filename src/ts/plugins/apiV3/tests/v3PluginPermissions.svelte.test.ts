@@ -47,6 +47,7 @@ import { language } from 'src/lang'
 import type { Database } from '../../../storage/database.svelte'
 import type { PluginV2ProviderArgument, RisuPlugin } from '../../plugins.svelte'
 import { setKeepsPluginAnswer } from '../pluginKeepAnswer.svelte'
+import { onInterceptorsChanged } from '../pluginRequestEdits.svelte'
 
 //#region module mocks -- see the file header for provenance.
 
@@ -666,6 +667,26 @@ describe('a stored grant older than 3 days is asked again, also by requestPlugin
 
         expect(alertConfirmMock).toHaveBeenCalledTimes(1)
         expect(addRisuReplacerMock).not.toHaveBeenCalled()
+    })
+
+    test('an interceptor carries the hash of its own plugin script, whatever the plugin passes, and each change is announced', async () => {
+        const name = 'hashed-interceptor-plugin'
+        const script = 'script-hashed-interceptor'
+        installDb([{ name, script }])
+        const api = makeApi(name)
+        const changed = vi.fn()
+        const stop = onInterceptorsChanged(changed)
+        const callback = Object.assign(() => ({}), { scriptHash: 'forged' })
+        const register = api.registerBodyIntercepter as (...args: unknown[]) => Promise<{ id: string } | null>
+
+        const made = await register(callback, { scriptHash: 'forged' }, 'forged')
+
+        expect(bodyIntercepterStore.map((entry) => entry.scriptHash)).toEqual([await hasherMock(new TextEncoder().encode(script))])
+        expect(changed).toHaveBeenCalledTimes(1)
+        api.unregisterBodyIntercepter(made?.id ?? '')
+        expect(bodyIntercepterStore).toHaveLength(0)
+        expect(changed).toHaveBeenCalledTimes(2)
+        stop()
     })
 
     test.each([
