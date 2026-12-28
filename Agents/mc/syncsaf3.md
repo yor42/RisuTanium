@@ -46,3 +46,12 @@ Kind: product ruling
 - Ruling: "Never on phones (Recommended)": "The app refuses it with a short text: choose a folder on the phone, the card or the drive. You make a folder on the card and pick that."
 - MC-13050 stays as it is for PCs.
 - Rejected: "Later, own issue"; "Include in this PR".
+
+### MC-17365 — #3107: the line "Keep the app open" during a Sync on a phone comes with #3097, 2026-12-28
+
+Kind: scope cut
+
+- Measured (device row N8, Note 9, 4 GB of made-up pictures): with the screen off and on battery the upload stood still for at least 11 of 12 minutes. It went on by itself after the screen came on, finished, and the next Sync said "Up to date.".
+- Ruling: "Later, in #3097 (Recommended)": "I add it to #3097 with the measured numbers. That ticket writes the line together with the other phone texts, before any user sees the feature. It can also look at keeping the screen on during a Sync, as the app already does while restoring a backup."
+- Deferred part and its issue: the text on the progress card, and the look at keeping the screen on, are in #3097.
+- Rejected: "Now, in this PR"; "Never".

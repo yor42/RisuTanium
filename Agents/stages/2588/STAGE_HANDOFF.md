@@ -1,55 +1,64 @@
-# #2588 handoff after stage 2a (#3096), 2026-12-28
+# #2588 handoff after stage 2b (#3107), 2026-12-28
 
-Next is **#3107** (stage 2b), then #3097. Read this, `SIZING.md`, `S2-inv-record.md` (source facts for #3107, base 287bf9dee), the last section of `PLAN-S1.md`, and the rulings MC-17280 to MC-17282 (`Agents/mc/syncandroid.md`), MC-17320, MC-17321 (`Agents/mc/syncsaf.md`), MC-17340 to MC-17343 (`Agents/mc/syncsaf2.md`). No earlier transcript is needed.
+Next is **#3097** (stage 3: the visible row, the wording, tests with a real sync app). Read this, `SIZING.md`, the last section of `PLAN-S3.md` (it overrides the text above it) and the rulings MC-17280 to MC-17282 (`Agents/mc/syncandroid.md`), MC-17320, MC-17321 (`syncsaf.md`), MC-17340 to MC-17343 (`syncsaf2.md`), MC-17360 to MC-17365 (`syncsaf3.md`). No earlier transcript is needed.
 
-**Done:** sizing; stage 1, the folder access layer (PR #3103, #3095); stage 2a, what a phone's upload contains (PR #3108, #3096). Every sync folder command still refuses on Android. The folder format, the sync record and all Rust code are unchanged by stage 2a.
+**Done:** sizing; stage 1, the folder access layer (PR #3103, #3095); stage 2a, what a phone's upload contains (PR #3108, #3096); stage 2b, how a phone reaches the folder (PR #3117, #3107). Nothing is visible to users: the row works on a phone only in a build with `VITE_RISU_MEASURE=1`.
 
-**Split (MC-17340, a scope cut):** #3096 kept saved keys and left-out items. The folder pick, record, opener, gates, lost access, Android backup, interrupted runs and device runs are #3107.
+## What stage 2b built
 
-## What stage 2a built (TypeScript)
+- **Record** (`sync_folder/record.rs`): `root.kind` can be `saf`, with `canon` = `saf:<32 hex>`, the key of the permission row. On Android the file is `<no-backup folder>/.sync-folder.json`; `record_path(app)` is the one place that chooses between phone and PC. Base files, tables and the stage stay in the data folder.
+- **Permission** (`saf_tree/authority.rs`, `store.rs`): a row with `use: "sync"` in the existing store, format unchanged. `pick_sync`, `forget_sync`, `forget_all_keeping`, `tree_of_key`. Order of a pick: row, record, older rows, release.
+- **Overlap** (`saf_tree/refuse.rs`): refused in both directions (MC-17360, a scope cut; allowing it is #3110).
+- **Opener:** `open_bound_in(app, ...)` picks the phone or the PC variant.
+- **Bytes from the page:** text on Android; objects above 8 MiB in pieces (`syncNative.ts`, `folder_sink`).
+- **Lost access:** the code `access-lost`, only from a phone folder, with its own text (MC-17361).
+- **Page reload:** `on_page_load` ends the sync session on Android.
+- **Password change:** `keepsOldSlots`; a later opening removes the old key file, at the earliest after two minutes (MC-17362).
+- **Gates:** 50 of 54 commands answer on Android. PC only: `clean_list`, `clean_apply`, `removed_save` (MC-17280, MC-17363). One is a measurement self-test.
+- **Android manifest and backup rules:** no change.
 
-- `drive/sync/portable.ts`, `folderKeys.ts`: a phone's build unlocks the settings leaf before its id and checksum are made. `locked` stops the run with `keys-locked`; a key that can never be read again goes up empty and is listed in `lost`.
-- `syncPush.ts`: `PushDeps.phone` (`PhoneUpload`) carries the unlock step and both questions. A PC passes none and uploads as before.
-- `phoneUpload.ts`: which lost keys and which left-out items a question has to name. What is unknown always asks.
-- `syncPull.ts`, `pullCommit.ts`: `PullLeaf.local` keeps the phone's own locked copy when the settings are the same.
-- `pageDeps.ts`: `phoneUploadOf` builds the unlock step and the questions together, only where the platform has a key vault. It throws on a phone without the two handlers. `flow.svelte.ts` supplies them (`phoneQuestions`).
-- Tests: `phoneKeys`, `phonePull`, `phoneQuestions`, `phoneLeftOut`, `folderKeys.svelte`, `pageDepsPhone`, `phoneTexts`, over `phoneWorld.ts` with made-up keys.
+**Gate 1:** rounds 1 and 2 `[REJECT]`, round 3 `[EDITORIAL]`; advisor `[PROCEED]`. **Gate 2:** round 1 `[EDITORIAL]`, passed (`S3-gate2-r1.md`), its two wording fixes are made; round 2 `[APPROVE]` for the fix of device row N6 (`S3-gate2-r2.md`).
 
-Design and limits: `PLAN-S2.md`, whose last section overrides the text above it.
+## Device results
 
-**Gate 1:** round 1 `[REJECT]`, round 2 `[EDITORIAL]` (`S2-gate1-r1.md`, `S2-gate1-r2.md`). **Gate 2:** `[APPROVE]` for `272f63065`, no findings (`S2-gate2-r1.md`). Its optional improvement, four tests for rare cases, was added with two comment corrections in `7f7f1b909`; the re-check is `[APPROVE]` (`S2-gate2-r2.md`). Every check of GitHub's full run passed on `272f63065`; the PR shows the run on its final head.
+Made-up data and keys only. "M" is a release measurement build, "D" a debug build. Note 9 is Android 10.
 
-**Not shown:** nothing of stage 2a ran on a phone. The key steps ran over a simulated Android key vault.
+| Row | Where | Result |
+|---|---|---|
+| E1 folder access self-test | Emulator, Android 17 | Pass: 30 of 30 steps; after 10 forced stops 150 files complete, 0 broken; missing folder reported as missing |
+| E1 set up, Sync, restart, Sync | Emulator, Android 17 | Pass: uploaded, then "Up to date."; no "Clean up" or "Save the list of deletes" in the menu |
+| N1, N3 record place, unreadable keys, missing file | Note 9, D | Pass: record and permission lie only in the no-backup folder; the key question and the missing-file question are right; a cancel changes nothing in the folder |
+| N2 keys and a chat between phone and PC | Note 9 and PC, M | Pass both ways; see the first note |
+| N4 page reload during an upload | Note 9, M | Pass: no "busy", the next Sync finished |
+| N5 stop during a take-over, 2,000 files | Note 9, M | Pass, five times. In the last four the app was stopped 20 s into the writing; the next Sync said "An interrupted sync was finished." and brought all data. That Sync took 57.1 and 57.6 s |
+| N6 lost folder | Note 9, M | First run failed ("couldn't read or write" instead of lost access); fixed in 3bc3224ad, then pass |
+| N7 overlap with a workspace, N9 old key file, N10 stop during an upload | Note 9, M | Pass; N9: 2, 2, then 1 key file |
+| N8 screen off | Note 9, M | Measured with 4 GB: 5.8 MB/s with the screen on. With the screen off and on battery the upload stood still for at least 11 of 12 minutes, was not ended, went on by itself after waking and finished; the next Sync said "Up to date." |
+| N11 one attachment of 300 MB | Note 9 and PC, M | Pass: upload 55.5 s, take-over 32.6 s, the app was never ended by Android. On the PC the attachment has the same SHA-256, and the PC does not upload it again |
+| P1 the same steps on a PC | PC | Pass, texts and key file handling as before |
 
-## Next: #3107
+- After a take-over, opening Settings on a PC adds one missing default (`reverseProxyOobaMode`), so the next Sync uploads that one settings object. It happens once; the Sync after it says "Up to date.". On the phone, opening a character before that Sync had the same effect (cause there not checked).
+- The first N5 Sync took 71.7 s, over the 60 s of the plan, with a slower test script. The prepared change (files flushed in parallel on Android) was built and compared on the same phone: 49.2 and 58.3 s with it, 57.6 and 57.1 s without. That is far from the required quarter, so it is not in the PR.
+- The fix for N6 had its own review: `S3-gate2-r2.md`, `[APPROVE]`. Two limits from it: a folder that goes away in the middle of a Sync still gives the storage text, and a folder app that dies at that moment gives it once.
 
-Designer plan, then Gate 1, before any code. No sync command may open on phones before #3108 is merged (MC-17281). It has to open or settle:
+## Next: #3097
 
-1. **The record.** A bound phone folder needs `kind: "saf"` with the tree. The record format is fixed from the next release on (MC-350). An older build shows such a record as "newer" and offers neither "choose another" nor "forget". `status` takes the label from the path, so it needs its own branch.
-2. **The grant.** The workspace grant store calls itself the only registry of folder grants. A sync grant that none of its rows names is released at the next app start, and by "forget all". Settle a folder that is also a workspace folder, or its parent or child.
-3. **The fence.** On Android the folder tools have no fence against a sync folder (`Fence::Open`, with the MC-14011 condition in its comment). Without a pick refusal or a fence, the tools could overwrite or delete sealed files.
-4. **The opener.** `open_bound` gets a second branch: check the grant and the provider, then `SafSink::open`. The test `only_test_files_build_the_saf_variant_and_the_opener_builds_the_desktop_one` fails on purpose and changes with it.
-5. **The gates.** Open only the commands that a phone needs, one by one; `S2-inv-record.md` has the table of all 54. The test `every_sync_folder_command_is_gated_before_it_reaches_the_record_or_the_sink` covers them. The page has its own gate (`isDesktopTransport()` in `DataSyncFolderRow.svelte`).
-6. **Lost access.** `root-missing` becomes `io` before it reaches the page, so set-up says "Couldn't save the folder choice". The only way to grant again is "Forget", then choose; pending state survives that.
-7. **Page reload.** The revoke of a sync session on reload is desktop code. On Android the run lock would stay until the app ends. Read in the source, not reproduced.
-8. **Android backup.** The record, base files and stage lie in the backed-up part of the app data. The device tag must not travel: two phones with one tag would delete each other's temps. The report compares three ways. A rule must not turn off the backup or the transfer to a new phone that users have today.
-9. **Interrupted runs.** Measure the flush after an interrupted pull on a phone: Android flushes one file after another. Check the keep-alive (its busy token ends after 2 hours, no wake lock) and what #2806 needs from the WebView.
-10. **Texts.** The stop `phone` needs its text and its place in the TypeScript types of the sweep and the clean-up. A password change that says "not flushed" needs a wording for phones, because every publish there says so. Existing stop texts say "this PC".
-11. **The key vault on a phone.** Stage 2a relies on two things that only a device can show: that `getAppStoreKind()` on Android gives the files store that the page wiring expects, and that the real key vault answers as the simulated one. Check both, and both questions, on a Note 9 with made-up keys.
-12. **Android 11 and later.** Run the stage 1 self-test on an emulator or a newer phone. Stage 1 ran on Android 10 only.
-13. **Three test cases from stage 1's Gate 2**, when `tests_sink_saf.rs` is next changed: a rival file of the same length after a lost move reply, removal of a half-written own file that already holds bytes, and the flush before a publish.
+1. **Last look at the formats.** The record and the permission row are fixed from the first release that shows the row (MC-350); no release before that can write them. Look at both once more after the runs with MEGA and with Android 11 or later.
+2. **The page's gate.** The row opens on a phone through the measurement switch only. #3097 replaces that condition by the real option, off by default, with one clear warning.
+3. **Wording.** Many texts say "this PC" or "your PCs"; 8 languages. The warning also has to say that a sync app must keep the chosen folder up to date.
+4. **Real sync app** (MC-17282, MEGA first): a folder that has only half arrived, and a delete by a PC that the sync app carries to the phone.
+5. **Screen off** (MC-17365): before users see the row, a line on the progress card that says to keep the screen on and the app in front; also look at keeping the screen on during a Sync (`src/ts/android/keepScreenOn.ts`, used by a restore).
+6. **Transfer apps of phone makers.** Android's documentation says that its own backup and transfer leave out the no-backup folder (`S3-android-docs.md`). Whether Samsung Smart Switch does the same is unknown. If it copies the folder, two phones could share one device tag, and that needs a maintainer question about a new tag.
+7. **A test for R10** of Gate 2 (`S3-gate2-r1.md`), an idea of the reviewer, not required.
+8. **Android's own folder permission page and a real memory card** were not run; see "Dropped against r1" in `PLAN-S3.md`.
 
-The claims about Android's backup quota and device transfer in `S2-inv-record.md` are marked UNVERIFIED there. Check them before a plan relies on them.
+## Running device rows
 
-## Known limits of stage 1, still true
+- The folder picker starts at the top of the storage in a normal build. No allowed route of the guard reaches a folder from there: that picker has no search. A build with the Rust feature `measure` starts it inside `/sdcard/RisuSafSelftest`. Make `adbg-synth-*` folders in there, then `pick --name`, `tap`, `pick --confirm folder`. For a debug build pass `-Config '{"build":{"features":["measure"]}}'` to `build-apk.ps1`; `-MeasureFeature` is for release builds only.
+- Load a made-up backup by `push` into the app's own folder under `/sdcard/Android/data` and the guard verb `file-chooser`; `import-bin.ps1` refuses a measurement build.
+- A build with another signer needs `uninstall` first (MC-3874).
 
-- A sub folder that Android cannot open looks empty, and a listing may be short or show size 0. Effects: repeated uploads, or a good sync recorded as failed. An item that the phone then cannot upload brings the question of MC-17342. A phone deletes no packs or syncs because of it.
-- A stop between the two steps of a publish leaves `tmp/<final name>`. A PC's clean-up offers it.
-- The provider checks a name and then renames, so another app could take the name in between.
-- A call that timed out may still finish later, so a file can appear after a reported failure.
-- A lost reply while the marker or a key file is created can leave an empty one. A leftover second marker after a lost set-up race stops PCs with `set-up-twice`.
-- Stray empty folders such as `packs/ab (1)` are possible.
-- No folder flush: a power cut can lose the newest files.
-- Each publish lists `tmp/` and its shard. Many small assets in new shards took about 0.26 s each on the Note 9.
+## Known limits, still true
 
-Stage 1's device run: Note 9 (Android 10), every row G1 to G10 passed (`S1-gate2-r1.md`). The table with times is in this file as PR #3103 merged it.
+- From stage 1: a sub folder that Android cannot open looks empty, and a listing may be short. An item that the phone then cannot upload brings the question of MC-17342. A stop between the two steps of a publish leaves `tmp/<final name>`. The provider checks a name and then renames, so another app could take the name in between. A timed out call may still finish later. No folder flush: a power cut can lose the newest files. Many small images in new shards take about 0.26 s each on a Note 9.
+- From stage 2b: the list in PR #3117.
