@@ -53,7 +53,7 @@ import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { prepareDueEntry } from '../schedulePrepare'
 import { isTransientRefusal, type PrepareRefusal } from '../scheduledRequestRest'
 import { ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
-import { PLAIN, prepSetup, releaseVault, vaultState, type PrepOptions, type Prep } from './schedulePrepareHarness'
+import { PLAIN, prepSetup, releaseVault, vaultState, type FormatName, type PrepOptions, type Prep } from './schedulePrepareHarness'
 import { SCHED_KEY_PLACEHOLDER } from '../scheduleTripwire'
 
 let p: Prep
@@ -314,6 +314,52 @@ describe('A2-T1 the refusals, one row each', () => {
         p.script.edit = undefined
         hoisted.mcp.enabled = true
         expect((await prepare()).ok).toBe(true)
+    })
+
+    const fn = { type: 'function', function: { name: 'x' } }
+    test.each<[FormatName, string, Record<string, unknown>]>([
+        ['anthropic', 'the dated search', { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }] }],
+        ['anthropic', 'two searches and a tool choice', { tools: [{ type: 'web_search_20250305' }, { type: 'web_search_20260209' }], tool_choice: { type: 'auto' } }],
+        ['responses', 'the search', { tools: [{ type: 'web_search' }] }],
+        ['responses', 'the preview search', { tools: [{ type: 'web_search_preview' }] }],
+        ['responses', 'dated searches', { tools: [{ type: 'web_search_2025_08_26' }, { type: 'web_search_preview_2025_03_11' }], tool_choice: 'required' }],
+        ['openai', 'the OpenRouter search', { tools: [{ type: 'openrouter:web_search' }] }],
+        ['openai', 'the other two searches', { tools: [{ type: 'web_search' }, { type: 'browser_search' }], tool_choice: 'auto' }],
+        ['gemini', 'one search object', { tools: { googleSearch: {} } }],
+        ['gemini', 'a list in both spellings, with a tool config', { tools: [{ google_search: {} }, { googleSearchRetrieval: {} }, { google_search_retrieval: {} }], toolConfig: {}, tool_config: {} }],
+        ['openai', 'empty functions', { functions: [] }],
+    ])('allowed, %s: %s', async (format, _name, members) => {
+        await ready({ format })
+        p.script.edit = (preview) => { Object.assign(preview.body, members) }
+        expect((await prepare()).ok).toBe(true)
+    })
+
+    test.each<[FormatName, string, Record<string, unknown>]>([
+        ['anthropic', 'a search and a function', { tools: [{ type: 'web_search_20250305' }, { name: 'x', input_schema: {} }] }],
+        ['anthropic', 'another format\'s search', { tools: [{ type: 'web_search' }] }],
+        ['anthropic', 'the server fetch tool', { tools: [{ type: 'web_fetch_20250910' }] }],
+        ['responses', 'a search and a function', { tools: [{ type: 'web_search' }, { type: 'function', name: 'x' }] }],
+        ['responses', 'another format\'s search', { tools: [{ type: 'web_search_20250305' }] }],
+        ['openai', 'a search and a function', { tools: [{ type: 'web_search' }, fn] }],
+        ['openai', 'a builtin function the app has to answer', { tools: [{ type: 'builtin_function', function: { name: '$web_search' } }] }],
+        ['openai', 'another format\'s search', { tools: [{ type: 'web_search_preview' }] }],
+        ['openai', 'a single object', { tools: { type: 'web_search' } }],
+        ['openai', 'functions beside a search', { tools: [{ type: 'web_search' }], functions: [{ name: 'x' }] }],
+        ['openai', 'functions alone', { functions: [{ name: 'x' }] }],
+        ['openai', 'a tool choice alone', { tool_choice: 'auto' }],
+        ['openai', 'a tool choice beside an empty list', { tools: [], tool_choice: 'auto' }],
+        ['gemini', 'a tool config alone', { toolConfig: {} }],
+        ['gemini', 'a snake case tool config alone', { tool_config: {} }],
+        ['gemini', 'a search and a function in one object', { tools: { googleSearch: {}, functionDeclarations: [] } }],
+        ['gemini', 'a search and a function entry', { tools: [{ googleSearch: {} }, { functionDeclarations: [{ name: 'x' }] }] }],
+        ['gemini', 'an empty object', { tools: [{}] }],
+        ['gemini', 'code execution', { tools: [{ codeExecution: {} }] }],
+        ['gemini', 'a text', { tools: 'googleSearch' }],
+        ['openai', 'an entry that is not an object', { tools: ['web_search'] }],
+    ])('needs-tools, %s: %s', async (format, _name, members) => {
+        await ready({ format })
+        p.script.edit = (preview) => { Object.assign(preview.body, members) }
+        expect(await prepare()).toEqual(final('needs-tools'))
     })
 
     test('T3b-10b tools-marked: an armed tools item is refused before any preview or key read; without the member it prepares', async () => {

@@ -5210,6 +5210,7 @@ export const languageSpanish = {
         "prepareRefusedConnection": "Esta conexión no se puede usar para ejecuciones programadas",
         "prepareRefusedPageOnly": "Esta programación solo se ejecuta mientras la aplicación está abierta.",
         "prepareRefusedTools": `Esta programación está configurada para usar herramientas, que este dispositivo no puede ejecutar. Desactiva "Usar herramientas" para la ejecución.`,
+        "prepareRefusedExtraTools": `Parámetros Adicionales activa herramientas que no pueden ejecutarse en segundo plano. Solo puede hacerlo la búsqueda web propia del proveedor.`,
         "prepareRefusedTooLarge": "Esta conversación es demasiado larga para una ejecución programada",
         "prepareRefusedConversation": "No se puede cambiar la conversación de esta ejecución programada",
         "prepareRefusedGeneric": "Esta ejecución programada no se puede ejecutar en este dispositivo",

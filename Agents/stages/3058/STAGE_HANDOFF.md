@@ -20,7 +20,7 @@ Path keys: S = `src/ts/process/utility/schedules`, K = `src-tauri/gen/android/ap
 
 - **A new limit or setting of this kind** needs all of: `CAP_RANGES`, `capsKey` and the snapshot on the page, `SchedCaps` and its reader in Kotlin, `capsJson` in K/SchedBridge.kt (without it the page silently uses the starting value for that limit), the shared vectors, the Limits card.
 - **L49 (how late a missed run may start).** The 15 minutes are in three places: S/scheduleGrace.ts, and `SCHED_GRACE_MS` in K/SchedClaims.kt, used by the claim there and by K/SchedRearm.kt. With a longer time several missed runs of one schedule can still be in time: the page takes the latest one, `SchedTarget.pick` on Android the earliest. Both must choose the same one, or a schedule catches up on every missed run on Android and on one on the page. Also check `CLOCK_SKEW_MS`, the guard in `slotsWithin` and the 8-day search in S/scheduleDue.ts against a long time. The setting needs a stored value that 0.1.4 to 0.1.6 ignore without losing it; that part is a Tier 2 question.
-- **L45 (provider's own web search on Android).** The refusal `needs-tools` now comes only from `bodyCarriesTools` in S/schedulePrepare.ts, which also refuses the provider's own search. Tools of the app must stay refused there: the background sender cannot run them. The phone check named in the issue comes first.
+- **L45 (provider's own web search on Android).** Done in part 4 below.
 - **L46 (new repeat types).** Not looked at in detail. The list of schedules and reminders has a size limit of 96 KiB (`SCHEDULE_LIST_MAX_BYTES` in S/scheduleList.ts), and an entry lists its slots for 31 days, so a schedule every few hours makes entries larger. All entries share one file of 8 MiB (`entryShare` in S/schedulePrepare.ts).
 - **L47** is built, see "Part 2" below. **L48** has its findings there. **L50.** Not looked at. With the minutes limit off, a local program that hangs in a call ends only by Stop or Quit, and other runs wait and are missed after 15 minutes; the Limits card says so. With L49 that text (`capMinutesOff`) must name the set time. L50 brings such programs to servers.
 
@@ -77,7 +77,7 @@ Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9
   - a rule for waiting replies: part of the covered turns, or left out of them;
   - the tokens of the summary in the record, because the server's runner does not write the chat's usage;
   - `staticReason`, which keeps the old skip where `nodeRunner` is set, and the card's note, which a server page does not show.
-- **L45, L46, L49, L50 and the checklist:** what parts 1 and 2 say still holds. For L49: a summary takes part of a run's minutes, so other runs wait longer behind a long chat.
+- **L46, L49, L50 and the checklist:** what parts 1 and 2 say still holds. For L49: a summary takes part of a run's minutes, so other runs wait longer behind a long chat.
 
 ## Tests
 
@@ -86,3 +86,35 @@ S/tests/runSummary*.test.ts. No device and no real provider was used.
 ## Known limits
 
 They are in the PR body.
+
+# Part 4: the provider's own web search in background runs (L45)
+
+PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-search.md`.
+
+## Completed
+
+- A schedule whose preset turns on the provider's own web search through Additional Parameters is prepared for the background sender. Before, it was refused as `needs-tools`.
+- The refusal of any other tool names Additional Parameters as the cause (`prepareRefusedExtraTools`, 8 languages).
+- A reply the provider ended before it was finished is stored as `stopped` with its text. Without text the run is a failure.
+
+## Decisions in the code
+
+- `carriesOtherTools` in S/schedulePrepare.ts lists the allowed search types per format. Anything not on the list is refused: tools of the app, mixed lists, `functions`, a tool choice without tools, and the provider's other tools (page fetch, code execution).
+- The preset's own "Search" switch does not reach a scheduled request (`plainReply`), so only Additional Parameters turn the search on.
+- The Android sender never reads a reply. It stores the bytes, and `replayScheduledBody` in S/scheduleIntake.ts reads them with the readers of an open-app run. `UNFINISHED_STOP_REASONS` there decides what counts as unfinished.
+- Prepared entry and stored turn keep their shapes. Released versions already read `stopped`.
+
+## Tests
+
+- Made-up replies in `src-tauri/gen/android/app/src/test/resources/sched/search-replies/`, used by `SchedComposedJdkTest.kt` (stored byte for byte) and `scheduleSearchReplies.test.ts` (read correctly). They are LF through `.gitattributes`.
+- Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of e119997a8 with a scratch patch that sends every background request to a fake provider on the PC. App hidden, one request per run. Claude, Responses, Gemini and chat replies arrived with their exact text. A paused Claude reply was kept and shown with "(stopped)". A function tool was refused with the new sentence and no request was sent.
+- Not tested: a real provider.
+
+## Known limits
+
+- A run with the app open (S/scheduledRun.ts) never reads a stop reason, so a paused Claude reply is stored as done there. Its text is kept.
+- Sources and result lists are not shown, the same as with the app open.
+- A provider's page-fetch tool would suit a news digest as well. It is not built.
+- Additional Parameters and the Custom API settings are global, not part of a task preset. The refusal is a notice: the schedule is still saved, as with every other refusal.
+- The Utility screen shows a Claude reply's thoughts as plain text with their `<Thoughts>` marks. This part does not change that screen.
+- A run whose reply was paused still reads "Last: done" on its schedule row; the "(stopped)" mark is on the reply.

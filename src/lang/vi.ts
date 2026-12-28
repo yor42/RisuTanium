@@ -5204,6 +5204,7 @@ export const languageVietnamese = {
         "prepareRefusedConnection": "Không thể dùng kết nối này cho lượt chạy theo lịch",
         "prepareRefusedPageOnly": "Lịch này chỉ chạy khi ứng dụng đang mở.",
         "prepareRefusedTools": `Lịch này được đặt để dùng công cụ, nhưng thiết bị này không thể chạy công cụ. Hãy tắt "Dùng công cụ" cho lượt chạy.`,
+        "prepareRefusedExtraTools": `Tham số bổ sung đang bật các công cụ không thể chạy trong nền. Chỉ tính năng tìm kiếm web của chính nhà cung cấp mới chạy được trong nền.`,
         "prepareRefusedTooLarge": "Cuộc trò chuyện này quá dài cho một lượt chạy theo lịch",
         "prepareRefusedConversation": "Không thể thay đổi cuộc trò chuyện của lượt chạy theo lịch này",
         "prepareRefusedGeneric": "Lượt chạy theo lịch này không thể chạy trên thiết bị này",
