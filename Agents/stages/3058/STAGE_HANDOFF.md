@@ -63,7 +63,7 @@ Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9
 ## Decisions in the code
 
 - **Summary before the message.** `summarizeFirst` in S/scheduledRun.ts runs after the claim, while no message of the run is stored. The checks of the first stretch (`recheck`) are made again right before the message is stored. No step of it may wait for a save: a save can wait for a live run.
-- **One request, two stores.** `requestSummary` in U/utilityConversation.svelte.ts is shared with the normal send. `storeRunSummary` in S/runSummary.ts stores only when the earlier summary and the covered turns are the ones the request read. It compares no times.
+- **One request, two stores.** `requestSummary` in U/utilityConversation.svelte.ts is shared with the normal send. `storeRunSummary` in S/runSummary.ts stores only when the earlier summary and the covered turns are the ones the request read. It never decides by which summary is newer: another time, end or text than the one it read refuses the store.
 - **When.** `planRunSummary`: at 80% of the window, when a summary frees at least 20% of it and its own request fits.
 - **One counter.** Every count of a run's tokens goes through `note` in `runClaimed`, which numbers the ledger's attempts and lowers `ctx.tokensLeft`. Never call `port.noteAttempt` beside it.
 - **Reasons.** `failed` / `summary` is new. Older versions show it as a failed run.
