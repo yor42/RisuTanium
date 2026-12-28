@@ -42,6 +42,12 @@ export function workspaceZipBounds(limits: WorkspaceLimits): ZipBounds {
 
 /** The compressed input is fed to the inflater in slices this size so one slice can only expand to a bounded amount. */
 const INFLATE_SLICE = 1024
+/**
+ * The same for the look at an entry's first bytes, which no budget counts: small slices, and no more input than the longest
+ * deflate block header and the first bytes after it take, so an archive of many entries is still looked through quickly.
+ */
+const HEAD_SLICE = 64
+const HEAD_INPUT = 1024
 
 export type ZipEntryRefusal =
     | 'bad-name'
@@ -284,8 +290,9 @@ function entryHead(data: Uint8Array, method: number): Uint8Array {
         produced = Math.min(FILE_HEAD_BYTES, produced + chunk.length)
     }
     try {
-        for (let at = 0; at < data.length && produced < FILE_HEAD_BYTES; at += INFLATE_SLICE) {
-            inflater.push(data.subarray(at, at + INFLATE_SLICE), at + INFLATE_SLICE >= data.length)
+        const end = Math.min(data.length, HEAD_INPUT)
+        for (let at = 0; at < end && produced < FILE_HEAD_BYTES; at += HEAD_SLICE) {
+            inflater.push(data.subarray(at, at + HEAD_SLICE), at + HEAD_SLICE >= data.length)
         }
     } catch {
         // A damaged entry is told by the inflate that follows.
@@ -341,6 +348,8 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
     }
     const existing = new Set(existingPaths)
     const seen = new Map<string, string>()
+    // Names held only by a PDF that was not kept: a text file may still take one, another PDF may not.
+    const freed = new Set<string>()
     const collisions: string[] = []
     const unreadPdfs: ZipPdfEntry[] = []
     try {
@@ -391,11 +400,12 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
             const path = renamed.path
             const key = workspacePathKey(path)
             const earlier = seen.get(key)
-            if (earlier !== undefined) {
+            if (earlier !== undefined && (isPdf || !freed.has(key))) {
                 refuse(earlier === path ? 'duplicate' : 'case-collision', `The path repeats "${earlier}".`)
                 continue
             }
             seen.set(key, path)
+            freed.delete(key)
             const present = existingByKey.get(key)
             if (present !== undefined && present !== path) {
                 refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
@@ -448,6 +458,9 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
                     continue
                 }
                 taken = pdfContent(read, fileLimit)
+                if (taken.ok === false) {
+                    freed.add(key)
+                }
             } else {
                 taken = importContent(content, fileLimit, media !== undefined)
             }

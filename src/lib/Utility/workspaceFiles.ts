@@ -47,6 +47,8 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
     }
     const existing = new Set(existingPaths)
     const seen = new Map<string, string>()
+    // Names held only by a PDF that was not kept: a text file may still take one, another PDF may not.
+    const freed = new Set<string>()
     const collisions: string[] = []
     for (const file of files) {
         const refuse = (reason: ZipRefusedEntry['reason'], detail: string): void => {
@@ -60,11 +62,12 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
         const path = normalized.path
         const key = workspacePathKey(path)
         const earlier = seen.get(key)
-        if (earlier !== undefined) {
+        if (earlier !== undefined && ('pdf' in file || !freed.has(key))) {
             refuse(earlier === path ? 'duplicate' : 'case-collision', `The path repeats "${earlier}".`)
             continue
         }
         seen.set(key, path)
+        freed.delete(key)
         const present = existingByKey.get(key)
         if (present !== undefined && present !== path) {
             refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
@@ -73,6 +76,9 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
         let content: ImportContent
         if ('pdf' in file) {
             content = pdfContent(file.pdf, limits.fileBytes)
+            if (content.ok === false) {
+                freed.add(key)
+            }
         } else if (options.media === true && isPdfFile(file.bytes)) {
             // A PDF is never taken as text; `preparePickedFile` turns it into its text first.
             content = { ok: false, reason: 'binary', detail: 'The PDF was not read.' }

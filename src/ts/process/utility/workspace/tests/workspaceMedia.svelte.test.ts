@@ -123,6 +123,7 @@ describe('the kept form of a picture', () => {
             good.slice(0, -1),
             `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`,
             'data:image/png;base64,',
+            `${good.slice(0, 80)} \n -${good.slice(84)}`,
         ]) {
             expect(pictureOf(text)).toBeNull()
         }
@@ -177,6 +178,16 @@ describe('picked files', () => {
         const result = await importPickedFiles('w1', files.map(([body]) => ({ name: `${body}.pdf`, bytes: pdf(body) })), replace, undefined, WORKSPACE_LIMITS, { media: true })
         expect(result.ok === true && result.refused.map(entry => [entry.name, entry.reason])).toEqual(files.map(([body, reason]) => [`${body}.pdf`, reason]))
         expect(paths()).toEqual([])
+    })
+
+    test('a PDF that is not kept leaves its .txt name to a text file, but not to another PDF', async () => {
+        const result = await importPickedFiles('w1', [
+            { name: 'scan.pdf', bytes: pdf('SCAN') }, { name: 'scan.pdf', bytes: pdf('words') },
+            { name: 'scan.pdf.txt', bytes: bytes('typed') }, { name: 'scan.pdf.txt', bytes: bytes('again') },
+        ], replace, undefined, WORKSPACE_LIMITS, { media: true })
+        expect(result).toMatchObject({ ok: true, written: ['scan.pdf.txt'] })
+        expect(result.ok === true && result.refused.map(entry => [entry.name, entry.reason])).toEqual([['scan.pdf', 'pdf-no-text'], ['scan.pdf', 'duplicate'], ['scan.pdf.txt', 'duplicate']])
+        expect(textOf('scan.pdf.txt')).toBe('typed')
     })
 
     test('a PDF past 16 MiB is refused without being opened, and one of exactly 16 MiB is opened', async () => {
@@ -249,6 +260,28 @@ describe('zip import and export', () => {
         const result = await importZipIntoWorkspace('w1', zipSync({ 'over.pdf': over, 's.pdf': pdf('SCAN'), 'x.bin': new Uint8Array([0, 1, 2]) }), replace)
         expect(result.ok === true && result.refused.map(entry => [entry.name, entry.reason])).toEqual([['over.pdf', 'pdf-too-large'], ['s.pdf', 'pdf-no-text'], ['x.bin', 'binary']])
         expect(h.pdfReads).toEqual(['SCAN'])
+    })
+
+    test('a zip PDF that is not kept leaves its .txt name to a text file', async () => {
+        const result = await importZipIntoWorkspace('w1', zipSync({ 'scan.pdf': pdf('SCAN'), 'scan.pdf.txt': bytes('typed') }), replace)
+        expect(result).toMatchObject({ ok: true, written: ['scan.pdf.txt'], refused: [{ name: 'scan.pdf', reason: 'pdf-no-text' }] })
+        expect(textOf('scan.pdf.txt')).toBe('typed')
+        expect(h.pdfReads).toEqual(['SCAN'])
+    })
+
+    test('a PDF or picture is told by its first bytes at every compression level, also after a long block header', async () => {
+        const noise = new Uint8Array(40000)
+        for (let index = 0, value = 7; index < noise.length; index++) {
+            value = (value * 1103515245 + 12345) & 0x7fffffff
+            // Skewed, so the packer uses codes of its own with a long table.
+            noise[index] = Math.floor(256 * (((value >> 8) & 0xffff) / 65536) ** 3)
+        }
+        for (const level of [0, 1, 6, 9] as const) {
+            const png = new Uint8Array([...picture('png'), ...noise])
+            const source = new Uint8Array([...pdf('words\0'), ...noise])
+            const plan = planZipImport(zipSync({ 'a.png': png, 'b.pdf': source }, { level }), [], undefined, undefined, { pdfs: new Map() })
+            expect(plan.ok === true && [plan.accepted.map(file => file.path), plan.unreadPdfs.map(entry => entry.index)]).toEqual([['a.png'], [1]])
+        }
     })
 
     test('report.pdf and report.pdf.txt in one zip: the second is a duplicate; an existing one asks, with one read', async () => {

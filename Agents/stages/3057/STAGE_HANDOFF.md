@@ -135,9 +135,11 @@ Not tried: a real provider, a phone, the Node server.
 - `utility/workspace/workspacePictures.ts` is the only place that knows the coded form. `pictureTypeOf` answers without decoding the picture, so a list or a search over many pictures stays cheap; `pictureOf` also gives the bytes. Every place that hands workspace text to a model has to ask it first: today the workspace tools, the instruction files and the approval judge do.
 - `utility/workspace/workspaceImport.ts` holds the import rules for picked files and zips. The per-file limit counts the coded picture (a third more than the file) and the text of a PDF, not the PDF, which may be up to 16 MiB. The skill library and the copy of a skill into a workspace still take text only.
 - Export writes the real picture, so a zip imported again gives the same stored text.
-- Old versions: a workspace with pictures (one of 4 MB as text) and PDF text, written by this code, was loaded and saved again unchanged by the code of 0.1.3, 0.1.4 (5c72b686f), 0.1.5 and 0.1.6. They show and send such a picture as text.
+- Old versions: a workspace holding coded pictures (one of 4 MB as text) and PDF text in this form was encoded and loaded through the storage code of 0.1.3, 0.1.4 (5c72b686f), 0.1.5 and 0.1.6 unchanged. They show and send such a picture as text.
 
 Windows check (2026-12-28, same kit, made-up files): the "Add files" button with two pictures, a PDF, a scan, a damaged PDF, another binary file and a picture that is only too large once coded: 3 added, 4 refused with the right reason. Read, list, search and edit through the workspace tools, with and without image input, never gave coded text. Export and import gave equal files; everything was the same after a restart. Not tried: a real provider, a phone, the Node server.
+
+One independent review of 1a039cc7e: no blocking point. Its small points were taken in one round: a refused PDF leaves its `.pdf.txt` name to a text file, and the look at the first bytes of zip entries is cheap also for a crafted zip.
 
 # Part 3b: skills and servers without a workspace (L16)
 
