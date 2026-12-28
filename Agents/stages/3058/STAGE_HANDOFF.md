@@ -253,3 +253,43 @@ Date 2026-12-29. Session scheddel, branch `claude/scheddel`, PR #3132, base d5da
 ## Known limits
 
 They are in the PR body.
+
+# Part 9: a schedule changes the checklist, desktop (rest of L47)
+
+Date 2026-12-29. Session schedcheck, branch `claude/schedcheck`, PR #3133, base cfe725860. Rulings: MC-17411, MC-17494; no new one, MC-17560 to 17569 are unused. Review: `g2-checklist.md`, on 87c0831ec. After it only a comment, one test assertion and one Japanese string changed. S and M as above.
+
+## Decisions in the code
+
+- **The list waits in the loop.** The sink in S/unattendedRun.ts only keeps the last list. `settleAssistantTurn` stores it in one assignment with the reply.
+- **Conflict.** S/scheduledRun.ts compares the stored list with the one its last request carried. A different one stays; the step reads `refused` and the report gets the reason `checklist-changed`.
+- **Steps are refused until taken.** `steps()` gives a list's step as `refused` unless the caller says that the list is stored. So a paused run needs no code of its own.
+- **Offer.** The tool needs a model that gets the built-in tools (`pureToolsAllowed`), the desktop's `openFolders`, a first part and a list this build can read. The snapshot's `checklist` lets it through `unattendedGate`; the server runner sets none of this.
+- **No new stored form.** `checklist-changed` never reaches a stored record: an older page drops a whole report with a reason it does not know.
+
+## For the server part
+
+- Tier 2: the list needs a record of its own (section 5 of `SIZING-L46-L50.md`). A run starts from the newest list that waits, and the record names its start by a hash.
+- `changesChecklist` in S/unattendedRun.ts is off while `serverFolder` is true. `runLoop.checklist` gives the list; `deliverNode` ignores it today.
+- `deliverNode` builds its steps without `checklistTaken`, so they would read `refused`. Decide what the step says while the list still waits.
+- Don't put `checklist-changed` into a record's `tools` member without a `needs` token.
+- `runPromptMessages` reads the saved list. With waiting replies it needs the waiting one (`withWaiting`).
+
+## Known limits
+
+- A run that stops to ask drops the list it sent before, and the part that goes on is not offered the tool. The step in the landed reply says so.
+- The Custom API and custom models get no built-in tools in schedules, so no checklist either.
+
+## Checks
+
+- Unit tests: S/tests/scheduleChecklist.test.ts, rows in M/tests/unattendedGate.test.ts and SavedToolSteps.svelte.test.ts. The review caught all 11 of its mutants.
+- Desktop app, debug build with its own app id and profile, a fake model and made-up data (exe sha256 215d3dfd...56c6). The build was a scratch copy with the code of edf08f551; its one change was the OpenAI chat address, which pointed to the fake.
+
+| Row | Result |
+|---|---|
+| A run changes the list | New list and reply saved, step `ran` |
+| The user edits the list during the run | The user's list stays, step `refused`, the notice names the reason, the chat shows "checklist not changed" |
+| Schedule without tools | Tool not offered, the text says read only, list unchanged |
+| Run stops to ask, allowed once in the window | Before the answer no reply and the old list; afterwards the file changed, the old list stayed, step `refused`, tool not offered to the second part |
+| App restarted | All four lists and replies still there |
+
+The first try of the last two schedule rows was skipped by the default cap of 10 runs a day, which earlier rows had used up. They ran after the cap was raised in the test profile.

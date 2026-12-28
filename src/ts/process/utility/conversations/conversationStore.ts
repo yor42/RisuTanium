@@ -399,16 +399,18 @@ export function appendUserTurn(id: string, turn: Turn, preset: RecordPreset | nu
     return { ok: true }
 }
 
-/** Mutation 3: the settled assistant turn is appended (never a streaming one), bounded and scrubbed, and a save is requested. */
-export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: number): WriteResult {
+/** Mutation 3: the settled assistant turn is appended (never a streaming one), bounded and scrubbed, and a save is requested. A `checklist` replaces the stored one in the same assignment, unless this build cannot read that one. */
+export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: number, checklist: readonly ChecklistItem[] | null = null): WriteResult {
     const index = indexOfReadable(id)
     if (index < 0) {
         return { ok: false, reason: 'absent' }
     }
     const held = currentList()[index] as Conversation
     const updatedAt = Date.now()
+    const before = readChecklist(held.record.checklist)
+    const listed = checklist === null || before.unreadable === true ? {} : { checklist: checklistJson(checklist, before.extra) }
     const attempt = (reply: Turn): WriteResult => {
-        const next: Conversation = { id: held.id, record: { ...held.record, updatedAt }, turns: [...held.turns, storedAssistantTurn(reply, turnBytesLimit)] }
+        const next: Conversation = { id: held.id, record: { ...held.record, updatedAt, ...listed }, turns: [...held.turns, storedAssistantTurn(reply, turnBytesLimit)] }
         if (entryGuardTripped(next)) {
             return { ok: false, reason: 'entry-full' }
         }

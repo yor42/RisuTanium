@@ -54,6 +54,14 @@ describe('the closed line of one reply', () => {
         }
     })
 
+    test('(G) a checklist that was not stored says so', () => {
+        const root = show({ steps: [{ name: 'update_checklist', summary: '', outcome: 'refused' }, { name: 'update_checklist', summary: '', outcome: 'ran' }] })
+
+        const rows = [...root.querySelectorAll('li')].map((row) => row.textContent)
+        expect(rows[0]).toContain(language.utility.steps.checklistNotChanged)
+        expect(rows[1]).toContain(language.utility.steps.outcome.ran)
+    })
+
     test('T12 (G) an outcome this build does not know shows the name without a word', () => {
         const root = show({ steps: [{ name: 'folder_read', summary: '', outcome: 'teleported' }] })
 

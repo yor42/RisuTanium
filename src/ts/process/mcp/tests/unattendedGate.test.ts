@@ -81,6 +81,13 @@ describe('T3b-21 unattendedGate', () => {
         expect(unattendedGate('internal:folder', classifyCapability('internal:folder', 'folder_delete', { path: 'AGENTS.md' }), all)).toBe('class')
     })
 
+    test('the checklist continues only for a run that was offered it, with tools on', () => {
+        const all = { tools: true, files: false, checklist: true } as const
+        expect(unattendedGate('internal:checklist', 'free', all)).toBeNull()
+        expect(unattendedGate('internal:checklist', 'free', { ...all, tools: false })).toBe('tools-off')
+        expect(unattendedGate('internal:remind', 'free', all)).toBe('class')
+    })
+
     test('only reasons of the closed set come out of the gate', () => {
         for (const snap of [ON, FILES_OFF, TOOLS_OFF]) {
             for (const cap of CAPABILITY_CLASSES) {
