@@ -65242,3 +65242,82 @@ Kind: product ruling
 
 - "Never, not wanted": NovelAI, NovelList, Horde, WebLLM, Mancer, the old OpenAI instruct format and the Echo test model. They keep a message that names what works; Roleplay is unchanged.
 - Rejected options: build them later; build them too, with a warning.
+
+### MC-17280 — #2588: the sync folder comes to Android in 3 PRs, and phones never delete old packs, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Build, in 3 PRs (Recommended)": "Off by default; the user switches it on after one clear warning. PR 1: folder access. PR 2: folder pick, saved keys, interrupted syncs. PR 3: the visible row, after a test with a real sync app. Phones upload and take over data, but never delete old packs; the PCs do that. With phones only, old packs stay in the folder."
+- Shown with the question: it only helps people whose sync app keeps a real folder on the phone; a real sync app on a phone, Android 11 or newer and memory with a large library were not tested.
+- Rejected: "Build, phones delete too"; "Not now, build later"; "Never / not wanted".
+- Derived, not ruled: the folder is reached through the folder picker, as MC-199 item 3 ("no all-files permission") already says. Stage issues: #3095, #3096, #3097.
+
+### MC-17281 — #2588: a phone sends its API keys unlocked inside the sealed sync folder, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Send them, sealed (Recommended)": "The phone unlocks its keys and puts them in the folder, encrypted with the folder password, as PCs already do. Every device gets the same keys, and existing desktop versions keep working. Changes the second half of your earlier ruling."
+- Amends MC-12979 item 7, for the sync folder only: "Android-wrapped keys stay per PC" no longer holds. UI preferences and plugin permissions still stay per device.
+- Reason: an upload as built today would carry keys that only that phone can open, and a pull would replace a PC's own keys with them (traced in source, not run).
+- Rejected: "Keep them on the phone"; "Let the user choose".
+
+### MC-17282 — #2588: MEGA is the first sync app to test on a phone, 2026-12-28
+
+Kind: product ruling
+
+- Asked which sync app the maintainer uses or would use on the phone, "I would test with that one first", the maintainer chose "MEGA".
+- Not chosen: "Syncthing-Fork"; "FolderSync or Autosync"; "None of these".
+
+### MC-17250 — A phone may download every local embedding model from huggingface.co once the user turns the switch on, 2026-12-28
+
+Kind: product ruling
+
+- One switch, off by default, for every local embedding model on phones. The phone downloads the model from huggingface.co, the source the desktop app uses.
+- The option stated what the warning names: the download, the freeze and the memory, and that larger models freeze the app longer.
+- The question gave the Note 9 numbers for Multilingual E5 Small: a 118 MB download, about 6 seconds for the first use after an app start with a freeze of up to 3.6 seconds, then about 0.2 seconds for each text, and app memory from about 0.35 GB to a peak of 1.3 GB.
+- Rejected options: only the two small models, not in this ticket, and never.
+
+### MC-17300 — Scanned PDFs: a model that can see images gets the pages as pictures, 2026-12-28
+
+Kind: product ruling
+
+- Answer: "Show pages as pictures (Recommended)". The option said: a few pages at a time, more tokens than text, in the second PR together with images; until then the assistant says that the PDF has no text.
+- Not chosen: only saying that it has no text; building it later.
+
+### MC-17301 — Images with a model that cannot see them: say so plainly, 2026-12-28
+
+Kind: product ruling
+
+- Answer: "Say so plainly (Recommended)". The assistant is told the file name, type and size, and that this model cannot see images.
+- Not chosen: a description written by another model, with extra requests and a setting.
+
+### MC-17302 — In-app workspaces keep PDFs and images as text, 2026-12-28
+
+Kind: product ruling
+
+- Answer: "Keep them as text (Recommended)". From a PDF only its text is kept, not the original file. An image is stored coded as text and takes a third more space. The saved format stays the same; 0.1.3 to 0.1.6 keep the data whole and show such an image as a long block of characters.
+- Not chosen: storing the real files (a format change with a migration); folders only for now.
+- Amends MC-3372 (binary files are refused on import) for PDFs and images.
+
+### MC-17303 — A picture the assistant opened is sent only in that reply, 2026-12-28
+
+Kind: product ruling
+
+- Answer: "Only in that reply (Recommended)". The picture is sent while the assistant works on that reply. Later messages carry only a line with the file name and size; for another look the assistant opens the file again.
+- Not chosen: sending it with every later message, which costs tokens each time and keeps the picture in the stored tool results.
+- In the same round the maintainer approved the start of part 2 (images and scanned pages in real folders), as MC-3621 asks: "Yes, start part 2 (Recommended)".
+
+### MC-17310 — One list of ticked skills and servers for all chats without a workspace, on the device, 2026-12-28
+
+Kind: product ruling
+
+- Question (verbatim): "Library skills and MCP servers will work in chats without a workspace (#3057, your ruling MC-17082). Should your ticks count for all of those chats, or be made in each chat?"
+- Answer: "One list for all (Recommended)". Its option text: "You tick once, and it counts in every chat without a workspace on this device. It is not in backups. Every such chat then sends the tool descriptions, which costs some tokens, and starts ticked local programs after you allowed them once." Not chosen: "Separately in each chat".
+- Replaces MC-7213, with MC-17082.
+
+### MC-17311 — The list also counts in Hybrid chats without a workspace, 2026-12-28
+
+Kind: product ruling
+
+- Question (verbatim): "Should this also work in Hybrid chats without a workspace, or only in Utility chats? In Hybrid, a ticked server can receive what the assistant writes into a tool call, which can include remembered notes. The questions before a tool runs stay the same in both."
+- Answer: "Utility and Hybrid (Recommended)". Its option text: "Both use the same ticks. Hybrid chats with a workspace can already use servers and skills this way. Scheduled runs are not affected and keep their own ticks." Not chosen: "Only Utility"; "Hybrid with its own switch".
