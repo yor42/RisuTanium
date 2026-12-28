@@ -96,6 +96,7 @@ import { makeArm } from '../scheduleArmHash'
 import { resetScheduleClaimsForTests, abortScheduledRuns } from '../scheduleClaimRegistry'
 import { resetScheduleRunEventsForTests } from '../scheduleRunEvents'
 import { resetNoticeViewerForTests } from '../scheduleNoticeViewer'
+import { loadRunnerPlugins, resetRunnerPluginsForTests, RUNNER_PLUGINS_KEY } from '../../../../plugins/apiV3/runnerPluginConsent.svelte'
 import { activeClaimPort, resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot } from '../scheduledRunBoot'
 import { resetScheduleStateForTests } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
@@ -193,6 +194,7 @@ beforeEach(() => {
     }
     env.store = createMemoryByteStore()
     env.kind = 'node'
+    resetRunnerPluginsForTests()
     runner.created.length = 0
     runner.seams.length = 0
     runner.start.mockClear()
@@ -831,5 +833,55 @@ describe('the pauses seam of the booted runner', () => {
         expect(harness.ledger()).toMatchObject({ state: 'done' })
         expect(pauseRequests()).toEqual([])
         expect(net.urls).toContain('POST /api/schedule/outbox')
+    })
+})
+
+describe('the heartbeat watches the plugins allowed on the server', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
+
+    const store = (): { files: Map<string, Uint8Array> } => env.store as { files: Map<string, Uint8Array> }
+    const changeFile = (): void => { store().files.set(RUNNER_PLUGINS_KEY, new TextEncoder().encode('{"v":1,"plugins":{}}')) }
+    async function beat(): Promise<void> {
+        vi.advanceTimersByTime(30_000)
+        await flush()
+    }
+    async function boot(): Promise<void> {
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await loadRunnerPlugins()
+        await scheduledRunsAtBoot()
+        await flush()
+    }
+
+    test('an unchanged file asks for no reload, a changed one asks for the idle reload', async () => {
+        await boot()
+        await beat()
+        expect(page.requestRunnerReload).not.toHaveBeenCalled()
+
+        changeFile()
+        await beat()
+
+        expect(page.requestRunnerReload).toHaveBeenCalledWith('idle')
+    })
+
+    test('a blocked page is not asked to reload', async () => {
+        await boot()
+        page.state = 'blocked'
+        changeFile()
+
+        await beat()
+
+        expect(page.requestRunnerReload).not.toHaveBeenCalled()
+    })
+
+    test('a replaced runner is not asked to reload', async () => {
+        await boot()
+        net.heartbeatStatus = 403
+        changeFile()
+
+        await beat()
+        await beat()
+
+        expect(runner.stop).toHaveBeenCalled()
+        expect(page.requestRunnerReload).not.toHaveBeenCalled()
     })
 })

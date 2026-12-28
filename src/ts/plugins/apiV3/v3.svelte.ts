@@ -8,7 +8,9 @@ import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList"
 import { createSendSubject, originOf, resolveOriginWithHint, type Origin, type OriginHint } from "src/ts/process/chatOrigin";
 import { createPluginScriptHashGetter, getPluginPermissionKey, PLUGIN_PERMISSION_RECONFIRM_MS, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
 import { keepsPluginAnswer } from "./pluginKeepAnswer.svelte";
-import { interceptorsChanged } from "./pluginRequestEdits.svelte";
+import { interceptorsChanged, mayEditGuardedRequests } from "./pluginRequestEdits.svelte";
+import { allowRunnerPlugin, runnerPluginHas, type RunnerPluginWrite } from "./runnerPluginConsent.svelte";
+import { isRunnerPage } from "src/ts/process/utility/schedules/runnerPage";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat } from "src/ts/storage/database.svelte";
 import { markCharacterForSave, markDbWrite } from "src/ts/storage/characterSaveMarks";
 import { applyDatabasePatch, assertDatabasePatchShape, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, projectDbValue, type DatabasePatchOperation, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
@@ -64,6 +66,7 @@ import { processScriptFull } from "src/ts/process/scripts";
 import { HypaProcesser } from "src/ts/process/memory/hypamemory";
 import { createEmbeddingApi } from "./pluginEmbedding";
 import { getModelInfo } from "src/ts/model/modellist";
+import { isPluginModel } from "src/ts/model/pluginModel";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
 import { getModuleLorebooks } from "src/ts/process/modules";
 import { markPluginPanelHidden, markPluginPanelShown } from "src/ts/process/memory/busyActions";
@@ -770,9 +773,12 @@ const getPluginPermission = (pluginName: string, scriptHash: string, permissionD
     return request
 }
 
-const requestPluginPermission = async (pluginName: string, scriptHash: string, permissionDesc: PluginPermission): Promise<boolean> => {
+/**
+ * The stored grant of this browser for this exact script, or null when it does not count: never given, or a 'periodically'
+ * grant older than the reconfirm time while the user does not keep their answers for the script.
+ */
+const readStoredGrant = async (pluginName: string, scriptHash: string, permissionDesc: PluginPermission): Promise<{ expiresAt?: number } | null> => {
     const reconfirm = permissionReconfirm[permissionDesc]
-    const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc)
 
     let requiresReconfirm = false;
     // A session grant of a 'periodically' permission lapses with the stored grant.
@@ -796,8 +802,42 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
         requiresReconfirm = true;
     }
 
-    if(!requiresReconfirm && await permissionForage.getItem(permissionKey)){
-        permissionSessionCache.set(scriptHash, permissionDesc, true, storedGrantExpiresAt)
+    if(requiresReconfirm || !await permissionForage.getItem(getPluginPermissionKey(scriptHash, permissionDesc))){
+        return null
+    }
+    return { expiresAt: storedGrantExpiresAt }
+}
+
+/**
+ * The permissions this browser grants the script with this hash now, without asking or writing. A "no" of this session wins
+ * over a stored grant.
+ */
+export async function heldPluginPermissions(pluginName: string, scriptHash: string): Promise<PluginPermission[]> {
+    const held: PluginPermission[] = []
+    for(const permission of Object.keys(permissionReconfirm).filter(isPluginPermission)){
+        if(permissionSessionCache.get(scriptHash, permission) === false){
+            continue
+        }
+        if(await readStoredGrant(pluginName, scriptHash, permission) !== null){
+            held.push(permission)
+        }
+    }
+    return held
+}
+
+const requestPluginPermission = async (pluginName: string, scriptHash: string, permissionDesc: PluginPermission): Promise<boolean> => {
+    // The runner has no user to ask and its own browser storage: the file the user allowed on the server is its only answer.
+    if(isRunnerPage()){
+        const allowed = runnerPluginHas(scriptHash, permissionDesc)
+        permissionSessionCache.set(scriptHash, permissionDesc, allowed)
+        return allowed
+    }
+    const reconfirm = permissionReconfirm[permissionDesc]
+    const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc)
+
+    const stored = await readStoredGrant(pluginName, scriptHash, permissionDesc)
+    if(stored !== null){
+        permissionSessionCache.set(scriptHash, permissionDesc, true, stored.expiresAt)
         return true;
     }
 
@@ -819,6 +859,67 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
         await permissionForage.removeItem(permissionKey)
     }
     return false;
+}
+
+/** The plugin behind each registered provider name, and the function it registered. */
+const providerOwners = new Map<string, { name: string, script: string, provider: ReturnType<typeof pluginV2.providers.get> }>()
+
+/**
+ * The plugin that answers `modelId`, chosen as `requestPlugin` chooses its provider; null for a model no plugin answers and
+ * for a provider no running API 3.0 plugin registered.
+ */
+export function pluginOfModel(modelId: string): { name: string, script: string } | null {
+    if(!isPluginModel(modelId)){
+        return null
+    }
+    const provider = modelId.startsWith('pluginmodel:::') ? modelId.replace('pluginmodel:::', '') : DBState.db.currentPluginProvider
+    const owner = providerOwners.get(provider)
+    if(owner === undefined || pluginV2.providers.get(provider) !== owner.provider){
+        return null
+    }
+    return { name: owner.name, script: owner.script }
+}
+
+export type AllowPluginResult = RunnerPluginWrite | 'denied' | 'cancelled'
+
+/**
+ * The user's press that allows a plugin on the server: one warning names the permissions this browser grants this exact
+ * script, and only those still granted after the answer are stored. `needsProvider` asks for the provider permission first
+ * when it is not held; a "no" stores nothing.
+ */
+export async function allowPluginOnServer(plugin: { name: string, displayName?: string, script: string, needsProvider?: boolean }): Promise<AllowPluginResult> {
+    if(isRunnerPage()){
+        return 'refused'
+    }
+    try {
+        const scriptHash = await hasher(new TextEncoder().encode(plugin.script))
+        if(plugin.needsProvider && !(await heldPluginPermissions(plugin.name, scriptHash)).includes('provider')){
+            // The press is the user's own, so an earlier "no" of this session is asked again instead of repeated silently.
+            permissionSessionCache.forgetDenial(scriptHash, 'provider')
+            if(!await getPluginPermission(plugin.name, scriptHash, 'provider')){
+                return 'denied'
+            }
+        }
+        const shown = await heldPluginPermissions(plugin.name, scriptHash)
+        const shownEdits = mayEditGuardedRequests(scriptHash)
+        const labels = language.scheduledRuns.pluginPermissions
+        const named: string[] = shown.map((permission) => labels[permission])
+        if(shownEdits){
+            named.push(labels.edits)
+        }
+        if(!await alertConfirm(language.scheduledRuns.pluginConfirm(plugin.displayName || plugin.name, named.join(', ')))){
+            return 'cancelled'
+        }
+        const held = await heldPluginPermissions(plugin.name, scriptHash)
+        return await allowRunnerPlugin(scriptHash, {
+            name: plugin.name,
+            permissions: held.filter((permission) => shown.includes(permission)),
+            edits: shownEdits && mayEditGuardedRequests(scriptHash),
+        })
+    } catch (error) {
+        console.error(`Server plugins: Could not allow ${plugin.name}:`, error)
+        return 'failed'
+    }
 }
 
 const urlBlacklist = [
@@ -1250,6 +1351,8 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const ownOptions = options ?? {}
             pluginV2.providers.set(name, wrapper)
             pluginV2.providerOptions.set(name, ownOptions)
+            const registered = { name: plugin.name, script: plugin.script, provider: wrapper }
+            providerOwners.set(name, registered)
             customProviderStore.set(provs)
 
             const modelData:LLMModel = {
@@ -1270,6 +1373,9 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             // name by another instance stays, and each entry is checked by identity
             // independently because the map may already have been cleared.
             addPluginUnloadCallback(unloadScope,() => {
+                if(providerOwners.get(name) === registered){
+                    providerOwners.delete(name);
+                }
                 if(pluginV2.providers.get(name) === wrapper){
                     pluginV2.providers.delete(name);
                 }

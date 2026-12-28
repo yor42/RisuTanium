@@ -513,6 +513,13 @@ async function bootNodeRunner(): Promise<void> {
         },
     }
     const zone = runnerZone()
+    const plugins = await import('../../../plugins/apiV3/runnerPluginConsent.svelte')
+    // The loaded plugin permissions are fixed for this page life, so a changed file asks for the page's reload.
+    const watchPlugins = async (): Promise<void> => {
+        if (await plugins.runnerPluginsChanged() === true && !runnerStopped && page.runnerState() !== 'blocked') {
+            page.requestRunnerReload('idle')
+        }
+    }
     const beat = async (): Promise<void> => {
         if (await transport.runnerHeartbeat(zone) === 'replaced') {
             if (!runnerStopped) {
@@ -521,6 +528,7 @@ async function bootNodeRunner(): Promise<void> {
             }
             return
         }
+        void watchPlugins()
         // A runner booted with the switch off starts on the first heartbeat after the switch turns on, and only once the boot's
         // own start finished. Never after `stopNodeRunner`, and never on a page the save observer blocked (it blocks without
         // stopping the runner). All of it is read after the heartbeat's await.
