@@ -1,18 +1,26 @@
 import { DBState } from "../../stores.svelte";
 import { isModuleStub } from "../../storage/moduleStub";
-import { resolveWorkspaceStdio, workspaceStdioCandidates, type WorkspaceStdioCandidate } from "../utility/runServerTools";
+import { prepareStdioAccess, resolveWorkspaceStdio, workspaceStdioCandidates, type WorkspaceStdioCandidate } from "../utility/runServerTools";
 import { LOOSE_SCOPE } from "../utility/library/looseRun";
+import { readSchedules } from "../utility/schedules/scheduleList";
+import { connectionKey } from "../../connections/keyAccess";
+import { defHash } from "./library/mcpServerHash";
+import { readServerList, type McpServerRecord } from "./library/mcpServerRecord";
 import { refreshLooseTools } from "../utility/library/looseTools.svelte";
 import { language } from "src/lang";
 import { isNodeProgramsPage } from "./nodePrograms";
 import { listStdioApprovals, type StdioApprovalRow } from "./stdioApproval";
-import { commandEnvOf, consentViewOf, parseMcpUrl, programDetailLines, quoteForConsent, stdioSpecHash } from "./stdioSpec";
+import { commandEnvOf, consentViewOf, parseMcpUrl, programDetailLines, quoteForConsent, stdioSpecHash, type WorkspaceStdioSpec } from "./stdioSpec";
 import { buildWorkspaceServerUrl, isWorkspaceServerUrl } from "./workspaceServerUrl";
 
 /** The prefix of a workspace's rows in the approvals file; the engine and the restore's clear apply the same rule. */
 const WORKSPACE_OWNER_PREFIX = 'ws:';
 /** A Node server's rows name a module with this prefix; the approvals file of the desktop names it by id alone. */
 const NODE_MODULE_OWNER_PREFIX = 'mod:';
+/** A Node server's rows name a schedule with this prefix. */
+const NODE_RUN_OWNER_PREFIX = 'run:';
+/** How much of a schedule's message names its group. */
+const SCHEDULE_NAME_MAX = 80;
 
 /**
  * `current`: a config in the app today produces this row's hash, so its program is shown.
@@ -39,8 +47,8 @@ export type RememberedRow = {
 
 export type RememberedGroup = {
     ownerKey: string;
-    kind: 'module' | 'workspace';
-    /** The module or workspace name; null when it no longer exists. */
+    kind: 'module' | 'workspace' | 'schedule';
+    /** The module or workspace name, or the start of the schedule's message; null when it no longer exists. */
     ownerName: string | null;
     rows: RememberedRow[];
 };
@@ -54,6 +62,24 @@ export type RememberedListingSeams = {
 };
 
 type Identified = { serverName: string | null, program: string, lines: string[], auditUrl: string };
+
+/**
+ * What a local program server of the library starts with, and the hash a Node server computes for that start. Null when
+ * its definition is no longer the one `defHash` names, or a secret value it needs cannot be read. The result holds the
+ * secret values, so the caller drops it at once.
+ */
+export async function libraryProgram(
+    id: string,
+    defHash: string,
+    readKey: Parameters<typeof prepareStdioAccess>[0]['readKey'],
+): Promise<{ spec: WorkspaceStdioSpec, hash: string } | null> {
+    const access = await prepareStdioAccess({ id, hash: defHash, stopped: () => false, stale: () => false, readKey });
+    if (access.ok === false) {
+        return null;
+    }
+    const { spec } = access;
+    return { spec, hash: await stdioSpecHash({ command: spec.command, args: spec.args, env: commandEnvOf(spec) }) };
+}
 
 function unmatchedRow(row: StdioApprovalRow, status: RememberedStatus): RememberedRow {
     return { ownerKey: row.ownerKey, hash: row.hash, at: row.at, status, serverName: null, program: null, lines: [], auditUrl: null };
@@ -161,9 +187,71 @@ async function resolveWorkspaceRows(workspaceId: string, rows: StdioApprovalRow[
     });
 }
 
+/** The schedules of the database as owners, each with the id and the name its group takes. */
+function schedulesOf(): ReadonlyArray<{ id: string, name: string | null }> {
+    const read = readSchedules(DBState.db.utilitySchedules);
+    if (read.kind !== 'list') {
+        return [];
+    }
+    return read.items.flatMap((view) => {
+        if (view.status === 'unreadable') {
+            return [];
+        }
+        const text = view.raw.text;
+        const name = typeof text === 'string' ? Array.from(text).slice(0, SCHEDULE_NAME_MAX).join('') : '';
+        return [{ id: view.envelope.id, name: name === '' ? null : name }];
+    });
+}
+
 /**
- * The remembered programs, grouped by owner: modules first, then workspaces, each in database order, owners that no longer
- * exist last; rows newest first. Rows are named by re-hashing the current configs, because the file keeps only a hash.
+ * The rows of one schedule, named by the local programs of the server library: those without secrets first, the others only
+ * while some row is still unmatched. A secret value is used for the hash alone.
+ */
+async function resolveScheduleRows(rows: StdioApprovalRow[], seams: RememberedListingSeams): Promise<RememberedRow[]> {
+    const matched = new Map<string, Identified>();
+    let failedRead = false;
+    const unmatched = () => rows.some((row) => !matched.has(row.hash));
+    const list = readServerList(DBState.db.utilityMcpServers);
+    const programs = list.ok === false ? [] : list.entries.flatMap((entry) =>
+        entry.read.ok && !entry.shared && entry.read.record.kind === 'stdio' ? [entry.read.record] : []);
+    failedRead = list.ok === false;
+    const hasSecrets = (record: McpServerRecord) => (record.secrets ?? []).some((slot) => slot.use === 'env');
+
+    const attempt = async (record: McpServerRecord) => {
+        try {
+            const definition = defHash(record);
+            const found = await libraryProgram(record.id, definition, seams.readKey ?? connectionKey);
+            const auditUrl = buildWorkspaceServerUrl({ kind: 'stdio', id: record.id, hash: definition });
+            if (found === null) {
+                failedRead = true;
+                return;
+            }
+            if (auditUrl !== null && !matched.has(found.hash)) {
+                matched.set(found.hash, { serverName: record.name, program: quoteForConsent(found.spec.command), lines: programDetailLines(consentViewOf(found.spec)), auditUrl });
+            }
+        } catch {
+            failedRead = true;
+        }
+    };
+
+    for (const record of programs.filter((item) => !hasSecrets(item))) {
+        await attempt(record);
+    }
+    for (const record of programs.filter(hasSecrets)) {
+        if (!unmatched()) {
+            break;
+        }
+        await attempt(record);
+    }
+    return rows.map((row) => {
+        const identified = matched.get(row.hash);
+        return identified !== undefined ? currentRow(row, identified) : unmatchedRow(row, failedRead ? 'unidentified' : 'notSetUp');
+    });
+}
+
+/**
+ * The remembered programs, grouped by owner: modules first, then workspaces, then a Node server's schedules, each in database
+ * order, owners that no longer exist last; rows newest first. Rows are named by re-hashing the current configs, because the file keeps only a hash.
  * Reads `DBState.db` and, for a workspace row no secret-free server matched, the vault, so call it from an event or a
  * mount and never from a tracked context. A row that cannot be resolved stays listed; it rejects only when a Node server's
  * list cannot be read.
@@ -186,23 +274,30 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
     }
     const workspaces = [...workspacesOf(), { id: LOOSE_SCOPE, name: language.utility.looseTools.scopeName }];
     const node = isNodeProgramsPage();
+    const schedules = node ? schedulesOf() : [];
     const ranked = [...byOwner].map(([ownerKey, rows], order) => {
-        const isWorkspace = ownerKey.startsWith(WORKSPACE_OWNER_PREFIX);
-        const ownerId = isWorkspace ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length)
-            : node && ownerKey.startsWith(NODE_MODULE_OWNER_PREFIX) ? ownerKey.slice(NODE_MODULE_OWNER_PREFIX.length)
-                : ownerKey;
-        const index = (isWorkspace ? workspaces : modules).findIndex((item) => idOf(item) === ownerId);
-        return { ownerKey, rows, order, isWorkspace, ownerId, index };
+        const kind: RememberedGroup['kind'] = ownerKey.startsWith(WORKSPACE_OWNER_PREFIX) ? 'workspace'
+            : node && ownerKey.startsWith(NODE_RUN_OWNER_PREFIX) ? 'schedule' : 'module';
+        const ownerId = kind === 'workspace' ? ownerKey.slice(WORKSPACE_OWNER_PREFIX.length)
+            : kind === 'schedule' ? ownerKey.slice(NODE_RUN_OWNER_PREFIX.length)
+                : node && ownerKey.startsWith(NODE_MODULE_OWNER_PREFIX) ? ownerKey.slice(NODE_MODULE_OWNER_PREFIX.length)
+                    : ownerKey;
+        const owners: readonly unknown[] = kind === 'workspace' ? workspaces : kind === 'schedule' ? schedules : modules;
+        const index = owners.findIndex((item) => idOf(item) === ownerId);
+        return { ownerKey, rows, order, kind, ownerId, index, owner: index < 0 ? undefined : owners[index] };
     }).sort((a, b) => {
-        const rank = (item: { isWorkspace: boolean, index: number }) => item.index < 0 ? 2 : item.isWorkspace ? 1 : 0;
-        return rank(a) - rank(b) || (rank(a) === 2 ? a.order - b.order : a.index - b.index);
+        const rank = (item: { kind: RememberedGroup['kind'], index: number }) => item.index < 0 ? 3 : item.kind === 'module' ? 0 : item.kind === 'workspace' ? 1 : 2;
+        return rank(a) - rank(b) || (rank(a) === 3 ? a.order - b.order : a.index - b.index);
     });
     const groups: RememberedGroup[] = [];
     for (const item of ranked) {
-        const owner = item.index < 0 ? undefined : (item.isWorkspace ? workspaces : modules)[item.index];
+        const owner = item.owner;
         const ownerName = owner === undefined ? null : nameOf(owner);
         let rows: RememberedRow[];
-        if (item.isWorkspace) {
+        if (item.kind === 'schedule') {
+            rows = await resolveScheduleRows(item.rows, seams);
+        }
+        else if (item.kind === 'workspace') {
             rows = owner === undefined
                 ? item.rows.map((row) => unmatchedRow(row, 'notSetUp'))
                 : await resolveWorkspaceRows(item.ownerId, item.rows, seams, node);
@@ -214,7 +309,7 @@ export async function listRememberedPrograms(seams: RememberedListingSeams = {})
             }
         }
         // A module group is named by the module's id on both kinds of page; its rows keep the key a revoke needs.
-        groups.push({ ownerKey: item.isWorkspace ? item.ownerKey : item.ownerId, kind: item.isWorkspace ? 'workspace' : 'module', ownerName, rows });
+        groups.push({ ownerKey: item.kind === 'module' ? item.ownerId : item.ownerKey, kind: item.kind, ownerName, rows });
     }
     return { mode: 'loaded', groups };
 }

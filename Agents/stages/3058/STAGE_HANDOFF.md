@@ -293,3 +293,26 @@ Date 2026-12-29. Session schedcheck, branch `claude/schedcheck`, PR #3133, base 
 | App restarted | All four lists and replies still there |
 
 The first try of the last two schedule rows was skipped by the default cap of 10 runs a day, which earlier rows had used up. They ran after the cap was raised in the test profile.
+
+# Part 10: ticked local programs on a server (L50, second part)
+
+Date 2026-12-29. Session schedprogsrv, branch `claude/schedprogsrv`, PR #3134, base cfe725860. Plan: `PLAN-programs-server.md`, corrected by `CHECKLIST-programs-server.md`. Reviews: `g1-programs-server.md`, `g2-programs-server.md`. Rows on a running server: `ROWS-programs-server.md`. Rulings: MC-17492, MC-17054; no new one, MC-17550 to 17559 are unused. N = `server/node`, M and S as above.
+
+## Decisions in the code
+
+- **The yes** is a row `run:<schedule id>` plus the program's hash in `save/__mcp-programs.json`. It must never move into the schedule's confirmation: the hidden browser's key can write that file.
+- **One writer.** `setRun` in N/mcpPrograms.cjs behind the route `run-approvals`, which refuses that key. `approve` refuses `run:` owners, so there is no "Once" for a run.
+- **Four open routes.** `start`, `send`, `follow` and `stop` use `checkKnownKey`. The route tells the module whether the key is the hidden browser's; the body is never asked. A program carries `forRun`, and each kind of key reaches only its own kind.
+- **Order.** A save takes away first, then writes confirmation and schedule, and gives last. A delete takes away first.
+- **Own process per run,** not per schedule: runs of one schedule can overlap.
+- Derived from the ticket's requirements, not asked: a run at the limit of 16 ends no other program and goes on without its own; a delete stops when the server can't take the yes back.
+- `/api/caps` still tells the hidden browser that there are no programs, so modules and workspaces stay closed there.
+
+## Left of #3058
+
+- L50 is done with this part (no switch for scripts, MC-17493).
+- The checklist on a server (rest of L47), see Part 9.
+
+## Known limits
+
+They are in the PR body.

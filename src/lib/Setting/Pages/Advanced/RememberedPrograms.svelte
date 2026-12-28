@@ -38,12 +38,31 @@
         await refresh();
     }
 
+    function kindLabel(group: RememberedGroup): string {
+        switch (group.kind) {
+            case "workspace": return text.kindWorkspace;
+            case "schedule": return text.kindSchedule;
+            case "module": return text.kindModule;
+        }
+    }
+
     function ownerLabel(group: RememberedGroup): string {
-        return group.ownerName ?? (group.kind === "workspace" ? text.unknownWorkspace : text.unknownModule);
+        if (group.ownerName !== null) {
+            return group.ownerName;
+        }
+        switch (group.kind) {
+            case "workspace": return text.unknownWorkspace;
+            case "schedule": return text.unknownSchedule;
+            case "module": return text.unknownModule;
+        }
     }
 
     function ownerId(group: RememberedGroup): string {
-        return group.kind === "workspace" ? group.ownerKey.slice("ws:".length) : group.ownerKey;
+        switch (group.kind) {
+            case "workspace": return group.ownerKey.slice("ws:".length);
+            case "schedule": return group.ownerKey.slice("run:".length);
+            case "module": return group.ownerKey;
+        }
     }
 
     function dateOf(at: number): string {
@@ -71,7 +90,7 @@
         {#each listing.groups as group (group.ownerKey)}
             <div class="flex flex-col gap-2 rounded-md border border-darkborderc bg-darkbg p-3" data-testid="remembered-programs-owner">
                 <div class="min-w-0 break-words font-bold" data-testid="remembered-programs-owner-name">
-                    <span class="text-sm font-normal text-textcolor2" data-testid="remembered-programs-kind">{group.kind === "workspace" ? text.kindWorkspace : text.kindModule}</span>
+                    <span class="text-sm font-normal text-textcolor2" data-testid="remembered-programs-kind">{kindLabel(group)}</span>
                     <bdi>{ownerLabel(group)}</bdi>
                     {#if group.ownerName === null}
                         <span class="break-all text-sm font-normal text-textcolor2" data-testid="remembered-programs-owner-id">{ownerId(group)}</span>

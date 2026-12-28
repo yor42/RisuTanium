@@ -2123,7 +2123,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         // tool-free loop, exhausted before the first round so a tool request ends the reply at once and sets `capped`.
         let runLoop: RecordingRunLoop | null = null
         if (item.tools && seams.loopFor !== undefined) {
-            const services = createRunServices(run.signal)
+            const services = createRunServices(run.signal, {}, item.id)
             ctx.services = services
             const readAuth = async (): Promise<ScheduleArmAuth | null> => {
                 const read = await port.snapshot([{ id: item.id, armHash: ctx.armHash }])

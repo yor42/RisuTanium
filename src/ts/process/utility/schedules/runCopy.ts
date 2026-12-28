@@ -41,6 +41,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) =>
     'store-refused': () => language.scheduledRuns.failStoreRefused,
     'native-refused': () => language.scheduledRuns.failNativeRefused,
     'unpaired': () => language.scheduledRuns.nodeUnpairedReload,
+    'programs-refused': () => language.scheduledRuns.failPrograms,
 }
 
 /**

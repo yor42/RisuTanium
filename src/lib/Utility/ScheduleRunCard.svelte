@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
+    import { nodeProgramState } from 'src/ts/process/mcp/nodePrograms'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
     import { failureText, limitsText, nodeZoneLine, runTimesText } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
@@ -172,9 +173,11 @@
         return (editing?.auth?.services ?? []).map(({ id, hash }) => ({ id, hash }))
     }
     let picks = $state(startPicks())
-    // One switch per kind of server. Until the page is known to be the desktop app, the online switch stands for every pick.
+    // One switch per kind of server. Until programs are known to be startable here, the online switch stands for every pick.
     let external = $state(startPicks().length > 0)
     let programs = $state(false)
+    /** Whether a run can start local programs: the desktop app, or a server with programs on. Set before `toolHost`. */
+    let programsHost = $state(false)
     // The switches are split by kind once, so a later answer never changes what the person chose.
     let switchesSplit = false
     // Whether this page can list servers, and whether its server reaches private addresses; both are set before `toolHost`.
@@ -228,6 +231,7 @@
         const privateAnswer = libraryPrivateAllowed().catch(() => false)
         // Asked only where there are file operations to pause for.
         const pauseAnswer = filesAnswer.then((ok) => ok ? pauseAvailable() : false).catch(() => false)
+        const programsAnswer = kindAnswer.then(async (found) => found === 'desktop' || (found === 'node' && await nodeProgramState() === 'on')).catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -265,8 +269,9 @@
             const privateOk = await privateAnswer
             const pauseOk = await pauseAnswer
             const kindFound = await kindAnswer
+            const programsOk = await programsAnswer
             if (current) {
-                if (kindFound === 'desktop' && !switchesSplit) {
+                if (programsOk && !switchesSplit) {
                     switchesSplit = true
                     const stored = DBState.db.utilityMcpServers
                     external = picks.some((pick) => !isProgramPick(stored, pick))
@@ -278,6 +283,7 @@
                 noticesPossible = pauseOk && pauseNoticesPossible()
                 servicesHost = servicesOk
                 privateAllowed = privateOk
+                programsHost = programsOk
                 toolHost = host
             }
         })
@@ -354,9 +360,9 @@
     }
 
     /**
-     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. On the desktop app
-     * a local program's pick follows the Local programs switch and every other pick the External services switch; elsewhere
-     * the one switch stands for all. A hash is never computed here: a server edited since its tick stays refused by the run.
+     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. Where programs can
+     * start, a local program's pick follows the Local programs switch and every other pick the External services switch;
+     * elsewhere the one switch stands for all. A hash is never computed here: a server edited since its tick stays refused by the run.
      */
     function servicesInput(): ScheduleServicePick[] {
         if (!tools) {
@@ -364,7 +370,7 @@
         }
         const stored = DBState.db.utilityMcpServers
         const kept = !servicesHost ? picks : keptPicks(stored, picks).filter((pick) =>
-            hostKind === 'desktop' && isProgramPick(stored, pick) ? programs : external)
+            programsHost && isProgramPick(stored, pick) ? programs : external)
         return kept.map(({ id, hash }) => ({ id, hash }))
     }
 
@@ -436,7 +442,7 @@
                 error = failureText(result)
                 return
             }
-            alertToast(result.armed ? language.scheduledRuns.saved : language.scheduledRuns.savedNotArmed)
+            alertToast(!result.armed ? language.scheduledRuns.savedNotArmed : result.programsNotAllowed ? language.scheduledRuns.savedProgramsNotAllowed : language.scheduledRuns.saved)
             onsaved?.()
             onclose()
         } catch (caught) {
@@ -686,17 +692,17 @@
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardExternalNote}</span>
                 {#if tools && external}
                     <p id="{uid}-external-warning" class="text-sm text-draculared" data-testid="schedule-run-services-warning">{language.scheduledRuns.cardExternalWarning}</p>
-                    <ScheduleRunServices kind="http" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} describedBy="{uid}-external-warning" />
+                    <ScheduleRunServices kind="http" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} split={programsHost} describedBy="{uid}-external-warning" />
                 {/if}
             </div>
         {/if}
-        {#if servicesHost && hostKind === 'desktop'}
+        {#if servicesHost && programsHost}
             <div class="flex flex-col gap-1" data-testid="schedule-run-programs">
                 <CheckInput bind:check={programs} name={language.scheduledRuns.cardProgramsLabel} disabled={!tools} className="min-h-11" />
-                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardProgramsNote}</span>
+                <span class="text-sm text-textcolor2">{hostKind === 'node' ? language.scheduledRuns.cardProgramsNoteServer : language.scheduledRuns.cardProgramsNote}</span>
                 {#if tools && programs}
-                    <p id="{uid}-programs-warning" class="text-sm text-draculared" data-testid="schedule-run-programs-warning">{language.scheduledRuns.cardProgramsWarning}</p>
-                    <ScheduleRunServices kind="stdio" bind:picks {privateAllowed} desktop describedBy="{uid}-programs-warning" />
+                    <p id="{uid}-programs-warning" class="text-sm text-draculared" data-testid="schedule-run-programs-warning">{hostKind === 'node' ? language.scheduledRuns.cardProgramsWarningServer : language.scheduledRuns.cardProgramsWarning}</p>
+                    <ScheduleRunServices kind="stdio" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} split describedBy="{uid}-programs-warning" />
                 {/if}
             </div>
         {/if}

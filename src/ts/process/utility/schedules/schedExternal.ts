@@ -10,6 +10,7 @@ import { clipToolName, HEADER_LINE_BYTES, TOOL_ROWS_MAX, TOOLS_MEMBER_BYTES, typ
 export const EXTERNAL_WHY = [
     'unreachable', 'timed-out', 'key-rejected', 'key-missing', 'sign-in', 'program', 'private-address', 'bad-address', 'server-error',
     'changed', 'removed', 'no-tools', 'turned-off', 'permission-unread', 'not-tried', 'not-needed', 'program-not-listed', 'program-stopped',
+    'program-save-again', 'program-not-installed', 'program-limit',
 ] as const
 export type ExternalWhy = (typeof EXTERNAL_WHY)[number]
 
