@@ -50,7 +50,7 @@ const timed = (createdAt: number | null | undefined): number | null => (createdA
 
 export type StopGroup =
     | 'error' | 'storage' | 'disk' | 'store' | 'changed' | 'busy' | 'newer' | 'twice' | 'other' | 'none' | 'identity' | 'verify'
-    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled'
+    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled' | 'keysLocked'
 
 export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     internal: 'error', order: 'error', 'session-gone': 'error', 'not-fast-forward': 'error', 'needs-choice': 'error',
@@ -73,6 +73,7 @@ export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     'replace-failed': 'replace',
     restart: 'restart',
     canceled: 'canceled',
+    'keys-locked': 'keysLocked',
 }
 
 /** `forget`: the way out is to forget this folder, which the message offers. */
@@ -100,6 +101,7 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     storage: () => ok(texts().stop.storage),
     disk: () => ok(texts().stop.disk),
     store: () => ok(texts().stop.store),
+    keysLocked: () => ok(texts().stop.keysLocked),
     changed: () => ok(texts().stop.changed),
     busy: () => ok(texts().stop.busy),
     newer: () => ok(texts().stop.newer),
@@ -170,6 +172,7 @@ const RETRY_GROUP_TEXTS: Readonly<Record<StopGroup, ((stop: SyncStop) => StopTex
     storage: () => ok(texts().retry.storage),
     disk: () => ok(texts().retry.disk),
     store: () => ok(texts().retry.store),
+    keysLocked: () => ok(texts().retry.keysLocked),
     changed: () => ok(texts().retry.changed),
     busy: () => ok(texts().retry.busy),
     newer: () => ok(texts().folder.markerNewer),

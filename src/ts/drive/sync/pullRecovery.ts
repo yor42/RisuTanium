@@ -241,7 +241,7 @@ async function classify(input: RecoverInput, read: OkRead, pending: PullPending)
     if (!unsure && !replaced) {
         return { act: 'uncommit' }
     }
-    const portable = await buildPortable({ backend: deps.backend, kId: session.kId, table: tableOf(read) })
+    const portable = await buildPortable({ backend: deps.backend, kId: session.kId, table: tableOf(read), keys: deps.phone?.keys })
     const local = id32ToText(portable.manifestOid)
     // The pull's own commit takes `baseSeq` plus 1, or plus 2 after a bulk marker.
     if (local === pending.target.manifestOid && (at.stampSeq === null || at.stampSeq <= baseSeq + 2)) {

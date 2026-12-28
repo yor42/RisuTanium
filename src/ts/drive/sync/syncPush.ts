@@ -15,7 +15,7 @@ import {
 import { inlayOid, inlayPlainOf, KIND_INLAY } from './inlayPlain'
 import { localState, baseState as baseStateOf, type CarriedState, type PermanentOmissions } from './localState'
 import { id32FromText, id32ToText, oidOf } from './objectIds'
-import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type PortableResult } from './portable'
+import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type FolderKeys, type PortableResult } from './portable'
 import { pageHoldsLandedPull } from './pullCommit'
 import {
     buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
@@ -61,10 +61,12 @@ export type PushStopCode =
     | 'restart'
     /** The person canceled the upload. The pending push and every finished pack stay. */
     | 'canceled'
+    /** The vault gives no answer now: the settings cannot be unlocked. */
+    | 'keys-locked'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled', 'keys-locked',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -108,7 +110,19 @@ export interface SyncWatch {
     upload(progress: UploadProgress): 'cancel' | void
 }
 
+/**
+ * What a phone's upload needs beyond a PC's: the unlock step of its settings and the two questions that go with it. They
+ * travel in one object, so no phone path has the unlock step without the questions.
+ */
+export interface PhoneUpload {
+    readonly keys: FolderKeys
+    onLostKeys(names: readonly string[]): Promise<'continue' | 'cancel'>
+    onLeftOut(items: readonly OmittedItem[]): Promise<'continue' | 'cancel'>
+}
+
 export interface PushDeps {
+    /** Set on a phone only. */
+    readonly phone?: PhoneUpload
     readonly watch?: SyncWatch
     readonly backend: Store2Backend
     readonly assets: { listSized(): Promise<readonly SizedAssetKey[]> }
@@ -629,7 +643,7 @@ export async function localOidOf(run: LocalRun, ref: LocalRef): Promise<LocalOid
  */
 export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>, heldStores: HeldInput): Promise<PushBuild> {
     const { deps, kId } = run
-    const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
+    const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted), keys: deps.phone?.keys })
     const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
     const held = new Map<string, HeldObject>()
     for (const [oidText, source] of portable.sources) {
@@ -637,9 +651,18 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
         if (oid === null) {
             throw new PushError('internal', 'A portable object has an id that is not canonical text.')
         }
-        held.set(oidText, source.kind === 'leaf'
-            ? { oid, kind: KIND_LEAF, len: source.bytes, source: { kind: 'leaf', tail: source.tail } }
-            : { oid, kind: KIND_PARENT, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+        switch (source.kind) {
+            case 'leaf':
+                held.set(oidText, { oid, kind: KIND_LEAF, len: source.bytes, source: { kind: 'leaf', tail: source.tail } })
+                break
+            // The length is the unlocked frame's: `source.bytes` is the stored unit's.
+            case 'unlocked':
+                held.set(oidText, { oid, kind: KIND_LEAF, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+                break
+            case 'parent':
+                held.set(oidText, { oid, kind: KIND_PARENT, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+                break
+        }
     }
 
     // Assets: a hash-named one has its oid from its name and is never read here; a literal one is hashed by Rust.

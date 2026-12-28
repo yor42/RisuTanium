@@ -5,6 +5,7 @@ import { withBusy, type BusyHandle } from '../../process/memory/busyActions'
 import type { ByteStore } from '../../storage/store/contract'
 import { utf8ByteLength, type FilePlatform } from '../../storage/store/keyRules'
 import type { Store2Read } from '../../storage/store2/backend/types'
+import type { Ref } from '../../storage/store2/format'
 import { classifyCommitRead } from '../../storage/store2/commitKey'
 import { checkReqTokens } from '../rtb/refsFingerprint'
 import type { BaseRead as DecisionBase } from '../rtbRestoreHold'
@@ -87,11 +88,13 @@ export type PullStopCode =
     | 'flush-failed'
     /** No sync folder is recorded on this device, or the folder's marker does not read: a person can act on both. */
     | 'not-bound' | 'marker-not-ok'
+    /** The vault gives no answer now: the settings cannot be unlocked. */
+    | 'keys-locked'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PullStopCode>([
     'newer', 'missing', 'damaged', 'pull-pending', 'needs-choice', 'base-damaged', 'store-damaged', 'moved', 'unstable', 'order',
     'busy', 'session-gone', 'io', 'internal', 'saved', 'changed', 'guard-declined', 'refused', 'unconfirmed', 'replace-failed',
-    'restart', 'flush-failed', 'not-bound', 'marker-not-ok',
+    'restart', 'flush-failed', 'not-bound', 'marker-not-ok', 'keys-locked',
 ])
 
 /** What became of one item the commit replaces after it landed. */
@@ -213,6 +216,11 @@ export interface PullPlanItem {
 export interface PullLeaf {
     readonly oid: string
     readonly tail: string | null
+    /**
+     * The Ref of the local unit, set where it differs from the target's in length and checksum: the settings leaf of a
+     * phone, whose stored keys are wrapped.
+     */
+    readonly local?: Ref
     readonly staged: boolean
 }
 
@@ -587,6 +595,10 @@ async function prepare(
     const planned: Planned[] = [...assets, ...inlays, ...sides].map(plannedOf)
     const leaves = tree.leaves.map(oid => {
         const source = build.portable.sources.get(oid)
+        if (source?.kind === 'unlocked') {
+            const local: Ref = [source.tail, source.bytes, source.crc]
+            return { oid, tail: source.tail, local }
+        }
         return { oid, tail: source?.kind === 'leaf' ? source.tail : null }
     })
     const fetched = leaves.filter(leaf => leaf.tail === null).map(leaf => leaf.oid)
