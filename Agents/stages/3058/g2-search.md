@@ -75,3 +75,27 @@ None.
 ## Artifacts
 
 In `C:\Users\yoonc\AppData\Local\Temp\risu-b715\schedsearch\g2-scratch`: `mut.py` and `mut.log`. The two source copies and their links to `node_modules` are removed. No repository file was changed.
+
+# Round 2
+
+**[APPROVE]** for e119997a8fa98f34e3b7de6157c9a89c77de9d95. Only the delta from e676f41d4 was read. The token on line 1 of this file is round 1's.
+
+**Corrections**
+- E1: closed. Both comments are now true, and the draft PR body gives the same reasons.
+- E2: closed in the draft `pr.md`, which names the open-app limit. The live PR text was not compared.
+- E3: closed. The old L45 item points to part 4, and part 4 matches the code: the function names, the refused kinds, the unused "Search" switch, the test files and PR #3121. It makes no claim about the phone check.
+
+**`server_timeout` in the list: no harm found**
+- Only the last stop reason of a stream counts, so a reply that ends normally afterwards stays done.
+- A reply with text keeps all of it and is marked stopped instead of done.
+- A reply with no text was held before and never settled. It now becomes a failed run the user is told about.
+- A reply of only blanks was stored as done and now becomes a failed run. No words are lost in either case.
+- In this source only the Claude code knows this reason. I did not check the provider's documentation for it.
+
+**Tests (executed in a scratch copy of e119997a8)**
+- `scheduleSearchReplies`, `scheduleIntake` and `schedulePrepareRefusals`: 182 passed.
+- The same files without the new entry: 1 failed, 181 passed. The failure is the new row, `server_timeout is unfinished`.
+
+**Still open, not part of this check:** the phone check and CI.
+
+**Findings:** none. **Maintainer questions:** none. **Artifacts:** the scratch copy is removed, and no repository file was changed.

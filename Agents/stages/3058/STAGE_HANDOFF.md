@@ -107,9 +107,14 @@ PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-searc
 ## Tests
 
 - Made-up replies in `src-tauri/gen/android/app/src/test/resources/sched/search-replies/`, used by `SchedComposedJdkTest.kt` (stored byte for byte) and `scheduleSearchReplies.test.ts` (read correctly). They are LF through `.gitattributes`.
+- Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of e119997a8 with a scratch patch that sends every background request to a fake provider on the PC. App hidden, one request per run. Claude, Responses, Gemini and chat replies arrived with their exact text. A paused Claude reply was kept and shown with "(stopped)". A function tool was refused with the new sentence and no request was sent.
+- Not tested: a real provider.
 
 ## Known limits
 
 - A run with the app open (S/scheduledRun.ts) never reads a stop reason, so a paused Claude reply is stored as done there. Its text is kept.
 - Sources and result lists are not shown, the same as with the app open.
 - A provider's page-fetch tool would suit a news digest as well. It is not built.
+- Additional Parameters and the Custom API settings are global, not part of a task preset. The refusal is a notice: the schedule is still saved, as with every other refusal.
+- The Utility screen shows a Claude reply's thoughts as plain text with their `<Thoughts>` marks. This part does not change that screen.
+- A run whose reply was paused still reads "Last: done" on its schedule row; the "(stopped)" mark is on the reply.
