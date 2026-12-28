@@ -449,6 +449,14 @@
             <span>{limits}</span>
         </div>
     {/if}
+    {#if hostKind === 'desktop' || android}
+        <div class="flex flex-col gap-1">
+            <span class="text-textcolor2" data-testid="schedule-run-summary">{language.scheduledRuns.cardSummaryNote}</span>
+            {#if android}
+                <span class="text-textcolor2" data-testid="schedule-run-summary-android">{language.scheduledRuns.cardSummaryNoteAndroid}</span>
+            {/if}
+        </div>
+    {/if}
     {#if usesMemory}
         <div class="flex flex-col gap-1">
             <span class="text-textcolor2" data-testid="schedule-run-memory">{assistantName === null ? language.scheduledRuns.cardMemoryNoteCasual : language.scheduledRuns.cardMemoryNote}</span>

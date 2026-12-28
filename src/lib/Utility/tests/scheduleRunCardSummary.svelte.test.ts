@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+
+/**
+ * The card's lines about the summary of a long conversation, by host. MOCKED as in scheduleRunCardMemory.svelte.test.ts.
+ */
+import { flushSync, mount, tick, unmount } from 'svelte'
+import { writable } from 'svelte/store'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from '../../../ts/storage/database.svelte'
+
+const mocks = vi.hoisted(() => ({
+    createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(), scheduleToolHost: vi.fn(), scheduleHostKind: vi.fn(),
+    fileOperationsAvailable: vi.fn(), libraryServersAvailable: vi.fn(), programListed: vi.fn(), android: { value: false },
+}))
+vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
+    readNodeRunnerNote: vi.fn(async () => ({ kind: 'not-node' })), lastNodeRunnerNote: () => null, lastNodeRunnerZone: () => null,
+}))
+vi.mock('../../../ts/alert', () => ({
+    alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertError: vi.fn(), alertConfirm: vi.fn(async () => false),
+    waitUnreadNotice: vi.fn(async () => {}),
+}))
+vi.mock(import('../../../ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return { DBState: state, selectedCharID: writable(-1), selIdState: { selId: -1 } } as typeof import('../../../ts/stores.svelte')
+})
+vi.mock('../../../ts/storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
+vi.mock('../../../ts/globalApi.svelte', () => ({
+    fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn(), addFetchLog: vi.fn(), fetchLogRedactor: () => (_field: string, value: string) => value,
+    readImage: vi.fn(), saveAsset: vi.fn(), loadAsset: vi.fn(), getFileSrc: vi.fn(), downloadFile: vi.fn(),
+}))
+vi.mock('../../../ts/platform', () => ({ isTauri: false, isNodeServer: true, isMobile: false }))
+vi.mock('../../../ts/process/utility/schedules/pageCanNotify', () => ({ pagePostsHere: () => false, markNotificationThrew: vi.fn() }))
+vi.mock('../../../ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../ts/storage/tauriByteTransport')>()), isAndroidTransport: () => mocks.android.value,
+}))
+vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
+    scheduleToolHost: mocks.scheduleToolHost, scheduleHostKind: mocks.scheduleHostKind,
+    fileOperationsAvailable: mocks.fileOperationsAvailable, libraryServersAvailable: mocks.libraryServersAvailable,
+    fileOperationLimits: vi.fn(async () => ({ changes: 20, megabytes: 5 })), fileOperationFolders: vi.fn(async () => null),
+    libraryPrivateAllowed: vi.fn(async () => false), pauseAvailable: vi.fn(async () => false),
+}))
+vi.mock('../../../ts/process/mcp/ownPrograms', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../ts/process/mcp/ownPrograms')>()), programListed: mocks.programListed,
+}))
+vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
+
+import { language } from '../../../lang'
+import { resetVaultStoreForTest } from '../../../ts/connections/keyVaultStore.svelte'
+import { DBState } from '../../../ts/stores.svelte'
+import ScheduleRunCard from '../ScheduleRunCard.svelte'
+
+const text = language.scheduledRuns
+const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const mounted: Array<ReturnType<typeof mount>> = []
+
+async function settle(): Promise<void> {
+    for (let round = 0; round < 6; round++) {
+        flushSync()
+        await tick()
+        await Promise.resolve()
+    }
+}
+
+const byId = (root: HTMLElement, testid: string): HTMLElement | null => root.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
+
+async function open(): Promise<HTMLElement> {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    mounted.push(mount(ScheduleRunCard, { target, props: { conversationId: 'conv-1', onclose: () => {} } }))
+    await vi.waitFor(async () => {
+        await settle()
+        expect(byId(target, 'schedule-run-runs-with')).not.toBeNull()
+    })
+    return target
+}
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.android.value = false
+    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: false, usesMemory: false })
+    mocks.scheduleToolHost.mockResolvedValue(true)
+    mocks.scheduleHostKind.mockResolvedValue('desktop')
+    mocks.fileOperationsAvailable.mockResolvedValue(false)
+    mocks.libraryServersAvailable.mockResolvedValue(true)
+    mocks.programListed.mockResolvedValue(true)
+    resetVaultStoreForTest()
+    DBState.db = {} as unknown as Database
+})
+
+afterEach(() => {
+    for (const component of mounted.splice(0)) unmount(component)
+    document.body.replaceChildren()
+})
+
+describe('T24 the card says a long conversation is summarized', () => {
+    test('the desktop app: the note, without the background line', async () => {
+        const root = await open()
+        expect(byId(root, 'schedule-run-summary')!.textContent).toBe(text.cardSummaryNote)
+        expect(byId(root, 'schedule-run-summary-android')).toBeNull()
+    })
+
+    test('Android: the note and the background line', async () => {
+        mocks.android.value = true
+        mocks.scheduleHostKind.mockResolvedValue(null)
+        const root = await open()
+        expect(byId(root, 'schedule-run-summary')!.textContent).toBe(text.cardSummaryNote)
+        expect(byId(root, 'schedule-run-summary-android')!.textContent).toBe(text.cardSummaryNoteAndroid)
+    })
+
+    test('a Node page: neither', async () => {
+        mocks.scheduleHostKind.mockResolvedValue('node')
+        const root = await open()
+        await settle()
+        expect(byId(root, 'schedule-run-summary')).toBeNull()
+        expect(byId(root, 'schedule-run-summary-android')).toBeNull()
+    })
+})

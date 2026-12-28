@@ -9,6 +9,7 @@ import { language } from 'src/lang'
 import { UNATTENDED_REASONS } from '../../../mcp/unattended'
 import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
+import { isRunNowOutcome } from '../scheduleLedger'
 import {
     capLabel, limitsText, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
     nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
@@ -215,6 +216,21 @@ describe('T30 why a run was skipped', () => {
         expect(lastReasonText({ state: 'skipped' })).toBeNull()
         expect(lastReasonText({ state: 'done', reason: 'conversation-cap' })).toBeNull()
         expect(lastReasonText({ state: 'failed', reason: 'prompt-too-long' })).toBeNull()
+    })
+})
+
+describe('the words of a failed summary', () => {
+    test('a failed summary has its own headline and reason line, and only for a failure', () => {
+        expect(outcomeHeadlineFor('failed', 'summary')).toBe(language.scheduledRuns.outcomeFailedSummary)
+        expect(outcomeHeadlineFor('failed', 'summary')).not.toBe(outcomeHeadline('failed'))
+        expect(lastReasonText({ state: 'failed', reason: 'summary' })).toBe(language.scheduledRuns.lastReasonSummary)
+        expect(lastReasonText({ state: 'failed', reason: 'summary' })).toContain(language.utility.compactNow)
+        expect(outcomeHeadlineFor('skipped', 'summary')).toBe(outcomeHeadline('skipped'))
+        expect(lastReasonText({ state: 'skipped', reason: 'summary' })).toBeNull()
+    })
+
+    test('a failed summary offers no Run now', () => {
+        expect(isRunNowOutcome('failed', 'summary')).toBe(false)
     })
 })
 

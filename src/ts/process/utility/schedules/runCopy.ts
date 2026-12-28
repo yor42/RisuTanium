@@ -170,6 +170,9 @@ export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reaso
     if (state === 'failed' && reason === 'cap-tokens') {
         return language.scheduledRuns.outcomeFailedDayLimit
     }
+    if (state === 'failed' && reason === 'summary') {
+        return language.scheduledRuns.outcomeFailedSummary
+    }
     if (state === 'skipped') {
         switch (reason) {
             case 'runner-plugin-model': return language.scheduledRuns.outcomeSkippedPluginRunner
@@ -199,6 +202,7 @@ export function lastReasonText(entry: Pick<ScheduleRunEntry, 'state' | 'reason'>
             case 'cap-tokens': return language.scheduledRuns.lastReasonDayLimit
             case 'interrupted': return language.scheduledRuns.lastReasonInterrupted
             case 'timeout': return language.scheduledRuns.lastReasonTimeout
+            case 'summary': return language.scheduledRuns.lastReasonSummary
         }
     }
     return null

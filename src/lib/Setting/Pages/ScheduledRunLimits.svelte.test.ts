@@ -127,6 +127,15 @@ describe('the fields', () => {
         expect(hintOf('minutes')).not.toContain(text.capMinutesOff)
     })
 
+    test('the reply length says the summary can be longer, while the limit is on', async () => {
+        const { root } = await open(okState())
+        const hintOf = (name: keyof ScheduleCaps) => root.querySelector(`#${field(root, name).getAttribute('aria-describedby')!.split(' ')[0]}`)!.textContent
+        expect(hintOf('replyTokens')).toContain(text.capReplyTokensSummary)
+        expect(hintOf('minutes')).not.toContain(text.capReplyTokensSummary)
+        type(root, 'replyTokens', '0')
+        expect(hintOf('replyTokens')).not.toContain(text.capReplyTokensSummary)
+    })
+
     test('on Android the time field names the bound of background runs', async () => {
         mocks.android = true
         const { root } = await open(okState())
