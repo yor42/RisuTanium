@@ -65734,3 +65734,123 @@ Kind: product ruling
 - Ruling: "Ask: delete anyway? (Recommended)": "The app warns that the server may still send this reminder. If you confirm, it is deleted from the list, and the app tells the server at the next chance. Editing is refused with a message until the server answers."
 - Rejected: "Refuse, try again later".
 - Correction to the question as asked: it named a second cause, about 3 minutes after the server was killed. The plan (r2) no longer needs the schedule lock to store a change, so only a server that doesn't answer or can't write leads to this question.
+
+### MC-17360 — #3107: on a phone, a sync folder that overlaps an assistant's folder is refused for now, 2026-12-28
+
+Kind: scope cut
+
+- Question: PCs allow a sync folder inside a folder given to an assistant, and the assistant's tools skip the sync part (MC-14393). Phones do not have that skip yet. What if the two overlap on a phone?
+- Ruling: "Later, refuse for now (Recommended)": "This PR refuses the overlap in both directions and says how to solve it. You would keep the sync folder outside the assistant's folder. I file an issue to make phones work like PCs. Recommended only because it keeps this PR smaller."
+- Deferred part: allow the overlap on phones as on PCs, with the tools skipping the sync part. Follow-up issue: #3110.
+- Answers the question MC-14011 left open, for this ticket only.
+- Rejected: "Include in this PR"; "Never".
+
+### MC-17361 — #3107: the lost-access message says to choose the same folder again, or to forget it first, 2026-12-28
+
+Kind: product ruling
+
+- Question: a phone lost access to its sync folder and the person then chooses a different folder. The app accepts it, asks for a password and only then says that the old folder must be forgotten first.
+- Ruling: "Explain it up front (Recommended)": "The lost-access message says: choose the same folder again; to use a different one, forget this folder first. Text only. Someone who picks a different folder anyway still gets the late refusal."
+- Rejected: "Ask \"Use this folder instead?\""; "Leave it as planned".
+
+### MC-17362 — #3107: a phone deletes the old key file at the next opening with the new password, 2026-12-28
+
+Kind: product ruling
+
+- Question: Android cannot guarantee that the new key file is stored before the old one is deleted. A power cut at that moment can leave a sync folder that no password opens.
+- Ruling: "At the next sync (Recommended)": "The phone keeps the old key file until the folder is next opened with the new password, then deletes it. The app already has this step. Cost: the old password also works until then."
+- Derived by the plan, not ruled: an opening within the first 2 minutes after the change does not delete the old key file yet, because the new file may still not be stored then. A later opening does.
+- Amends the timing in MC-17320, for phones only. That a phone may delete the old key file still holds. PCs keep what they do.
+- Rejected: "At once, with a warning"; "At once, no text".
+
+### MC-17363 — #3107: phones never get "Save the list of deletes", 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Never on phones (Recommended)": "The button stays hidden on phones for good. PCs keep it."
+- Reason: it needs the PC's save window, and phones never delete old packs (MC-17280), so their list would hardly contain anything.
+- Rejected: "Later, in #3097"; "Include in this PR".
+
+### MC-17364 — #3107: a phone refuses a whole memory card or USB drive as the sync folder, 2026-12-28
+
+Kind: product ruling
+
+- Question (from Gate 1): PCs allow a whole drive as the sync folder (MC-13050, which names no platform). On phones the app's folder access works only in a folder on a card or drive, and Android 11 and later refuse the top level of most cards in the folder picker.
+- Ruling: "Never on phones (Recommended)": "The app refuses it with a short text: choose a folder on the phone, the card or the drive. You make a folder on the card and pick that."
+- Unchanged for PCs: MC-13050.
+- Rejected: "Later, own issue"; "Include in this PR".
+
+### MC-17365 — #3107: the line "Keep the app open" during a Sync on a phone comes with #3097, 2026-12-28
+
+Kind: scope cut
+
+- Measured (device row N8, Note 9, 4 GB of made-up pictures): with the screen off and on battery the upload stood still for at least 11 of 12 minutes. It went on by itself after the screen came on, finished, and the next Sync said "Up to date.".
+- Ruling: "Later, in #3097 (Recommended)": "I add it to #3097 with the measured numbers. That ticket writes the line together with the other phone texts, before any user sees the feature. It can also look at keeping the screen on during a Sync, as the app already does while restoring a backup."
+- Deferred part and its issue: the text on the progress card, and the look at keeping the screen on, are in #3097.
+- Rejected: "Now, in this PR"; "Never".
+
+### MC-17530 — #2461: a run that ends without a reply leaves its suggestions as cards, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion).
+- Question: it said that a run whose file change was allowed or denied and that finishes its reply applies its suggestions (MC-17472), and asked about a run that paused and then gave no reply: no answer in time, a run that couldn't go on after a Deny, or one that was stopped or failed after the answer.
+- Ruling: "Keep them as cards (Recommended)": "Nothing is changed automatically. The suggestions stay visible in the chat, below the note that says how the run ended, and you can apply or discard each one yourself. Nothing the run already worked out is lost."
+- Rejected: "Drop them".
+- Related: MC-17390, MC-17472.
+
+### MC-17520 — #3097: the maintainer does the MEGA part of the phone test with their existing MEGA account, 2026-12-28
+
+Kind: product ruling
+
+- Question: the run with the real MEGA app on a Note 9 and on this PC needs the maintainer: install the app on the phone, sign in on both, link one new, empty test folder on each side both ways, and sign out and remove the app afterwards.
+- First answer: "Yes, with a separate account (Recommended)": "I prepare everything first and then give you a short step list. The row is shown to users only after this run has passed."
+- Ruling, changed by the maintainer in chat soon after: "my mega account is currently empty since a year back. only data it holds is synthetic data from PC sync run. so I'd like to use that." The rest of the first answer stands: the step list comes when all is ready, and the row is shown only after the run has passed.
+- Derived, not ruled: the run uses a new, empty folder and leaves the data of the PC run alone; screenshots leave out the account page, and no record names the account.
+- Shown with the question: it is not known whether a free MEGA account can sync a phone folder both ways.
+- Rejected: "Another sync app instead"; "Not now".
+- Related: MC-17282.
+
+### MC-17521 — #3097: the sync folder's texts say "this device" on PCs and phones, 2026-12-28
+
+Kind: product ruling
+
+- Question: about 120 texts of the sync folder say "this PC" or "your PCs", which is wrong when one of the devices is a phone.
+- Ruling: "\"This device\" everywhere (Recommended)": "One set of texts for PCs and phones: \"this device\", \"your devices\", \"the other device\". Desktop users see the new words too. Fewer texts to translate and keep correct. Things that only a PC does keep saying \"PC\"."
+- Rejected: "\"This phone\" on phones, \"this PC\" on PCs".
+
+### MC-17522 — #3097: the one warning before a phone chooses a sync folder, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Yes, this text (Recommended)": "Names what can really happen, in three short points. Shown once before the folder is chosen, and again after \"Forget this folder\"."
+- The text: "Use a sync app that keeps a real folder on this device and syncs it both ways." / "Let it finish before you choose the folder, and before and after each Sync. Choosing too early can stop sync on all devices. Syncing too early can make you choose whose data to keep, and the rest is lost." / "This device never removes old sync data. A PC does. Without one, the folder keeps growing."
+- Rejected: "This text, plus a line after each upload"; "Shorter: only the first point".
+- Related: MC-17060, MC-17280.
+
+### MC-17523 — #3097: on phones the form for a new sync folder says to cancel if another device already syncs, 2026-12-28
+
+Kind: product ruling
+
+- Question: a folder that the sync app has not filled yet looks new. Setting it up stops sync on all devices until a new, empty folder is set up; no data on a device is lost.
+- Ruling: "Yes, on phones (Recommended)": "One line on the form for a new folder: \"Already syncing on another device? Cancel and let your sync app finish first.\" PC screens stay as they are."
+- Rejected: "Yes, on phones and PCs"; "No, the first warning is enough".
+
+### MC-17524 — #3097: the progress card on a phone says what to avoid, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Say what to avoid (Recommended)": "\"Don't lock the screen or switch to another app until this finishes. Other pages of this app are fine.\" Fits the button on the same card."
+- Shown with the question: the app keeps the screen on by itself during a Sync.
+- Settles the wording that MC-17365 left to #3097.
+- Rejected: "Same words as the restore".
+
+### MC-17525 — #3097: the warning on phones says "Tested with MEGA." if the test run passes, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "\"Tested with MEGA.\" (Recommended)": "Says only what we know. If the run shows that a paid plan is needed, the text says that too."
+- Rejected: "Name several apps"; "Name none".
+- Amends MC-16937 ("None, "your sync app""), for this one text on phones only. The question did not mention that ruling; its reason, no update when apps change, was shown as the reason for "Name none". Every other text still names no sync app.
+- Related: MC-17282, MC-17520.
+- Outcome, 2026-12-29: the run passed with a free account, so the sentence stays "Tested with MEGA." without a word about a plan.
