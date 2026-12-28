@@ -46,8 +46,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** How far a recorded outcome may lie ahead of the clock before the clock counts as set back. */
 export const CLOCK_SKEW_MS = 15 * 60 * 1000
 /**
- * How many local days before and after today are searched for a repeating trigger's slots: more than the longest gap between two
- * slots of the kind.
+ * How many local days before and after today are searched for a repeating trigger's slots: enough to reach the slot before and the
+ * slot after today's. An `hours` repeat has a slot on every day, so one day is enough; two monthly slots are at most 31 days apart.
  */
 function searchDays(repeat: WallRepeat): number {
     switch (repeat.kind) {

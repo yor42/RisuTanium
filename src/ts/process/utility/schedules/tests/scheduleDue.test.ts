@@ -182,6 +182,21 @@ describe('an hourly run around the clock changes (T8)', () => {
     })
 })
 
+describe('an hours repeat across midnight', () => {
+    const fourHourly = trigger(8, 0, { kind: 'hours', every: 4 })
+    const ran = (slotAt: number) => ({ slotAt, at: slotAt + 60_000 })
+
+    test('after the last slot of the day the next one is the first slot of tomorrow', () => {
+        expect(dueSlot({ trigger: fourHourly, zone: 'UTC', now: utc(2026, 12, 19, 21, 0), floorAt: FLOOR, last: ran(utc(2026, 12, 19, 20, 0)) }))
+            .toEqual({ kind: 'idle', nextAt: utc(2026, 12, 20, 8, 0) })
+    })
+
+    test('before the first slot of the day the last slot of yesterday is due when it was missed', () => {
+        expect(dueSlot({ trigger: fourHourly, zone: 'UTC', now: utc(2026, 12, 20, 7, 0), floorAt: FLOOR, last: ran(utc(2026, 12, 19, 16, 0)) }))
+            .toEqual({ kind: 'due', slot: '2026-12-19T20:00', slotAt: utc(2026, 12, 19, 20, 0) })
+    })
+})
+
 describe('readWallTrigger', () => {
     test('reads the shapes the run rule accepts and nothing else', () => {
         expect(readWallTrigger({ kind: 'wall', time: { h: 7, m: 5 }, repeat: { kind: 'weekly', days: [1, 3], extra: 1 }, more: 2 }))

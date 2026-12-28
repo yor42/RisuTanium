@@ -820,6 +820,30 @@ describe('T4-26 the runner zone', () => {
         expect(dateOf(root)).toBe('2026-06-02')
     })
 
+    test.each([
+        ['an untouched day of the month moves to the start date there', null, '2'],
+        ['a chosen day of the month stays', 17, '17'],
+    ])('a late answer: %s', async (_name, chosen, expected) => {
+        let answer: (note: PairedNote) => void = () => { }
+        mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        await pickRepeat(root, 'monthly')
+        const select = root.querySelector('[data-testid="schedule-run-month-day"]') as HTMLSelectElement
+        const day = () => select.selectedOptions[0]?.textContent
+        expect(day()).toBe('1')
+        if (chosen !== null) {
+            select.selectedIndex = chosen - 1
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+            await settle()
+        }
+        const note = known('Pacific/Kiritimati')
+        mocks.lastNote.mockReturnValue(note)
+        mocks.lastZone.mockReturnValue(note.zone)
+        answer(note)
+        await settle()
+        expect(day()).toBe(expected)
+    })
+
     test('a time the person typed is not rewritten by a late answer; neither is a typed date', async () => {
         let answer: (note: PairedNote) => void = () => { }
         mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
