@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolLoopState } from '../../../request/toolLoop'
 import { getSavedConversation } from '../../conversations/conversationStore'
+import { COMPACTION_INSTRUCTIONS, SUMMARY_PREFIX } from '../../utilityPrompt'
 import { startUtilityRun } from '../../utilityRuns.svelte'
 import { rig as runRig } from './scheduledRunRig'
 
@@ -196,6 +197,38 @@ describe('a slot run while the earlier reply still waits', () => {
         await second
         expect(rig.turns().map((turn) => turn.content)).toEqual([...EARLIER, 'good morning', 'reply 1'])
         expect(sent[1]).toEqual([...EARLIER, 'good morning', 'reply 1', 'good morning'])
+    })
+})
+
+describe('a summary made by the runner', () => {
+    test('E1 the next run sends it unpaid, and a page stores it with both replies', async () => {
+        const runner = await rig.start({ round: nothing })
+        const requests: Array<{ summary: boolean, contents: string[] }> = []
+        rig.setResponse((n: number, rest: ProviderRest) => {
+            const summary = rest.formated[0].content === COMPACTION_INSTRUCTIONS
+            requests.push({ summary, contents: rest.formated.slice(1).map((message) => message.content) })
+            return { type: 'success', result: summary ? 'SUMMED' : `reply ${n}` }
+        })
+        // Over 80% of the window while the stored turns are sent in full, and nowhere else.
+        rig.seams.estimate = async (messages) => (messages[0].content !== COMPACTION_INSTRUCTIONS
+            && messages.some((message) => message.content === 'earlier question') ? 120_000 : 10)
+
+        await runner.trigger()
+        nextSlot()
+        await runner.trigger()
+
+        expect(requests.map((request) => request.summary)).toEqual([true, false, false])
+        for (const request of requests.slice(1)) {
+            expect(request.contents.filter((content) => content.includes(SUMMARY_PREFIX) && content.includes('SUMMED'))).toHaveLength(1)
+            expect(request.contents).not.toContain('earlier question')
+        }
+        expect(await rig.records()).toHaveLength(3)
+
+        await rig.importRecords()
+
+        expect(getSavedConversation(CONVERSATION_ID)!.record.compaction).toMatchObject({ summary: 'SUMMED', through: 't2' })
+        expect(rig.turns().map((turn) => turn.content)).toEqual([...EARLIER, 'good morning', 'reply 2', 'good morning', 'reply 3'])
+        expect(await rig.records()).toHaveLength(0)
     })
 })
 

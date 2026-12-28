@@ -467,6 +467,7 @@ async function bootNodeRunner(): Promise<void> {
     const state = await import('./scheduleState')
     const { createNodePauseSeams } = await import('./nodePauses')
     const { createWaitingReplies } = await import('./waitingReplies')
+    const { getSavedConversation } = await import('../conversations/conversationStore')
     const { DBState } = await import('../../../stores.svelte')
     const plugins = await import('../../../plugins/apiV3/runnerPluginConsent.svelte')
     runnerSeams = {
@@ -510,6 +511,7 @@ async function bootNodeRunner(): Promise<void> {
                 body: transport.outboxBody,
                 stamp: stamps.bootBaselineStamp,
                 runIds: () => runIdsOf(DBState.db),
+                saved: getSavedConversation,
                 currentTree: (judge) => loop.withCurrentTree(judge),
                 sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
                 now: Date.now,

@@ -458,7 +458,7 @@
     {#if hostKind === 'node' && pluginModelId !== null}
         <ScheduleRunPlugin modelId={pluginModelId} />
     {/if}
-    {#if knownWindow && (hostKind === 'desktop' || android)}
+    {#if knownWindow && (hostKind !== null || android)}
         <div class="flex flex-col gap-1">
             <span class="text-textcolor2" data-testid="schedule-run-summary">{language.scheduledRuns.cardSummaryNote}</span>
             {#if android}
