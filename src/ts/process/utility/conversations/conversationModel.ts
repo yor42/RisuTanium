@@ -99,7 +99,7 @@ export interface ConversationRecord {
     compaction?: unknown
     lastPrompt?: unknown
     usage?: unknown
-    /** The model's checklist; read through `readChecklist` and written only by `writeChecklist`. */
+    /** The model's checklist; read through `readChecklist` and written only by `writeChecklist` and, with a scheduled reply, `settleAssistantTurn`. */
     checklist?: unknown
     cap?: unknown
     req?: string[]

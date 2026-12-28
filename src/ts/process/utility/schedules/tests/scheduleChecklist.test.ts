@@ -219,15 +219,17 @@ describe('who gets the tool', () => {
 
     test('(G) the server runner does not, and its gate refuses the call', async () => {
         const loops: ToolLoopState[] = []
+        const answers: unknown[] = []
         await desk.start({ seams: { loopFor: async (run: LoopRun) => {
             const loop = await unattendedLoopFor(run)
             loops.push(loop!.state)
             return loop
-        } }, round: (loop) => update(loop) })
+        } }, round: async (loop) => { answers.push(await update(loop)) } })
         writeChecklist(CONVERSATION_ID, OLD)
 
         await desk.runner.trigger()
 
+        expect(JSON.stringify(answers)).toContain('Not allowed in this scheduled run: update_checklist')
         expect(offered(loops[0])).toBe(false)
         expect(await unattendedOf(loops[0])!.snapshot()).not.toHaveProperty('checklist')
         expect(stored()).toEqual(listOf(OLD))
