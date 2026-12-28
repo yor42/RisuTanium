@@ -62,7 +62,7 @@ const PREPARE_REASONS: Record<PrepareRefusal, string> = {
     'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
     'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
     'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'page-only',
-    'needs-tools': 'connection', 'header-control': 'connection', 'tools-marked': 'tools',
+    'needs-tools': 'extra-tools', 'header-control': 'connection', 'tools-marked': 'tools',
     'too-large': 'too-large', 'conversation': 'conversation',
     'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
     'key-unavailable': 'generic', 'key-changed': 'generic',
@@ -79,12 +79,15 @@ describe('notice copy', () => {
         expect(prepareGroupOf('constructor')).toBe('generic')
     })
 
-    test('T3b-33 a tools-marked refusal has its own group and words; needs-tools keeps the connection words; the skip headline names the remedy', () => {
+    test('T3b-33 a tools-marked refusal has its own group and words; needs-tools has its own words; the skip headline names the remedy', () => {
         expect(prepareGroupOf('tools-marked')).toBe('tools')
         expect(prepareRefusedText('tools')).toBe(language.scheduledRuns.prepareRefusedTools)
         expect(prepareRefusedText('tools')).not.toBe(prepareRefusedText('generic'))
         expect(prepareRefusedText('tools')).not.toBe(prepareRefusedText('connection'))
-        expect(prepareGroupOf('needs-tools')).toBe('connection')
+        expect(prepareGroupOf('needs-tools')).toBe('extra-tools')
+        expect(prepareRefusedText('extra-tools')).toBe(language.scheduledRuns.prepareRefusedExtraTools)
+        expect(prepareRefusedText('extra-tools')).toContain('Additional Parameters')
+        expect(prepareRefusedText('extra-tools')).toContain('web search')
         expect(outcomeHeadlineFor('skipped', 'tools-marked')).toBe(language.scheduledRuns.outcomeSkippedTools)
         expect(outcomeHeadlineFor('skipped', 'tools-marked')).not.toBe(outcomeHeadline('skipped'))
         expect(outcomeHeadlineFor('missed', 'tools-marked')).toBe(outcomeHeadline('missed'))
@@ -92,9 +95,9 @@ describe('notice copy', () => {
         expect(language.scheduledRuns.prepareRefusedTools).toContain('Use tools')
     })
 
-    test('S4 the six groups and the outcome states each have their own words, and the page-only group says the schedule needs the app open', () => {
-        const groups = (['key', 'connection', 'page-only', 'too-large', 'conversation', 'generic'] as const).map(prepareRefusedText)
-        expect(new Set(groups).size).toBe(6)
+    test('S4 the seven groups and the outcome states each have their own words, and the page-only group says the schedule needs the app open', () => {
+        const groups = (['key', 'connection', 'page-only', 'extra-tools', 'too-large', 'conversation', 'generic'] as const).map(prepareRefusedText)
+        expect(new Set(groups).size).toBe(7)
         expect(prepareRefusedText('page-only')).toBe(language.scheduledRuns.prepareRefusedPageOnly)
         const states = (['failed', 'skipped', 'missed'] as const).map(outcomeHeadline)
         expect(new Set(states).size).toBe(3)
