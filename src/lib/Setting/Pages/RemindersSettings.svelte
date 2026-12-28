@@ -18,7 +18,7 @@
     import { REMIND_MISSED_REASONS } from 'src/ts/process/utility/schedules/remindLedger'
     import { localZone, onRescanRequest, requestRescan } from 'src/ts/process/utility/schedules/remindRuntime'
     import { subscribeRemindChanges } from 'src/ts/process/utility/schedules/remindStore'
-    import { readSchedules } from 'src/ts/process/utility/schedules/scheduleList'
+    import { readSchedules, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -90,11 +90,19 @@
     })
 
     const entries = $derived(listing?.entries ?? [])
+    /**
+     * The item whose editor is open stays in the section it had when Edit was pressed. A move would build the editor again and
+     * lose what was typed.
+     */
+    function sectionKind(entry: RemindListEntry): Kind {
+        return editingEntry !== null && editingEntry.view.raw === entry.view.raw ? editingEntry.derived.kind : entry.derived.kind
+    }
+
     const sections = $derived(SECTION_ORDER.map((kind) => ({
         kind,
         label: sectionLabel(kind),
         items: entries
-            .filter((entry) => entry.derived.kind === kind)
+            .filter((entry) => sectionKind(entry) === kind)
             .sort((a, b) => instantOf(a.derived) - instantOf(b.derived) || a.view.index - b.view.index),
     })).filter((section) => section.items.length > 0))
     const missedCount = $derived(entries.filter((entry) => entry.view.status === 'readable' && entry.derived.kind === 'missed').length)
@@ -103,6 +111,11 @@
     const canAllowNotifications = $derived(
         notify.ok === false && notify.reason === 'host' && isNodeServer && !isMobile && typeof isSecureContext !== 'undefined' && isSecureContext && permission === 'default',
     )
+
+    const server = $derived(listing?.server)
+    // A server that cannot read its file sends nothing, so it names no device and takes nothing away from what this page says.
+    const reminderDevices = $derived(server === undefined || server.unreadable ? [] : server.devices)
+    const serverSends = $derived(server !== undefined && server.push && !server.unreadable)
 
     const android = isAndroidPage()
 
@@ -134,7 +147,13 @@
     function stateNote(derived: RemindDerived): string | null {
         switch (derived.kind) {
             case 'upcoming':
-                return derived.remindersOff ? language.reminders.upcomingRemindersOff : derived.notificationsOff ? language.reminders.upcomingNotificationsOff : null
+                if (derived.remindersOff) {
+                    return language.reminders.upcomingRemindersOff
+                }
+                if (derived.notificationsOff) {
+                    return language.reminders.upcomingNotificationsOff
+                }
+                return derived.onlyHere ? language.reminders.upcomingOnlyHere : null
             case 'listed': return listedReasonText(derived.reason)
             case 'needs-confirmation': return language.reminders.needsConfirmationNote
             case 'missed': return missedReasonText(derived.cause, derived.reason)
@@ -144,8 +163,23 @@
         }
     }
 
+    // A reminder the server holds as deleted takes no new version.
     function canEdit(entry: RemindListEntry): boolean {
-        return entry.view.status === 'readable' && entry.derived.kind !== 'notified'
+        const { derived } = entry
+        return entry.view.status === 'readable' && derived.kind !== 'notified' && !(derived.kind === 'listed' && derived.reason === 'deleted')
+    }
+
+    function onEdit(entry: RemindListEntry): void {
+        if (editingEntry?.view.raw !== entry.view.raw) {
+            editingEntry = entry
+        }
+    }
+
+    // A save that ends after another item's editor was opened leaves that editor open.
+    function closeEditor(raw: ScheduleView['raw']): void {
+        if (editingEntry?.view.raw === raw) {
+            editingEntry = null
+        }
     }
 
     async function run(action: () => Promise<{ ok: boolean, reason?: RemindFailureReason }>): Promise<void> {
@@ -164,8 +198,36 @@
             actionError = language.reminders.failGeneric
         } finally {
             busy = false
-            await refresh()
+            // Not awaited: a list that is slow to answer must not hold the press or the question that follows it.
+            void refresh()
         }
+    }
+
+    type Removal = { ok: boolean, reason?: RemindFailureReason }
+
+    /**
+     * Runs a delete of `count` reminders. Where the server cannot take it, the person decides whether to delete anyway. Answers
+     * `count-changed` to the caller, which asks about the new count.
+     */
+    async function removeAsking(count: number, remove: () => Promise<Removal>, removeAnyway: () => Promise<Removal>): Promise<RemindFailureReason | null> {
+        async function press(action: () => Promise<Removal>): Promise<RemindFailureReason | null> {
+            let held: RemindFailureReason | null = null
+            await run(async () => {
+                const result = await action()
+                if (result.ok === false && (result.reason === 'server-not-told' || result.reason === 'count-changed')) {
+                    held = result.reason
+                    return { ok: true }
+                }
+                return result
+            })
+            return held
+        }
+
+        const first = await press(remove)
+        if (first !== 'server-not-told') {
+            return first
+        }
+        return (await alertConfirm(language.reminders.deleteAnyway(count))) ? await press(removeAnyway) : null
     }
 
     async function onSwitch(on: boolean): Promise<void> {
@@ -186,11 +248,12 @@
         if (!(await alertConfirm(language.reminders.deleteConfirm))) {
             return
         }
-        await run(() => deleteRemind(entry.view))
+        await removeAsking(1, () => deleteRemind(entry.view), () => deleteRemind(entry.view, { anyway: true }))
     }
 
+    // The yes to "delete anyway" deletes: without the server, a miss may no longer read as Missed, which Dismiss requires.
     async function onDismiss(entry: RemindListEntry): Promise<void> {
-        await run(() => dismissRemind(entry.view))
+        await removeAsking(1, () => dismissRemind(entry.view), () => deleteRemind(entry.view, { anyway: true }))
     }
 
     // The count the person confirmed must be the count removed: when it changed meanwhile, the new count is asked about.
@@ -200,16 +263,8 @@
             if (!(await alertConfirm(language.reminders.dismissAllConfirm(count)))) {
                 return
             }
-            let changed = false
-            await run(async () => {
-                const result = await dismissAllMissed(count)
-                if (result.ok === false && result.reason === 'count-changed') {
-                    changed = true
-                    return { ok: true }
-                }
-                return result
-            })
-            if (!changed) {
+            const held = await removeAsking(count, () => dismissAllMissed(count), () => dismissAllMissed(count, undefined, { anyway: true }))
+            if (held !== 'count-changed') {
                 return
             }
             count = await countMissed()
@@ -231,8 +286,16 @@
     <p class="mb-4 rounded-md border border-draculared p-3 text-textcolor" role="status" data-testid="reminders-list-banner">{language.reminders.listUnreadableBanner}</p>
 {/if}
 
+{#if reminderDevices.length > 0}
+    <p class="mb-2 break-words text-textcolor2" data-testid="reminders-sent-to">{language.reminders.sentTo(reminderDevices.join(' · '))}</p>
+{/if}
+{#if server?.unreadable}
+    <p class="mb-4 rounded-md border border-draculared p-3 text-textcolor" role="status" data-testid="reminders-server-banner">{language.reminders.serverUnreadable}</p>
+{/if}
 {#if notify.ok === false}
-    <p class="mb-2 text-textcolor2" data-testid="reminders-cannot-notify">{listedReasonText(notify.reason)}</p>
+    {#if !serverSends}
+        <p class="mb-2 text-textcolor2" data-testid="reminders-cannot-notify">{listedReasonText(notify.reason)}</p>
+    {/if}
 {:else if notify.denied}
     <p class="mb-2 text-textcolor2" data-testid="reminders-notifications-off">{language.reminders.notificationsOffNote}</p>
     {#if android}
@@ -288,10 +351,13 @@
                             <Button className="min-h-11" styled="outlined" onclick={openNotificationSettings}>{language.reminders.openNotificationSettings}</Button>
                         {/if}
                         {#if canEdit(entry)}
-                            <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { editingEntry = entry }}>{language.reminders.edit}</Button>
+                            <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { onEdit(entry) }}>{language.reminders.edit}</Button>
                         {/if}
                         {#if entry.derived.kind === 'needs-confirmation'}
                             <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onTurnOnAgain(entry) }}>{language.reminders.turnOnAgain}</Button>
+                        {/if}
+                        {#if entry.derived.kind === 'upcoming' && entry.derived.onlyHere}
+                            <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onTurnOnAgain(entry) }}>{language.reminders.sendToAll}</Button>
                         {/if}
                         {#if entry.derived.kind === 'missed' && entry.view.status === 'readable'}
                             <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => { void onDismiss(entry) }}>{language.reminders.dismiss}</Button>
@@ -304,7 +370,7 @@
                             <ReminderEditor
                                 conversationId={fields.conversationId}
                                 editing={{ view: entry.view, fields }}
-                                onclose={() => { editingEntry = null }}
+                                onclose={() => { closeEditor(entry.view.raw) }}
                                 onsaved={() => { void refresh() }}
                             />
                         </div>

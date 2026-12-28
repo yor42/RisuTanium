@@ -489,3 +489,276 @@ describe('no Pause', () => {
         expect(JSON.stringify(Object.keys(text))).not.toMatch(/pause|snooze|resume/i)
     })
 })
+
+const serverOf = (extra: Partial<NonNullable<RemindListing['server']>> = {}): NonNullable<RemindListing['server']> =>
+    ({ devices: ['Chrome, Windows', 'Safari, iPhone'], push: true, unreadable: false, ...extra })
+const labelsOf = (root: ParentNode): string[] => buttons(root).map((button) => button.textContent?.trim() ?? '')
+const noteOf = (root: ParentNode): string | undefined => root.querySelector('[data-testid="reminder-item-note"]')?.textContent ?? undefined
+
+describe('what the page says about the server', () => {
+    const onlyHere: RemindDerived = { kind: 'upcoming', instant: 100, remindersOff: false, notificationsOff: false, onlyHere: true }
+    const listed = (reason: 'no-device' | 'changed' | 'deleted' | 'replaced' | 'server'): RemindDerived => ({ kind: 'listed', instant: 30, reason })
+
+    test('T42 names the devices that get reminders, told apart, and hides the line without one', async () => {
+        const root = await render([], { server: serverOf() })
+        expect(root.querySelector('[data-testid="reminders-sent-to"]')?.textContent).toBe(text.sentTo('Chrome, Windows · Safari, iPhone'))
+        document.body.replaceChildren()
+        const none = await render([], { server: serverOf({ devices: [] }) })
+        expect(none.querySelector('[data-testid="reminders-sent-to"]')).toBeNull()
+    })
+
+    test('T42 a reminder only this browser holds offers Send to all devices; an unconfirmed one Turn on again', async () => {
+        const only = item('u1', onlyHere)
+        const root = await render([only, item('c2', { kind: 'needs-confirmation', instant: 20 })], { server: serverOf() })
+        expect(noteOf(sectionOf(root, 'upcoming')!)).toBe(text.upcomingOnlyHere)
+        expect(labelsOf(sectionOf(root, 'upcoming')!)).toContain(text.sendToAll)
+        expect(labelsOf(sectionOf(root, 'needs-confirmation')!)).toContain(text.turnOnAgain)
+        expect(labelsOf(sectionOf(root, 'needs-confirmation')!)).not.toContain(text.sendToAll)
+        press(root, text.sendToAll)
+        await settle()
+        expect(mocks.turnOnAgain).toHaveBeenCalledWith(only.view)
+    })
+
+    test.each([
+        ['reminders off', { remindersOff: true, notificationsOff: false }, () => text.upcomingRemindersOff],
+        ['notifications off', { remindersOff: false, notificationsOff: true }, () => text.upcomingNotificationsOff],
+    ])('a reminder only this browser holds does not promise its notice with %s', async (_name, off, expected) => {
+        const root = await render([item('u1', { kind: 'upcoming', instant: 100, onlyHere: true, ...off })], { server: serverOf() })
+        expect(noteOf(root)).toBe(expected())
+    })
+
+    test('T42 a page that cannot notify has no note while a device has push on', async () => {
+        const cannot: RemindCanNotify = { ok: false, reason: 'host' }
+        const root = await render([], { server: serverOf({ devices: [] }) }, cannot)
+        expect(root.querySelector('[data-testid="reminders-cannot-notify"]')).toBeNull()
+        document.body.replaceChildren()
+        const off = await render([], { server: serverOf({ devices: [], push: false }) }, cannot)
+        expect(off.querySelector('[data-testid="reminders-cannot-notify"]')?.textContent).toBe(text.listedHost)
+    })
+
+    test.each([
+        ['no-device', () => text.listedNoDevice, true],
+        ['changed', () => text.listedChanged, true],
+        ['deleted', () => text.listedDeleted, false],
+        ['replaced', () => text.listedReplaced, true],
+        ['server', () => text.listedServer, true],
+    ] as const)('T42 a reminder listed for %s says why, with Edit %s', async (reason, expected, editable) => {
+        const root = await render([item('l1', listed(reason))], { server: serverOf() })
+        expect(noteOf(root)).toBe(expected())
+        expect(labelsOf(root).includes(text.edit)).toBe(editable)
+        expect(labelsOf(root)).toContain(text.delete)
+    })
+
+    test.each([['off', () => text.missedAllOff], ['too-late', () => text.missedTooLate]] as const)(
+        'a reminder the server missed for %s says so', async (reason, expected) => {
+            const root = await render([item('m1', { kind: 'missed', instant: 50, cause: 'server', reason })], { server: serverOf() })
+            expect(noteOf(root)).toBe(expected())
+            expect(root.querySelector('[data-testid="reminders-missed-while-off"]')).toBeNull()
+        })
+
+    test('T43 an unreadable server file has its banner, names no device and keeps the page note', async () => {
+        const root = await render([], { server: serverOf({ unreadable: true }) }, { ok: false, reason: 'host' })
+        const banner = root.querySelector('[data-testid="reminders-server-banner"]')!
+        expect(banner.textContent).toBe(text.serverUnreadable)
+        expect(banner.getAttribute('role')).toBe('status')
+        expect(root.querySelector('[data-testid="reminders-sent-to"]')).toBeNull()
+        expect(root.querySelector('[data-testid="reminders-cannot-notify"]')?.textContent).toBe(text.listedHost)
+        document.body.replaceChildren()
+        const readable = await render([], { server: serverOf() })
+        expect(readable.querySelector('[data-testid="reminders-server-banner"]')).toBeNull()
+    })
+})
+
+describe('delete anyway', () => {
+    const notTold = { ok: false, reason: 'server-not-told' }
+    const answers = (...values: boolean[]): void => {
+        for (const value of values) mocks.alertConfirm.mockResolvedValueOnce(value)
+    }
+    const asked = (): string[] => mocks.alertConfirm.mock.calls.map((call) => call[0])
+
+    test('T57 Delete: No keeps the reminder, Yes deletes it anyway, and no error shows', async () => {
+        const target = item('u1', upcoming())
+        const root = await render([target])
+        mocks.deleteRemind.mockResolvedValue(notTold)
+        answers(true, false)
+        press(root, text.delete)
+        await settle()
+        expect(asked()).toEqual([text.deleteConfirm, text.deleteAnyway(1)])
+        expect(mocks.deleteRemind.mock.calls).toEqual([[target.view]])
+        expect(root.querySelector('[role="alert"]')).toBeNull()
+
+        mocks.deleteRemind.mockReset().mockResolvedValueOnce(notTold).mockResolvedValue({ ok: true })
+        answers(true, true)
+        press(root, text.delete)
+        await settle()
+        expect(mocks.deleteRemind.mock.calls).toEqual([[target.view], [target.view, { anyway: true }]])
+        expect(root.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    test('T57 Dismiss: No keeps the reminder, Yes removes it', async () => {
+        const target = item('m1', missed())
+        const root = await render([target])
+        mocks.dismissRemind.mockResolvedValue(notTold)
+        answers(false)
+        press(root, text.dismiss)
+        await settle()
+        expect(asked()).toEqual([text.deleteAnyway(1)])
+        expect(mocks.deleteRemind).not.toHaveBeenCalled()
+
+        answers(true)
+        press(root, text.dismiss)
+        await settle()
+        expect(mocks.deleteRemind.mock.calls).toEqual([[target.view, { anyway: true }]])
+        expect(root.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    test('T57 Dismiss all asks with the count; No removes nothing, Yes goes on with anyway', async () => {
+        const root = await render([item('m1', missed()), item('m2', missed())])
+        mocks.dismissAllMissed.mockResolvedValue(notTold)
+        answers(true, false)
+        press(root, text.dismissAll)
+        await settle()
+        expect(asked()).toEqual([text.dismissAllConfirm(2), text.deleteAnyway(2)])
+        expect(mocks.dismissAllMissed.mock.calls).toEqual([[2]])
+
+        mocks.dismissAllMissed.mockReset().mockResolvedValueOnce(notTold).mockResolvedValue({ ok: true, deleted: 2 })
+        answers(true, true)
+        press(root, text.dismissAll)
+        await settle()
+        expect(mocks.dismissAllMissed.mock.calls).toEqual([[2], [2, undefined, { anyway: true }]])
+        expect(root.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    test('a count that changed by the yes is asked about again', async () => {
+        const root = await render([item('m1', missed()), item('m2', missed())])
+        mocks.dismissAllMissed.mockResolvedValueOnce(notTold).mockResolvedValueOnce({ ok: false, reason: 'count-changed' })
+        mocks.countMissed.mockResolvedValueOnce(1)
+        answers(true, true, false)
+        press(root, text.dismissAll)
+        await settle()
+        expect(asked()).toEqual([text.dismissAllConfirm(2), text.deleteAnyway(2), text.dismissAllConfirm(1)])
+        expect(mocks.dismissAllMissed).toHaveBeenCalledTimes(2)
+    })
+
+    test('T57 an ordinary refusal asks nothing more', async () => {
+        const root = await render([item('u1', upcoming())])
+        mocks.deleteRemind.mockResolvedValue({ ok: false, reason: 'absent' })
+        press(root, text.delete)
+        await settle()
+        expect(asked()).toEqual([text.deleteConfirm])
+        expect(root.querySelector('[role="alert"]')?.textContent).toBe(text.failAbsent)
+    })
+
+    test('a list that is slow to answer holds neither the question nor the buttons', async () => {
+        const root = await render([item('u1', upcoming())])
+        mocks.listRemind.mockReturnValue(new Promise(() => {}))
+        mocks.deleteRemind.mockResolvedValue(notTold)
+        answers(true, false)
+        press(root, text.delete)
+        await settle()
+        expect(asked()).toEqual([text.deleteConfirm, text.deleteAnyway(1)])
+        expect(buttons(root).some((button) => button.disabled)).toBe(false)
+        expect(root.querySelector('[data-testid="reminder-item-text"]')?.textContent).toBe('text u1')
+    })
+})
+
+describe('an open editor keeps what was typed', () => {
+    // The stored entry is a state object, as in the app: its identity is the same in every listing.
+    const storedRaws = new Map<string, object>()
+    function stored(id: string, derived: RemindDerived): RemindListEntry {
+        let raw = storedRaws.get(id)
+        if (raw === undefined) {
+            const made = $state({ id })
+            raw = made
+            storedRaws.set(id, raw)
+        }
+        const entry = item(id, derived)
+        return { ...entry, view: { ...entry.view, raw: raw as never } as ScheduleView }
+    }
+    const typed = { 'reminder-text': 'typed text', 'reminder-date': '2027-03-04', 'reminder-time': '05:06' }
+    const field = (root: ParentNode, id: string): HTMLInputElement | HTMLTextAreaElement => root.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)!
+    const values = (root: ParentNode): Record<string, string> => Object.fromEntries(Object.keys(typed).map((id) => [id, field(root, id).value]))
+
+    async function type(root: HTMLElement): Promise<void> {
+        for (const [id, value] of Object.entries(typed)) {
+            const input = field(root, id)
+            input.value = value
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        await settle()
+    }
+
+    async function show(entries: RemindListEntry[]): Promise<void> {
+        mocks.listRemind.mockResolvedValue(listing(entries))
+        mocks.changeListeners[0]()
+        await settle()
+    }
+
+    async function editing(): Promise<HTMLElement> {
+        const root = await render([stored('u1', upcoming())])
+        press(root, text.edit)
+        await settle()
+        await type(root)
+        return root
+    }
+
+    const moved: Array<[string, RemindDerived]> = [
+        ['Listed only', { kind: 'listed', instant: 30, reason: 'server' }],
+        ['Notified', { kind: 'notified', instant: 10 }],
+    ]
+
+    test.each(moved)('T60 (a, b) when the reminder moves to %s, and Save gets the typed values', async (_name, derived) => {
+        const root = await editing()
+        mocks.editRemind.mockResolvedValue({ ok: false, reason: 'server-failed' })
+        await show([stored('u1', derived)])
+        expect(values(root)).toEqual(typed)
+        press(root, text.editorSave)
+        await settle()
+        expect(mocks.editRemind).toHaveBeenCalledWith(expect.anything(), { text: 'typed text', date: '2027-03-04', h: 5, m: 6 })
+        expect(values(root)).toEqual(typed)
+    })
+
+    test('the item moves to its real section once the editor closes', async () => {
+        const root = await editing()
+        await show([stored('u1', { kind: 'listed', instant: 30, reason: 'server' })])
+        expect(sectionOf(root, 'listed')).toBeNull()
+        press(root, text.editorCancel)
+        await settle()
+        expect(sectionOf(root, 'listed')).not.toBeNull()
+        expect(sectionOf(root, 'upcoming')).toBeNull()
+    })
+
+    test('T60 (c) Edit pressed again on the open item keeps them', async () => {
+        const root = await editing()
+        await show([stored('u1', { kind: 'listed', instant: 30, reason: 'server' })])
+        press(root, text.edit)
+        await settle()
+        expect(values(root)).toEqual(typed)
+    })
+
+    test('T60 (d) another item removed meanwhile leaves the list, and the editor stays', async () => {
+        const root = await render([stored('u1', upcoming()), stored('u2', upcoming(200))])
+        press(root, text.edit)
+        await settle()
+        await type(root)
+        await show([stored('u1', upcoming())])
+        expect(root.querySelectorAll('[data-testid="reminder-item"]')).toHaveLength(1)
+        expect(values(root)).toEqual(typed)
+    })
+
+    test('T60 a save that ends late leaves the editor opened meanwhile', async () => {
+        const root = await render([stored('u1', upcoming()), stored('u2', upcoming(200))])
+        let done: (value: unknown) => void = () => {}
+        mocks.editRemind.mockReturnValue(new Promise((resolve) => { done = resolve }))
+        press(root, text.edit, 0)
+        await settle()
+        press(root, text.editorSave)
+        await settle()
+        press(root, text.edit, 1)
+        await settle()
+        expect(field(root, 'reminder-text').value).toBe('text u2')
+        done({ ok: true, armed: true, duplicate: false })
+        await settle()
+        expect(field(root, 'reminder-text')?.value).toBe('text u2')
+    })
+})

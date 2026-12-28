@@ -2,6 +2,8 @@
     import { onMount } from 'svelte'
     import { language } from 'src/lang'
     import { alertConfirm, alertInput } from 'src/ts/alert'
+    import { requestRescan } from 'src/ts/process/utility/schedules/remindRuntime'
+    import { runRemindPass } from 'src/ts/process/utility/schedules/remindServerSync'
     import {
         checkPush, listPushDevices, pushBlocker, removePushDevice, renamePushDevice, testPushDevice, turnPushOff, turnPushOn,
         type PushChange, type PushDevice, type PushDeviceList, type PushTestResult,
@@ -62,10 +64,16 @@
         }
     }
 
+    /** The server's reminders follow a change of the devices: the pass runs, then the reminder list is derived again. */
+    function devicesChanged(): void {
+        void runRemindPass().then(requestRescan)
+    }
+
     function onTurnOn(): void {
         void act(async () => {
             const result = await turnPushOn()
             if (result.ok === true) {
+                devicesChanged()
                 return null
             }
             // A blocked permission and an unreadable server file have their own paragraph once the state is read again.
@@ -79,6 +87,7 @@
     function onTurnOff(): void {
         void act(async () => {
             await turnPushOff()
+            devicesChanged()
             return null
         })
     }
@@ -92,7 +101,12 @@
         void act(async () => {
             const typed = await alertInput(language.pushNotices.renamePrompt, [], device.name, { cancel: '' })
             const name = [...typed.trim()].slice(0, NAME_LIMIT).join('')
-            return name === '' || name === device.name ? null : changed(await renamePushDevice(device.id, name))
+            if (name === '' || name === device.name) {
+                return null
+            }
+            const renamed = await renamePushDevice(device.id, name)
+            devicesChanged()
+            return changed(renamed)
         })
     }
 
@@ -101,7 +115,9 @@
             if (!(await alertConfirm(language.pushNotices.removeConfirm(device.name)))) {
                 return null
             }
-            return changed(await removePushDevice(device.id))
+            const removed = await removePushDevice(device.id)
+            devicesChanged()
+            return changed(removed)
         })
     }
 

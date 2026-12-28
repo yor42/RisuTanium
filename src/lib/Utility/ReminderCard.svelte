@@ -34,6 +34,8 @@
     let busyN = $state<number | null>(null)
     let editingN = $state<number | null>(null)
     let failures = $state<Record<number, string>>({})
+    /** The cards confirmed here that the server did not confirm. */
+    let notSent = $state<Record<number, boolean>>({})
 
     function loadStored(): ReminderCardsRead {
         const conversation = getSavedConversation(conversationId)
@@ -82,6 +84,8 @@
             const result = await confirmReminderCard(refOf(card))
             if (result.ok === false) {
                 setFailure(card.n, cardFailureText(result))
+            } else {
+                notSent = { ...notSent, [card.n]: result.notSent === true }
             }
         } catch (error) {
             console.error('Reminders: A reminder card could not be confirmed:', error)
@@ -157,6 +161,9 @@
                 </div>
                 {#if failures[row.card.n]}
                     <p class="text-draculared" role="alert" data-testid="reminder-card-error">{failures[row.card.n]}</p>
+                {/if}
+                {#if notSent[row.card.n]}
+                    <p class="text-textcolor2" role="status" data-testid="reminder-card-not-sent">{language.reminders.savedNotSent}</p>
                 {/if}
                 {#if pendingLike(row)}
                     <div class="mt-1 flex flex-wrap gap-2">
