@@ -20,6 +20,7 @@ import { cloneValue, factsOf, freshSeed, isHeldBy, isUsableContainer, propertyOf
 import { fmAfterRemove, textFieldOf, type ExifValue, type FieldValue, type FmValue, type LiveReader, type Op, type PortraitOp, type PortraitRow, type PortraitValue, type RestoreContext, type SetPath, type StepLabel, type WriteOp } from '../history/historyModel'
 import { parseStoredOwnerKey, type OwnerKey } from '../history/ownerPhase'
 import { moduleSlotsWithId, orderAssetWrites, type RetainedResult } from './assetSetters'
+import { grantedCharacterId } from './characterWriteGrant'
 
 export type SetterRefusal =
     | 'not-selected'
@@ -106,7 +107,8 @@ export function resolveLiveTarget(owner: OwnerKey, openModuleId?: () => string |
         return openModuleId ? resolveModuleTarget(parsed.moduleId, openModuleId) : { ok: false, reason: 'gone' }
     }
     const chaId = parsed.chaId
-    if (chaId !== selectedStudioCharacterId() || chaId !== studioScreen.chaId) {
+    // A write block that names this character writes it without its being open; every other guard below still holds.
+    if (chaId !== grantedCharacterId() && (chaId !== selectedStudioCharacterId() || chaId !== studioScreen.chaId)) {
         return { ok: false, reason: 'not-selected' }
     }
     const holders = holdersOf(chaId)

@@ -8,6 +8,7 @@
 import { language } from 'src/lang'
 import { DBState, selIdState } from '../stores.svelte'
 import { isModuleStub } from '../storage/moduleStub'
+import { acquireModule } from '../storage/store2/moduleAcquire'
 import type { RisuModule } from '../process/modules'
 import { matchesModuleRef } from '../process/moduleRefs'
 import { listable, listableModules, moduleRefsOf } from '../process/mcp/appdata/appDataAdmit'
@@ -228,11 +229,12 @@ export function moduleRefused(proposal: IrisOwnedProposal): boolean {
 /**
  * Whether the module is open for a write now: `open` when the selected character is a resident, listable, non-private slot that
  * attaches it (by id or namespace), `private` when the selected one attaches it but is private, and `closed` otherwise. Any
- * selected character that attaches the module counts, not only the one the card was made through.
+ * selected character that attaches the module counts, not only the one the card was made through. With `chaId` (an apply
+ * that nobody watches) that character is judged instead of the selected one.
  */
-export function moduleOpenState(module: { id: string, namespace?: unknown }): 'open' | 'private' | 'closed' {
+export function moduleOpenState(module: { id: string, namespace?: unknown }, chaId?: string): 'open' | 'private' | 'closed' {
     const slots = DBState.db.characters ?? []
-    const slot = slots[selIdState.selId]
+    const slot = chaId === undefined ? slots[selIdState.selId] : slots.find((candidate) => candidate?.chaId === chaId)
     if (slot === undefined || slot === null || !listable(slot, slots)) {
         return 'closed'
     }
@@ -254,6 +256,7 @@ export type ModuleDraft =
 /**
  * Drafts the card of one module tool call: resolves the module over the listable modules and the run's module scope, finds the
  * character the card is made through, parses the rest of the arguments and reads them against the module. Nothing is written.
+ * An unattended run loads a module that is a store2 stub for the length of the call.
  */
 export async function draftModuleCard(tool: string, args: unknown, loop: ToolLoopState): Promise<ModuleDraft> {
     if (!isRecord(args) || typeof args.module !== 'string' || args.module === '') {
@@ -279,19 +282,32 @@ export async function draftModuleCard(tool: string, args: unknown, loop: ToolLoo
     if (cha === undefined) {
         return refuse(bare(MODULE_SCOPE))
     }
-    const { module: _module, ...fields } = args
-    let made: { ok: true, proposal: IrisOwnedProposal } | ModuleRefusal
-    if (isListTool(tool)) {
-        made = snapshotModuleList(tool, id, cha, fields)
-    } else {
-        const parsed = parseModuleFieldArgs(fields)
-        if (parsed.ok === false) {
-            return parsed
+    let release: (() => void) | undefined
+    if (loop.unattended !== undefined && moduleHolderOf(id).kind === 'stub') {
+        try {
+            release = (await acquireModule(id))?.release
+        } catch (error) {
+            console.error('Iris: A module could not be loaded for a suggestion:', error)
+            return refuse('That module could not be loaded, so it cannot be changed from here.')
         }
-        made = snapshotModuleFields(id, cha, parsed.parsed)
     }
-    if (made.ok === false) {
-        return made
+    try {
+        const { module: _module, ...fields } = args
+        let made: { ok: true, proposal: IrisOwnedProposal } | ModuleRefusal
+        if (isListTool(tool)) {
+            made = snapshotModuleList(tool, id, cha, fields)
+        } else {
+            const parsed = parseModuleFieldArgs(fields)
+            if (parsed.ok === false) {
+                return parsed
+            }
+            made = snapshotModuleFields(id, cha, parsed.parsed)
+        }
+        if (made.ok === false) {
+            return made
+        }
+        return { ok: true, target: { k: 'module', id, cha }, args: fields, fp: ownedFpOf(made.proposal) }
+    } finally {
+        release?.()
     }
-    return { ok: true, target: { k: 'module', id, cha }, args: fields, fp: ownedFpOf(made.proposal) }
 }

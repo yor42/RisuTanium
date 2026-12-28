@@ -6,7 +6,7 @@
  * decided card cannot be applied again. Module and preset cards write through Studio History, whose writes can be refused, so
  * they write first (each field one step, rolled back as a whole when a write is refused) and the outcome is read back and decided
  * after. Everything after the loads runs in one synchronous block, so nothing interleaves between the checks, the decision and
- * the writes.
+ * the writes. An apply that nobody watches runs that block inside one save.
  *
  * An applied settings, persona or preset card stores the values it replaced on itself, when they fit. `undoOwnedCard` writes
  * them back, only while every value is still the applied one, and never writes the conversation. Loaded only by dynamic import.
@@ -75,6 +75,11 @@ export interface OwnedApplyContext {
     load?: () => Promise<OwnedOps>
     /** Loads the Studio History service a module or preset card writes through; defaults to the real one. */
     loadService?: () => Promise<OwnerHistoryService>
+    /**
+     * Set for an apply that nobody watches: it runs the write block in one save. A module is then open through the card's own
+     * character, and is written only when its Studio History survives a restart.
+     */
+    inOneSave?: (block: () => HybridApplyResult) => Promise<HybridApplyResult>
 }
 
 function refusedNow(proposal: IrisOwnedProposal): boolean {
@@ -299,106 +304,109 @@ async function applyStudioOwned(proposal: IrisOwnedProposal, context: OwnedApply
         console.error('Iris: The Studio history could not be loaded for a suggestion:', error)
         return { kind: 'ignored' }
     }
-    if (!context.isLive()) {
-        return { kind: 'ignored' }
-    }
-    let reader: LiveReader
-    if (isModule) {
-        const holder = studio.moduleCard.moduleHolderOf(id)
-        if (studio.moduleCard.moduleRefused(proposal)) {
+    const block = (): HybridApplyResult => {
+        if (!context.isLive()) {
             return { kind: 'ignored' }
         }
-        if (holder.kind === 'stub') {
-            return { kind: 'not-open' }
-        }
-        if (holder.kind !== 'resident') {
-            return { kind: 'ignored' }
-        }
-        if (studio.moduleCard.moduleOpenState(holder.module) !== 'open') {
-            return { kind: 'not-open' }
-        }
-        reader = currentReader(studio.setters.createModuleLiveReader(holder.module), () => {
-            const now = studio.moduleCard.moduleHolderOf(id)
-            return now.kind === 'resident' ? studio.setters.createModuleLiveReader(now.module) : null
-        })
-    } else {
-        if (studio.presetCard.presetRefused(proposal) || studio.presetForm.presetWriteGated(id)) {
-            return { kind: 'ignored' }
-        }
-        const resolved = studio.targets.resolveOwnerTarget(owner, () => null)
-        if (resolved.ok === false) {
-            return { kind: 'ignored' }
-        }
-        reader = currentReader(studio.targets.liveReaderOf(resolved.target), () => {
-            const now = studio.targets.resolveOwnerTarget(owner, () => null)
-            return now.ok === true ? studio.targets.liveReaderOf(now.target) : null
-        })
-    }
-    if (!service.view(owner).editable) {
-        return { kind: 'ignored' }
-    }
-    const fields = proposal.changes.filter((change): change is FieldChange => change.kind === 'field')
-    const list = proposal.changes.find((change): change is Extract<IrisOwnedChange, { kind: 'list' }> => change.kind === 'list')
-    const template = proposal.changes.find((change): change is TemplateChange => change.kind === 'template')
-    if (fields.length + (list === undefined ? 0 : 1) + (template === undefined ? 0 : 1) !== proposal.changes.length) {
-        return { kind: 'ignored' }
-    }
-    if (studio.review.needsReview(proposal) && !studio.review.reviewReady(proposal)) {
-        return { kind: 'ignored' }
-    }
-    if ((fields.length > 0 && fieldsStale(fields, reader)) || (template !== undefined && templateStale(template, reader))) {
-        return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
-    }
-    const rowsBefore = !isModule && list !== undefined ? regexRowsNow(studio, id) : undefined
-    if (context.requireUndo === true && !isModule) {
-        const bound = undoUpperBound(proposal, rowsBefore)
-        if (bound === null || context.hasRoom?.(bound) !== true) {
-            return { kind: 'no-undo-room' }
-        }
-    }
-    if (studio.review.needsReview(proposal) && !studio.review.takeReviewConfirmation(proposal)) {
-        return { kind: 'ignored' }
-    }
-    let outcome: IrisApplyOutcome = { kind: 'failed' }
-    const run = (): void => {
-        if (list !== undefined) {
-            outcome = studio.listApply.applyListProposal(list.proposal, {
-                service,
-                owner,
-                reader,
-                run: studio.apply.runIrisTransaction,
-                banner: studio.history.historyBannerText(service.view(owner).banner),
-                studioReachable: studio.switcher.studioVisitKind() !== null,
-            })
-        } else if (template !== undefined) {
-            outcome = writeTemplate(template, studio, service, owner, reader)
-        } else {
-            outcome = writeFields(fields, studio, service, owner, reader)
-        }
-    }
-    try {
+        let reader: LiveReader
         if (isModule) {
-            if (!studio.form.withModuleWriteGrant(id, run)) {
+            const holder = studio.moduleCard.moduleHolderOf(id)
+            if (studio.moduleCard.moduleRefused(proposal)) {
                 return { kind: 'ignored' }
             }
+            if (holder.kind === 'stub') {
+                return { kind: 'not-open' }
+            }
+            if (holder.kind !== 'resident') {
+                return { kind: 'ignored' }
+            }
+            if (studio.moduleCard.moduleOpenState(holder.module, context.inOneSave === undefined || proposal.owner.k !== 'module' ? undefined : proposal.owner.cha) !== 'open') {
+                return { kind: 'not-open' }
+            }
+            reader = currentReader(studio.setters.createModuleLiveReader(holder.module), () => {
+                const now = studio.moduleCard.moduleHolderOf(id)
+                return now.kind === 'resident' ? studio.setters.createModuleLiveReader(now.module) : null
+            })
         } else {
-            run()
+            if (studio.presetCard.presetRefused(proposal) || studio.presetForm.presetWriteGated(id)) {
+                return { kind: 'ignored' }
+            }
+            const resolved = studio.targets.resolveOwnerTarget(owner, () => null)
+            if (resolved.ok === false) {
+                return { kind: 'ignored' }
+            }
+            reader = currentReader(studio.targets.liveReaderOf(resolved.target), () => {
+                const now = studio.targets.resolveOwnerTarget(owner, () => null)
+                return now.ok === true ? studio.targets.liveReaderOf(now.target) : null
+            })
         }
-    } catch (error) {
-        console.error('Iris: A suggestion could not be written:', error)
-        return { kind: 'ignored' }
+        if (!service.view(owner).editable || (isModule && context.inOneSave !== undefined && !service.view(owner).persisted)) {
+            return { kind: 'ignored' }
+        }
+        const fields = proposal.changes.filter((change): change is FieldChange => change.kind === 'field')
+        const list = proposal.changes.find((change): change is Extract<IrisOwnedChange, { kind: 'list' }> => change.kind === 'list')
+        const template = proposal.changes.find((change): change is TemplateChange => change.kind === 'template')
+        if (fields.length + (list === undefined ? 0 : 1) + (template === undefined ? 0 : 1) !== proposal.changes.length) {
+            return { kind: 'ignored' }
+        }
+        if (studio.review.needsReview(proposal) && !studio.review.reviewReady(proposal)) {
+            return { kind: 'ignored' }
+        }
+        if ((fields.length > 0 && fieldsStale(fields, reader)) || (template !== undefined && templateStale(template, reader))) {
+            return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
+        }
+        const rowsBefore = !isModule && list !== undefined ? regexRowsNow(studio, id) : undefined
+        if (context.requireUndo === true && !isModule) {
+            const bound = undoUpperBound(proposal, rowsBefore)
+            if (bound === null || context.hasRoom?.(bound) !== true) {
+                return { kind: 'no-undo-room' }
+            }
+        }
+        if (studio.review.needsReview(proposal) && !studio.review.takeReviewConfirmation(proposal)) {
+            return { kind: 'ignored' }
+        }
+        let outcome: IrisApplyOutcome = { kind: 'failed' }
+        const run = (): void => {
+            if (list !== undefined) {
+                outcome = studio.listApply.applyListProposal(list.proposal, {
+                    service,
+                    owner,
+                    reader,
+                    run: studio.apply.runIrisTransaction,
+                    banner: studio.history.historyBannerText(service.view(owner).banner),
+                    studioReachable: studio.switcher.studioVisitKind() !== null,
+                })
+            } else if (template !== undefined) {
+                outcome = writeTemplate(template, studio, service, owner, reader)
+            } else {
+                outcome = writeFields(fields, studio, service, owner, reader)
+            }
+        }
+        try {
+            if (isModule) {
+                if (!studio.form.withModuleWriteGrant(id, run)) {
+                    return { kind: 'ignored' }
+                }
+            } else {
+                run()
+            }
+        } catch (error) {
+            console.error('Iris: A suggestion could not be written:', error)
+            return { kind: 'ignored' }
+        }
+        const decision = decisionOf(outcome)
+        if (decision === null) {
+            return { kind: 'ignored' }
+        }
+        let undo: IrisUndoRecord | undefined
+        if (decision === 'applied' && !isModule) {
+            const rowsAfter = list === undefined ? undefined : regexRowsNow(studio, id)
+            const lists = rowsBefore === undefined || rowsAfter === undefined ? undefined : { before: rowsBefore, after: rowsAfter }
+            undo = keptOrNot(undoRecordOf(proposal, lists), context)
+        }
+        return context.decide(decision, undo) ? { kind: 'decided', decision, outcome: null } : { kind: 'ignored' }
     }
-    const decision = decisionOf(outcome)
-    if (decision === null) {
-        return { kind: 'ignored' }
-    }
-    let undo: IrisUndoRecord | undefined
-    if (decision === 'applied' && !isModule) {
-        const rowsAfter = list === undefined ? undefined : regexRowsNow(studio, id)
-        const lists = rowsBefore === undefined || rowsAfter === undefined ? undefined : { before: rowsBefore, after: rowsAfter }
-        undo = keptOrNot(undoRecordOf(proposal, lists), context)
-    }
-    return context.decide(decision, undo) ? { kind: 'decided', decision, outcome: null } : { kind: 'ignored' }
+    return context.inOneSave === undefined ? block() : await context.inOneSave(block)
 }
 
 /**
@@ -413,31 +421,34 @@ export async function applyOwnedCard(proposal: IrisOwnedProposal, context: Owned
         return await applyStudioOwned(proposal, context)
     }
     const ops = await (context.load ?? loadOwnedOps)()
-    if (!context.isLive()) {
-        return { kind: 'ignored' }
+    const block = (): HybridApplyResult => {
+        if (!context.isLive()) {
+            return { kind: 'ignored' }
+        }
+        if (refusedNow(proposal)) {
+            return { kind: 'ignored' }
+        }
+        if (staleNow(proposal)) {
+            return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
+        }
+        const undo = keptOrNot(undoRecordOf(proposal), context)
+        if (context.requireUndo === true && undo.kept === false) {
+            return { kind: 'no-undo-room' }
+        }
+        if (!context.decide('applied', undo)) {
+            return { kind: 'ignored' }
+        }
+        try {
+            write(proposal, ops)
+        } catch (error) {
+            console.error('Iris: A suggestion was decided but its values could not all be written:', error)
+        }
+        if (!readBack(proposal)) {
+            console.error('Iris: A suggestion was applied but a value did not read back as written.')
+        }
+        return { kind: 'decided', decision: 'applied', outcome: null }
     }
-    if (refusedNow(proposal)) {
-        return { kind: 'ignored' }
-    }
-    if (staleNow(proposal)) {
-        return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
-    }
-    const undo = keptOrNot(undoRecordOf(proposal), context)
-    if (context.requireUndo === true && undo.kept === false) {
-        return { kind: 'no-undo-room' }
-    }
-    if (!context.decide('applied', undo)) {
-        return { kind: 'ignored' }
-    }
-    try {
-        write(proposal, ops)
-    } catch (error) {
-        console.error('Iris: A suggestion was decided but its values could not all be written:', error)
-    }
-    if (!readBack(proposal)) {
-        console.error('Iris: A suggestion was applied but a value did not read back as written.')
-    }
-    return { kind: 'decided', decision: 'applied', outcome: null }
+    return context.inOneSave === undefined ? block() : await context.inOneSave(block)
 }
 
 // ---------------------------------------------------------------- Undo

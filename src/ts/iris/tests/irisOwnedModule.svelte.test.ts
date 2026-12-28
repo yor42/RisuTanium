@@ -17,6 +17,13 @@ vi.mock('src/ts/globalApi.svelte', () => {
     const known: Record<string, unknown> = { getSaveMarkCount: () => h.marks, requestSaveNow: () => {} }
     return new Proxy(known, { get: (target, key) => (typeof key === 'string' && key !== 'then' ? (target[key] ?? (() => undefined)) : undefined), has: () => true })
 })
+vi.mock('src/ts/storage/store2/saveLoop', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    withCurrentTree: async (judge: () => unknown) => {
+        judge()
+        return { current: true }
+    },
+}))
 vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
 vi.mock('src/ts/stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -58,7 +65,8 @@ import { evictIrisCards, readIrisCard } from '../irisCardLive'
 import { applyOwnedCard } from '../irisOwnedApply'
 import { IRIS_MODULE_FIELDS, type IrisOwnedProposal } from '../irisOwnedKind'
 import { callOwnedTool } from '../irisOwnedTools'
-import { moduleOpenState, moduleRefused, parseModuleFieldArgs } from '../irisModuleProposal'
+import { draftModuleCard, moduleOpenState, moduleRefused, parseModuleFieldArgs } from '../irisModuleProposal'
+import { registerModuleLoader, unregisterModuleLoader, acquireModule } from 'src/ts/storage/store2/moduleAcquire'
 import { createReview, markFullOpened, needsReview, reviewReady, setTicked } from '../irisReview.svelte'
 import { IRIS_CARD_COLLAPSE_OVER } from '../irisCardClip'
 
@@ -399,5 +407,50 @@ describe('G-T2 and G-T3 the stored target and the load guard', () => {
         expect(source).not.toMatch(/^import[^\n]*(irisOwnedApply|irisModuleProposal|irisPresetProposal|studioHistoryService|ownerHistory|studioSetters|ownerTargets)/m)
         const tools = readFileSync(resolve(process.cwd(), 'src/ts/iris/irisOwnedTools.ts'), 'utf8')
         expect(tools).not.toMatch(/^import[^\n]*(irisOwnedApply|irisModuleProposal|irisPresetProposal|studioHistoryService|ownerHistory|studioSetters|ownerTargets)/m)
+    })
+})
+
+describe('T11 an unattended module card through a character that is not open', () => {
+    /** Loads the stub in slot 0 the way the page's loader does: the body is installed into the slot. */
+    const loaderFor = (resident: Row) => registerModuleLoader(async () => {
+        modules()[0] = resident
+        return modules()[0] as unknown as Awaited<ReturnType<Parameters<typeof registerModuleLoader>[0]>>
+    })
+    const unattendedDeps = () => deps({ unattended: { check: () => null } })
+
+    afterEach(() => unregisterModuleLoader())
+
+    test('the character the card is made through is judged, not the selected one', async () => {
+        seed(await draftOf({ module: 'M1', name: 'Renamed' }))
+        selIdState.selId = 1
+        expect(moduleOpenState({ id: 'M1' })).toBe('closed')
+        expect(moduleOpenState({ id: 'M1' }, 'A')).toBe('open')
+        expect(await applyHybridCard('c1', 'a1', 1, unattendedDeps())).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect(modules()[0].name).toBe('Renamed')
+        expect(selIdState.selId).toBe(1)
+    })
+
+    test('a module that is a store2 stub is loaded by the caller and then applied', async () => {
+        seed(await draftOf({ module: 'M1', name: 'Renamed' }))
+        const resident = modules()[0]
+        modules()[0] = stubOf(resident)
+        loaderFor(resident)
+        selIdState.selId = 1
+        const held = await acquireModule('M1')
+        expect(await applyHybridCard('c1', 'a1', 1, unattendedDeps())).toMatchObject({ kind: 'decided', decision: 'applied' })
+        held?.release()
+        expect(modules()[0].name).toBe('Renamed')
+    })
+
+    test('an unattended draft loads a stub module for the length of the call, and refuses one that cannot be loaded', async () => {
+        const resident = modules()[0]
+        modules()[0] = stubOf(resident)
+        const loop = runFor('A')
+        loop.unattended = {} as NonNullable<ToolLoopState['unattended']>
+        loaderFor(resident)
+        expect(await draftModuleCard(MODULE, { module: 'M1', name: 'Renamed' }, loop)).toMatchObject({ ok: true, target: { k: 'module', id: 'M1', cha: 'A' } })
+        modules()[0] = stubOf(resident)
+        registerModuleLoader(async () => { throw new Error('unreadable') })
+        expect(await draftModuleCard(MODULE, { module: 'M1', name: 'Renamed' }, loop)).toMatchObject({ ok: false })
     })
 })

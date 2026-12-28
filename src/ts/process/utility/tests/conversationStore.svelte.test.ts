@@ -16,7 +16,7 @@ import {
     appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
     resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
-    storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome,
+    storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome, noteIrisCardLeft,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
 import { classifyTurns, fileContextBoundary } from '../conversations/memoryEligibility'
@@ -663,10 +663,28 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
         expect(Object.keys(conversationStoreExports).sort()).toEqual([
             'appendUserTurn', 'bindConversationAssistant', 'canAddConversation', 'continueCapped', 'conversationBytes', 'createConversation', 'deleteAllConversations',
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'findSideChat', 'getSavedConversation', 'importScheduledPair', 'irisOutcomeFits', 'isConversationTombstoned',
-            'newConversationRecord', 'nonExemptReadableCount', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
+            'newConversationRecord', 'nonExemptReadableCount', 'noteIrisCardLeft', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
             'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'withdrawScheduledTurn', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
         ])
+    })
+
+    test('T13 guard: a left note on a suggestion card changes that item only: every turn mark and other turn stays, a decided item is refused', () => {
+        const cards = { v: 1, full: true, items: [
+            { n: 1, state: 'pending', tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 }, fp: 'f', extra: 'kept' },
+            { n: 2, state: 'discarded', at: 1, tool: 'iris-propose-settings-edit', target: { k: 'settings' }, parts: {}, outcome: 'discarded' },
+        ] }
+        seed(hybridConversation([turn('u0', 'user', 'a', { fileCtx: 'task' }), turn('a1', 'assistant', 'b', { fileCtx: 'ctx', irisCards: cards }), turn('u2', 'user', 'c')]))
+        const before = getSavedConversation('c1')!.turns
+        expect(noteIrisCardLeft('c1', 'a1', 2, 'busy', canonicalJson(cards.items[1]))).toEqual({ ok: false, reason: 'not-pending' })
+        expect(noteIrisCardLeft('c1', 'a1', 1, 'busy', 'something else')).toEqual({ ok: false, reason: 'not-expected' })
+        expect(getSavedConversation('c1')!.turns).toBe(before)
+        expect(noteIrisCardLeft('c1', 'a1', 1, 'busy', canonicalJson(cards.items[0]))).toEqual({ ok: true })
+        const next = getSavedConversation('c1')!.turns
+        expect(next.map(item => item.fileCtx)).toEqual(['task', 'ctx', undefined])
+        expect(next[0]).toBe(before[0])
+        expect(next[2]).toBe(before[2])
+        expect(next[1].irisCards).toEqual({ v: 1, full: true, items: [{ ...cards.items[0], left: 'busy' }, cards.items[1]] })
     })
 
     test('T13 guard: a reminder card outcome leaves every turn mark and every other turn as it was', () => {
