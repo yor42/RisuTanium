@@ -217,8 +217,8 @@ function isOwnWebSearch(format: LLMFormat, entry: unknown): boolean {
 }
 
 /**
- * Whether the body asks for a tool other than the format's own web search. The search runs at the provider; every other
- * entry needs an answer from the app, which the background sender cannot give.
+ * Whether the body asks for a tool other than the format's own web search. The search runs at the provider. No other
+ * entry is let through: a tool the app must answer cannot run in the background, and the provider's other tools are not supported there.
  */
 function carriesOtherTools(format: LLMFormat, body: Record<string, unknown>): boolean {
     if (isPresent(body.functions)) {

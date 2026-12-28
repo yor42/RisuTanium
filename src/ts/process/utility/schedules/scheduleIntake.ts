@@ -91,12 +91,12 @@ export const needsUnknown = (listing: { needs: readonly unknown[] | null }): boo
 
 /**
  * `failed`: the stored body says the reply broke off with a server error. `unfinished`: the provider ended the reply before it
- * was finished, waiting for a further request.
+ * was finished.
  */
 export type IntakeReplay = { modelText: string, usage: TokenUsage | null, failed?: boolean, unfinished?: boolean }
 
-/** The stop reasons of a reply that waits for a further request. A reply cut at the length limit is not one. */
-const UNFINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['pause_turn', 'tool_use', 'tool_calls', 'function_call', 'TOO_MANY_TOOL_CALLS'])
+/** The stop reasons of a reply the provider ended before it was finished. A reply cut at the length limit is not one. */
+const UNFINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['pause_turn', 'server_timeout', 'tool_use', 'tool_calls', 'function_call', 'TOO_MANY_TOOL_CALLS'])
 
 export interface IntakeHost {
     listOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>>

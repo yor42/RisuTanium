@@ -138,6 +138,7 @@ const claudeEnding = (reason: string) => data({ type: 'content_block_start', ind
 describe('the stop reasons that leave a reply unfinished', () => {
     test.each([
         ['pause_turn', CLAUDE, claudeEnding('pause_turn')],
+        ['server_timeout', CLAUDE, claudeEnding('server_timeout')],
         ['tool_use', CLAUDE, claudeEnding('tool_use')],
         ['tool_calls', CHAT, chatEnding('tool_calls')],
         ['function_call', CHAT, chatEnding('function_call')],
