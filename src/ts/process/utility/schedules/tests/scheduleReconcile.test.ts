@@ -580,6 +580,17 @@ describe('the entries are prepared under the limits the same patch leaves on the
         expect(sent[0].entries?.A).toMatchObject({ maxTokens: 500, convAllowance: 3, bound: 7 })
     })
 
+    test('a limit that is off on one side takes the other side\'s value', async () => {
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 0, runsPerDay: 0, maxSchedules: 0 } })
+        await storeRun('A')
+        make({ prepare: capsReadingPrepare })
+
+        await reconciler.reconcileContent('boot')
+
+        expect(sent[0].entries?.A).toMatchObject({ maxTokens: 1000, convAllowance: 10, bound: 20 })
+        expect(sent[0].caps).toMatchObject({ replyTokens: 0, runsPerDay: 0, maxSchedules: 0 })
+    })
+
     test('host limits below the state limits stay: the entry is built under the stricter of the two', async () => {
         putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 5000, runsPerDay: 50, maxSchedules: 90 } })
         await storeRun('A')

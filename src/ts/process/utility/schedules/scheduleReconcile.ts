@@ -9,7 +9,7 @@ import { requestRescan } from './remindRuntime'
 import { readSchedules } from './scheduleList'
 import { scheduleStateSealed } from './scheduleState'
 import type { ScheduleClaimPort } from './scheduleClaimPort'
-import type { ScheduleCaps } from './scheduleLedger'
+import { stricterCap, type ScheduleCaps } from './scheduleLedger'
 import { GATED_CODE, commandEpoch, capsAreSent, recordContentSent, revoke, seedUnknownOnce, sendContent, sentIds, sentSwitchOn, sentToken, type ContentPatch } from './scheduleRevoke'
 import { emitScheduleRunEvent } from './scheduleRunEvents'
 import type { PrepareDueEntry, PrepareItem, PrepareRefusal } from './scheduledRequestRest'
@@ -86,7 +86,7 @@ function defaultGate(): boolean {
 }
 
 /**
- * A port whose snapshot carries, for the three limits a preparer reads (reply tokens, runs per day, schedule count), the lower of
+ * A port whose snapshot carries, for the three limits a preparer reads (reply tokens, runs per day, schedule count), the stricter of
  * the host's value and the state file's value. The content patch of the same round sets the state file's limits, and an entry the
  * host holds is never built under looser ones than either.
  */
@@ -99,9 +99,9 @@ function clampedPort(port: Pick<ScheduleClaimPort, 'snapshot'>, stateCaps: Sched
             }
             const caps: ScheduleCaps = {
                 ...read.caps,
-                replyTokens: Math.min(read.caps.replyTokens, stateCaps.replyTokens),
-                runsPerDay: Math.min(read.caps.runsPerDay, stateCaps.runsPerDay),
-                maxSchedules: Math.min(read.caps.maxSchedules, stateCaps.maxSchedules),
+                replyTokens: stricterCap(read.caps.replyTokens, stateCaps.replyTokens),
+                runsPerDay: stricterCap(read.caps.runsPerDay, stateCaps.runsPerDay),
+                maxSchedules: stricterCap(read.caps.maxSchedules, stateCaps.maxSchedules),
             }
             return { ...read, caps }
         },

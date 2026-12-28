@@ -1,4 +1,4 @@
-import type { ToolLoopState } from '../request/toolLoop'
+import { rootOf, type ToolLoopState } from '../request/toolLoop'
 import type { CapabilityClass } from './toolCapability'
 import type { FolderGrantAudit } from './toolAudit'
 
@@ -55,10 +55,12 @@ export function allowanceKey(workspaceId: string, cap: CapabilityClass, url: str
  * assistant folder grant's allowance, so its end is logged as a grant entry.
  */
 export function grantAllowance(state: ToolLoopState, key: AllowanceKey, folderGrant?: FolderGrantAudit): void {
-    let held = allowances.get(state)
+    // Kept on the turn's root: an answer given for a sub-task's call holds for the whole reply, and the other way round.
+    const root = rootOf(state)
+    let held = allowances.get(root)
     if (held === undefined) {
         held = new Map<string, HeldAllowance>()
-        allowances.set(state, held)
+        allowances.set(root, held)
     }
     held.set(key.key, { at: epoch, gen: generationOf(key.key), cgen: classGenerationOf(key.url, key.cap), ws: key.ws, url: key.url, cap: key.cap, ...(folderGrant === undefined ? {} : { folderGrant }) })
     version++
@@ -71,7 +73,7 @@ function live(key: string, entry: HeldAllowance | undefined): entry is HeldAllow
 
 /** Whether the run `state` holds an allowance for `key` that was granted at the current epoch and key generation. */
 export function hasAllowance(state: ToolLoopState, key: AllowanceKey): boolean {
-    return live(key.key, allowances.get(state)?.get(key.key))
+    return live(key.key, allowances.get(rootOf(state))?.get(key.key))
 }
 
 /** Ends the allowance of `key` in every run at once, as a revoke of the saved row it sits beside does. A later grant is fresh. */

@@ -388,6 +388,25 @@ describe('T18: the minutes cap', () => {
         expect(utilityRunLive(CONVERSATION_ID)).toBe(false)
         expect(turns()).toHaveLength(3)
     })
+
+    test('with no time limit a pending reply is not ended by time; Stop ends it and frees the run', async () => {
+        h = await setup({ seed: { caps: { minutes: 0 } } })
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            rig.request.mockImplementation(async () => hang())
+            const running = h.runner.trigger()
+            await vi.waitFor(() => expect(rig.request).toHaveBeenCalledTimes(1), { timeout: 10_000, interval: 5 })
+            await vi.advanceTimersByTimeAsync(24 * 60 * 60_000)
+            expect(utilityRunLive(CONVERSATION_ID)).toBe(true)
+            expect(h.ledger()).toMatchObject({ state: 'claimed' })
+            abortAllUtilityRuns()
+            await running
+        } finally {
+            vi.useRealTimers()
+        }
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'stopped' })
+        expect(utilityRunLive(CONVERSATION_ID)).toBe(false)
+    })
 })
 
 describe('T7: passes do not overlap', () => {

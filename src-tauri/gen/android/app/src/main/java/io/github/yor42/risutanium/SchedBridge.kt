@@ -33,9 +33,6 @@ const val SCHED_LOG_LEGACY = "sched-legacy"
 // `syncOpen` constructor parameter lets a test close it.
 const val SCHED_SYNC_OPEN = true
 
-// The most items one snapshot asks about.
-private const val SNAPSHOT_MAX_ITEMS = 256
-
 class SchedBridge(
   private val state: () -> SchedState?,
   private val worker: () -> SchedWorker,
@@ -208,7 +205,6 @@ class SchedBridge(
   // The asked items are a JSON array of {id, armHash}; a text that is not one answers `other`.
   private fun snapshot(current: SchedState, json: String): SchedResult {
     val array = SchedJson.parseText(json) as? JsonArr ?: return SchedResult.Error(SCHED_CODE_OTHER)
-    if (array.items.size > SNAPSHOT_MAX_ITEMS) return SchedResult.Error(SCHED_CODE_OTHER)
     val items = ArrayList<SnapshotItem>()
     for (raw in array.items) {
       val item = raw as? JsonObj ?: return SchedResult.Error(SCHED_CODE_OTHER)

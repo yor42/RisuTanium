@@ -151,7 +151,7 @@ describe('A-T12: no second limit on a sub-task path', () => {
         expect(source).not.toMatch(/TOOL_LOOP_MAX_ROUNDS|maxRounds|roundLimitOf/)
     })
 
-    test('only the three run owners assign maxRounds, and only applyTurnScope assigns readOnly', () => {
+    test('only the three run owners assign maxRounds, and only applyTurnScope assigns readOnly and helper', () => {
         const writes = (pattern: RegExp) => productionSources(PROCESS_DIR)
             .filter((path) => pattern.test(stripComments(readFileSync(path, 'utf8'))))
             .map((path) => path.slice(PROCESS_DIR.length + 1).replaceAll('\\', '/'))
@@ -159,6 +159,7 @@ describe('A-T12: no second limit on a sub-task path', () => {
         expect(writes(/\.\s*maxRounds\s*=(?!=)/)).toEqual(['request/request.ts', 'utility/schedules/unattendedRun.ts', 'utility/utilityConversation.svelte.ts'])
         // The Utility conversation has its own unrelated readOnly reason; only a loop receiver counts here.
         expect(writes(/\b(?:toolLoop|loop|child|state)\s*\.\s*readOnly\s*=(?!=)/)).toEqual(['utility/turnScope.ts'])
+        expect(writes(/\b(?:toolLoop|loop|child|state)\s*\.\s*helper\s*=(?!=)/)).toEqual(['utility/turnScope.ts'])
     })
 })
 

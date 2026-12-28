@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 const turns = () => getSavedConversation(CONVERSATION_ID)!.turns
-type Sent = { tools?: unknown[], forceStreaming?: boolean, blockPlugins?: boolean, usagePurpose?: string, formated?: Array<{ role: string, content: string }>, toolLoop?: { capped: boolean, rounds: number, maxRounds: number } }
+type Sent = { tools?: unknown[], maxTokens?: number, forceStreaming?: boolean, blockPlugins?: boolean, usagePurpose?: string, formated?: Array<{ role: string, content: string }>, toolLoop?: { capped: boolean, rounds: number, maxRounds: number } }
 const sent = (call = 0) => rig.request.mock.calls[call][0] as Sent
 
 describe('T9: a scheduled request is tool-free', () => {
@@ -90,6 +90,23 @@ describe('T9: a scheduled request is tool-free', () => {
         await h.runner.trigger()
         expect(rig.request).toHaveBeenCalledTimes(1)
         expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'tools requested' })
+    })
+})
+
+describe('the reply length a run asks for', () => {
+    test.each([[0, undefined], [1000, 1000], [50_000, 50_000]])('a limit of %s with no length in the preset asks for %s', async (cap, expected) => {
+        h = await setup({ seed: { caps: { replyTokens: cap } } })
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(rig.request).toHaveBeenCalledTimes(1)
+        expect(sent().maxTokens).toBe(expected)
+    })
+
+    test('with every limit off the run ends done', async () => {
+        h = await setup({ seed: { caps: { replyTokens: 0, minutes: 0, runsPerDay: 0, tokensPerDay: 0, maxSchedules: 0 } } })
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
     })
 })
 

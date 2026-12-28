@@ -10,8 +10,6 @@ import { bootBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import { language } from 'src/lang'
 import { bodyIntercepterStore, DBState } from '../../../stores.svelte'
 import type { OpenAIChat } from '../../index.svelte'
-import { readServerList } from '../../mcp/library/mcpServerRecord'
-import { workspacesReferencing } from '../../mcp/library/mcpServerModel.svelte'
 import { geminiReadRuleOf } from '../../request/geminiStreamTransform'
 import { mayEditGuardedRequests } from '../../../plugins/apiV3/pluginRequestEdits.svelte'
 import { openAIParseContextOf } from '../../request/openAI/chatBodyParse'
@@ -30,7 +28,8 @@ import { runArmHashOf } from './runCommands'
 import { isArmed } from './scheduleArmHash'
 import { endOfLocalDay, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { readSchedule } from './scheduleList'
+import { cappedReplyTokens, CAP_RANGES } from './scheduleLedger'
+import { readSchedule, readSchedules } from './scheduleList'
 import { runToolsOf } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId } from './scheduleRunTarget'
 import { readScheduleArms } from './scheduleState'
@@ -58,8 +57,6 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000
 /** Days past the end of the local day that a prepared entry lists slots for. */
 const SLOT_HORIZON_DAYS = 31
-/** Most scheduled runs a conversation takes in one local day. */
-const CONVERSATION_RUNS_PER_DAY = 10
 const DUE_FILE_MAX_BYTES = 8 * 1024 * 1024
 const BODY_TOOL_KEYS = ['tools', 'functions', 'tool_choice', 'toolConfig', 'tool_config']
 
@@ -206,15 +203,6 @@ function bodyCarriesTools(body: Record<string, unknown>): boolean {
     })
 }
 
-/** Whether any stored MCP server is enabled for a workspace: such a route is tool-bearing whether or not the body names it. */
-function mcpRouteEnabled(): boolean {
-    const list = readServerList(DBState.db.utilityMcpServers)
-    if (!list.ok) {
-        return false
-    }
-    return list.entries.some((entry) => entry.read.ok && workspacesReferencing(entry.read.record.id).length > 0)
-}
-
 function placementCandidates(captured: Captured): PlacementCandidate[] {
     const found: PlacementCandidate[] = []
     for (const name of Object.keys(captured.headers)) {
@@ -261,7 +249,11 @@ function placeholdered(captured: Captured, candidate: PlacementCandidate): { url
     return { url: captured.url, headers }
 }
 
-function conversationAllowance(saved: Conversation, now: number, zone: string, runsPerDay: number): number {
+/** The runs of today still open to the conversation under the daily limit, or null when the limit is off. The host counts all runs itself. */
+function conversationAllowance(saved: Conversation, now: number, zone: string, runsPerDay: number): number | null {
+    if (runsPerDay === 0) {
+        return null
+    }
     const from = startOfLocalDay(now, zone)
     const to = startOfNextLocalDay(now, zone)
     let used = 0
@@ -270,7 +262,18 @@ function conversationAllowance(saved: Conversation, now: number, zone: string, r
             used++
         }
     }
-    return Math.max(0, Math.min(runsPerDay, CONVERSATION_RUNS_PER_DAY) - used)
+    return Math.max(0, runsPerDay - used)
+}
+
+/**
+ * The most bytes one entry may take, so that the entries of all stored schedules fit one due file: an equal share for at least
+ * the starting number of schedules (fewer when the limit is lower), and for every stored one when there are more.
+ */
+function entryShare(maxSchedules: number): number {
+    const list = readSchedules(DBState.db.utilitySchedules)
+    const stored = list.kind === 'list' ? list.items.filter((view) => view.status !== 'unreadable' && view.envelope.action === 'run').length : 0
+    const usual = CAP_RANGES.maxSchedules.fallback
+    return Math.floor(0.95 * DUE_FILE_MAX_BYTES / Math.max(stored, maxSchedules === 0 ? usual : Math.min(usual, maxSchedules)))
 }
 
 /** Whether two strings have the same UTF-8 bytes, which is what native compares the key by. */
@@ -345,7 +348,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         return refuse('needs-plugin')
     }
     const formated = promptMessages(copy, saved, text)
-    const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, snapshot.caps.replyTokens)
+    const maxTokens = cappedReplyTokens(copy.maxTokens, snapshot.caps.replyTokens)
     const controller = new AbortController()
     const toolLoop = newToolFreeLoop(controller.signal)
     applyTurnScope(toolLoop, buildTurnScope({ mode, workspace: null, readOnly: true }))
@@ -443,7 +446,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     if (bodyIntercepterStore.some(({ scriptHash }) => !guarded || mayEditGuardedRequests(scriptHash))) {
         return refuse('needs-plugin')
     }
-    if (bodyCarriesTools(captured.body) || mcpRouteEnabled()) {
+    if (bodyCarriesTools(captured.body)) {
         return refuse('needs-tools')
     }
 
@@ -495,7 +498,8 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
         slots: slots.map((slot) => ({ key: slot.key, at: slot.at })),
         request: { format: rule.kind, readRule: rule, method: 'POST', url: placed.url, headers: placed.headers, body: bodyText },
         credential: { envelope, placement: { kind: candidate.kind, name: candidate.name } },
-        maxTokens,
+        // Without a length of its own the request takes the app's setting; native charges a reply it cannot count with this.
+        maxTokens: maxTokens ?? db.maxResponse,
         promptTokensEstimate,
         convAllowance: allowance,
         notice: { title, publicTitle: language.replyNoticePublicTitle },
@@ -507,7 +511,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     entry.rev = token
 
     // 10. The size bound: every armed schedule must fit one due file.
-    if (new TextEncoder().encode(JSON.stringify(entry)).length > Math.floor(0.95 * DUE_FILE_MAX_BYTES / caps.maxSchedules)) {
+    if (new TextEncoder().encode(JSON.stringify(entry)).length > entryShare(caps.maxSchedules)) {
         return refuse('too-large')
     }
     return { ok: true, entry, token }

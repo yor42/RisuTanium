@@ -303,7 +303,7 @@ describe('A2-T1 the refusals, one row each', () => {
         expect(result.ok).toBe(true)
     })
 
-    test('needs-tools: tools in the body, or an enabled MCP route', async () => {
+    test('needs-tools: tools in the body; an MCP server ticked in some workspace refuses nothing (MC-17084)', async () => {
         await ready()
         p.script.edit = (preview) => { preview.body.tools = [{ type: 'function', function: { name: 'x' } }] }
         expect(await prepare()).toEqual(final('needs-tools'))
@@ -313,7 +313,7 @@ describe('A2-T1 the refusals, one row each', () => {
         expect((await prepare()).ok).toBe(true)
         p.script.edit = undefined
         hoisted.mcp.enabled = true
-        expect(await prepare()).toEqual(final('needs-tools'))
+        expect((await prepare()).ok).toBe(true)
     })
 
     test('T3b-10b tools-marked: an armed tools item is refused before any preview or key read; without the member it prepares', async () => {
@@ -370,20 +370,35 @@ describe('A2-T1 the refusals, one row each', () => {
         expect((await prepare()).ok).toBe(true)
     })
 
-    test('too-large follows maxSchedules: the bound is floor(0.95 * 8 MiB / maxSchedules)', async () => {
-        await ready({ seed: { caps: { maxSchedules: 50 } } })
-        p.script.edit = (preview) => { preview.body.padding = 'x'.repeat(200_000) }
-        expect(await prepare()).toEqual(final('too-large'))
-        await ready({ seed: { caps: { maxSchedules: 1 } } })
-        p.script.edit = (preview) => { preview.body.padding = 'x'.repeat(200_000) }
-        expect((await prepare()).ok).toBe(true)
+    /** Fills the list up to `count` runs: the prepared one and copies under other ids. */
+    function storeRuns(count: number): void {
+        const list = p.db.utilitySchedules as Array<Record<string, unknown>>
+        p.db.utilitySchedules = [...list, ...Array.from({ length: count - list.length }, (_, n) => ({ ...structuredClone(list[0]), id: `more-${n}` }))]
+    }
+
+    test.each([
+        ['a limit below 20 gives fewer, larger shares', 1, 1, 600_000, true],
+        ['a large limit alone does not shrink the share', 1_000_000, 1, 300_000, true],
+        ['with no limit a few runs share as 20 do', 0, 1, 300_000, true],
+        ['with no limit 50 stored runs share the file', 0, 50, 200_000, false],
+        ['50 stored runs share the file also under a lower limit', 1, 50, 200_000, false],
+    ])('too-large: %s', async (_name, maxSchedules, stored, padding, fits) => {
+        await ready({ seed: { caps: { maxSchedules } } })
+        storeRuns(stored)
+        p.script.edit = (preview) => { preview.body.padding = 'x'.repeat(padding) }
+        const result = await prepare()
+        expect(result.ok).toBe(fits)
+        if (!fits) {
+            expect(result).toEqual(final('too-large'))
+        }
     })
 
-    test('too-large at the exact bound: 159383 bytes fit 50 schedules, one more does not', async () => {
+    test('too-large at the exact bound: 159383 bytes fit 50 stored schedules, one more does not', async () => {
         const bound = Math.floor(0.95 * 8 * 1024 * 1024 / 50)
         expect(bound).toBe(159_383)
         const sizeFor = async (padding: number): Promise<{ ok: boolean, bytes: number }> => {
             await ready({ seed: { caps: { maxSchedules: 50 } } })
+            storeRuns(50)
             p.script.edit = (preview) => { preview.body.padding = 'x'.repeat(padding) }
             const result = await prepare()
             return { ok: result.ok, bytes: result.ok ? new TextEncoder().encode(JSON.stringify(result.entry)).length : -1 }

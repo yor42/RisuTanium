@@ -20,7 +20,7 @@ import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
 import {
-    CAP_RANGES, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
+    CAP_RANGES, capReached, capValue, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
 } from './scheduleLedger'
 import { SCHEDULE_TEXT_MAX_CODE_POINTS, readSchedules, runIdsOfConversation, type ScheduleView } from './scheduleList'
@@ -276,7 +276,7 @@ export type RunStateRead =
         ok: true
         switchOn: boolean
         caps: ScheduleCaps
-        /** Per limit: `default` when the stored value is not a number, `clamped` when it was floored or clamped, else null. */
+        /** Per limit: `default` when the stored value is not a number, `clamped` when it is not the value in force, else null. */
         capNotes: Record<keyof ScheduleCaps, CapNote>
         capsShape: 'absent' | 'object' | 'unreadable'
         dayUnreadable: boolean
@@ -294,8 +294,7 @@ function capNoteOf(stored: Record<string, unknown>, name: keyof ScheduleCaps): C
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         return 'default'
     }
-    const range = CAP_RANGES[name]
-    return Math.min(range.max, Math.max(range.min, Math.floor(value))) === value ? null : 'clamped'
+    return capValue(name, value) === value ? null : 'clamped'
 }
 
 /**
@@ -577,7 +576,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
     if (pre.ok === false) {
         return pre
     }
-    if (storedRunCount(views) >= pre.maxSchedules) {
+    if (capReached(storedRunCount(views), pre.maxSchedules)) {
         return fail('max-schedules', { max: pre.maxSchedules })
     }
     const id = deps.newId()
@@ -607,7 +606,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
     if (after === null) {
         return fail('list-refused', { listReason: 'container' })
     }
-    if (storedRunCount(after) >= pre.maxSchedules) {
+    if (capReached(storedRunCount(after), pre.maxSchedules)) {
         return fail('max-schedules', { max: pre.maxSchedules })
     }
     const written = createSchedule(raw)
@@ -838,7 +837,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
 
 // ---- The limits ----
 
-/** Writes the five limits after validating all of them: nothing is clamped, and a refusal writes nothing. */
+/** Writes the five limits after validating all of them (0 turns one off): nothing is clamped, and a refusal writes nothing. */
 export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
     const command = beginCommand()
     try {
@@ -851,8 +850,7 @@ export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
 async function saveRunCapsInner(values: ScheduleCaps): Promise<RunDone> {
     const bad = CAP_NAMES.filter((name) => {
         const value: unknown = values[name]
-        const range = CAP_RANGES[name]
-        return typeof value !== 'number' || !Number.isInteger(value) || value < range.min || value > range.max
+        return typeof value !== 'number' || !Number.isSafeInteger(value) || capValue(name, value) !== value
     })
     if (bad.length > 0) {
         return fail('caps-invalid', { fields: bad })

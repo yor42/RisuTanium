@@ -71,7 +71,11 @@ class SchedSender(
 
   override fun send(context: RunContext): SendOutcome {
     val started = clock()
-    val boundMs = minOf(context.caps.minutes * 60_000L, if (context.expedited) SCHED_BOUND_EXPEDITED_MS else SCHED_BOUND_JOB_MS)
+    // The platform's bound always applies, also with the user's limit off, so a hung request cannot keep the
+    // job. The minutes are cut to the bound before the product, which a very large value would overflow.
+    val platformMs = if (context.expedited) SCHED_BOUND_EXPEDITED_MS else SCHED_BOUND_JOB_MS
+    val minutes = context.caps.minutes
+    val boundMs = if (minutes == 0L || minutes > SCHED_BOUND_JOB_MS / 60_000L) platformMs else minOf(minutes * 60_000L, platformMs)
     val deadline = started + boundMs
     val stop = SchedStop(
       { context.abort.get() },

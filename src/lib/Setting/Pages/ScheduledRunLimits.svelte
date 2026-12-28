@@ -4,6 +4,7 @@
     import { resetRunCaps, saveRunCaps, type RunFailure, type RunStateRead } from 'src/ts/process/utility/schedules/runCommands'
     import { capInvalidText, capLabel, capRangeText, failureText } from 'src/ts/process/utility/schedules/runCopy'
     import { CAP_RANGES, capsOf, type ScheduleCaps } from 'src/ts/process/utility/schedules/scheduleLedger'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import Button from 'src/lib/UI/GUI/Button.svelte'
 
     interface Props {
@@ -48,6 +49,21 @@
         }
         const note = read.capNotes[name]
         return note === 'default' ? language.scheduledRuns.capStoredDefault : note === 'clamped' ? language.scheduledRuns.capStoredClamped : ''
+    }
+
+    /** What turning this limit off means, while the field holds 0. */
+    function offNoteOf(name: keyof ScheduleCaps): string {
+        const text = values[name].trim()
+        if (text === '' || Number(text) !== 0) {
+            return ''
+        }
+        return name === 'minutes' ? language.scheduledRuns.capMinutesOff : name === 'replyTokens' ? language.scheduledRuns.capReplyTokensOff : ''
+    }
+
+    /** The lines under a field: what it takes, the note on a stored value, what 0 means and the bound Android sets. */
+    function hintOf(name: keyof ScheduleCaps): string {
+        const android = name === 'minutes' && isAndroidTransport() ? language.scheduledRuns.capMinutesAndroid : ''
+        return [capRangeText(CAP_RANGES[name].min), noteOf(name), offNoteOf(name), android].filter((line) => line !== '').join(' ')
     }
 
     async function apply(action: () => Promise<{ ok: true } | RunFailure>): Promise<void> {
@@ -97,9 +113,9 @@
         {#if capsShape === 'unreadable'}
             <p class="text-textcolor2" data-testid="scheduled-runs-caps-unreadable">{language.scheduledRuns.capsUnreadableNote}</p>
         {/if}
+        <p class="text-textcolor2" data-testid="scheduled-runs-limits-note">{language.scheduledRuns.limitsNote}</p>
         {#each NAMES as name (name)}
             {@const range = CAP_RANGES[name]}
-            {@const note = noteOf(name)}
             {@const refused = invalid.includes(name)}
             <div class="flex flex-col gap-1">
                 <label class="text-textcolor" for="{uid}-{name}">{capLabel(name)}</label>
@@ -108,8 +124,7 @@
                     type="number"
                     inputmode="numeric"
                     step="1"
-                    min={range.min}
-                    max={range.max}
+                    min="0"
                     class="min-h-11 rounded-md border border-darkborderc bg-transparent px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
                     data-testid="scheduled-runs-cap-{name}"
                     readonly={readOnly}
@@ -118,9 +133,9 @@
                     value={values[name]}
                     oninput={(event) => { values[name] = event.currentTarget.value; dirty = true }}
                 />
-                <p id="{uid}-{name}-hint" class="text-sm text-textcolor2">{capRangeText(range.min, range.max)}{note !== '' ? ` ${note}` : ''}</p>
+                <p id="{uid}-{name}-hint" class="text-sm text-textcolor2">{hintOf(name)}</p>
                 {#if refused}
-                    <p id="{uid}-{name}-error" class="text-sm text-draculared" data-testid="scheduled-runs-cap-error-{name}">{capInvalidText(range.min, range.max)}</p>
+                    <p id="{uid}-{name}-error" class="text-sm text-draculared" data-testid="scheduled-runs-cap-error-{name}">{capInvalidText(range.min)}</p>
                 {/if}
             </div>
         {/each}

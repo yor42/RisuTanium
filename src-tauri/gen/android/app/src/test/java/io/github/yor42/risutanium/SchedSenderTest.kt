@@ -478,6 +478,37 @@ class SchedSenderTest {
     assertTrue(k.notice.posts.isEmpty())
   }
 
+  // MC-17084: with the time limit off, or far above the platform's, the platform's own bound still ends the run.
+  @Test
+  fun r13cThePlatformBoundEndsARunWithoutATimeLimit() {
+    for (minutes in listOf("0", "10", "9007199254740991")) {
+      val kit = SenderKit(caps = "{\"minutes\":$minutes}")
+      try {
+        kit.transport.then { c ->
+          kit.now.addAndGet(SCHED_BOUND_JOB_MS - 1_000L)
+          c.complete(503)
+        }.then { c ->
+          kit.now.addAndGet(2_000L)
+          c.complete(200)
+        }
+        val inside = kit.send()
+        assertEquals("$minutes: ended by the answer, before the bound", "http 503", inside.reason)
+      } finally {
+        kit.close()
+      }
+      val late = SenderKit(caps = "{\"minutes\":$minutes}")
+      try {
+        late.transport.then { c ->
+          late.now.addAndGet(SCHED_BOUND_JOB_MS + 1_000L)
+          TransportResult.Body(200, Framing.Length(100), 4, BodyEnd.ERROR, "timeout")
+        }
+        assertEquals(minutes, "interrupted (bound)", late.send().reason)
+      } finally {
+        late.close()
+      }
+    }
+  }
+
   // AS-26: if the platform's read timeout fires first, the end decision's poll still records BOUND.
   @Test
   fun r13bTheReadTimeoutFiringFirstStillRecordsTheBound() {

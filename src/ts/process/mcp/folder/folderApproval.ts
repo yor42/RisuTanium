@@ -1,6 +1,6 @@
 import type { RPCToolCallContent } from '../mcplib'
 import {
-    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type StepTag, type ToolLoopFolder, type ToolLoopGrantEntry,
+    denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, rootOf, type StepTag, type ToolLoopFolder, type ToolLoopGrantEntry,
     type ToolLoopGrants, type ToolLoopState,
 } from '../../request/toolLoop'
 import { normalizeWorkspacePath } from '../../utility/workspace/paths'
@@ -246,8 +246,10 @@ function changeLedger(toolLoop: ToolLoopState | undefined): Map<string, number> 
     if (toolLoop === undefined) {
         return null
     }
-    toolLoop.folderChanged ??= new Map()
-    return toolLoop.folderChanged
+    // Kept on the turn's root: a sub-task cannot start the count of a path afresh.
+    const root = rootOf(toolLoop)
+    root.folderChanged ??= new Map()
+    return root.folderChanged
 }
 
 /** Whether `rel` has used up its changed-file refusals in this reply. A call with no reply state is never closed. */
