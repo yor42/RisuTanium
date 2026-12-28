@@ -13,7 +13,7 @@ import { isRunNowOutcome } from '../scheduleLedger'
 import {
     capLabel, limitsText, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
     lateTimeText, minutesOffText, nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
-    runnerStatusText, toolReasonText, weekdayLabel,
+    runnerStatusText, runTimesText, toolReasonText, weekdayLabel,
 } from '../runCopy'
 
 const REASONS: Record<RunFailureReason, true> = {
@@ -377,5 +377,22 @@ describe('where a waiting question stands', () => {
         expect(pauseStateText({ state: 'answered', answer: { d: 'once' }, expired: false, expires })).toBe(text.pauseAllowed)
         expect(pauseStateText({ state: 'waiting', expired: false, expires })).toBe(text.pauseWaitingUntil(formatRunWhen(expires)))
         expect(pauseStateText({ state: 'waiting', expired: false, expires }, 'Pacific/Kiritimati')).toBe(text.pauseWaitingUntil(formatRunWhen(expires, 'Pacific/Kiritimati')))
+    })
+})
+
+describe('the repeats of several times a day and of a month (T16)', () => {
+    test('T16 an hours repeat names its step and midnight', () => {
+        expect(repeatSummary({ kind: 'hours', every: 1 })).toBe('Every hour until midnight')
+        expect(repeatSummary({ kind: 'hours', every: 4 })).toBe('Every 4 hours until midnight')
+    })
+
+    test('T16 a monthly repeat names the shorter month only from day 29', () => {
+        expect(repeatSummary({ kind: 'monthly', day: 28 })).toBe('Monthly on day 28')
+        expect(repeatSummary({ kind: 'monthly', day: 31 })).toBe('Monthly on day 31, or on the last day of a shorter month')
+    })
+
+    test('T16 the times of a day are listed in the locale list format', () => {
+        const times = [8, 12, 16].map((hour) => formatRunTime(hour, 30))
+        expect(runTimesText([8, 12, 16], 30)).toBe(new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(times))
     })
 })

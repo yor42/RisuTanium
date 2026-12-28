@@ -51,6 +51,7 @@ import { language } from 'src/lang'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { appendUserTurn } from '../../conversations/conversationStore'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
+import { dueSlot } from '../scheduleDue'
 import { prepareDueEntry } from '../schedulePrepare'
 import { CONVERSATION_ID, ITEM_ID, NOW, SLOT_AT } from './scheduledRunHarness'
 import { PLAIN, prepSetup, type PrepOptions, type Prep } from './schedulePrepareHarness'
@@ -353,6 +354,38 @@ describe('A2-T12 the slot window', () => {
         await ready({ itemExtra: { trigger: { kind: 'wall', time: { h: 11, m: 55 }, repeat: { kind: 'once', date: '2026-12-18' } } } })
         const result = await prepare()
         expect(result).toEqual({ ok: false, reason: 'no-slots' })
+    })
+})
+
+describe('the slot list of the new repeats (T11)', () => {
+    type Slots = Array<{ key: string, at: number }>
+
+    async function slotsAt(now: number, zone: string, time: { h: number, m: number }, repeat: Record<string, unknown>): Promise<Slots> {
+        await ready({ itemExtra: { trigger: { kind: 'wall', time, repeat } } })
+        const arms = p.h.file().arms as Record<string, Record<string, unknown>>
+        p.h.put({ ...p.h.file(), arms: { [ITEM_ID]: { ...arms[ITEM_ID], at: now - 5 * 60_000 } } })
+        p.h.clock.now = now
+        p.ctx = { ...p.ctx, now, zone }
+        return (await entryOf()).entry.slots as Slots
+    }
+
+    test('T11 hourly on the New York spring day: the key is the one dueSlot names, and keys and times are distinct', async () => {
+        const hourly = { kind: 'hours', every: 1 }
+        const zone = 'America/New_York'
+        const now = Date.UTC(2027, 2, 14, 7, 5)
+        const due = dueSlot({ trigger: { kind: 'wall', time: { h: 0, m: 0 }, repeat: { kind: 'hours', every: 1 } }, zone, now, floorAt: now - 5 * 60_000 - 1, last: null })
+        expect(due).toMatchObject({ kind: 'due', slot: '2027-03-14T02:00' })
+        const slots = await slotsAt(now, zone, { h: 0, m: 0 }, hourly)
+        expect(slots[0].key).toBe('2027-03-14T02:00')
+        expect(new Set(slots.map((slot) => slot.key)).size).toBe(slots.length)
+        expect(slots.every((slot, i) => i === 0 || slots[i - 1].at < slot.at)).toBe(true)
+        const earlier = await slotsAt(Date.UTC(2027, 2, 14, 6, 30), zone, { h: 0, m: 0 }, hourly)
+        expect(earlier.map((slot) => slot.key)).toContain('2027-03-14T02:00')
+    })
+
+    test('T11 monthly lists about three months ahead', async () => {
+        const slots = await slotsAt(Date.UTC(2026, 9, 5, 23, 45), 'UTC', { h: 23, m: 30 }, { kind: 'monthly', day: 5 })
+        expect(slots.map((slot) => slot.key)).toEqual(['2026-11-05T23:30', '2026-12-05T23:30', '2027-01-05T23:30'])
     })
 })
 

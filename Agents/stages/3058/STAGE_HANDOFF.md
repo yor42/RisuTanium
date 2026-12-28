@@ -153,7 +153,7 @@ Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-
 
 | Order | PR | Starts when |
 |---|---|---|
-| 1 | L46: every few hours, monthly | #3123 (L49) is merged |
+| 1 | L46: every few hours, monthly (done, part 7) | #3123 (L49) is merged |
 | 2 | L50: delete switch, desktop and server | #2461's schedule switch is merged |
 | 3 | L50: ticked programs on a server | 2 is merged |
 | 4 | Checklist, desktop | 2 is merged |
@@ -195,6 +195,41 @@ Date 2026-12-28. Session schedlate, branch `claude/schedlate`, PR #3123. Plan: `
 - Shared limit vectors (`caps-vectors.json`) for page and Kotlin; `scheduledRunLate.test.ts` for the page's runs; the claim, preparer, reconcile and Kotlin claim, rearm and pruning tests.
 - Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of a0c2f35c8 with the later edit of S/scheduledRun.ts and a scratch patch that sends every background request to a fake provider on the PC. It is older than the merge of #3124, which changes no Android code. Late start 5, network back 9 minutes after the slot: no request, "missed". Late start 60, network back 17 minutes after the slot, app hidden: one request, one reply, "done". Late start 0 after a restart: neither ran again.
 - Not tested: a real provider, a phone that changes its time zone, several missed runs of one schedule on a phone.
+
+## Known limits
+
+They are in the PR body.
+
+# Part 7: a run repeats every few hours or monthly (L46)
+
+Date 2026-12-29. S = `src/ts/process/utility/schedules`. Session schedrepeat, branch `claude/schedrepeat`, PR #3130. Plan: `PLAN-repeat.md` with `CHECKLIST-repeat.md` (wins), reviews: `g1-repeat.md`, `g2-repeat.md`. Ruling: MC-17490 (`Agents/mc/schedsize2.md`).
+
+## Completed
+
+- `{kind:'hours', every}` with 1, 2, 3, 4, 6, 8 or 12: from the chosen time until midnight, the same times every day.
+- `{kind:'monthly', day}` with 1 to 31: on the last day of a shorter month.
+- The card, the list row and 11 texts in 8 languages.
+- An ordinary edit no longer shows "The clock was set back".
+
+## Decisions in the code
+
+- **One list of steps.** `isHourStep` and `isMonthDay` in S/scheduleDue.ts serve both readers (`repeatReadable`, `readWallTrigger`) and the commands. A step outside the list must never reach `dayHours`: 0 would loop forever.
+- **One run per instant.** When clocks change, two times of a day can fall on one instant. `distinctSlots` keeps the earliest key, for `dueSlot`, `latestSlotAt` and `slotsWithin` alike, so page and Android name a run the same way.
+- **Search window per kind** (`searchDays`): 1 day for hours, 32 for monthly, 8 for the rest. The Android list covers 93 days for monthly, 31 for the rest.
+- **Clock set back** means that the last run lies after now, or was recorded more than 15 minutes ahead. A last run between the current rule's latest time and now is an edit.
+- **No week strip** for the new kinds: seven filled days would read as once a day.
+- S/scheduleLedger.ts is unchanged. `lateMinutesFor` knows only the last key, so after a move west an hourly schedule with a long late start can repeat times of that day. Gate 1 accepted this as a known limit.
+
+## For the next parts
+
+- A new repeat kind needs: both readers, `searchDays`, `onDate` or `dayHours`, `REPEAT_MEMBER` in S/runCommands.ts, `repeatSummary`, `daysOf` in the section, the horizon in S/schedulePrepare.ts.
+- `S/tests/fixtures/reader016/` is 0.1.6's reader, byte for byte; the test checks the blob ids. Don't edit or format it. Entries of a later kind can go through the same test.
+
+## Tests
+
+- `scheduleDue`, `scheduleSlotsWithin`, `scheduledRunRepeat`, `olderReader016`, and new rows in the rule, commands, preparer, texts, card and section tests.
+- Phone check: Note 9 (Android 10, 2026-12-29), made-up data and a fake provider, a debug build of a7cc56e53 with a scratch patch that sends every background request to the PC. App hidden: an hourly run and a monthly run on day 29 each sent one request within a minute of the set time and added one reply. The next hourly run came an hour later without the app being opened. After an edit to every 4 hours and to every day, both rows showed the next time, no clock notice, and nothing ran again. Preparing an hourly schedule costs about 60 to 180 ms there (measured as the date calls alone).
+- Not tested: a real provider, a clock change or a zone move on a phone, a separate run of the server runner (it shares the page's code).
 
 ## Known limits
 

@@ -14,6 +14,7 @@ import { SCHEDULE_ACTIONS } from '../scheduleActions'
 import { runOnExceptionOf, runPauseOf, runToolsOf } from '../scheduleRunRule'
 import { readSchedule, readSchedules, schedulesLeftOut } from '../scheduleList'
 import { createSchedule, setSchedulePaused, updateSchedule } from '../scheduleStore'
+import { readWallTrigger } from '../scheduleDue'
 
 function run(extra: Record<string, unknown> = {}): JsonObject {
     return {
@@ -60,7 +61,8 @@ describe('the run rule', () => {
         ['a fractional hour', { trigger: { kind: 'wall', time: { h: 1.5, m: 0 }, repeat: { kind: 'daily' } } }],
         ['a string minute', { trigger: { kind: 'wall', time: { h: 1, m: '5' }, repeat: { kind: 'daily' } } }],
         ['no repeat', { trigger: { kind: 'wall', time: { h: 1, m: 0 } } }],
-        ['an unknown repeat kind', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'monthly' } } }],
+        ['an unknown repeat kind', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'yearly' } } }],
+        ['a monthly repeat with no day', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'monthly' } } }],
         ['a once repeat with no date', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'once' } } }],
         ['a once repeat with an impossible date', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'once', date: '2026-02-30' } } }],
         ['a once repeat with a loose date', { trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'once', date: '2026-2-3' } } }],
@@ -78,6 +80,19 @@ describe('the run rule', () => {
         ['an empty text', { text: '' }],
     ])('%s is inert', (_name, extra) => {
         expect(status(run(extra))).toBe('inert')
+    })
+
+    const repeats: Array<[string, Record<string, unknown>, boolean]> = [
+        ...[1, 2, 3, 4, 6, 8, 12].map((every): [string, Record<string, unknown>, boolean] => [`every ${every}`, { kind: 'hours', every }, true]),
+        ...[1, 28, 29, 31].map((day): [string, Record<string, unknown>, boolean] => [`day ${day}`, { kind: 'monthly', day }, true]),
+        ...[0, -1, 5, 24, 1.5, '2', undefined].map((every): [string, Record<string, unknown>, boolean] => [`every ${String(every)}`, { kind: 'hours', every }, false]),
+        ...[0, 32, 1.5, '2', undefined].map((day): [string, Record<string, unknown>, boolean] => [`day ${String(day)}`, { kind: 'monthly', day }, false]),
+    ]
+
+    test.each(repeats)('T5 %s: the rule and the trigger reader agree', (_name, repeat, valid) => {
+        const trigger = { kind: 'wall', time: { h: 1, m: 0 }, repeat }
+        expect(status(run({ trigger }))).toBe(valid ? 'readable' : 'inert')
+        expect(readWallTrigger(trigger) !== null).toBe(valid)
     })
 
     test('a broken envelope stays unreadable and a throwing getter is inert', () => {
