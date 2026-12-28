@@ -2842,6 +2842,9 @@ app.get('/api/schedule/outbox/:key/body', scheduleRouteLimiter, noStore, authBef
 app.delete('/api/schedule/outbox/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, scheduleOutbox.consume({ key: req.params.key, as: req.query.as, restoreGen: req.query.restoreGen }));
 }));
+app.post('/api/schedule/outbox/:key/take', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit: 1024 }), asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, scheduleOutbox.take({ key: req.params.key, by: req.body?.by, restoreGen: req.body?.restoreGen, free: req.body?.free }));
+}));
 
 // The waiting calls of paused scheduled runs. The binding may have changed while
 // a body was read, so a runner route checks it again inside the synchronous turn

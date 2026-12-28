@@ -17,7 +17,7 @@ import {
     getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, writeIrisCardOutcome, noteIrisCardLeft,
 } from '../conversationStore'
 import {
-    decidedItem, IRIS_CARD_RESERVE_BYTES, IRIS_CARDS_KEY, IRIS_DECISIONS, irisCardReserve, irisCardsMember, pendingCount, readIrisCardShapes, type IrisCardDraft,
+    decidedItem, IRIS_CARD_RESERVE_BYTES, IRIS_CARDS_KEY, IRIS_DECISIONS, irisCardReserve, irisCardsMember, pendingCount, readIrisCardShapes, singleParts, type IrisCardDraft,
     type IrisDecision, type PendingIrisItem,
 } from '../irisCards'
 import { fitUsedMemory, USED_MEMORY_KEY, type UsedMemoryMember } from '../usedMemory'
@@ -355,5 +355,36 @@ describe('T22 the delete stamp, the reason a schedule left a card and the full m
         const plainMember = irisCardsMember([draft(1)]) as Record<string, unknown>
         expect(Object.keys(plainMember).sort()).toEqual(['items', 'v'])
         expect(Object.keys((plainMember.items as Array<Record<string, unknown>>)[0]).sort()).toEqual(['args', 'fp', 'n', 'state', 'target', 'tool'])
+    })
+})
+
+describe('the single values a card sets', () => {
+    const parts = (tool: string, target: IrisCardDraft['target'], args: IrisCardDraft['args']) => singleParts({ tool, target, args })
+    const A = { k: 'character', id: 'A' } as const
+    const M = { k: 'module', id: 'm', cha: 'A' } as const
+
+    test('are prefixed with what owns them', () => {
+        expect(parts('iris-propose-character-edit', A, { name: 'n', description: 'd' })).toEqual(['character:A:name', 'character:A:description'])
+        expect(parts('iris-propose-character-edit', A, { creatorNotes: { language: 'ko', text: 't' } })).toEqual(['character:A:creatorNotes:ko'])
+        expect(parts('iris-propose-character-edit', A, { creatorNotes: 't' })).toEqual(['character:A:creatorNotes:en'])
+        expect(parts('iris-propose-persona-edit', { k: 'persona', id: 'p' }, { note: 'n' })).toEqual(['persona:p:note'])
+        expect(parts('iris-propose-settings-edit', { k: 'settings' }, { temperature: 40, enableModules: ['x'], disableModules: ['y'] }))
+            .toEqual(['settings:temperature', 'settings:module:x', 'settings:module:y'])
+        // A module's parts name the module, not the character that held it.
+        expect(parts('iris-propose-module-edit', M, { name: 'n' })).toEqual(['module:m:name'])
+        expect(parts('iris-propose-preset-edit', { k: 'preset', id: 'q' }, { temperature: 4 })).toEqual(['preset:q:temperature'])
+    })
+
+    test('are none for a list, a script, a create or a delete', () => {
+        for (const tool of ['iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-propose-script-edit', 'iris-propose-character-delete']) {
+            expect(parts(tool, A, { changes: [] }), tool).toBeNull()
+        }
+        expect(parts('iris-propose-character-create', { k: 'new-character' }, { name: 'n' })).toBeNull()
+        for (const tool of ['iris-propose-module-lorebook-edit', 'iris-propose-module-regex-edit']) {
+            expect(parts(tool, M, { changes: [] }), tool).toBeNull()
+        }
+        for (const tool of ['iris-propose-preset-regex-edit', 'iris-propose-preset-template-edit']) {
+            expect(parts(tool, { k: 'preset', id: 'q' }, { changes: [] }), tool).toBeNull()
+        }
     })
 })

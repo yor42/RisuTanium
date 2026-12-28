@@ -28,8 +28,10 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; of a
  * sub-task's own calls the folder calls are among them and the pure ones stay with the sub-task.
  *
- * In the desktop app an arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant
- * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`).
+ * An arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant that reads app
+ * data. In the desktop app the suggestions are stored in the reply turn (`cards`) and applied after it is saved
+ * (`runCardApply`); on the server they are posted as a record of their own after the reply, and a page applies them
+ * (`cardsIntake`).
  *
  * A first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`). In the desktop app
  * the runner stores it with the reply; on the server it is posted as a record of its own after the reply, and the reply's step
@@ -238,8 +240,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files && serverFolder, signal: run.signal })
     const assistantFolder = folders.assistantFolder
     const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
-    // The server runner never gets these tools, whatever its state file says.
-    const wantsAppData = auth.appData === true && !serverFolder
+    const wantsAppData = auth.appData === true
     const appData = wantsAppData ? await loadAppData(run) : null
     const pureAllowed = pureToolsAllowed(run.copy.model, true)
     const conversation = getSavedConversation(run.conversationId)

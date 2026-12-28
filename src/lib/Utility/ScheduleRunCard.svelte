@@ -162,6 +162,8 @@
     let deletes = $state(authorityStart.deletes)
     // May change characters and settings; off unless the person ticks it.
     let appData = $state(authorityStart.appData)
+    /** The page has no Web Locks (plain http), so its histories last only until it reloads; the test the history's claim makes. */
+    const noWebLocks = typeof navigator === 'undefined' || !navigator.locks
     let onException = $state<ExceptionChoice>(authorityStart.onException)
     let fileLimits = $state<{ changes: number, megabytes: number } | null>(null)
     /** What Undo keeps on this page's server; null on the desktop, whose limits are fixed, and while unknown. */
@@ -670,16 +672,24 @@
                 {/if}
             </div>
         {/if}
-        <!-- The desktop app's switches for what a run may change in the app itself. -->
-        {#if hostKind === 'desktop'}
+        <!-- The switch for what a run may change in the app itself. On a server a page makes the changes, so the words differ. -->
+        {#if hostKind === 'desktop' || hostKind === 'node'}
             <div class="flex flex-col gap-1" data-testid="schedule-run-appdata">
                 <CheckInput bind:check={appData} name={language.scheduledRuns.cardAppDataLabel} disabled={!tools} className="min-h-11" />
-                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
+                {#if hostKind === 'node'}
+                    <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNoteServer}</span>
+                    <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataRepeatNoteServer}</span>
+                {:else}
+                    <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
+                {/if}
                 {#if pauseInForce}
-                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{language.scheduledRuns.cardAppDataPauseNote}</span>
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{hostKind === 'node' ? language.scheduledRuns.cardAppDataPauseNoteServer : language.scheduledRuns.cardAppDataPauseNote}</span>
                 {/if}
                 {#if tools && appData}
                     <p class="text-sm text-draculared" data-testid="schedule-run-appdata-warning">{language.scheduledRuns.cardAppDataWarning}</p>
+                    {#if hostKind === 'node' && noWebLocks}
+                        <p class="text-sm text-draculared" data-testid="schedule-run-appdata-http">{language.scheduledRuns.cardAppDataHttpWarning}</p>
+                    {/if}
                     {#if appDataReadingOff}
                         <p class="text-sm text-textcolor2" data-testid="schedule-run-appdata-reading-off">{language.scheduledRuns.cardAppDataReadingOff(assistantName ?? '')}</p>
                     {/if}

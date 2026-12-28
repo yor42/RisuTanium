@@ -14,6 +14,9 @@ export const SUMMARY_ATTEMPT = 9
 /** The attempt of the key of a run's checklist record, apart from the summary's and every run record's. */
 export const CHECKLIST_ATTEMPT = 10
 
+/** The attempt of the key of a run's suggestion-cards record, apart from the summary's, the checklist's and every run record's. */
+export const CARDS_ATTEMPT = 11
+
 const NAMESPACE_BYTES: Uint8Array = (() => {
     const hex = NAMESPACE.replace(/-/g, '')
     const out = new Uint8Array(16)

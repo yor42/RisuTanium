@@ -340,7 +340,7 @@ async function applyStudioOwned(proposal: IrisOwnedProposal, context: OwnedApply
                 return now.ok === true ? studio.targets.liveReaderOf(now.target) : null
             })
         }
-        if (!service.view(owner).editable || (isModule && context.inOneSave !== undefined && !service.view(owner).persisted)) {
+        if (!service.view(owner).editable || (isModule && context.inOneSave !== undefined && !studio.apply.unattendedMayWrite(service.view(owner)))) {
             return { kind: 'ignored' }
         }
         const fields = proposal.changes.filter((change): change is FieldChange => change.kind === 'field')

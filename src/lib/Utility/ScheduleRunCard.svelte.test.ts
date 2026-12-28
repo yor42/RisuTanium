@@ -950,7 +950,9 @@ describe('T35 the External services switch', () => {
         const root = await openFull()
 
         expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-deletes'))
-        expect(byId(root, 'schedule-run-deletes')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
+        // The server page's "Change characters and settings" switch stands between them.
+        expect(byId(root, 'schedule-run-deletes')!.nextElementSibling).toBe(byId(root, 'schedule-run-appdata'))
+        expect(byId(root, 'schedule-run-appdata')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
         expect(byId(root, 'schedule-run-services')!.textContent).toContain(text.cardExternalLabel)
         expect(box(root, 'schedule-run-services').checked).toBe(false)
         expect(box(root, 'schedule-run-services').disabled).toBe(true)
@@ -1613,9 +1615,52 @@ describe('the desktop app (#3045)', () => {
             expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
         })
 
-        test('a server page does not offer it', async () => {
+        // T3: on the base a server page renders no switch at all.
+        test('a server page offers it, off by default, with the server\'s own words', async () => {
             const root = await openApp({ tools: true, files: false }, true, 'node')
-            expect(byId(root, 'schedule-run-appdata')).toBeNull()
+            expect(appBox(root).checked).toBe(false)
+            expect(lineOf(root, 'schedule-run-appdata')).toContain(text.cardAppDataNoteServer)
+            expect(lineOf(root, 'schedule-run-appdata')).toContain(text.cardAppDataRepeatNoteServer)
+            expect(lineOf(root, 'schedule-run-appdata')).not.toContain(text.cardAppDataNote)
+            expect(byId(root, 'schedule-run-appdata-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
+        })
+
+        test('ticked on a server page it shows the warning and saves the member', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, true, 'node')
+            expect(appBox(root).checked).toBe(true)
+            expect(lineOf(root, 'schedule-run-appdata-warning')).toBe(text.cardAppDataWarning)
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).toMatchObject({ tools: true, appData: true })
+        })
+
+        // T28: jsdom has no `navigator.locks`, so a page with Web Locks has to define it.
+        describe('the warning of a page open over http', () => {
+            const withLocks = (): void => { Object.defineProperty(navigator, 'locks', { value: {}, configurable: true }) }
+            afterEach(() => { delete (navigator as unknown as { locks?: unknown }).locks })
+
+            test('shows on a server page without Web Locks while the switch is on, and not while it is off', async () => {
+                expect('locks' in navigator).toBe(false)
+                const root = await openApp({ tools: true, files: false, appData: true }, true, 'node')
+                expect(lineOf(root, 'schedule-run-appdata-http')).toBe(text.cardAppDataHttpWarning)
+                appBox(root).click()
+                await settle()
+                expect(byId(root, 'schedule-run-appdata-http')).toBeNull()
+            })
+
+            test('is absent on a server page with Web Locks', async () => {
+                withLocks()
+                const root = await openApp({ tools: true, files: false, appData: true }, true, 'node')
+                expect(byId(root, 'schedule-run-appdata-warning')).not.toBeNull()
+                expect(byId(root, 'schedule-run-appdata-http')).toBeNull()
+            })
+
+            test('is absent on the desktop, locks or not', async () => {
+                const root = await openApp({ tools: true, files: false, appData: true }, true, 'desktop')
+                expect(byId(root, 'schedule-run-appdata-warning')).not.toBeNull()
+                expect(byId(root, 'schedule-run-appdata-http')).toBeNull()
+            })
         })
     })
 

@@ -1,5 +1,6 @@
 // The schedule outbox, `save/__schedule-outbox/<key>.rec`: one file per reply,
-// report, conversation summary or checklist the runner page produced, never rewritten. A
+// report, conversation summary, checklist or set of suggestion cards the runner
+// page produced, never rewritten. A
 // record is three parts, `\n` separated: the server line
 // `{"v":1,"epoch":"...","storedAt":ms}`, the runner's header line exactly as
 // posted, and the body as raw UTF-8. Every mutation is one synchronous JS turn,
@@ -9,6 +10,9 @@
 // A record this build cannot read whole is `unreadable` and is kept; a record
 // written before the doc's current epoch or restore generation is `dropped`
 // and stays on disk until a viewer's drain consumes it.
+//
+// A page takes a record before it acts on it, so two pages never act on one at
+// once. A take is held in memory only and ends by itself.
 'use strict';
 
 const path = require('path');
@@ -32,11 +36,14 @@ const OUTBOX_LIMITS = Object.freeze({
     headFirst: 4 * 1024,
     headMax: 40 * 1024,
 });
+// How long a take lasts after its holder last asked for it.
+const TAKE_MS = 60_000;
+const TAKER_PATTERN = new RegExp(`^${KEY_SOURCE}$`, 'i');
 const MAX_RECORD_BYTES = OUTBOX_LIMITS.headMax + OUTBOX_LIMITS.bodyBytes;
 const REQUEST_LIMIT = 6 * 1024 * 1024;
 // Header `needs` tokens this build understands; a record naming any other is
 // kept unread (an additive path for later record kinds).
-const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer', 'paused-call', 'paused-run', 'summary', 'checklist'];
+const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer', 'paused-call', 'paused-run', 'summary', 'checklist', 'cards'];
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -79,8 +86,9 @@ function validNeeds(needs) {
 
 // A record kind this build reads: a reply, an exception report that carries only
 // the tool outcomes (no body), the summary of a long conversation (its text as
-// the body), or a checklist a run changed (the list in the header, no body). The
-// last three name the token that says so.
+// the body), a checklist a run changed (the list in the header, no body), or the
+// suggestion cards of a run (the cards as the body). The last four name the
+// token that says so.
 function validKind(header) {
     if (header.kind === 'reply') {
         return true;
@@ -94,6 +102,11 @@ function validKind(header) {
         return Array.isArray(header.needs)
             && header.needs.includes('checklist')
             && header.bodyBytes === 0;
+    }
+    if (header.kind === 'cards') {
+        return Array.isArray(header.needs)
+            && header.needs.includes('cards')
+            && header.bodyBytes > 0;
     }
     return header.kind === 'exception-report'
         && Array.isArray(header.needs)
@@ -169,7 +182,7 @@ function parseDecimal(value) {
 // consumed; false keeps the record. `landing` says the record names a paused call.
 // `onStored(header)` hears of each record after it is on disk; its failure
 // changes nothing about the answer.
-function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS, releaseEntry = () => true, onStored = () => {} }) {
+function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS, releaseEntry = () => true, onStored = () => {}, monoNow = () => performance.now() }) {
     const dir = path.join(saveDir, OUTBOX_DIR);
     const maxRecordBytes = limits.headMax + limits.bodyBytes;
     const loggedCodes = new Set();
@@ -180,6 +193,8 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
     // The directory is known to exist; cleared by a listing that finds it
     // missing and by a failed temp write.
     let dirReady = false;
+    // Key to the page that holds it and when the hold ends.
+    const takes = new Map();
 
     function logOnce(code, message) {
         if (!loggedCodes.has(code)) {
@@ -456,8 +471,8 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         if (typeof header.key !== 'string' || !KEY_PATTERN.test(header.key)) {
             return { ok: false, answer: failure(400, 'schedule-outbox-key', 'The record key is malformed.') };
         }
-        if (header.v !== 1 || (header.kind !== 'reply' && header.kind !== 'exception-report' && header.kind !== 'summary' && header.kind !== 'checklist')) {
-            return bad('header v must be 1 and kind reply, exception-report, summary or checklist.');
+        if (header.v !== 1 || (header.kind !== 'reply' && header.kind !== 'exception-report' && header.kind !== 'summary' && header.kind !== 'checklist' && header.kind !== 'cards')) {
+            return bad('header v must be 1 and kind reply, exception-report, summary, checklist or cards.');
         }
         for (const member of ['restoreGen', 'at', 'bodyBytes']) {
             if (!Number.isSafeInteger(header[member]) || header[member] < 0) {
@@ -471,7 +486,7 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
             return bad('header needs names a token this build does not know.');
         }
         if (!validKind(header)) {
-            return bad('An exception-report needs tool-outcomes and no body; a summary needs summary and a body; a checklist needs checklist and no body.');
+            return bad('An exception-report needs tool-outcomes and no body; a summary needs summary and a body; a checklist needs checklist and no body; cards need cards and a body.');
         }
         if (header.bodyBytes > limits.bodyBytes) {
             return { ok: false, answer: failure(413, 'schedule-outbox-too-large', 'The reply is too large for the outbox.') };
@@ -787,6 +802,7 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
                 log(`Could not remove the outbox record: ${describeError(error)}`);
                 return failure(500, 'schedule-outbox-write-failed', 'The outbox record could not be removed.');
             }
+            takes.delete(key);
             if (memo !== null && memo.gen === state.loadGeneration()) {
                 memo.count -= 1;
                 memo.bytes -= head.size;
@@ -799,11 +815,69 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         });
     }
 
+    // One synchronous turn, with the guards of `consume(as: 'deliver')`. `by`
+    // names the page; `free` lets its hold go.
+    function take({ key, by, restoreGen, free }) {
+        return guarded(() => {
+            if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
+                return failure(400, 'schedule-outbox-key', 'The record key is malformed.');
+            }
+            if (typeof by !== 'string' || !TAKER_PATTERN.test(by) || (free !== undefined && typeof free !== 'boolean')) {
+                return failure(400, 'schedule-outbox-bad-request', 'by must be a UUID and free a boolean.');
+            }
+            const expectedGen = parseDecimal(restoreGen);
+            if (expectedGen === null) {
+                return failure(400, 'schedule-outbox-bad-request', 'restoreGen must be a non-negative integer.');
+            }
+            const notReady = state.holderReady('outbox');
+            if (notReady !== null) {
+                return notReady;
+            }
+            const guardRefusal = state.guardWrite('outbox', null);
+            if (guardRefusal !== null) {
+                return guardRefusal;
+            }
+            const view = state.outboxView();
+            if (view.mode === 'unreadable') {
+                return failure(409, 'schedule-unreadable', 'The schedule file cannot be read and is kept.');
+            }
+            const dropped = () => failure(409, 'schedule-outbox-dropped', 'The record was dropped by a restore.');
+            if (expectedGen !== view.g) {
+                return dropped();
+            }
+            const head = readHead(key);
+            if (head === null) {
+                return { status: 200, body: { result: 'absent' } };
+            }
+            const classified = classifyRecord(head, contextOf(view), key, limits);
+            if (classified.class === 'unreadable') {
+                return failure(409, 'schedule-outbox-unreadable', 'The outbox record cannot be read and is kept.');
+            }
+            if (classified.class === 'dropped') {
+                return dropped();
+            }
+            const now = monoNow();
+            const holder = takes.get(key);
+            if (free === true) {
+                if (holder !== undefined && holder.by === by) {
+                    takes.delete(key);
+                }
+                return { status: 200, body: { result: 'free' } };
+            }
+            if (holder !== undefined && holder.by !== by && now < holder.until) {
+                return { status: 200, body: { result: 'busy' } };
+            }
+            takes.set(key, { by, until: now + TAKE_MS });
+            return { status: 200, body: { result: 'taken' } };
+        });
+    }
+
     return {
         append,
         list,
         readBody,
         consume,
+        take,
         has,
         classOf,
         // Throws on a real failure; false where the platform cannot do it.

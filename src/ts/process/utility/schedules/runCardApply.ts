@@ -3,8 +3,9 @@
  * its cards need under its run id (`holdRunCards`); the run's page report starts them (`applyRunCards`). Runs apply one after
  * another and each card asks for everything again: the schedule's permission, the assistant's reading, the character's
  * "Always" and, in the write step, whether the app is free. A card that is not applied stays pending with its reason. Held
- * facts live in memory, so a run whose cards were not applied before the app closed leaves them as cards. Loaded only by
- * dynamic import.
+ * facts live in memory, so a run whose cards were not applied before the app closed leaves them as cards. A caller may name
+ * cards to leave for a later run (`skip`). It may also end the run's cards without a word (`halt`) when nobody could be asked.
+ * Loaded only by dynamic import.
  */
 import { restoreInProgress } from '../../../drive/restoreInProgress'
 import type { IrisLeftReason, PendingIrisItem } from '../conversations/irisCards'
@@ -27,6 +28,13 @@ export type RunCardFacts = {
     readsEpoch: string
     /** The tool authority the schedule's arm holds now; null when it cannot be read. */
     readAuth: () => Promise<ScheduleArmAuth | null>
+    /** Whether card `n` is left because a later run that waits sets the same value; absent when every card is tried. */
+    skip?: (n: number) => boolean
+    /**
+     * Set by a page that applies a server run. `stop`: a permission could not be read. `stopped`: the run's cards end now and
+     * nothing is written about this card or a later one. The desktop app sets neither, so there every card gets its reason.
+     */
+    halt?: { stop: () => void, stopped: () => boolean }
 }
 
 const held = new Map<string, RunCardFacts>()
@@ -85,7 +93,9 @@ async function applyCards(facts: RunCardFacts): Promise<void> {
     for (const { n, item } of pendingCards(facts)) {
         let left: IrisLeftReason | null
         try {
-            if (revoked) {
+            if (facts.skip?.(n) === true) {
+                left = 'overtaken'
+            } else if (revoked) {
                 left = 'permission'
             } else if (appBusy()) {
                 left = 'busy'
@@ -97,6 +107,13 @@ async function applyCards(facts: RunCardFacts): Promise<void> {
         } catch (error) {
             console.error('Schedules: A suggestion of a run could not be applied:', error)
             left = 'failed'
+        }
+        if (left === 'failed' && facts.halt !== undefined) {
+            // A lost connection looks like a failed write. Asking again tells them apart, and stops the cards without an answer.
+            await facts.readAuth().catch(() => null)
+        }
+        if (facts.halt?.stopped() === true) {
+            return
         }
         if (left !== null) {
             noteHybridCardLeft(facts.conversationId, facts.turnId, n, left)
@@ -112,12 +129,15 @@ async function applyOne(facts: RunCardFacts, n: number, item: PendingIrisItem, a
     }
     if (chaId !== null) {
         const grants = await readGrantsOf(facts.assistantId, facts.readsEpoch)
+        if (grants.state !== 'ok') {
+            facts.halt?.stop()
+        }
         if (grants.state !== 'ok' || !grants.entries.has(chaId)) {
             return 'permission'
         }
     }
     const check = (): IrisLeftReason | null => {
-        if (appBusy()) {
+        if (facts.halt?.stopped() === true || appBusy()) {
             return 'busy'
         }
         if (!stillReads(facts)) {

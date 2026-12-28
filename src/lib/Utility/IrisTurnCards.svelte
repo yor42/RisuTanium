@@ -260,6 +260,7 @@
             case 'permission': return language.iris.cardLeftPermission
             case 'undo': return language.iris.cardLeftUndo
             case 'failed': return language.iris.cardLeftFailed
+            case 'overtaken': return language.iris.cardLeftOvertaken
         }
     }
 

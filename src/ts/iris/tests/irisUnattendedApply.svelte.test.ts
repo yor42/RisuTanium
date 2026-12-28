@@ -398,6 +398,52 @@ describe('T9 each character card kind writes a closed character', () => {
     })
 })
 
+// T26 fails on the base: there a history that only lasts until a reload refuses every unattended write. T27 is a guard.
+describe('a page without Web Locks, or without a history for another reason', () => {
+    /** The page's history service over a claim that answers as `claim` is set up to. */
+    function serviceWith(claim: ReturnType<typeof createClaimDouble>): OwnerHistoryService {
+        return createOwnerHistoryService({
+            store, claim, clock, pageSession: 'p1', getVisitId: () => studioScreen.visitId, getMarkCount: () => h.marks, registerLeaveFlush: () => () => {},
+        })
+    }
+
+    const cases: Array<[string, () => IrisCardDraft, (row: Row) => unknown, unknown, unknown]> = [
+        ['a description', () => field('C', { description: 'new desc' }), (row) => row.desc, 'new desc', 'd0'],
+        ['a lorebook entry', () => listCard('C', 'globalLore', { changes: [{ op: 'change', index: 0, name: 'E0', content: 'c1' }] }), (row) => (row.globalLore as Row[])[0].content, 'c1', 'c0'],
+        ['a script', () => draftOf('C', 'iris-propose-script-edit', { lua: 'y = 2' }), (row) => ((row.triggerscript as Array<{ effect: Row[] }>)[0].effect[0]).code, 'y = 2', 'x = 1'],
+    ]
+
+    test.each(cases)('T26 %s is applied without Web Locks, and Undo gives the old value', async (_name, card, read, after, before) => {
+        const claim = createClaimDouble()
+        claim.unsupported = true
+        service = serviceWith(claim)
+        seed(card())
+
+        expect(await apply()).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect(read(named('C'))).toEqual(after)
+        const owner = characterOwnerKey('C')
+        expect(service.view(owner).banner).toBe('noLocks')
+        select(1)
+        studioScreen.chaId = 'C'
+        expect(service.undo(owner).ok).toBe(true)
+        expect(read(named('C'))).toEqual(before)
+    })
+
+    test.each([
+        ['another tab holds the character', (claim: ReturnType<typeof createClaimDouble>) => { claim.forced = 'held' }],
+        ['the claim failed', (claim: ReturnType<typeof createClaimDouble>) => { claim.forced = 'failed' }],
+        ['the history store is unavailable', () => { store.simulateClose() }],
+    ])('T27 %s: the card is left as failed and nothing is written', async (_name, arrange) => {
+        const claim = createClaimDouble()
+        arrange(claim)
+        service = serviceWith(claim)
+        seed(field('C', { description: 'new desc' }))
+
+        expect(await apply()).toEqual({ kind: 'left', reason: 'failed' })
+        expect(named('C').desc).toBe('d0')
+    })
+})
+
 describe('T10 a refused write of a second field rolls the first back under the grant', () => {
     test('the closed character holds its old values and the card stays pending', async () => {
         seed(field('C', { description: 'new desc', greeting: 'new hello' }))
