@@ -627,6 +627,17 @@ describe('T27 a large call asks the program first', () => {
         expect(whyOf(services)).toBe('program-stopped')
     })
 
+    test('a call just over 4,000 bytes asks first', async () => {
+        const services = make()
+        await open(services)
+
+        await services.call(stdioUrlOf('one'), 'a_tool', { text: 'x'.repeat(4000) })
+
+        const program = programOf('one')
+        expect(bytesOf(writesOf(program, 'tools/call'))).toBeLessThan(4300)
+        expect(methodsOf(program).slice(-2)).toEqual(['ping', 'tools/call'])
+    })
+
     test('a call of 1,000 bytes has no ping', async () => {
         const services = make()
         await open(services)

@@ -28,7 +28,7 @@ import type { ExternalMember, ExternalServerRow, ExternalToolRow, ExternalWhy } 
 import { clipToolName, TOOL_ROWS_MAX } from './schedTools'
 import type { ScheduleArmAuth, ScheduleServicePick } from './scheduleState'
 
-/** The longest one call may take, a reconnect included. */
+/** The longest one call to an online server may take, a reconnect included. A call to a program has no limit of its own. */
 export const SERVICE_CALL_BUDGET_MS = 120_000
 
 /**
