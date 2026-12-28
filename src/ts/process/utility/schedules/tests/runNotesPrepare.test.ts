@@ -58,7 +58,7 @@ import { prepareDueEntry, resetKeptNotesForTests } from '../schedulePrepare'
 import { SCHEDULE_STATE_KEY } from '../scheduleState'
 import { ASSISTANT_ID, CONVERSATION_ID, MEMORY_MARK, NOTE_TEXT, PAST_CHAT, seedMemory } from './scheduledRunHarness'
 import { prepSetup, type Prep } from './schedulePrepareHarness'
-import type { TaskPreset } from '../../../../storage/database.svelte'
+import type { TaskPreset } from '../../taskPreset'
 
 let p: Prep
 
@@ -131,7 +131,7 @@ describe('the prepared entry holds the notes and the checklist', () => {
 async function rearm(): Promise<void> {
     const item = (p.db.utilitySchedules as Array<Record<string, unknown>>)[0]
     const hash = await scheduleArmHash(item, scheduleRunModel(p.db as never, (p.db.taskPresets as TaskPreset[])[0]))
-    rig.store!.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({
+    p.h.store.files.set(SCHEDULE_STATE_KEY, new TextEncoder().encode(JSON.stringify({
         v: 1, runs: { on: true }, arms: { [p.item.id]: makeArm(hash as string, p.ctx.now - 3 * 3_600_000) },
     })))
     p.item = { id: p.item.id, raw: item as typeof p.item.raw }
@@ -176,6 +176,31 @@ describe('the chosen notes are reused while nothing they come from changed', () 
         await prepared()
         expect(recall).toHaveBeenCalledTimes(2)
         expect(recall.mock.calls[1][0].query.newest).toBe('good evening')
+    })
+
+    // None of these changes replaces a list the notes come from, so only the values of the request itself tell the choices apart.
+    test.each<[string, () => void, (input: memoryRecall.RecallInput) => unknown, unknown]>([
+        ['another conversation', () => {
+            const list = p.db.utilitySchedules as Array<Record<string, unknown>>
+            list[0] = { ...list[0], target: { kind: 'utility', conversationId: 'past' } }
+        }, (input) => input.askingConversationId, 'past'],
+        ['another assistant', () => {
+            const list = p.db.utilityConversations as Array<{ id: string, record: { assistantId?: string } }>
+            list.find((item) => item.id === CONVERSATION_ID)!.record.assistantId = 'a2'
+        }, (input) => (input.reader.owner.kind === 'assistant' ? input.reader.owner.assistantId : null), 'a2'],
+        ['another model', () => {
+            ;(p.db.taskPresets as TaskPreset[])[0].model = 'gpt4o-mini'
+        }, () => (p.db.taskPresets as TaskPreset[])[0].model, 'gpt4o-mini'],
+    ])('%s chooses again', async (_name, change, read, expected) => {
+        await ready()
+        ;(p.db.utilityAssistants as unknown[]).push({ v: 1, id: 'a2', name: 'B', presetId: 'p1', memory: true })
+        const recall = vi.spyOn(memoryRecall, 'recallMemory')
+        await prepared()
+        change()
+        await rearm()
+        await prepared()
+        expect(recall).toHaveBeenCalledTimes(2)
+        expect(read(recall.mock.calls[1][0])).toBe(expected)
     })
 
     test('a note switched off in place is left out of the reused choice', async () => {

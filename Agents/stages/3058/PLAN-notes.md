@@ -26,10 +26,10 @@ L48 (summarise a chat that is too long) is not in this PR. It writes to the save
 | A run that goes on after an answer | Read again when it goes on |
 
 - The recall query is the schedule's message, with up to two earlier user messages. The message itself is not counted as an earlier one, also where it is already stored.
-- Cost: the notes are part of the prompt, so they count in the usage and in the day's tokens. On Android they are in the estimate that is charged for a reply without a usage report. No further request is made, so nothing outlives the run.
+- Cost: the notes are part of the prompt, so they count in the usage and in the day's tokens. On Android they are in the estimate that is charged for a reply without a usage report. The search itself makes no request. One exception, as for a typed message: with "Google Cloud Tokenization" on, a Google main model and a preset without a pinned connection, the found text goes to Google to be counted. That count can't be stopped, so it can delay the end of a stopped run.
 - The checklist is only read. Its introduction says so, because the normal one names a tool that a scheduled run does not offer. The gate for unattended tool calls stays as it is.
 - The length check counts the checklist and never the notes, as in a normal send.
-- Choosing the notes costs about 100 ms per 1,000 messages on a PC (measured, made-up text), and on Android the preparer runs for every schedule after saved changes. It keeps its choice while the conversations, notes, assistants, workspaces and the schedule's text are unchanged, so saves in character chats cost nothing. A kept choice is still checked against the live data before each preparation.
+- Choosing the notes costs about 100 ms per 1,000 messages and schedule on a PC (measured, made-up text), and on Android the preparer runs for every schedule after saved changes. It keeps its choice while the conversations, notes, assistants, workspaces and the schedule's text are unchanged, so saves in character chats cost nothing. A kept choice is still checked against the live data before each preparation.
 - The confirmation (arm) does not change: schedules already on use notes at once (MC-17412).
 
 ## Texts

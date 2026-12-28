@@ -45,6 +45,12 @@ Path keys as above, and U = `src/ts/process/utility`.
 - **The checklist is only read** (MC-17411). Its introduction in a run names no tool.
 - **No new saved member.** A reply that the page stores carries `usedMemory`, as a normal reply does. Records of the Node outbox, paused calls and Android replies do not.
 
+## Review and tests
+
+Gate 2 (opus-reviewer) read e6885d05a and rejected it for two type errors in runNotesPrepare.test.ts; the behavior held. Fixed, with a corrected sentence about the token count and three tests for the key of the kept notes. No production code changed after the review. All six unit shards passed on e6885d05a. No device or real provider check was made.
+
+Left as it is, in the PR body: on Android each schedule builds its own search index, and notes can push a prepared request that is nearly at the size limit over it.
+
 ## For the next parts
 
 - **L48 (summarise a chat that is too long), Tier 2.**
