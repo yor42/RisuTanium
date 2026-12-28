@@ -447,6 +447,22 @@ describe('A5: a permission turned off leaves the cards', () => {
         expect(descriptions()).toEqual(['d0', 'd0'])
     })
 
+    test('scheduled runs turned off after the run went on', async () => {
+        await start({
+            round: parts(suggestC, async (loop) => {
+                await suggestD(loop)
+                const stored = desk.harness.file() as { runs: Row }
+                stored.runs.on = false
+                desk.harness.put(stored)
+            }),
+        })
+
+        await answered()
+
+        expect(cards()).toEqual([pending(1, 'permission'), pending(2, 'permission')])
+        expect(descriptions()).toEqual(['d0', 'd0'])
+    })
+
     test('reading app data turned off after the run went on', async () => {
         await start({ round: parts(suggestC, async (loop) => { await suggestD(loop); assistant().readsAppData = false }) })
 
@@ -537,6 +553,20 @@ function uncoverableSave() {
     }
     return { failing, commitDeps }
 }
+
+describe('A7: a suggestion refused at the card limit before the question', () => {
+    test('the landed turn says so, though no later part suggests', async () => {
+        const persona = (loop: ToolLoopState) => iris(loop, 'iris-propose-persona-edit', { persona: 'p', description: 'new persona' })
+        const settings = (loop: ToolLoopState) => iris(loop, 'iris-propose-settings-edit', { temperature: 40 })
+        await start({ round: parts(async (loop) => { await suggestC(loop); await suggestD(loop); await persona(loop); await settings(loop) }, async () => { }) })
+
+        await answered()
+
+        expect(cards()).toEqual([applied(1), applied(2), applied(3, 'iris-propose-persona-edit')])
+        expect(landed().irisCards).toHaveProperty('full', true)
+        expect(temperature()).not.toBe(40)
+    })
+})
 
 describe('A8: a repeated or cut off landing applies no card twice and resets none', () => {
     async function uncovered(options: RigStart = {}) {

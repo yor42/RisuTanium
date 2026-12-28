@@ -96,7 +96,7 @@ async function readArmAuth(id: string, armHash: string): Promise<ScheduleArmAuth
     return snapshot.ok && snapshot.switchOn ? snapshot.views.get(id)?.arm?.auth ?? null : null
 }
 
-/** What applying the landed cards needs, all from the entry, so it is the same after a restart. */
+/** What applying the landed cards needs; nothing of it depends on the run's own loop. */
 function cardFacts(blob: IntakeBlob, turnId: string, cards: PauseCards, assistantId: string, armHash: string): RunCardFacts {
     return {
         conversationId: blob.conversationId ?? '', turnId, assistantId, readsEpoch: cards.readsEpoch,

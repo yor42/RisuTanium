@@ -1,11 +1,10 @@
 /**
  * Applies the suggestion cards of a scheduled run's reply, once that reply is saved (the desktop app only). The run holds what
  * its cards need under its run id (`holdRunCards`); the run's page report, or the landing of a run that waited, starts them
- * (`applyRunCards`). Runs apply one after
- * another and each card asks for everything again: the schedule's permission, the assistant's reading, the character's
- * "Always" and, in the write step, whether the app is free. A card that is not applied stays pending with its reason. Held
- * facts live in memory, so a run whose cards were not applied before the app closed leaves them as cards. Loaded only by
- * dynamic import.
+ * (`applyRunCards`). Runs apply one after another and each card asks for everything again: the schedule's permission, the
+ * assistant's reading, the character's "Always" and, in the write step, whether the app is free. A card that is not applied
+ * stays pending with its reason. Held facts live in memory, so a run whose cards were not applied before the app closed
+ * leaves them as cards. Loaded only by dynamic import.
  */
 import { restoreInProgress } from '../../../drive/restoreInProgress'
 import type { IrisLeftReason, PendingIrisItem } from '../conversations/irisCards'
@@ -24,7 +23,10 @@ export type RunCardFacts = {
     /** The stored id of the reply turn that holds the cards. */
     turnId: string
     assistantId: string
-    /** The assistant's reads epoch when the run started; another one ends the permission. */
+    /**
+     * The assistant's reads epoch when the run started or, for a run that waited, of its first part that suggested; another
+     * one ends the permission.
+     */
     readsEpoch: string
     /** The tool authority the schedule's arm holds now; null when it cannot be read. */
     readAuth: () => Promise<ScheduleArmAuth | null>
