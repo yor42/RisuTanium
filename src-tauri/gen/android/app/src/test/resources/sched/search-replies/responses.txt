@@ -1,0 +1,63 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_made_up","status":"in_progress","output":[]}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"ws_made_up","type":"web_search_call","status":"in_progress"}}
+
+event: response.web_search_call.in_progress
+data: {"type":"response.web_search_call.in_progress","output_index":0,"item_id":"ws_made_up"}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_made_up"}
+
+event: response.web_search_call.completed
+data: {"type":"response.web_search_call.completed","output_index":0,"item_id":"ws_made_up"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"ws_made_up","type":"web_search_call","status":"completed","action":{"type":"search","query":"SEARCHQUERY 서울"}}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_made_up_1","type":"message","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_made_up_1","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_made_up_1","output_index":1,"content_index":0,"delta":"검색해 보니 서울"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_made_up_1","output_index":1,"content_index":0,"delta":"은 맑습니다 ☀️."}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","item_id":"msg_made_up_1","output_index":1,"content_index":0,"annotation_index":0,"annotation":{"type":"url_citation","url":"https://example.invalid/source-1","title":"SEARCHTITLE 1","start_index":0,"end_index":5}}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","item_id":"msg_made_up_1","output_index":1,"content_index":0,"text":"검색해 보니 서울은 맑습니다 ☀️."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_made_up_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"검색해 보니 서울은 맑습니다 ☀️.","annotations":[{"type":"url_citation","url":"https://example.invalid/source-1","title":"SEARCHTITLE 1","start_index":0,"end_index":5}]}]}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"msg_made_up_2","type":"message","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","item_id":"msg_made_up_2","output_index":2,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_made_up_2","output_index":2,"content_index":0,"delta":"Tomorrow looks clo"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_made_up_2","output_index":2,"content_index":0,"delta":"udy 🌥️ across 한국."}
+
+event: response.output_text.annotation.added
+data: {"type":"response.output_text.annotation.added","item_id":"msg_made_up_2","output_index":2,"content_index":0,"annotation_index":0,"annotation":{"type":"url_citation","url":"https://example.invalid/source-2","title":"SEARCHTITLE 2","start_index":0,"end_index":5}}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","item_id":"msg_made_up_2","output_index":2,"content_index":0,"text":"Tomorrow looks cloudy 🌥️ across 한국."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"msg_made_up_2","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Tomorrow looks cloudy 🌥️ across 한국.","annotations":[{"type":"url_citation","url":"https://example.invalid/source-2","title":"SEARCHTITLE 2","start_index":0,"end_index":5}]}]}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_made_up","status":"completed","output":[{"id":"ws_made_up","type":"web_search_call","status":"completed","action":{"type":"search","query":"SEARCHQUERY 서울"}},{"id":"msg_made_up_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"검색해 보니 서울은 맑습니다 ☀️.","annotations":[{"type":"url_citation","url":"https://example.invalid/source-1","title":"SEARCHTITLE 1","start_index":0,"end_index":5}]}]},{"id":"msg_made_up_2","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Tomorrow looks cloudy 🌥️ across 한국.","annotations":[{"type":"url_citation","url":"https://example.invalid/source-2","title":"SEARCHTITLE 2","start_index":0,"end_index":5}]}]}],"usage":{"input_tokens":1800,"output_tokens":96,"total_tokens":1896}}}
+

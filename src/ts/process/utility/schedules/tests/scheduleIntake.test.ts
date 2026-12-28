@@ -922,6 +922,53 @@ describe('T3b-35 the exception-report occurrence (the report branch of the intak
     })
 })
 
+describe('a scheduled reply the provider left unfinished', () => {
+    /** The seams of the file, with a replay that says the stored body ended unfinished. */
+    const unfinishedIntake = (): ScheduleIntake => {
+        const base = seams()
+        return createScheduleIntake({ ...base, replay: async (rule, bytes) => ({ ...await base.replay(rule, bytes), unfinished: true }) })
+    }
+    beforeEach(() => {
+        resetScheduleRunEventsForTests()
+        setReportDrain(async (ids) => { env.drains.push(ids) })
+    })
+    afterEach(() => {
+        setReportDrain(null)
+        resetScheduleRunEventsForTests()
+    })
+
+    test('with words it imports as stopped, consumed and acknowledged in the usual order', async () => {
+        env.replayUsage = { input: 3, output: 4, cacheRead: 0, cacheWrite: 0 }
+        env.rows = [row('ck1')]
+        env.records = [record('k1', { blob: blobText({ attempt: 1 }), status: 503 }), record('k2', { blob: blobText({ attempt: 2 }) })]
+        intake = unfinishedIntake()
+        await runPass()
+        expect(env.turns).toMatchObject([{ id: 'k2/u' }, { id: 'k2/a', content: 'pong', state: 'stopped' }])
+        expect(env.usage).toHaveLength(1)
+        expect(env.ledgerRuns).toEqual([])
+        expect(env.log.filter((entry) => /^(import|ledger|consume|ack)/.test(entry))).toEqual(['import', 'consume:k1', 'consume:k2', 'ack:ck1'])
+    })
+
+    test.each([['no text', ''], ['blank text', ' \n\n ']])('with %s it is a failed run and imports nothing', async (_name, body) => {
+        env.replayUsage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }
+        env.rows = [row('ck1')]
+        env.records = [record('k1', { body })]
+        intake = unfinishedIntake()
+        await runPass()
+        expect(env.turns).toEqual([])
+        expect(env.usage).toEqual([])
+        expect(env.ledgerRuns).toEqual([{ id: 'r1', slot: SLOT, slotAt: SLOT_AT, at: SLOT_AT + 5 }])
+        expect(env.log.filter((entry) => /^(import|ledger|consume|ack)/.test(entry))).toEqual(['ledger', 'consume:k1', 'ack:ck1'])
+    })
+
+    test('a finished reply stays done', async () => {
+        env.rows = [row('ck1')]
+        env.records = [record('k1')]
+        await runPass()
+        expect(env.turns[1]).toMatchObject({ id: 'k1/a', state: 'done' })
+    })
+})
+
 describe('a scheduled reply that broke off with a server error', () => {
     beforeEach(() => {
         resetScheduleRunEventsForTests()
