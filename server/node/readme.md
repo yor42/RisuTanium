@@ -116,6 +116,15 @@ What a paired runner changes on this server's pages:
 - On pages of this server, the schedule card's checks (a time already past, too soon) and the next-run lines use the zone the runner reports.
 - Settings > Scheduled runs on a page of this server offers Unpair runner. After a confirm it sends the same `DELETE /api/schedule/runner` described above, with that page's own key.
 
+### Plugins on the runner
+
+A schedule whose preset uses a plugin model runs on the server only after you allow that plugin. Press "Allow on the server" on the schedule's card, or in Settings > Scheduled runs under "Plugins on the server", on a page of this server. The warning names the permissions the plugin has in that browser now. The server runner gives the plugin exactly those, without asking again, and runs it unattended for all schedules. A plugin model gets no tools, and database changes a plugin makes on the runner are not saved.
+
+- Allowing covers the plugin's exact script. When the plugin is updated, it is no longer allowed until you allow it again. A restore also ends every allowance. "Remove" ends one; a reply that is being written on the server is finished first. A permission you give the plugin later in your browser reaches the server only after you remove the plugin there and allow it again.
+- A plugin that keeps its key or login in browser storage does not work, because the runner has its own browser storage. Neither does a key written as `${NAME}` from the server's environment. A plugin that renews its login may ask you to log in again.
+- The request goes from the runner's browser, so the provider must allow requests from a browser (CORS), as on your own page.
+- The list is the file `save/636f6e73656e742f72756e6e65722d706c7567696e732e6a736f6e` (its name is the key `consent/runner-plugins.json` in hex). If it cannot be read, no plugin is allowed, and the schedule's card and Settings say so. Stop the server, delete the file and allow the plugins again.
+
 ## Schedule runner supervisor
 
 `scheduleRunner.cjs` runs headless Chrome or Chromium at `<URL>/#risu-runner`, pairs that browser as the schedule runner and starts it again when it exits or stops responding. You start it yourself; the server never starts it.

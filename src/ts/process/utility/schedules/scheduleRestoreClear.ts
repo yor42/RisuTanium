@@ -18,8 +18,11 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * reminders again after a restore that stops. Whatever a later feature must also clear on a restore joins here under the same
  * result and one composed `release`, so no caller changes.
  *
- * The reminders the Node server sends by push are cleared right after the Node arms, under the same seal; a server that cannot
- * clear them answers `ok:false`, so nothing of the replaced data is sent afterwards.
+ * The plugins allowed on the server are emptied after the Node arms, their module loaded on demand like the others.
+ *
+ * The reminders the Node server sends by push are cleared after the plugins, under the same seal, so a plugin list that cannot
+ * be emptied stops the restore with them still there. A server that cannot clear them answers `ok:false`, so nothing of the
+ * replaced data is sent afterwards.
  *
  * The waiting calls of paused runs are dropped right after the state clear, under the same seal; their module is loaded on
  * demand, and a failed load or a failed clear answers `ok:false` before the later clears.
@@ -45,6 +48,10 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
     )
     const pausing = import('./toolPausesFile').then(
         (module) => ({ ok: true as const, clear: module.clearToolPausesForRestore }),
+        (error: unknown) => ({ ok: false as const, error }),
+    )
+    const allowing = import('../../../plugins/apiV3/runnerPluginConsent.svelte').then(
+        (module) => ({ ok: true as const, clear: module.clearRunnerPluginsForRestore }),
         (error: unknown) => ({ ok: false as const, error }),
     )
     const serving = import('./remindServer').then(
@@ -84,22 +91,42 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         release()
         return { ok: false, detail: node.detail }
     }
+    const allowed = await clearAllowedPlugins(await allowing)
+    if (allowed.ok === false) {
+        release()
+        return { ok: false, detail: allowed.detail }
+    }
+    const releaseAll = () => {
+        allowed.release()
+        release()
+    }
     const served = await clearSentReminders(await serving)
     if (served.ok === false) {
-        release()
+        releaseAll()
         return { ok: false, detail: served.detail }
     }
     const native = await clearNativeRuns()
     const reminded = await clearNativeReminders(await reminders)
     if (native.ok === false) {
-        release()
+        releaseAll()
         return { ok: false, detail: native.detail }
     }
     if (reminded.ok === false) {
-        release()
+        releaseAll()
         return { ok: false, detail: reminded.detail }
     }
-    return { ok: true, release }
+    return { ok: true, release: releaseAll }
+}
+
+/** The plugins allowed on the server; a module that did not load is a failure, so no allowance outlives a restore unseen. */
+async function clearAllowedPlugins(
+    loaded: { ok: true, clear: () => Promise<ToolGrantsClear> } | { ok: false, error: unknown },
+): Promise<ToolGrantsClear> {
+    if (loaded.ok === false) {
+        console.error('Schedules: Failed to load the server plugin list:', loaded.error)
+        return { ok: false, detail: loaded.error instanceof Error ? loaded.error.message : String(loaded.error) }
+    }
+    return await loaded.clear()
 }
 
 /** The reminders the server sends; a module that did not load is a failure, so none is sent for replaced data unseen. */

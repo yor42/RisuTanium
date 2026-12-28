@@ -32,7 +32,7 @@ const SERVER_MAX_POINTS = 128
 const WRITE_ATTEMPTS = 3
 const DEBOUNCE_MS = 1000
 
-export type AuditDecision = 'once' | 'session' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone' | 'grant' | 'narrow' | 'auto-create'
+export type AuditDecision = 'once' | 'session' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone' | 'grant' | 'narrow' | 'auto-create' | 'unanswered'
 export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot' | 'undo'
 export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'folder-missing' | 'folder-changed' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'
@@ -94,6 +94,8 @@ export type AuditInput = {
     mode?: AuditMode
     /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
     conv?: string | null
+    /** Set only by a caller with no tool loop; every other caller leaves it unset and keeps the loop-derived value. */
+    run?: string | null
 }
 
 /** The keys only a folder grant entry carries, in entry order. */
@@ -309,7 +311,7 @@ function buildSkeleton(input: AuditInput): Skeleton {
         t: Date.now(),
         seq: seqCounter++,
         launch: launchId,
-        run: runIdOf(loop),
+        run: input.run !== undefined ? (typeof input.run === 'string' ? cleanText(input.run, ID_MAX_POINTS) : null) : runIdOf(loop),
         conv: input.conv !== undefined
             ? (typeof input.conv === 'string' ? cleanText(input.conv, ID_MAX_POINTS) : null)
             : conversation ? cleanText(conversation.key, ID_MAX_POINTS) : null,

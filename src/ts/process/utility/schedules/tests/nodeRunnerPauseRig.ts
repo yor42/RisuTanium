@@ -159,6 +159,7 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         },
         outboxFull: async () => rig.outboxFull,
         restoreGen: async () => 0,
+        plugins: async () => 'go',
         baselineStamp: () => ({ known: true, stamp: rig.stamp }),
         pauses: async () => {
             const made = await createNodePauseSeams(tickets)

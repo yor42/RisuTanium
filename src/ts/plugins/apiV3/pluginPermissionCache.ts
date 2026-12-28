@@ -55,4 +55,12 @@ export class PluginPermissionSessionCache {
     set(scriptHash: string, permission: PluginPermission, granted: boolean, expiresAt?: number): void {
         this.decisions.set(getPluginPermissionKey(scriptHash, permission), { granted, expiresAt })
     }
+
+    /** Drops a "no" of this session, so the next request asks the user again. A "yes" stays. */
+    forgetDenial(scriptHash: string, permission: PluginPermission): void {
+        const key = getPluginPermissionKey(scriptHash, permission)
+        if (this.decisions.get(key)?.granted === false) {
+            this.decisions.delete(key)
+        }
+    }
 }

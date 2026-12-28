@@ -251,6 +251,7 @@ describe('the reader against the real producer', () => {
             append: async (headerLine) => { sent.push(headerLine); return { status: 200, code: null } },
             outboxFull: async () => false,
             restoreGen: async () => 0,
+            plugins: async () => 'go',
             baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
         }
         const seams: ScheduledRunSeams = {

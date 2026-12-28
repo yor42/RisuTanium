@@ -84,6 +84,7 @@ async function runOnce(text: string, report: ToolsReport | null, presetName = 'F
         },
         outboxFull: async () => false,
         restoreGen: async () => 0,
+        plugins: async () => 'go',
         baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
     }
     const seams: ScheduledRunSeams = {
