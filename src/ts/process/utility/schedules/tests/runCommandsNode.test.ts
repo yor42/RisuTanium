@@ -9,6 +9,10 @@
  * The mutants "the pre-check is skipped in createRun", "a failed read refuses" and "the pre-check is added to delete or
  * pause" turn these red.
  */
+import * as nodeFs from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { RunnerStatus } from '../nodeRunnerTransport'
 import { cleanupTempDirs, createStateRig, stateModule, type StateRig } from '../../../../storage/tests/scheduleTestHarness'
@@ -16,6 +20,12 @@ import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { rig } from './scheduledRunRig'
 
 const status = vi.hoisted(() => ({ get: vi.fn() }))
+const vault = vi.hoisted(() => new Map<string, string>())
+
+vi.mock('../../../../connections/keyAccess', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../connections/keyAccess')>()),
+    connectionKey: async (carrier: { id: string }) => vault.get(carrier.id) ?? '',
+}))
 
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
@@ -54,6 +64,9 @@ import { createRun, deleteRun, editRun, listRuns, saveRunCaps, setRunPaused, set
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import { resetScheduleStateForTests } from '../scheduleState'
 import { NOW, buildWorld, listOf, viewOf } from './runCommandsFixture'
+import { setNodeProgramsSourceForTests } from '../../../mcp/nodePrograms'
+import { DBState } from '../../../../stores.svelte'
+import { addStdio, pickOf } from './runServicesRig'
 
 type Req = { method: string, body: unknown }
 
@@ -223,5 +236,255 @@ describe('T4-23 and T4-24 the server zone on a Node page', () => {
     test('a zone this page cannot use leaves the page zone in force', async () => {
         status.get.mockResolvedValue(paired({ zone: 'Not/AZone' }))
         expect(await createRun({ ...INPUT, h: 5, m: 0, repeat: { kind: 'once', date: '2026-06-01' } }, clock())).toMatchObject({ ok: false, reason: 'past' })
+    })
+})
+
+/**
+ * The yes of a schedule's local programs, as the server holds it. REAL: the commands and the server's program module with its
+ * file. FAKE: the page's requests reach it directly, as the routes would; a row may make one of them fail. The mutants "Edit skips
+ * the first step", "Edit gives the yes before the confirmation", "Delete ignores a failed first step", "a failed last step reads
+ * as success" and "the program hash leaves out secret values" turn these red.
+ */
+describe('T12 the yes of a schedule\'s programs on a Node page', () => {
+    const requireModule = createRequire(import.meta.url)
+    const serverDir = join(process.cwd(), 'server', 'node')
+    const { createMcpPrograms } = requireModule(join(serverDir, 'mcpPrograms.cjs')) as { createMcpPrograms: (deps: object) => ProgramModule }
+    const launch = requireModule(join(serverDir, 'mcpProgramLaunch.cjs')) as { programHash: (command: string, args: string[], pairs: [string, string][]) => string }
+
+    type Answer = { status: number, body: { rows?: { owner: string, hash: string }[] } }
+    type ProgramModule = { setRun: (body: unknown) => Answer, list: () => Answer }
+    type Sent = { route: string, add?: boolean }
+
+    const net2 = {
+        programs: null as unknown as ProgramModule,
+        dir: '',
+        sent: [] as Sent[],
+        /** A request this row fails with a 500, by its `add`. */
+        fail: null as null | { add: boolean },
+        /** Runs when a request is taken, before it is answered. */
+        onRequest: null as null | ((sent: Sent) => void),
+        /** Fails the next write of the confirmation. */
+        failPut: false,
+    }
+    const log: string[] = []
+
+    function serve(enabled = true): void {
+        net2.dir = nodeFs.mkdtempSync(join(tmpdir(), 'risu-run-yes-'))
+        net2.programs = createMcpPrograms({
+            enabled, saveDir: net2.dir, fs: nodeFs, spawn: () => { throw new Error('no start here') }, spawnSync: () => ({ status: 0 }),
+            kill: () => {}, env: {}, platform: process.platform, execPath: process.execPath, homedir: net2.dir, tmpdir: net2.dir, log: () => {},
+        })
+        setNodeProgramsSourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                const route = url.slice(url.lastIndexOf('/') + 1)
+                const body = JSON.parse(String(init.body)) as { add?: boolean }
+                const sent: Sent = { route, add: body.add }
+                net2.sent.push(sent)
+                log.push(`${route}:${body.add}`)
+                net2.onRequest?.(sent)
+                if (net2.fail !== null && net2.fail.add === body.add) {
+                    return json(500, { ok: false, code: 'io' })
+                }
+                const answer = net2.programs.setRun(body)
+                return json(answer.status, answer.body)
+            },
+        })
+    }
+
+    const yeses = (id: string): string[] => (net2.programs.list().body.rows ?? []).filter((row) => row.owner === `run:${id}`).map((row) => row.hash)
+    const hashOf = (secret?: string): string => launch.programHash('npx', ['one'], secret === undefined ? [] : [['API_TOKEN', secret]])
+    const addProgram = (secret?: string): void => {
+        if (secret !== undefined) {
+            vault.set('mcp:one:API_TOKEN', secret)
+        }
+        addStdio('one', 'Prog', secret === undefined ? {} : { slots: [{ slot: 'API_TOKEN', use: 'env' }] })
+    }
+    const ticked = () => ({ tools: true, files: false, onException: 'deny' as const, services: [pickOf('one')] })
+    const editValues = (authority: ReturnType<typeof ticked> | { tools: false, files: false, onException: 'deny' }) => ({ text: 'Edited', h: 14, m: 0, repeat: { kind: 'daily' } as const, authority })
+
+    async function create(secret?: string): Promise<string> {
+        addProgram(secret)
+        const made = await createRun({ ...INPUT, authority: ticked() }, deps())
+        expect(made).toEqual({ ok: true, id: 'run1', armed: true })
+        net2.sent.length = 0
+        log.length = 0
+        return 'run1'
+    }
+
+    beforeEach(() => {
+        Object.defineProperty(globalThis, '__NODE__', { value: true, configurable: true, writable: true })
+        vault.clear()
+        net2.sent.length = 0
+        log.length = 0
+        net2.fail = null
+        net2.onRequest = null
+        net2.failPut = false
+        serve()
+        const route = routeFetch
+        setNodeScheduleTransportForTests({
+            fetch: async (url, init) => {
+                if (init.method === 'PUT') {
+                    log.push('confirmation')
+                    if (net2.failPut) {
+                        return json(500, {})
+                    }
+                }
+                return route(url, init)
+            },
+            authHeader: async () => 'auth', sleep: async () => { },
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+        setNodeProgramsSourceForTests()
+        Reflect.deleteProperty(globalThis, '__NODE__')
+        nodeFs.rmSync(net2.dir, { recursive: true, force: true })
+        vi.restoreAllMocks()
+    })
+
+    test('a save stores the yes for exactly what starts, its secret value included, after the schedule', async () => {
+        addProgram('s3cret')
+
+        const made = await createRun({ ...INPUT, authority: ticked() }, deps())
+
+        expect(made).toEqual({ ok: true, id: 'run1', armed: true })
+        expect(yeses('run1')).toEqual([hashOf('s3cret')])
+        expect(log).toEqual(['confirmation', 'run-approvals:true'])
+    })
+
+    test('a delete takes the yes back before the schedule goes', async () => {
+        const id = await create()
+        expect(yeses(id)).toHaveLength(1)
+        let listedAtRequest = 0
+        net2.onRequest = () => { listedAtRequest = listOf().length }
+
+        expect(await deleteRun(viewOf(id))).toEqual({ ok: true })
+
+        expect(yeses(id)).toEqual([])
+        expect(listedAtRequest).toBe(1)
+        expect(listOf()).toHaveLength(0)
+    })
+
+    test('an edit takes away first, then confirms, then writes and gives', async () => {
+        const id = await create('s3cret')
+
+        expect(await editRun(viewOf(id), editValues(ticked()), deps())).toEqual({ ok: true, armed: true })
+
+        expect(log.filter((entry) => entry === 'confirmation' || entry.startsWith('run-approvals'))).toEqual(['run-approvals:false', 'confirmation', 'run-approvals:true'])
+        expect(yeses(id)).toEqual([hashOf('s3cret')])
+    })
+
+    test('unticking and saving takes the yes back', async () => {
+        const id = await create()
+
+        expect(await editRun(viewOf(id), editValues({ tools: false, files: false, onException: 'deny' }), deps())).toEqual({ ok: true, armed: true })
+
+        expect(yeses(id)).toEqual([])
+    })
+
+    test('a pick whose definition changed since its tick, or whose key is missing, gets no yes', async () => {
+        addProgram('s3cret')
+        const old = { ...pickOf('one'), hash: 'e'.repeat(64) }
+        await createRun({ ...INPUT, authority: { ...ticked(), services: [old] } }, deps())
+        expect(yeses('run1')).toEqual([])
+
+        vault.delete('mcp:one:API_TOKEN')
+        await createRun({ ...INPUT, text: 'Other', authority: ticked() }, deps())
+        expect(yeses('run2')).toEqual([])
+    })
+
+    test('edit, the first step fails: nothing is changed', async () => {
+        const id = await create()
+        const before = JSON.stringify(listOf())
+        net2.fail = { add: false }
+
+        expect(await editRun(viewOf(id), editValues(ticked()), deps())).toEqual({ ok: false, reason: 'programs-refused' })
+
+        expect(JSON.stringify(listOf())).toBe(before)
+        expect(yeses(id)).toHaveLength(1)
+        expect(log).not.toContain('confirmation')
+    })
+
+    test('edit, the confirmation fails: the yes the new version dropped is already gone', async () => {
+        const id = await create()
+        net2.failPut = true
+
+        expect((await editRun(viewOf(id), editValues({ tools: false, files: false, onException: 'deny' }), deps())).ok).toBe(false)
+
+        expect(yeses(id)).toEqual([])
+        expect(log).not.toContain('run-approvals:true')
+    })
+
+    test('edit, the schedule write fails: the old yeses that the new version keeps stay, and no new one is given', async () => {
+        const id = await create()
+        net2.onRequest = (sent) => {
+            if (sent.add === false) {
+                const rows = DBState.db.utilitySchedules as unknown[]
+                queueMicrotask(() => { rows.length = 0 })
+            }
+        }
+
+        const done = await editRun(viewOf(id), editValues(ticked()), deps())
+
+        expect(done.ok).toBe(false)
+        expect(log).not.toContain('run-approvals:true')
+    })
+
+    test('create, the confirmation fails: no schedule and no yes', async () => {
+        addProgram()
+        net2.failPut = true
+
+        expect((await createRun({ ...INPUT, authority: ticked() }, deps())).ok).toBe(false)
+
+        expect(listOf()).toHaveLength(0)
+        expect(yeses('run1')).toEqual([])
+        expect(log).not.toContain('run-approvals:true')
+    })
+
+    test('the last step fails: the schedule is saved and the result says that its programs are not allowed', async () => {
+        const id = await create('s3cret')
+        vault.set('mcp:one:API_TOKEN', 'changed')
+        net2.fail = { add: true }
+
+        expect(await editRun(viewOf(id), editValues(ticked()), deps())).toEqual({ ok: true, armed: true, programsNotAllowed: true })
+        expect(yeses(id)).toEqual([])
+        expect((listOf()[0] as { text: string }).text).toBe('Edited')
+        expect(await createRun({ ...INPUT, text: 'Another', authority: ticked() }, deps()))
+            .toEqual({ ok: true, id: 'run2', armed: true, programsNotAllowed: true })
+    })
+
+    test('delete, the first step fails: the schedule stays', async () => {
+        const id = await create()
+        net2.fail = { add: false }
+
+        expect(await deleteRun(viewOf(id))).toEqual({ ok: false, reason: 'programs-refused' })
+
+        expect(listOf()).toHaveLength(1)
+        expect(yeses(id)).toHaveLength(1)
+    })
+
+    test('delete, the schedule cannot be deleted: its yeses are gone and it stays', async () => {
+        const id = await create()
+        const view = viewOf(id)
+        net2.onRequest = () => {
+            const rows = DBState.db.utilitySchedules as unknown[]
+            rows[0] = JSON.parse(JSON.stringify(rows[0]))
+        }
+
+        expect((await deleteRun(view)).ok).toBe(false)
+
+        expect(listOf()).toHaveLength(1)
+        expect(yeses(id)).toEqual([])
+    })
+
+    test('a server with programs off takes an edit and a delete', async () => {
+        const id = await create()
+        serve(false)
+
+        expect(await editRun(viewOf(id), editValues(ticked()), deps())).toEqual({ ok: true, armed: true })
+        expect(await deleteRun(viewOf(id))).toEqual({ ok: true })
+        expect(listOf()).toHaveLength(0)
     })
 })

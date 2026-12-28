@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 import { stdioSpecHash } from 'src/ts/process/mcp/stdioSpec'
+import { extractRelease } from './nodeLiveServerFixture'
 import vectors from 'src/ts/process/mcp/tests/ownProgramVectors.json'
 
 const serverDir = process.env.RISU_NODE_SERVER_SCRIPT !== undefined
@@ -32,10 +33,11 @@ interface Programs {
     load(): void
     approved(body: object): Answer
     approve(body: object): Answer
-    start(body: object): Promise<Answer>
-    send(body: object): Answer
-    follow(body: object): Promise<Answer>
-    stop(body: object): Answer
+    start(body: object, from?: { runner: boolean }): Promise<Answer>
+    send(body: object, from?: { runner: boolean }): Answer
+    follow(body: object, from?: { runner: boolean }): Promise<Answer>
+    stop(body: object, from?: { runner: boolean }): Answer
+    setRun(body: object): Answer
     list(): Answer
     revoke(body: object): Answer
     restoreClear(): Answer
@@ -119,6 +121,15 @@ function tempDir(): string {
     return dir
 }
 
+/** The dependencies of a module that starts nothing. */
+function oldDeps(dir: string): Deps {
+    return {
+        enabled: true, saveDir: dir, fs: nodeFs, spawn: () => new FakeChild(1), spawnSync: () => ({ status: 0 }), kill: () => undefined,
+        env: {}, platform: 'linux', execPath: '/opt/node/bin/node', homedir: dir, tmpdir: dir, now: () => 1,
+        setInterval: () => ({}), clearInterval: () => undefined, log: () => undefined,
+    }
+}
+
 interface World {
     programs: Programs
     children: FakeChild[]
@@ -183,8 +194,25 @@ function yes(w: World, start: StartRequest, choice: 'once' | 'session' | 'rememb
     expect(w.programs.approve({ page: start.page, owner, hash: hashOf(start), choice }).status).toBe(200)
 }
 
-async function started(w: World, start: StartRequest): Promise<string> {
-    const answer = await w.programs.start(start)
+const RUNNER = { runner: true }
+const PAGE = { runner: false }
+
+function runRequest(overrides: Partial<StartRequest> = {}): StartRequest {
+    return request({ page: 'hidden', owners: ['run:s1'], ...overrides })
+}
+
+/** A stored yes as the file holds it. */
+function row(owner: string, start: StartRequest, at = 1): { owner: string, hash: string, at: number } {
+    return { owner, hash: hashOf(start), at }
+}
+
+/** Puts rows into the file as another instance of the server would find them. */
+function putRows(w: World, entries: { owner: string, hash: string, at: number }[]): void {
+    nodeFs.writeFileSync(join(w.dir, FILE_NAME), JSON.stringify({ v: 1, entries }))
+}
+
+async function started(w: World, start: StartRequest, from?: { runner: boolean }): Promise<string> {
+    const answer = await w.programs.start(start, from)
     expect(answer.body).toMatchObject({ program: expect.any(String) })
     return answer.body.program!
 }
@@ -832,6 +860,31 @@ describe('P15: at most 16 programs', () => {
         w.programs.stop({ program: ids[0], follower: 'f0', now: true })
         await started(w, nth(16))
     })
+
+    test('a run\'s program counts and is not ended for another start', async () => {
+        const w = world()
+        const run = runRequest({ follower: 'r' })
+        putRows(w, [row('run:s1', run)])
+        await started(w, run, RUNNER)
+        for (let i = 0; i < 15; i++) {
+            w.clock.t += 1000
+            await running(w, nth(i))
+        }
+        // The run's program is the longest unused one.
+        yes(w, nth(15))
+        await started(w, nth(15))
+        expect(w.kills).toEqual([-w.children[1].pid])
+    })
+
+    test('a run\'s start at the limit ends nothing', async () => {
+        const w = world()
+        await fill(w)
+        const run = runRequest({ follower: 'r' })
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(run)], add: true }).status).toBe(200)
+        expect(await w.programs.start(run, RUNNER)).toEqual({ status: 429, body: { ok: false, code: 'too-many' } })
+        expect(w.kills).toEqual([])
+        expect(w.spawned).toHaveLength(16)
+    })
 })
 
 describe('P16: limits of one program', () => {
@@ -1169,4 +1222,266 @@ describe('P21: the own list', () => {
         expect(w.logs.length).toBeGreaterThan(0)
         expect(w.logs.join('\n')).not.toContain('SECRET-PROGRAM')
     })
+})
+
+describe('P22: a yes of a scheduled run', () => {
+    const fileText = (w: World) => nodeFs.readFileSync(join(w.dir, FILE_NAME), 'utf8')
+    const rowsOf = (w: World) => (JSON.parse(fileText(w)) as { entries: { owner: string, hash: string, at: number }[] }).entries
+
+    test('a stored yes starts the program for the runner', async () => {
+        const w = world()
+        putRows(w, [row('run:s1', runRequest())])
+        await started(w, runRequest(), RUNNER)
+        expect(w.spawned).toHaveLength(1)
+    })
+
+    test('a yes of one schedule does not start for another', async () => {
+        const w = world()
+        putRows(w, [row('run:s1', runRequest())])
+        expect(await w.programs.start(runRequest({ owners: ['run:s2'] }), RUNNER))
+            .toEqual({ status: 403, body: { ok: false, code: 'approval-needed' } })
+        expect(w.spawned).toHaveLength(0)
+    })
+
+    test.each<[string, Partial<StartRequest>]>([
+        ['another argument', { args: ['other.js'] }],
+        ['another environment value', { env: [['K', 'w']] }],
+        ['another command', { command: 'npx' }],
+    ])('%s needs its own yes', async (_label, change) => {
+        const w = world({ fs: { ...nodeFs, statSync: () => ({ isFile: () => true, isDirectory: () => true }), accessSync: () => undefined } as unknown as typeof nodeFs })
+        const base = runRequest({ env: [['K', 'v']] })
+        putRows(w, [row('run:s1', base)])
+        expect((await w.programs.start({ ...base, ...change }, RUNNER)).body.code).toBe('approval-needed')
+    })
+
+    test('it starts beside the module\'s program of the same command and ends without it', async () => {
+        const w = world()
+        const module = request({ owners: ['mod:a'] })
+        const run = runRequest()
+        putRows(w, [row('mod:a', module), row('run:s1', run)])
+        const first = await started(w, module)
+        const second = await started(w, run, RUNNER)
+        expect(second).not.toBe(first)
+        expect(w.spawned).toHaveLength(2)
+        expect(w.programs.stop({ program: second, follower: run.follower, now: true }, RUNNER).status).toBe(200)
+        expect(w.kills).toEqual([-w.children[1].pid])
+        expect((await w.programs.follow({ program: first, follower: module.follower, after: 0, waitMs: 0 })).body.ended).toBeUndefined()
+    })
+
+    test('two runs of one schedule get two processes, and the end of one leaves the other', async () => {
+        const w = world()
+        const one = runRequest({ follower: 'r1' })
+        const two = runRequest({ follower: 'r2' })
+        putRows(w, [row('run:s1', one)])
+        const first = await started(w, one, RUNNER)
+        const second = await started(w, two, RUNNER)
+        expect(second).not.toBe(first)
+        w.programs.stop({ program: first, follower: 'r1', now: true }, RUNNER)
+        expect(w.kills).toEqual([-w.children[0].pid])
+        expect((await w.programs.follow({ program: second, follower: 'r2', after: 0, waitMs: 0 }, RUNNER)).body.ended).toBeUndefined()
+    })
+
+    test('only the runner starts for a run, and only for a run', async () => {
+        const w = world()
+        const run = runRequest()
+        const workspace = request({ args: ['ws'] })
+        const module = request({ owners: ['mod:a'], args: ['mod'] })
+        putRows(w, [row('run:s1', run), row('ws:w1', workspace), row('mod:a', module)])
+        const bad = { status: 400, body: { ok: false, code: 'bad-request' } }
+        expect(await w.programs.start(run, PAGE)).toEqual(bad)
+        // No second argument is a page.
+        expect(await w.programs.start(run)).toEqual(bad)
+        expect(await w.programs.start(workspace, RUNNER)).toEqual(bad)
+        expect(await w.programs.start(module, RUNNER)).toEqual(bad)
+        // What the body says about the caller is not read.
+        const claims = { runner: true, forRun: true }
+        expect(await w.programs.start({ ...run, ...claims }, PAGE)).toEqual(bad)
+        expect(await w.programs.start({ ...workspace, ...claims }, RUNNER)).toEqual(bad)
+        expect(w.spawned).toHaveLength(0)
+    })
+
+    test('a page and the runner cannot reach each other\'s programs', async () => {
+        const w = world()
+        const run = runRequest({ follower: 'r' })
+        const workspace = request()
+        putRows(w, [row('run:s1', run), row('ws:w1', workspace)])
+        const own = await started(w, workspace)
+        const runs = await started(w, run, RUNNER)
+        const gone = { status: 404, body: { ok: false, code: 'gone' } }
+        const message = { jsonrpc: '2.0', id: 'm', method: 'tools/call' }
+        for (const [program, follower, from] of [[runs, 'r', PAGE], [own, 'f1', RUNNER]] as const) {
+            const claim = { runner: from === PAGE, forRun: from === PAGE }
+            expect(w.programs.send({ program, follower, n: 1, message, ...claim }, from)).toEqual(gone)
+            expect(await w.programs.follow({ program, follower, after: 0, waitMs: 0, ...claim }, from)).toEqual(gone)
+            expect(w.programs.stop({ program, follower, now: true, ...claim }, from)).toEqual(gone)
+            expect(w.programs.stop({ program, follower, now: false, ...claim }, from)).toEqual(gone)
+        }
+        expect(w.kills).toEqual([])
+        expect(w.children.flatMap((child) => child.stdin.written)).toEqual([])
+        for (const [program, follower, from] of [[runs, 'r', RUNNER], [own, 'f1', PAGE]] as const) {
+            expect(w.programs.send({ program, follower, n: 2, message }, from).status).toBe(200)
+            expect((await w.programs.follow({ program, follower, after: 0, waitMs: 0 }, from)).status).toBe(200)
+            expect(w.programs.stop({ program, follower, now: true }, from).status).toBe(200)
+        }
+        expect(w.kills).toHaveLength(2)
+    })
+
+    test.each(['once', 'session', 'remember'])('approve gives no %s yes for a run', (choice) => {
+        const w = world()
+        expect(w.programs.approve({ page: 'p', owner: 'run:s1', hash: hashOf(runRequest()), choice }))
+            .toEqual({ status: 400, body: { ok: false, code: 'bad-request' } })
+        expect(nodeFs.readdirSync(w.dir)).toEqual([])
+    })
+
+    test('setRun replaces the rows of one schedule and keeps every other row', () => {
+        const w = world()
+        const a = runRequest({ args: ['a'] })
+        const b = runRequest({ args: ['b'] })
+        const c = runRequest({ args: ['c'] })
+        const others = [row('ws:w1', a, 2), row('mod:m', a, 3), row('run:s2', a, 4), row('run:s10', a, 5)]
+        putRows(w, [...others, row('run:s1', a, 6), row('run:s1', b, 7)])
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(a)], add: false }).status).toBe(200)
+        expect(rowsOf(w)).toEqual([...others, row('run:s1', a, 6)])
+        // `add: false` adds none.
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(a), hashOf(c)], add: false }).status).toBe(200)
+        expect(rowsOf(w)).toEqual([...others, row('run:s1', a, 6)])
+        w.clock.t = 50
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(a), hashOf(c), hashOf(c)], add: true }).status).toBe(200)
+        expect(rowsOf(w)).toEqual([...others, row('run:s1', a, 6), row('run:s1', c, 50)])
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: false }).status).toBe(200)
+        expect(rowsOf(w)).toEqual(others)
+    })
+
+    test('setRun writes nothing when nothing changes', () => {
+        const writes: string[] = []
+        const counting = { ...nodeFs, renameSync: (from: string, to: string) => { writes.push(to); nodeFs.renameSync(from, to) } } as unknown as typeof nodeFs
+        const w = world({ fs: counting })
+        const hashes = [hashOf(runRequest())]
+        w.programs.setRun({ owner: 'run:s1', hashes: [], add: false })
+        w.programs.setRun({ owner: 'run:s1', hashes, add: true })
+        expect(writes).toHaveLength(1)
+        w.programs.setRun({ owner: 'run:s1', hashes, add: true })
+        w.programs.setRun({ owner: 'run:s1', hashes, add: false })
+        expect(writes).toHaveLength(1)
+    })
+
+    test('a write error answers io and leaves the file', () => {
+        const first = world()
+        putRows(first, [row('run:s1', runRequest())])
+        const text = fileText(first)
+        const failing = { ...nodeFs, renameSync: () => { throw Object.assign(new Error('x'), { code: 'EACCES' }) } } as unknown as typeof nodeFs
+        const w = world({ dir: first.dir, fs: failing })
+        const io = { status: 500, body: { ok: false, code: 'io' } }
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: false })).toEqual(io)
+        expect(w.programs.setRun({ owner: 'run:s2', hashes: [hashOf(runRequest())], add: true })).toEqual(io)
+        expect(fileText(w)).toBe(text)
+    })
+
+    test('a read error answers io', () => {
+        const flaky = { ...nodeFs, readFileSync: () => { throw Object.assign(new Error('x'), { code: 'EIO' }) } } as unknown as typeof nodeFs
+        const w = world({ fs: flaky })
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: false }).status).toBe(500)
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: true }).status).toBe(500)
+    })
+
+    test('with programs off a yes is taken back and none is given', () => {
+        const on = world()
+        putRows(on, [row('run:s1', runRequest())])
+        const off = world({ dir: on.dir, enabled: false })
+        expect(off.programs.setRun({ owner: 'run:s1', hashes: [hashOf(runRequest())], add: true }))
+            .toEqual({ status: 404, body: { ok: false, code: 'off' } })
+        expect(off.programs.setRun({ owner: 'run:s1', hashes: [], add: false }).status).toBe(200)
+        expect(rowsOf(off)).toEqual([])
+    })
+
+    test('an unreadable file is left alone by a removal and set aside by a yes', () => {
+        const w = world()
+        nodeFs.writeFileSync(join(w.dir, FILE_NAME), 'no json')
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: false }).status).toBe(200)
+        expect(fileText(w)).toBe('no json')
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(runRequest())], add: true }).status).toBe(200)
+        expect(nodeFs.readFileSync(join(w.dir, `${FILE_NAME}.unreadable`), 'utf8')).toBe('no json')
+        expect(rowsOf(w)).toHaveLength(1)
+    })
+
+    test.each<[string, object]>([
+        ['a workspace owner', { owner: 'ws:w1' }],
+        ['a module owner', { owner: 'mod:m' }],
+        ['an empty id', { owner: 'run:' }],
+        ['no owner', { owner: undefined }],
+        ['a hash that is not one', { hashes: ['x'] }],
+        ['hashes that are not a list', { hashes: 'x' }],
+        ['add that is not a boolean', { add: 'yes' }],
+    ])('setRun refuses %s', (_label, change) => {
+        const w = world()
+        expect(w.programs.setRun({ owner: 'run:s1', hashes: [], add: false, ...change }))
+            .toEqual({ status: 400, body: { ok: false, code: 'bad-request' } })
+    })
+
+    test('the yes can be listed and revoked', () => {
+        const w = world()
+        putRows(w, [row('run:s1', runRequest())])
+        expect(w.programs.list().body.rows).toEqual([row('run:s1', runRequest())])
+        expect(w.programs.revoke({ owner: 'run:s1', hash: hashOf(runRequest()) }).status).toBe(200)
+        expect(rowsOf(w)).toEqual([])
+    })
+
+    test('a run\'s program ends without contact, at a restore clear and at exit', async () => {
+        const run = runRequest()
+        const swept = world()
+        putRows(swept, [row('run:s1', run)])
+        await started(swept, run, RUNNER)
+        swept.clock.t += 120_000
+        swept.programs.sweep()
+        expect(swept.kills).toEqual([-swept.children[0].pid])
+
+        const restored = world()
+        putRows(restored, [row('run:s1', run)])
+        await started(restored, run, RUNNER)
+        expect(restored.programs.restoreClear().body.removed).toBe(1)
+        expect(restored.kills).toEqual([-restored.children[0].pid])
+        expect((await restored.programs.start(run, RUNNER)).body.code).toBe('approval-needed')
+
+        const exiting = world()
+        putRows(exiting, [row('run:s1', run)])
+        await started(exiting, run, RUNNER)
+        exiting.programs.stopAll()
+        expect(exiting.kills).toEqual([-exiting.children[0].pid])
+    })
+
+    test('the module of 0.1.6 keeps the new rows, uses none and clears them', async () => {
+        const release = await extractRelease('0.1.6')
+        try {
+            const old = createRequire(import.meta.url)(join(dirname(release.script), 'mcpPrograms.cjs')) as { createMcpPrograms: (deps: Deps) => Programs }
+            const w = world()
+            const workspace = request({ args: ['ws'] })
+            const module = request({ owners: ['mod:m'], args: ['mod'] })
+            const run = runRequest({ args: ['run'] })
+            yes(w, workspace)
+            yes(w, module)
+            w.programs.setRun({ owner: 'run:s1', hashes: [hashOf(run)], add: true })
+            const runRow = rowsOf(w)[2]
+
+            const open = () => {
+                const programs = old.createMcpPrograms(oldDeps(w.dir))
+                made.push(programs)
+                programs.load()
+                return programs
+            }
+            const before = open()
+            expect(before.list().body).toMatchObject({ unreadable: false, rows: [{ owner: 'ws:w1' }, { owner: 'mod:m' }, { owner: 'run:s1' }] })
+            expect(before.approved({ page: 'p', owners: ['ws:w1'], hash: hashOf(workspace) }).body.approved).toBe(true)
+            expect(before.approve({ page: 'p', owner: 'ws:w2', hash: hashOf(workspace), choice: 'remember' }).status).toBe(200)
+            expect(before.revoke({ owner: 'ws:w1', hash: hashOf(workspace) }).status).toBe(200)
+            expect(before.revoke({ owner: 'run:s1', hash: hashOf(run) }).status).toBe(400)
+            expect((await before.start(run)).status).toBe(400)
+            const after = open()
+            expect(after.list().body.rows).toContainEqual(runRow)
+            expect(rowsOf(w)).toContainEqual(runRow)
+            expect(after.restoreClear().status).toBe(200)
+            expect(rowsOf(w)).toEqual([])
+        } finally {
+            await release.dispose()
+        }
+    }, 60_000)
 })

@@ -550,6 +550,49 @@ describe('on a Node server page', () => {
         expect(JSON.stringify(groups)).not.toContain(CANARY)
     })
 
+    /** A stored yes of a schedule's run, hashed as the server hashes what it starts. */
+    async function runRow(rows: Array<{ owner: string, hash: string, at: number }>, schedule: string, entryId: string, at: number) {
+        const access = await M.tools.prepareStdioAccess({ id: entryId, hash: M.hash.defHash(recordOf(entryId)), stopped: () => false, stale: () => false, readKey: fixtureKey })
+        if (access.ok === false) {
+            throw new Error('fixture not ready')
+        }
+        const env = Object.fromEntries([...access.spec.plainEnv, ...access.spec.secretEnv])
+        rows.push({ owner: `run:${schedule}`, hash: await M.spec.stdioSpecHash({ command: access.spec.command, args: access.spec.args, env }), at })
+    }
+
+    const scheduleItem = (id: string, message: string) => ({
+        v: 1, id, action: 'run', target: { kind: 'utility', conversationId: 'c1' }, trigger: { kind: 'wall', time: { h: 1, m: 0 }, repeat: { kind: 'daily' } },
+        run: { presetId: 'p1' }, text: message, createdAt: 1, updatedAt: 1,
+    })
+
+    test('a schedule\'s rows are grouped under its message, after modules and workspaces, with the program\'s lines and no secret value', async () => {
+        const rows = await nodeServer()
+        const message = 'Check the plants every morning. '.repeat(5)
+        ;(db() as Record<string, unknown>).utilitySchedules = [scheduleItem('s1', message)]
+        addStdio('secret1', [], { secret: true })
+        addStdio('plain1', [])
+        setModule('m1', 'Mod One', { url: MODULE_URL })
+        rows.push({ owner: 'run:gone', hash: 'a'.repeat(64), at: 1 })
+        await runRow(rows, 's1', 'secret1', 3)
+        await runRow(rows, 's1', 'plain1', 2)
+        await rememberModule('m1', 'Mod One', MODULE_URL)
+
+        const groups = await listing()
+
+        expect(groups.map((group) => [group.ownerKey, group.kind, group.ownerName])).toEqual([
+            ['m1', 'module', 'Mod One'],
+            ['run:s1', 'schedule', message.slice(0, 80)],
+            ['run:gone', 'schedule', null],
+        ])
+        expect(groups[1].rows.map((row) => [row.status, row.serverName, row.ownerKey])).toEqual([
+            ['current', 'Server secret1', 'run:s1'],
+            ['current', 'Server plain1', 'run:s1'],
+        ])
+        expect(groups[1].rows[0].lines.join(' ')).toContain('API_TOKEN')
+        expect(groups[2].rows[0].status).toBe('notSetUp')
+        expect(JSON.stringify(groups)).not.toContain(CANARY)
+    })
+
     /** The section mounted with the real engine and listing, after the last `boot`. */
     async function openSection() {
         const { mount, unmount, flushSync } = await import('svelte')

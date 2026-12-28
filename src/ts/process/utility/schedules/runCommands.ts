@@ -11,6 +11,7 @@ import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
 import { getModelContextLimit } from '../../../model/modelData/modelDataService.svelte'
 import { getModelInfo } from '../../../model/modellist'
+import { isNodeProgramsPage } from '../../mcp/nodePrograms'
 import { isPluginModel } from '../../../model/pluginModel'
 import { memoryReaderFor, resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
@@ -103,7 +104,7 @@ export type RunFailureReason =
     | 'conversation-gone' | 'no-preset' | 'assistant' | 'preset-refused' | 'no-model' | 'max-schedules'
     | 'state-unreadable' | 'sealed' | 'unsupported' | 'arm-failed'
     | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused' | 'native-refused'
-    | 'unpaired'
+    | 'unpaired' | 'programs-refused'
 export type RunFailure = {
     ok: false
     reason: RunFailureReason
@@ -485,6 +486,42 @@ function buildRunItem(id: string, conversationId: string, values: RunEditValues,
     return item
 }
 
+// ---- The programs of a schedule on a Node server ----
+
+/**
+ * What the picks of a save that are local programs start with, as the server hashes it. A pick whose definition changed
+ * since its tick, or whose key is missing, gives no hash and so no yes. Empty on a page with no such server.
+ */
+async function programHashes(auth: ScheduleArmAuth | undefined): Promise<string[]> {
+    const picks = auth?.services ?? []
+    if (!isNodeProgramsPage() || picks.length === 0) {
+        return []
+    }
+    const [{ libraryProgram }, { connectionKey }] = await Promise.all([
+        import('../../mcp/stdioApprovalList'), import('../../../connections/keyAccess'),
+    ])
+    const hashes: string[] = []
+    for (const pick of picks) {
+        const found = await libraryProgram(pick.id, pick.hash, connectionKey)
+        if (found !== null) {
+            hashes.push(found.hash)
+        }
+    }
+    return hashes
+}
+
+/**
+ * The server's yes of a schedule: kept for `hashes`, taken back for the rest, and with `add` also stored. False when the
+ * server did not take it. It is never read from, or written to, the schedule's confirmation: the runner's key can write that file.
+ */
+async function setPrograms(id: string, hashes: readonly string[], add: boolean): Promise<boolean> {
+    if (!isNodeProgramsPage()) {
+        return true
+    }
+    const { setRunPrograms } = await import('../../mcp/stdioApproval')
+    return await setRunPrograms(id, hashes, add)
+}
+
 // ---- The list ----
 
 function liveViews(): ScheduleView[] | null {
@@ -549,8 +586,9 @@ async function preRead(): Promise<{ ok: true, supported: boolean, maxSchedules: 
 
 // ---- Commands ----
 
-export type CreateRunResult = { ok: true, id: string, armed: boolean } | RunFailure
-export type EditRunResult = { ok: true, armed: boolean } | RunFailure
+/** `programsNotAllowed`: the schedule is saved, but the server did not store the yes of its programs. */
+export type CreateRunResult = { ok: true, id: string, armed: boolean, programsNotAllowed?: true } | RunFailure
+export type EditRunResult = { ok: true, armed: boolean, programsNotAllowed?: true } | RunFailure
 export type RunDone = { ok: true } | RunFailure
 
 /**
@@ -605,6 +643,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
     if (derived.hash === null) {
         return fail('arm-failed')
     }
+    const programs = await programHashes(authorityAuth(values.authority))
     let armed = false
     if (pre.supported) {
         const written = await writeArm(id, derived.hash, deps.now(), authorityAuth(values.authority))
@@ -632,8 +671,10 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
         }
         return fail('list-refused', { listReason: written.reason })
     }
+    // Given only once the schedule is written, so a failed save leaves no yes.
+    const allowed = programs.length === 0 || await setPrograms(id, programs, true)
     requestRescan()
-    return { ok: true, id, armed }
+    return { ok: true, id, armed, ...(allowed ? {} : { programsNotAllowed: true as const }) }
 }
 
 /**
@@ -694,9 +735,14 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
     if (pre.ok === false) {
         return pre
     }
+    const programs = await programHashes(authorityAuth(values.authority))
     const revoked = await revoke({ nulls: [fields.id] }, 'command')
     if (revoked.ok === false) {
         return fail('native-refused', { nativeCode: revoked.code })
+    }
+    // Taken back before the confirmation changes, so no half-saved state starts a program that is no longer ticked.
+    if (!await setPrograms(fields.id, programs, false)) {
+        return fail('programs-refused')
     }
     let armed = false
     if (pre.supported) {
@@ -719,8 +765,9 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
         console.error('Scheduled runs: An Edit failed:', error)
         return fail('edit-failed')
     }
+    const allowed = programs.length === 0 || await setPrograms(fields.id, programs, true)
     requestRescan()
-    return { ok: true, armed }
+    return { ok: true, armed, ...(allowed ? {} : { programsNotAllowed: true as const }) }
 }
 
 /** Pauses or resumes a run. The arm is untouched: the hash ignores `paused`. A pause first revokes the host's entry. */
@@ -747,7 +794,10 @@ export async function setRunPaused(view: ScheduleView, paused: boolean): Promise
     }
 }
 
-/** Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). The host's entry is revoked first. */
+/**
+ * Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). The host's entry is revoked
+ * first, and on a Node server the yes of its programs is taken back: without that the run stays.
+ */
 export async function deleteRun(view: ScheduleView): Promise<RunDone> {
     const command = beginCommand()
     try {
@@ -762,6 +812,9 @@ async function deleteRunInner(view: ScheduleView): Promise<RunDone> {
         const revoked = await revoke({ nulls: [view.envelope.id] }, 'command')
         if (revoked.ok === false) {
             return fail('native-refused', { nativeCode: revoked.code })
+        }
+        if (!await setPrograms(view.envelope.id, [], false)) {
+            return fail('programs-refused')
         }
     }
     const written = deleteSchedule(view)
