@@ -9,6 +9,8 @@ import { codePointLength } from '../assistants/memoryModel'
 import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
+import { getModelContextLimit } from '../../../model/modelData/modelDataService.svelte'
+import { getModelInfo } from '../../../model/modellist'
 import { isPluginModel } from '../../../model/pluginModel'
 import { memoryReaderFor, resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
@@ -222,8 +224,8 @@ export type RunArmDerivation = {
     goesOn?: boolean
     /** Present with a hash when a plugin answers the preset's model, so a run on it gets no tools. */
     pluginModel?: true
-    /** The preset's model id, set with `pluginModel`. */
-    pluginModelId?: string
+    /** Set with a hash: the model a run on this preset asks. */
+    model?: string
 }
 
 /**
@@ -259,8 +261,9 @@ export async function runArmHashOf(db: Database, raw: JsonObject): Promise<RunAr
         return { hash: null, ...derived, refusal: { reason: 'no-model' } }
     }
     const goesOn = resolved !== null && resolved.ok && runFormatGoesOn(db, resolved.found)
-    const plugin = resolved !== null && resolved.ok && isPluginModel(resolved.copy.model) ? { pluginModel: true as const, pluginModelId: resolved.copy.model } : {}
-    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null, goesOn, ...plugin }
+    const plugin = resolved !== null && resolved.ok && isPluginModel(resolved.copy.model) ? { pluginModel: true as const } : {}
+    const asked = resolved !== null && resolved.ok ? { model: resolved.copy.model } : {}
+    return { hash: await scheduleArmHash(raw, model), ...derived, refusal: null, goesOn, ...plugin, ...asked }
 }
 
 function refusalFailure(refusal: RunArmRefusal): RunFailure {
@@ -801,8 +804,8 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 
 // ---- The preview of the card ----
 
-/** `usesMemory`: a run sends matching notes and past messages with its request. `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, usesMemory: boolean, pluginModel?: true, pluginModelId?: string, autoApprove?: true } | RunFailure
+/** `usesMemory`: a run sends matching notes and past messages with its request. `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `knownWindow`: the context size of the run's model is known, without which no run makes a summary. `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, usesMemory: boolean, pluginModel?: true, pluginModelId?: string, autoApprove?: true, knownWindow?: true } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -824,6 +827,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
     }
     const read = await readRunState([])
     const assistant = scheduleBoundAssistant(saved.record)
+    const window = derived.model === undefined ? undefined : getModelContextLimit(getModelInfo(derived.model), DBState.db)
     const { effectiveAutoApprove } = await import('../../mcp/autoApprove.svelte')
     // The key a run's own loop names its conversation by.
     const approves = await effectiveAutoApprove(`${saved.record.mode === 'hybrid' ? 'hybrid' : 'utility'}:${conversationId}`, assistant?.id ?? null)
@@ -833,8 +837,9 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
         ...(typeof assistant?.id === 'string' ? { assistantId: assistant.id } : {}),
         goesOn: derived.goesOn === true,
         usesMemory: memoryReaderFor({ assistantId: assistant?.id ?? null, workspaceId: null }) !== null,
-        ...(derived.pluginModel === true ? { pluginModel: true as const, pluginModelId: derived.pluginModelId } : {}),
+        ...(derived.pluginModel === true ? { pluginModel: true as const, pluginModelId: derived.model } : {}),
         ...(approves === 'ask' ? {} : { autoApprove: true as const }),
+        ...(window !== undefined && window > 0 ? { knownWindow: true as const } : {}),
     }
 }
 

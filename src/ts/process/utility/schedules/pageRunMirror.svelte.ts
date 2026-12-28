@@ -1,6 +1,6 @@
 /**
  * The scheduled runs the page itself is writing, by the conversation they write into. A run's schedule id lives only in the claim
- * registry's ticket, so the screen cannot ask a `UtilityRun` for it; the runner notes it here once its turn is appended and
+ * registry's ticket, so the screen cannot ask a `UtilityRun` for it; the runner notes it here once the run has started and
  * releases it in the `finally` that ends the run. Runes only, no value imports.
  */
 

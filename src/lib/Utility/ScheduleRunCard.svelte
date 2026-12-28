@@ -76,6 +76,7 @@
     let runsWith = $state('')
     let limits = $state('')
     let usesMemory = $state(false)
+    let knownWindow = $state(false)
     const android = isAndroidTransport()
     let count = $derived([...text].length)
 
@@ -199,12 +200,14 @@
                 assistantId = null
                 previewOk = false
                 usesMemory = false
+                knownWindow = false
                 error = failureText(prepared)
                 return
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = limitsText(prepared.caps)
             usesMemory = prepared.usesMemory
+            knownWindow = prepared.knownWindow === true
             assistantName = prepared.assistantName ?? null
             assistantId = prepared.assistantId ?? null
             autoApprove = prepared.autoApprove === true
@@ -454,6 +457,14 @@
     {/if}
     {#if hostKind === 'node' && pluginModelId !== null}
         <ScheduleRunPlugin modelId={pluginModelId} />
+    {/if}
+    {#if knownWindow && (hostKind === 'desktop' || android)}
+        <div class="flex flex-col gap-1">
+            <span class="text-textcolor2" data-testid="schedule-run-summary">{language.scheduledRuns.cardSummaryNote}</span>
+            {#if android}
+                <span class="text-textcolor2" data-testid="schedule-run-summary-android">{language.scheduledRuns.cardSummaryNoteAndroid}</span>
+            {/if}
+        </div>
     {/if}
     {#if usesMemory}
         <div class="flex flex-col gap-1">

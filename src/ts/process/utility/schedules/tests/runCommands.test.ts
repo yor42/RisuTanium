@@ -24,6 +24,8 @@ const hook = vi.hoisted(() => ({
     editThrows: false,
     /** When set, the host refuses every revoke with this code. */
     revokeRefusal: null as null | string,
+    /** The known context size of each model id; a model not listed has none. */
+    windows: {} as Record<string, number>,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -34,6 +36,10 @@ vi.mock('src/ts/storage/store/appStore', () => {
         getAppStoreKind: async () => rig.kind,
     }
 })
+vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../model/modelData/modelDataService.svelte')>()),
+    getModelContextLimit: (info: { id: string }) => hook.windows[info.id],
+}))
 vi.mock('../../../request/request', () => ({ requestChatDataMain: rig.request, requestChatData: rig.outer }))
 vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
@@ -131,6 +137,7 @@ beforeEach(() => {
     hook.armAnswer = null
     hook.editThrows = false
     hook.revokeRefusal = null
+    hook.windows = {}
     setPageStorageMode({ kind: 'store2' })
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -1090,6 +1097,15 @@ describe('the listing (A1, A14, A15, E1)', () => {
         } finally {
             resetAutoApproveForTests()
         }
+    })
+
+    test('prepareRun says whether the context size of the run\'s model is known', async () => {
+        hook.windows = { gpt4o: 128_000, gpt4_turbo: 0 }
+
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, knownWindow: true })
+        expect(await prepareRun('c3')).not.toHaveProperty('knownWindow')
+        hook.windows = {}
+        expect(await prepareRun('c1')).not.toHaveProperty('knownWindow')
     })
 
     test('prepareRun says whether a run sends remembered notes or past messages', async () => {

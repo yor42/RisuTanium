@@ -31,7 +31,7 @@ import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { limitInterceptorsFor } from '../request/interceptorSuppression'
-import { TOOL_ROUND_KEY } from '../request/finishReason'
+import { isTruncatedFinishReason, TOOL_ROUND_KEY } from '../request/finishReason'
 import { raceAbort } from '../abortRace'
 import { fillLang } from 'src/lang/fill'
 import { capTextFor, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopGrants, type ToolLoopState, type ToolStep } from '../request/toolLoop'
@@ -1012,7 +1012,7 @@ function sendingCompaction(): Compaction | null {
 }
 
 /** A turn a summary request reads: one with text, or a stopped or failed one (its label and error say how it ended). */
-function carriesSummaryText(turn: LabelledTurn): boolean {
+export function carriesSummaryText(turn: LabelledTurn): boolean {
     return turn.content !== '' || turn.state !== undefined
 }
 
@@ -1049,7 +1049,7 @@ export async function estimatePrompt(messages: readonly OpenAIChat[], localOnly:
 }
 
 /** What a summary request reads: the summary so far (folded in) and the turns it newly covers. */
-interface CompactionInput {
+export interface CompactionInput {
     previousSummary: string | null
     turns: LabelledTurn[]
 }
@@ -1066,45 +1066,88 @@ export function guardsRequests(mode: UtilityMode, workspaceId: string | null, as
 }
 
 /**
+ * What one summary request came to. `cut` marks text the provider ended at its length or whose usage meter failed;
+ * `transient` a failure worth another try, by the rule of a reply.
+ */
+export type SummaryReply =
+    | { kind: 'text', text: string, cut: boolean }
+    | { kind: 'failed', transient: boolean }
+    | { kind: 'aborted' }
+
+export interface SummaryRequest {
+    preset: PresetCopy
+    mode: UtilityMode
+    input: CompactionInput
+    maxTokens: number
+    signal: AbortSignal
+    usageSink: (entry: UsageSinkEntry) => void
+    request?: typeof requestWithPreset
+}
+
+/** The one summary request: no tools, no streaming, no persona. It stores nothing and never retries. */
+export async function requestSummary({ preset, mode, input, maxTokens, signal, usageSink, request = requestWithPreset }: SummaryRequest): Promise<SummaryReply> {
+    const seen: { arg: PresetRequestArg | null } = { arg: null }
+    let result: requestDataResponse
+    try {
+        result = await request(preset, {
+            formated: assembleCompactionPrompt(input.previousSummary, input.turns),
+            bias: {},
+            tools: [],
+            noMultiGen: true,
+            useStreaming: false,
+            maxTokens,
+            extractJson: '',
+            noJsonSchema: true,
+            usagePurpose: mode,
+            usageSink,
+        }, signal, (arg) => { seen.arg = arg })
+    }
+    catch {
+        return signal.aborted ? { kind: 'aborted' } : { kind: 'failed', transient: true }
+    }
+    let text: string | null
+    // A plugin provider answers with a stream whatever `useStreaming` says; reading it is part of this best-effort step, so a
+    // stream that fails mid-read ends here as a failed or aborted summary and never reaches the send.
+    if (result.type === 'streaming') {
+        try {
+            text = await collectStreamText(result.result, signal)
+        }
+        catch {
+            return signal.aborted ? { kind: 'aborted' } : { kind: 'failed', transient: false }
+        }
+    }
+    else {
+        text = result.type === 'success' && typeof result.result === 'string' ? result.result : null
+    }
+    if (signal.aborted) {
+        return { kind: 'aborted' }
+    }
+    if (text === null) {
+        const transient = result.type === 'fail' && result.failByServerError === true && result.noRetry !== true && result.keyLimited === undefined && result.endsTurn !== true
+        return { kind: 'failed', transient }
+    }
+    const cut = (result.type === 'success' && isTruncatedFinishReason(result.finishReason)) || seen.arg?.usageMeter?.failed() === true
+    return { kind: 'text', text, cut }
+}
+
+/**
  * The summary step shared by the automatic compaction and Compact now (MC-7202: the same model and connection as the
  * conversation). One request, no retry. A stop at any point after the request stores nothing; an unusable or over-limit
  * summary is a failure and is never cut. The conversation's turns are never touched; only the compaction is kept.
  */
 async function runCompaction(run: UtilityRun, conversationId: string, mode: UtilityMode, preset: PresetCopy, limits: UtilityLimits, target: CompactionTarget, input: CompactionInput): Promise<CompactionOutcome> {
     const summaryBytes = effectiveSummaryBytes(limits)
-    let text: string | null
-    try {
-        const result = await requestWithPreset(preset, {
-            formated: assembleCompactionPrompt(input.previousSummary, input.turns),
-            bias: {},
-            tools: [],
-            noMultiGen: true,
-            useStreaming: false,
-            maxTokens: summaryMaxTokens(preset.maxTokens, summaryBytes),
-            extractJson: '',
-            noJsonSchema: true,
-            usagePurpose: mode,
-            usageSink: (entry) => addUsageTo(conversationId, entry),
-        }, run.signal)
-        // A plugin provider answers with a stream whatever `useStreaming` says; reading it is part of this best-effort step, so a
-        // stream that fails mid-read ends here as a failed or aborted summary and never reaches the send.
-        if (result.type === 'streaming') {
-            text = await collectStreamText(result.result, run.signal)
-        }
-        else {
-            text = result.type === 'success' && typeof result.result === 'string' ? result.result : null
-        }
-    }
-    catch {
-        return run.signal.aborted ? { status: 'aborted' } : { status: 'failed' }
-    }
-    if (run.signal.aborted) {
+    const reply = await requestSummary({
+        preset, mode, input, maxTokens: summaryMaxTokens(preset.maxTokens, summaryBytes), signal: run.signal,
+        usageSink: (entry) => addUsageTo(conversationId, entry),
+    })
+    if (reply.kind === 'aborted') {
         return { status: 'aborted' }
     }
-    if (text === null) {
+    if (reply.kind === 'failed') {
         return { status: 'failed' }
     }
-    const checked = checkSummary(text, summaryBytes)
+    const checked = checkSummary(reply.text, summaryBytes)
     if (!checked.ok) {
         return { status: 'failed' }
     }

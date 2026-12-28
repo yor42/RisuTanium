@@ -139,7 +139,7 @@ function write(change: (plugins: Map<string, RunnerPluginEntry>) => boolean): Pr
                 if (sealed) {
                     return 'refused'
                 }
-                if (decoded.kind === 'damaged' || decoded.kind === 'newer') {
+                if (!('plugins' in decoded)) {
                     return 'unreadable'
                 }
                 if (!change(decoded.plugins)) {
