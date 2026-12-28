@@ -1,6 +1,10 @@
-//! The sync-folder record, `<app_local_data>/.sync-folder.json`:
-//! `{"v":1,"root":{"kind":"path","canon":...,"label":...,"at":...}|null,
+//! The sync-folder record, `<app_local_data>/.sync-folder.json` on a PC and
+//! `<noBackupFilesDir>/.sync-folder.json` on Android, so that it does not travel to a new
+//! phone:
+//! `{"v":1,"root":{"kind":"path"|"saf","canon":...,"label":...,"at":...}|null,
 //! "deviceTag":"<8 base32hex>","folders":{<id26>:{...}}}`.
+//! The `canon` of a `path` root is the folder's path, that of a `saf` root the
+//! `saf:<32 hex>` key of its tree.
 //! A folder entry is any object, so a member a build does not know leaves the record
 //! valid and is kept. `name` in it is this PC's name in that folder (the `pick` module).
 //!
@@ -27,10 +31,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use tauri::{AppHandle, Runtime};
 
 use super::SyncCode;
 use crate::durable_write::FileOps;
 use crate::folder_fs::held_file::{write_durable, TempNames};
+use crate::folder_fs::FResult;
+use crate::saf_tree::key::key_of_canon;
+use crate::saf_tree::store::no_backup_dir;
 
 pub(crate) const RECORD_FILE_NAME: &str = ".sync-folder.json";
 pub(crate) const RECORD_TEMP_PREFIX: &str = ".sync-folder-";
@@ -41,14 +49,38 @@ const ALPHABET: &[u8; 32] = b"0123456789abcdefghijklmnopqrstuv";
 const TAG_LEN: usize = 8;
 const ID_LEN: usize = 26;
 
+/// The record's path on a PC.
 pub(crate) fn record_file_path(app_local_data_dir: &Path) -> PathBuf {
     app_local_data_dir.join(RECORD_FILE_NAME)
+}
+
+/// The record's path on Android, in the directory the plugin reported as
+/// `noBackupFilesDir`, under the checks of the grant store's directory.
+pub(crate) fn phone_record_path(reported: &str, app_local_data_dir: &Path) -> FResult<PathBuf> {
+    Ok(no_backup_dir(reported, app_local_data_dir)?.join(RECORD_FILE_NAME))
+}
+
+/// Where this platform keeps the record. On Android it blocks on the plugin, so it runs on
+/// a blocking thread.
+pub(crate) fn record_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, SyncCode> {
+    #[cfg(target_os = "android")]
+    {
+        crate::saf_tree::plugin::record_path(app).map_err(SyncCode::from)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::Manager;
+        app.path().app_local_data_dir().map(|dir| record_file_path(&dir)).map_err(|_| SyncCode::Io)
+    }
 }
 
 /// `len` characters of `0-9a-v`.
 pub(crate) fn is_base32hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| ALPHABET.contains(&b))
 }
+
+const KIND_PATH: &str = "path";
+const KIND_SAF: &str = "saf";
 
 /// The picked folder as stored. `canon` and `label` are device-local and never reach
 /// the page except `label` through the pick and status replies.
@@ -62,7 +94,16 @@ pub(crate) struct RootRec {
 
 impl RootRec {
     pub(crate) fn path(canon: String, label: String, at: u64) -> RootRec {
-        RootRec { kind: "path".to_owned(), canon, label, at }
+        RootRec { kind: KIND_PATH.to_owned(), canon, label, at }
+    }
+
+    /// The root of a document tree: `canon` is its `saf:<hex>` key.
+    pub(crate) fn saf(canon: String, label: String, at: u64) -> RootRec {
+        RootRec { kind: KIND_SAF.to_owned(), canon, label, at }
+    }
+
+    pub(crate) fn is_saf(&self) -> bool {
+        self.kind == KIND_SAF
     }
 }
 
@@ -87,7 +128,7 @@ pub(crate) enum RecordState {
     Unparsable,
     /// A `v` above 1.
     Newer,
-    /// A v1 root whose `kind` is not `path` (a future platform's record).
+    /// A v1 root whose `kind` is neither `path` nor `saf` (a future platform's record).
     UnknownKind,
 }
 
@@ -99,12 +140,16 @@ fn decode_root(root: &Map<String, Value>) -> Option<RootRec> {
     if root.len() != 4 {
         return None;
     }
-    Some(RootRec {
+    let record = RootRec {
         kind: root.get("kind")?.as_str()?.to_owned(),
         canon: root.get("canon")?.as_str()?.to_owned(),
         label: root.get("label")?.as_str()?.to_owned(),
         at: root.get("at")?.as_u64()?,
-    })
+    };
+    if record.is_saf() {
+        key_of_canon(&record.canon)?;
+    }
+    Some(record)
 }
 
 fn decode_v1(top: &Map<String, Value>) -> Option<RecordV1> {
@@ -143,7 +188,7 @@ pub(crate) fn decode(bytes: &[u8]) -> RecordState {
     match top.get("root") {
         Some(Value::Null) => {}
         Some(Value::Object(root)) => match root.get("kind") {
-            Some(Value::String(kind)) if kind == "path" => {}
+            Some(Value::String(kind)) if kind == KIND_PATH || kind == KIND_SAF => {}
             Some(Value::String(_)) => return RecordState::UnknownKind,
             _ => return RecordState::Unparsable,
         },

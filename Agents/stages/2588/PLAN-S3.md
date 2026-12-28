@@ -695,5 +695,7 @@ Gate 1: rounds 1 and 2 `[REJECT]` (`S3-gate1-r1.md`, `S3-gate1-r2.md`), round 3 
 6. (Advisor N1) No release build can write these bytes before #3097 shows the row. The formats are treated as final now, and #3097 takes a last look at them after its MEGA and Android 11+ rows.
 7. (Advisor) Base files, tables and stage are placed from the data directory, never from the record's parent. The comment in `removed.rs` that says otherwise is true on PCs only; it is corrected in stage 2.
 8. (Advisor) Known limitation: a drive whose volume id is not of the form `1A2B-3C4D` is refused with `pick-place`.
+9. (Stage 1) One more existing test is edited: in `saf_authority_overlap_folded_nested_and_replacing` the example of an unknown `use` is `other` instead of `sync`, because `sync` is now a known use and answers `sync-folder` there.
+10. (Stage 1) T38 lists `slots.rs` as a caller of `record_file_path` until stage 2 moves `with_bound_sink` to `record_path(app)`; stage 2 then removes it from the list. T18 is written in stage 2.
 
 Advisor: `[PROCEED]`, no change to the bytes.

@@ -21,6 +21,10 @@
 //! drive or mount root replies `label: ""` with `driveRoot: true`, so no drive
 //! letter or mount path is ever sent. No reply or error carries `canon`.
 //!
+//! On Android the folder is a document tree (`phone_pick`, `phone_forget`): the reply has
+//! the same shape with every flag false, the refusals are `PhonePickCode`, and `status`
+//! takes the label from the record without looking at the folder.
+//!
 //! Page reach is a static rule over the bases of the desktop allow scope in
 //! `capabilities/desktop.json`, named by `PAGE_REACH_VARS`. Folders the page grants
 //! itself at run time through a dialog are not counted.
@@ -32,7 +36,7 @@ use serde_json::{Map, Value};
 use tauri::path::PathResolver;
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::record::{record_file_path, RecordState, RootRec, SyncState};
+use super::record::{record_path, RecordState, RootRec, SyncState};
 use super::SyncCode;
 use crate::durable_write::{FileOps, RealOps};
 #[cfg(desktop)]
@@ -44,7 +48,10 @@ use crate::folder_fs::roots::{
     canonical_with_rest, env_idents, protected_by_identity, EnvInput, EnvMode, Policy, RootsLock,
 };
 use crate::folder_fs::walk::starts_with_components;
-use crate::folder_fs::{ident, platform_gate, FolderFs, Kind, RealFs};
+use crate::folder_fs::{ident, platform_gate, Code, FolderFs, Kind, RealFs};
+use crate::saf_tree::authority::{PickReply as SafPickReply, SyncPickError};
+use crate::saf_tree::plugin as saf;
+use crate::saf_tree::refuse::PickRefusal;
 
 /// The variables of the desktop fs allow scope whose base the page can reach.
 pub(crate) const PAGE_REACH_VARS: [&str; 2] = ["$APPDATA", "$DOWNLOAD"];
@@ -102,6 +109,65 @@ impl SetNameCode {
             SetNameCode::Sync(code) => code.as_str(),
         }
     }
+}
+
+/// Why a pick on a phone did not bind. The strings are the wire codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PhonePickCode {
+    /// The folder overlaps a workspace folder.
+    Overlap,
+    /// A place a phone cannot sync to: another provider, or a whole card, drive or storage
+    /// (MC-17364).
+    PickPlace,
+    Sync(SyncCode),
+}
+
+impl PhonePickCode {
+    #[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            PhonePickCode::Overlap => "overlap",
+            PhonePickCode::PickPlace => "pick-place",
+            PhonePickCode::Sync(code) => code.as_str(),
+        }
+    }
+}
+
+fn phone_code(error: SyncPickError<SyncCode>) -> PhonePickCode {
+    let code = match error {
+        SyncPickError::Refused(PickRefusal::Overlap) => return PhonePickCode::Overlap,
+        SyncPickError::Refused(PickRefusal::ProviderUnsupported | PickRefusal::DriveRoot) => {
+            return PhonePickCode::PickPlace
+        }
+        SyncPickError::Refused(PickRefusal::AppData) => SyncCode::AppData,
+        SyncPickError::Refused(PickRefusal::Invalid | PickRefusal::FloorDir | PickRefusal::Unverifiable) => {
+            SyncCode::Unusable
+        }
+        // A grant that could not be taken.
+        SyncPickError::Failed(Code::Unverifiable) => SyncCode::Unusable,
+        SyncPickError::Failed(Code::FolderUnsupported) => SyncCode::FolderUnsupported,
+        SyncPickError::Failed(_) => SyncCode::Io,
+        SyncPickError::Sync(code) => code,
+    };
+    PhonePickCode::Sync(code)
+}
+
+/// The pick of a phone, in place of the folder dialog and `SyncCtx::pick`.
+#[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
+pub(crate) async fn phone_pick<R: Runtime>(app: AppHandle<R>) -> Result<PickReply, PhonePickCode> {
+    match saf::pick_sync(app).await.map_err(phone_code)? {
+        SafPickReply::Cancelled => Ok(PickReply::Cancelled { cancelled: true }),
+        SafPickReply::Picked { label, .. } => {
+            Ok(PickReply::Picked { label, overlap: false, page_reach: false, drive_root: false })
+        }
+    }
+}
+
+/// The forget of a phone: the record, then the folder's row and grant.
+#[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
+pub(crate) async fn phone_forget<R: Runtime>(app: AppHandle<R>) -> Result<EmptyReply, SyncCode> {
+    saf::forget_sync(app).await?;
+    Ok(EmptyReply {})
 }
 
 /// The longest PC name, in characters. A character is a Unicode scalar value, what
@@ -234,7 +300,12 @@ impl<'a, F: FolderFs, O: FileOps> SyncCtx<'a, F, O> {
             RecordState::Ok(record) => {
                 reply.tag = Some(record.device_tag);
                 if let Some(root) = record.root {
-                    let (label, drive_root) = self.shape_of(Path::new(&root.canon));
+                    // A tree key is no path: its label is the stored one.
+                    let (label, drive_root) = if root.is_saf() {
+                        (root.label.clone(), false)
+                    } else {
+                        self.shape_of(Path::new(&root.canon))
+                    };
                     reply.state = "bound";
                     reply.label = Some(label);
                     reply.drive_root = drive_root;
@@ -306,8 +377,7 @@ fn with_sync_ctx<T>(
     body: impl FnOnce(&SyncCtx<'_, RealFs, RealOps>) -> Result<T, SyncCode>,
 ) -> Result<T, SyncCode> {
     let resolver = app.path();
-    let local = resolver.app_local_data_dir().map_err(|_| SyncCode::Io)?;
-    let record_path = record_file_path(&local);
+    let record_path = record_path(app)?;
     let roots_path = roots_path(resolver).map_err(SyncCode::from)?;
     let env = raw_env(resolver);
     let bases = reach_bases(resolver);

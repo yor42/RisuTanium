@@ -12,7 +12,8 @@
 //! - `measure_release` (measurement builds): releases a folder's persisted grants on demand.
 //! - `tree_io`: the read verbs of a granted tree (`TreeIo`) and the Kotlin error map.
 //! - `refuse`: the pure refusals of a picked tree, run before anything is taken.
-//! - `authority`: pick, forget, retain, forget_all, sweep and check under one lock.
+//! - `authority`: pick, forget, retain, forget_all, sweep, check and the sync folder's pick,
+//!   forget and tree lookup under one lock.
 //! - `tree_write`: the write verbs of a tree over the transport, and the one rule that
 //!   settles a mutating call that did not succeed.
 //! - `selftest` (measurement builds): the write verbs run on a scratch tree, with a pure verdict.
@@ -67,5 +68,9 @@ mod tests_write;
 pub(crate) const EXTERNAL_STORAGE_AUTHORITY: &str = "com.android.externalstorage.documents";
 
 /// The `use` of a workspace-folder row. Rows of any other `use` are kept unchanged and
-/// never honoured.
+/// never honoured as a workspace folder.
 pub(crate) const USE_FOLDER: &str = "folder";
+
+/// The `use` of the row of the sync folder. A store holds more than one while a pick is
+/// under way, and after a pick that was stopped or could not remove the older row.
+pub(crate) const USE_SYNC: &str = "sync";
