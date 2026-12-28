@@ -5487,7 +5487,7 @@ export const languageEnglish = {
         capRange: (min: number) => `At least ${min}, or 0 for no limit.`,
         capInvalid: (min: number) => `Enter 0 or a whole number of at least ${min}.`,
         capReplyTokensOff: 'The length set in the preset or in Settings applies.',
-        capReplyTokensSummary: 'The summary of a long conversation can be longer.',
+        capReplyTokensSummary: 'The summary of a long conversation can be longer than this limit.',
         capMinutesOff: 'A run that hangs goes on until you stop it. Other scheduled runs wait for it, and a run more than 15 minutes late is missed.',
         capMinutesAndroid: 'In the background on Android, a run ends after a few minutes whatever you enter here.',
         capStoredDefault: 'The saved value is not valid. Showing the default.',

@@ -53,12 +53,36 @@ Left as it is, in the PR body: on Android each schedule builds its own search in
 
 ## For the next parts
 
-- **L48 (summarise a chat that is too long), Tier 2.**
-  - Today `staticReason` in S/scheduledRun.ts skips such a run as `prompt-too-long` before the claim. The summary is a paid request, so it belongs after the claim, under the run's minutes, Stop and token counts. `noteAttempt` and the settle must count its tokens.
-  - The step of a normal send is `runCompaction` with `storeCompaction` in U/utilityConversation.svelte.ts. It stores only the member `compaction` (`{summary, through, createdAt, modelKey}`) and never touches a turn. A failed summary there still sends the request; the ticket wants a scheduled run to say so and to leave the chat as it was.
-  - `compactionTarget` covers everything before the newest user turn. On the page the schedule's message is already stored then; on Node and in a run that goes on it is not, so the caller must add it, or the last real message is left out of the summary.
-  - For a conversation that is open on the page, `storeCompaction` writes without comparing with a newer stored summary. Only a conversation that is not open gets the check of `through` and `createdAt`.
-  - The Node runner never writes the saved data. Without a new kind of outbox record, it could only use a summary for the one request and pay for it again at every run. The import must then check that `through` still exists and that no newer summary is stored.
-  - On Android in the background nothing can summarise. The entry would have to be prepared from a chat that is summarised while the app is open. `prepareInner` has no check for `prompt-too-long` today.
-  - A desktop run that pauses takes its message back out. `withdrawScheduledTurn` already moves a stored summary that ends at that message to the turn before it.
+- **L48** is built for the page, see "Part 3" below. The server is still open.
 - **Changing the checklist from a schedule (MC-17411).** `unattendedGate` in `src/ts/process/mcp/unattended.ts` refuses the tool as `class`, and `checklistAllowed: false` in S/unattendedRun.ts keeps it off the list. The desktop needs a sink (`registerChecklistSink`); Node needs a way for the change to reach the saved chat. The introduction must then name the tool again.
+
+# Part 3: a chat that is too long is summarized first (L48, page)
+
+Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9caa49 with e7ae66ded merged. Plan: `PLAN-summary.md`; `CHECKLIST-summary.md` wins over it. Gate 1: `g1-summary.md`. Ruling: MC-17420 (`Agents/mc/schedsum.md`).
+
+## Decisions in the code
+
+- **Summary before the message.** `summarizeFirst` in S/scheduledRun.ts runs after the claim, while no message of the run is stored. The checks of the first stretch (`recheck`) are made again right before the message is stored. No step of it may wait for a save: a save can wait for a live run.
+- **One request, two stores.** `requestSummary` in U/utilityConversation.svelte.ts is shared with the normal send. `storeRunSummary` in S/runSummary.ts stores only when the earlier summary and the covered turns are the ones the request read. It compares no times.
+- **When.** `planRunSummary`: at 80% of the window, when a summary frees at least 20% of it and its own request fits.
+- **One counter.** Every count of a run's tokens goes through `note` in `runClaimed`, which numbers the ledger's attempts and lowers `ctx.tokensLeft`. Never call `port.noteAttempt` beside it.
+- **Reasons.** `failed` / `summary` is new. Older versions show it as a failed run.
+
+## For the next parts
+
+- **L48 on the server (second PR).** It needs:
+  - a record for the summary in `server/node/scheduleOutbox.cjs`, with a new `needs` token, so that older servers and pages keep it unread; it is sent before the record of the reply;
+  - its import in S/scheduleIntake.ts through `storeRunSummary`, so it carries the identity of the earlier summary and of the covered turns;
+  - runs that read a summary still waiting on the server (S/waitingReplies.ts), or every run pays again;
+  - a rule for waiting replies: part of the covered turns, or left out of them;
+  - the tokens of the summary in the record, because the server's runner does not write the chat's usage;
+  - `staticReason`, which keeps the old skip where `nodeRunner` is set, and the card's note, which a server page does not show.
+- **L45, L46, L49, L50 and the checklist:** what parts 1 and 2 say still holds. For L49: a summary takes part of a run's minutes, so other runs wait longer behind a long chat.
+
+## Tests
+
+S/tests/runSummary*.test.ts. No device and no real provider was used.
+
+## Known limits
+
+They are in the PR body.
