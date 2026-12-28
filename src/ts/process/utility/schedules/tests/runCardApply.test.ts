@@ -71,7 +71,8 @@ vi.mock('../../../../studio/history/studioHistoryService.svelte', async (importO
     const { createFakeClock } = await import('../../../../studio/history/tests/historyTestKit.test-helpers')
     const service = createOwnerHistoryService({
         store: createMemoryStudioStore({ pageSession: 'p1' }), claim: createClaimDouble(), clock: createFakeClock(1000), pageSession: 'p1',
-        getVisitId: () => 0, getMarkCount: () => 0, registerLeaveFlush: () => () => { },
+        getVisitId: () => '', getMarkCount: () => 0, registerLeaveFlush: () => () => { },
+        openModuleId: (await import('../../../../studio/assets/openModuleForm.svelte')).moduleWriteTargetId,
     })
     return { ...(await importOriginal<typeof import('../../../../studio/history/studioHistoryService.svelte')>()), loadStudioHistoryService: async () => service }
 })
@@ -99,6 +100,14 @@ import type { ScheduleArmAuth } from '../scheduleState'
 import { createScheduledRunner, type PageRunReport, type ScheduledRunSeams } from '../scheduledRun'
 import { unattendedLoopFor } from '../unattendedRun'
 import type { LoopRun } from '../scheduledRun'
+import { putBackCharacters } from '../../../../iris/tests/unattendedKit.test-helpers'
+import type { JsonObject } from '../../../../storage/blockFrame'
+import { moduleEntryFields, storedModule } from '../../../../storage/store2/codec/modules'
+import { moduleStubOf } from '../../../../storage/store2/moduleStubMatch'
+import { registerModuleLoader, unregisterModuleLoader } from '../../../../storage/store2/moduleAcquire'
+import { moduleHeld, resetModuleHoldsForTest } from '../../../../storage/store2/moduleHolds'
+import { resetResidencyForTest } from '../../../../storage/store2/residencyActive'
+import * as putBack from '../../../memory/characterPutBack'
 import { CONVERSATION_ID, ITEM_ID, SLOT_AT, setup, type Harness, type SetupOptions } from './scheduledRunHarness'
 
 const ASSISTANT = 'as-1'
@@ -123,11 +132,14 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-    clearConversationGrants()
+    clearConversationGrants(CONVERSATION_ID)
     selIdState.selId = -1
     runner?.stop()
     runner = null
     abortAllUtilityRuns()
+    unregisterModuleLoader()
+    resetModuleHoldsForTest()
+    resetResidencyForTest()
     vi.restoreAllMocks()
 })
 
@@ -354,6 +366,25 @@ describe('cards that are not applied', () => {
         expect([character('C').desc, character('D').desc]).toEqual(['d0', 'd0'])
     })
 
+    test('the switch turned off during the run refuses the next call and leaves the earlier card', async () => {
+        await desktop()
+        const out: unknown[] = []
+        provider(async (loop) => {
+            await open(loop, 'C')
+            await describe_(loop, 'new C')
+            const stored = h.file() as { arms: Record<string, { auth?: Row }> }
+            delete stored.arms[ITEM_ID].auth!.appData
+            h.put(stored)
+            out.push(await reading(loop, 'C'))
+        })
+
+        await run()
+
+        expect(textOf(out[0])).toContain('Not allowed in this scheduled run')
+        expect(cards()).toEqual([{ kind: 'pending', left: 'permission' }])
+        expect(character('C').desc).toBe('d0')
+    })
+
     test('the switch turned off between two cards leaves the rest', async () => {
         await desktop()
         provider(suggestBoth)
@@ -474,6 +505,52 @@ describe('cards that are not applied', () => {
 
         expect(cards()).toEqual([{ kind: 'pending', left: 'failed' }, { kind: 'pending', left: 'failed' }])
         expect(character('C').desc).toBe('d0')
+    })
+
+    test('a placeholder character is loaded for its card and offered to be put back', async () => {
+        await desktop()
+        await putBackCharacters()
+        const placeholder = (chaId: string): boolean => typeof character(chaId).coldstorage === 'string'
+        const nominated = vi.spyOn(putBack, 'nominateForPutBack')
+        provider(async (loop) => {
+            await open(loop, 'C')
+            await describe_(loop, 'new C')
+            await remove(loop, 'D')
+        })
+        expect([placeholder('C'), placeholder('D')]).toEqual([true, true])
+
+        await run()
+
+        expect(cards()).toEqual([{ kind: 'decided', outcome: 'applied' }, { kind: 'decided', outcome: 'applied' }])
+        expect(character('C').desc).toBe('new C')
+        expect(character('D').trashTime).toBeTypeOf('number')
+        expect(nominated.mock.calls.map((call) => call[0])).toEqual(['C', 'D'])
+    })
+
+    test('a placeholder module is loaded for its card and let go', async () => {
+        await desktop()
+        const body = storedModule({ id: 'M1', name: 'Mod', description: 'md', lorebook: [], regex: [], trigger: [] } as JsonObject)
+        const stub = (): Row => moduleStubOf({ ...moduleEntryFields(body as JsonObject), unit: ['u1', 10, 0], al: ['a1', 0, 0, 1], il: null })
+        const modules = (): Row[] => (DBState.db as unknown as { modules: Row[] }).modules
+        ;(DBState.db as unknown as Row).modules = [stub()]
+        character('C').modules = ['M1']
+        await putBackCharacters()
+        registerModuleLoader(async () => {
+            modules()[0] = JSON.parse(JSON.stringify(body)) as Row
+            return modules()[0] as unknown as Awaited<ReturnType<Parameters<typeof registerModuleLoader>[0]>>
+        })
+        provider(async (loop) => {
+            await open(loop, 'C')
+            await callMCPTool('iris-propose-module-edit', { module: 'M1', name: 'Renamed' }, { mcpURL: 'internal:iris', toolLoop: loop })
+            // Put back between the suggestion and the apply.
+            modules()[0] = stub()
+        })
+
+        await run()
+
+        expect(cards()).toEqual([{ kind: 'decided', outcome: 'applied' }])
+        expect(modules()[0].name).toBe('Renamed')
+        expect(moduleHeld('M1')).toBe(false)
     })
 
     test('the next run is told what was applied', async () => {

@@ -16,7 +16,7 @@ import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLang
 import { interceptorsSuppressed } from '../request/interceptorSuppression'
 import { auditRefusalOnce, currentTargetOf, isAppDataRun, refreshReadGrants, refusal as fixedRefusal, reportRefusal, stillAllowed, targetChaIdOf, UNATTENDED_PRIVATE } from './appdata/appDataRun'
 import type { TargetCopy } from './appdata/appDataOwner'
-import { unattendedSchema, unattendedText } from '../../iris/irisUnattendedText'
+import { unattendedText } from '../../iris/irisUnattendedText'
 
 export const IRIS_URL = 'internal:iris'
 
@@ -100,21 +100,16 @@ function hybridWording(value: unknown): unknown {
 /**
  * Fresh copies of the tools a Hybrid app-data run offers (synchronous; never loads the risuaccess client, so no
  * `internal:risuai` tool is reachable). Every "read X first" sentence names only `app_read` parts or the two fallback reads
- * that are offered with them; the skill tool's description carries the skill index. With `unattended` the sentences that
- * expect a person to answer a card are replaced (`UNATTENDED_WORDING`).
+ * that are offered with them; the skill tool's description carries the skill index.
  */
-export function hybridIrisTools(options: { unattended?: boolean } = {}): MCPTool[] {
+export function hybridIrisTools(): MCPTool[] {
     const skill: MCPTool = JSON.parse(JSON.stringify(SKILL_TOOL))
     const listing = irisSkillIndex().map((entry) => `${entry.name}: ${entry.description}`).join('; ')
     skill.description = `${skill.description} Skills: ${listing}.`
-    const tools: MCPTool[] = [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
+    return [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
         const copy: MCPTool = JSON.parse(JSON.stringify(tool))
         return { ...copy, description: String(hybridWording(copy.description)), inputSchema: hybridWording(copy.inputSchema) }
     }), ...[DELETE_TOOL, CREATE_TOOL, SETTINGS_TOOL, PERSONA_TOOL].map((tool): MCPTool => JSON.parse(JSON.stringify(tool))), ...ownedStudioToolDefs()]
-    if (options.unattended !== true) {
-        return tools
-    }
-    return tools.map((tool): MCPTool => ({ ...tool, description: unattendedText(tool.description), inputSchema: unattendedSchema(tool.inputSchema) }))
 }
 
 function refusal(text: string): RPCToolCallContent[] {

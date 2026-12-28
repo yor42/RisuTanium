@@ -26,6 +26,7 @@ import { addReadGrant, APPDATA_READ_GRANTS_KEY } from 'src/ts/process/mcp/appdat
 import { clearConversationGrants, recordConversationGrant } from 'src/ts/process/mcp/appdata/appDataSessionGrants'
 import { grantOnce, PRIVATE, registerAppDataRun, SCOPE, UNATTENDED_PRIVATE, UNATTENDED_SCOPE } from 'src/ts/process/mcp/appdata/appDataRun'
 import { hybridIrisTools } from 'src/ts/process/mcp/irisclient'
+import { unattendedSchema, unattendedText } from '../irisUnattendedText'
 import { newToolLoop } from 'src/ts/process/request/toolLoop'
 import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppression'
 import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, irisCardsMember } from 'src/ts/process/utility/conversations/irisCards'
@@ -72,7 +73,7 @@ beforeEach(() => {
 
 afterEach(() => {
     resetResidencyForTest()
-    clearConversationGrants()
+    clearConversationGrants('page-conversation')
 })
 
 describe('T5 which characters an unattended run may read', () => {
@@ -278,7 +279,7 @@ describe('T21 the unattended tool texts', () => {
     }
 
     test('no unattended definition asks the user to answer a card; the attended ones are unchanged', () => {
-        const unattended = hybridIrisTools({ unattended: true })
+        const unattended = hybridIrisTools().map((tool) => ({ ...tool, description: unattendedText(tool.description), inputSchema: unattendedSchema(tool.inputSchema) }))
         for (const text of everyText(unattended)) {
             for (const phrase of forbidden) {
                 expect(text).not.toContain(phrase)
@@ -286,7 +287,6 @@ describe('T21 the unattended tool texts', () => {
             expect(text).not.toContain('confirms it before it applies')
             expect(text).not.toContain('only while')
         }
-        expect(unattended.map((tool) => tool.name)).toEqual(hybridIrisTools().map((tool) => tool.name))
         const attended = everyText(hybridIrisTools()).join('\n')
         expect(attended).toContain('Nothing changes until the user taps Apply on the suggestion card; you then see the outcome as a [Note] line.')
         expect(attended).toContain('The card can be applied only while that character is open.')

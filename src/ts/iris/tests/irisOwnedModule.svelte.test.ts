@@ -479,6 +479,22 @@ describe('T11 an unattended module card through a character that is not open', (
         expect(selIdState.selId).toBe(1)
     })
 
+    test('a history that would not survive a restart leaves the module card and writes nothing', async () => {
+        seed(await draftOf({ module: 'M1', name: 'Renamed' }))
+        const forgetful = new Proxy(service, {
+            get: (target, key) => {
+                if (key === 'view') {
+                    return (owner: never) => ({ ...target.view(owner), persisted: false })
+                }
+                const value: unknown = Reflect.get(target, key)
+                return typeof value === 'function' ? value.bind(target) : value
+            },
+        })
+        expect(await applyHybridCard('c1', 'a1', 1, deps({ unattended: { check: () => null }, loadService: async () => forgetful }))).toEqual({ kind: 'left', reason: 'failed' })
+        expect(modules()[0].name).toBe('Mod M1')
+        expect((await readIrisCard('c1', 'a1', 1)).kind).toBe('live-owned')
+    })
+
     test('a module that is a store2 stub is loaded by the caller and then applied', async () => {
         seed(await draftOf({ module: 'M1', name: 'Renamed' }))
         const resident = modules()[0]

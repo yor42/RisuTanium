@@ -253,10 +253,10 @@ describe('T3b-1 T3b-31 T3b-32 the authority a Save writes, through the real comm
         expect(armOf().auth).toEqual({ tools: true, files: false, appData: true })
         expect(storedItem()).not.toHaveProperty('appData')
         const hash = armOf().hash
-        expect((await editRun(viewOf(), { ...BASE, presetId: 'p1', authority }, DEPS)).ok).toBe(true)
+        expect((await editRun(viewOf(), { ...BASE, authority }, DEPS)).ok).toBe(true)
         expect(armOf().auth).toEqual({ tools: true, files: false, appData: true })
         expect(armOf().hash).toBe(hash)
-        expect((await editRun(viewOf(), { ...BASE, presetId: 'p1', authority: { tools: true, files: false, onException: 'deny' } }, DEPS)).ok).toBe(true)
+        expect((await editRun(viewOf(), { ...BASE, authority: { tools: true, files: false, onException: 'deny' } }, DEPS)).ok).toBe(true)
         expect(armOf().auth).toEqual({ tools: true, files: false })
     })
 

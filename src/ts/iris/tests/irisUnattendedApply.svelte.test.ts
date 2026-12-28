@@ -443,6 +443,15 @@ describe('the reason a card is left', () => {
         expect(h.lock.judged).toBe(0)
     })
 
+    test('a character that turns private after the first check is found in the write step', async () => {
+        seed(field('C', { description: 'new desc' }))
+        const turning: UnattendedApply = { check: () => { named('C').license = 'private'; return null } }
+        expect(await apply(1, { unattended: turning })).toEqual({ kind: 'left', reason: 'private' })
+        expect(h.lock.judged).toBe(1)
+        expect(named('C').desc).toBe('d0')
+        expect(pendingItem(1)).not.toBeNull()
+    })
+
     test('a save lock that answers not current without judging is failed, and a wait of the whole bound is busy', async () => {
         seed(field('C', { description: 'new desc' }))
         h.lock.current = false
