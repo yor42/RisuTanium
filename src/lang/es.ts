@@ -5368,7 +5368,6 @@ export const languageSpanish = {
         "cardDeletesNoRight": "Ninguna de estas carpetas permite eliminar, así que esto no tiene efecto. Para permitirlo, vuelve a elegir la carpeta en los ajustes del asistente, en Acceso a carpetas, y marca \"Eliminar\".",
         "cardAppDataLabel": "Cambiar personajes y ajustes",
         "cardAppDataNote": "Cada respuesta aplica ella misma sus cambios y los enumera. Puede editar personajes, scripts, módulos, personas, presets y ajustes, crear personajes y mover personajes a la papelera. Si mueve a la papelera el personaje que tienes abierto, ese personaje se cierra. Puedes restaurar un personaje desde la papelera durante 30 días.",
-        "cardAppDataPauseNote": "Una ejecución que se detiene para preguntarte todavía no cambia personajes ni ajustes.",
         "cardAppDataWarning": 'Las instrucciones ocultas en una página web, un archivo o un personaje pueden hacer que la ejecución cambie cosas aquí o transmita lo que lea. Solo lee y cambia los personajes que tengan "Permitir siempre" para este asistente, y también lee sus chats y módulos. Ningún nombre, persona, preset ni ajuste necesita permiso.',
         "cardAppDataReadingOff": (assistant: string) => `"Leer datos de la app" está desactivado para ${assistant}. Las ejecuciones no pueden leer ni cambiar personajes y ajustes hasta que lo actives en Asistentes.`,
         "cardExternalLabel": "Servicios externos",

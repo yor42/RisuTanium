@@ -1,3 +1,4 @@
+import type { JsonObject } from '../../../storage/blockFrame'
 import { snapshotArgs } from '../../mcp/approvalSlot'
 import type { ToolApprovalRequest } from '../../mcp/toolApproval'
 import { redactedStepSummary, type LoopAnswer, type LoopAsk, type ToolLoopState, type ToolStepOutcome } from '../../request/toolLoop'
@@ -25,6 +26,16 @@ const PAUSE_RUN_BYTES = 16 * 1024
 const EARLIER_CALLS_MAX = 2
 /** The most questions one run asks; the server refuses another. */
 export const RUN_ASKED_MAX = 3
+/** The most bytes `cards` takes, so an entry with cards stays within what the pause file can read. */
+export const PAUSE_CARDS_BYTES = 512 * 1024
+
+/** The suggestions of every part so far. Only the desktop app sets it. */
+export type PauseCards = {
+    /** The assistant's reads epoch of the first part that suggested; another one ends the permission. */
+    readsEpoch: string
+    /** The stored `irisCards` member (`irisCardsMember`), read with `readIrisCardShapes` only. */
+    member: JsonObject
+}
 
 export type PauseView = NonNullable<ToolApprovalRequest['view']>
 
@@ -61,6 +72,8 @@ export type PauseEntry = {
      * have no such member.
      */
     folderKey?: string
+    /** The suggestions kept while the run waits. Only the desktop app sets it: the Node server's entries have no such member. */
+    cards?: PauseCards
 }
 
 export type PauseEntryInput = {
@@ -314,6 +327,14 @@ function isPauseView(value: unknown): value is PauseView {
     return isObject(value)
 }
 
+/** The `cards` of a stored entry, or null when there is none this page can use. */
+export function readPauseCards(value: unknown): PauseCards | null {
+    if (!isObject(value) || typeof value.readsEpoch !== 'string' || !isObject(value.member)) {
+        return null
+    }
+    return { readsEpoch: value.readsEpoch, member: value.member as JsonObject }
+}
+
 function readStoredEntry(value: unknown): PauseEntry | null {
     if (!isObject(value)) {
         return null
@@ -328,12 +349,14 @@ function readStoredEntry(value: unknown): PauseEntry | null {
         || typeof summary !== 'string' || (kind !== 'mutating' && kind !== 'third-party') || !isPauseView(view)) {
         return null
     }
+    const cards = readPauseCards(value.cards)
     return {
         blob, arm: { hash: arm.hash, at: arm.at }, itemAt, assistant,
         ask: { tool, url: 'internal:folder', args, pre, summary, kind, view },
         tools, ...(isExternalMember(external) ? { external } : {}),
         ...(value.run === undefined ? {} : { run: value.run }),
         ...(typeof value.folderKey === 'string' ? { folderKey: value.folderKey } : {}),
+        ...(cards === null ? {} : { cards }),
     }
 }
 

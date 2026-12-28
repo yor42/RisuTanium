@@ -24,7 +24,8 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 
 import { isDurableKey } from 'src/ts/storage/tauriDurableWrite'
-import { buildPauseEntry, postPause, readFullPause, readPauseListing, readQuestion, type PauseEntry, type PauseEntryInput } from '../pausedCall'
+import { irisCardsMember } from '../../conversations/irisCards'
+import { buildPauseEntry, PAUSE_CARDS_BYTES, postPause, readFullPause, readPauseListing, readQuestion, type PauseEntry, type PauseEntryInput } from '../pausedCall'
 import { schedRecordKey } from '../scheduleRecordKey'
 import { clearScheduleArmsForRestore, resetScheduleStateForTests } from '../scheduleState'
 import { createToolPauses, type ToolPauses } from '../toolPauses'
@@ -343,6 +344,27 @@ describe('T5 the desktop rules are the server\'s', () => {
         expect((await local.finishRemove(gone)).status).toBe(409)
         await op.remove(200, gone)
         await op.remove(200, gone)
+    })
+
+    test('cards are limited here, left out of the listing, read back whole and dropped by the server', async () => {
+        const server = serverRig()
+        const cardsOf = (text: string) => ({
+            readsEpoch: 'e1',
+            member: irisCardsMember([{ tool: 'iris-propose-character-edit', target: { k: 'character', id: 'C' }, args: { description: text }, fp: 'f' }]),
+        })
+        const big = await local.create(createBody(keyOf(1), { ...builtEntry(), cards: cardsOf('x'.repeat(PAUSE_CARDS_BYTES)) }))
+        expect([big.status, bodyOf(big).code]).toEqual([413, 'schedule-pause-too-large'])
+
+        const cards = cardsOf('new text')
+        const body = createBody(keyOf(1), { ...builtEntry(), cards })
+        expect((await local.create(body)).status).toBe(200)
+        expect((await server.pauses.create(body)).status).toBe(200)
+
+        const listed = bodyOf(await local.list()).items as Array<{ pause: Record<string, unknown> }>
+        expect(listed[0].pause).not.toHaveProperty('cards')
+        const full = readFullPause(await local.read(keyOf(1)))
+        expect(full?.kind === 'entry' ? full.pause?.cards : null).toEqual(cards)
+        expect(JSON.parse(readFileSync(server.entryFile(keyOf(1)), 'utf8')).pause.cards).toBeUndefined()
     })
 
     test('a folderKey is kept here and dropped by the server, with the same answers', async () => {

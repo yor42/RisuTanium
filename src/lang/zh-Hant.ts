@@ -5408,7 +5408,6 @@ export const languageChineseTraditional = {
         "cardDeletesNoRight": "這些資料夾都不允許刪除，因此此項目沒有作用。若要允許，請在助手設定的資料夾存取下重新選擇該資料夾，並勾選\"刪除\"。",
         "cardAppDataLabel": "變更角色和設定",
         "cardAppDataNote": "每次回覆都會自行套用其變更，並列出這些變更。它可以編輯角色、指令碼、模組、人設、預設集和設定，建立角色，以及將角色移至資源回收筒。如果它將你目前開啟的角色移至資源回收筒，該角色會關閉。你可以在 30 天內從資源回收筒復原角色。",
-        "cardAppDataPauseNote": "會暫停並詢問你的執行暫時不會變更角色或設定。",
         "cardAppDataWarning": "網頁、檔案或角色中的隱藏指示可能會使此執行變更這裡的內容，或將它讀取的內容傳遞出去。它只讀取和變更對此助手設為「一律允許」的角色，並且也會讀取這些角色的聊天記錄和模組。所有名稱、人設、預設集和設定無需任何許可。",
         "cardAppDataReadingOff": (assistant: string) => `${assistant} 的「讀取應用程式資料」已關閉。在你於「助手」中開啟之前，執行無法讀取或變更角色和設定。`,
         "cardExternalLabel": "外部服務",

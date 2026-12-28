@@ -264,9 +264,27 @@ export function irisCardsMember(drafts: readonly IrisCardDraft[], full = false):
     }
 }
 
+/** The canonical text of one draft as a turn stores it; two suggestions are the same one when their texts are equal. */
+export function irisCardText(draft: IrisCardDraft): string {
+    return canonicalJson({ n: 1, state: 'pending', tool: draft.tool, target: draft.target, args: draft.args, fp: draft.fp, ...(draft.stamp === undefined ? {} : { stamp: draft.stamp }) })
+}
+
 /** The canonical bytes one draft takes in a turn. */
 export function irisCardBytes(draft: IrisCardDraft): number {
-    return utf8Length(canonicalJson({ n: 1, state: 'pending', tool: draft.tool, target: draft.target, args: draft.args, fp: draft.fp, ...(draft.stamp === undefined ? {} : { stamp: draft.stamp }) }))
+    return utf8Length(irisCardText(draft))
+}
+
+/** The drafts of a stored member whose items are all pending (`irisCardsMember` of a run), and its `full` mark. */
+export function draftsOfMember(member: JsonObject): { drafts: IrisCardDraft[], full: boolean } {
+    const read = readIrisCardShapes({ id: '', role: 'assistant', content: '', at: 0, [IRIS_CARDS_KEY]: member })
+    if (read.kind !== 'items') {
+        return { drafts: [], full: false }
+    }
+    const drafts = read.items.flatMap((shape): IrisCardDraft[] => shape.kind !== 'pending' ? [] : [{
+        tool: shape.item.tool, target: shape.item.target, args: shape.item.args, fp: shape.item.fp,
+        ...(shape.item.stamp === undefined ? {} : { stamp: shape.item.stamp }),
+    }])
+    return { drafts, full: read.full === true }
 }
 
 /** The reserve a turn's items hold back from its budget; zero for a turn without readable items. */

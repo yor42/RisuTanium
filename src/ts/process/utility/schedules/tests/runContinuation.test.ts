@@ -27,6 +27,7 @@ import { LLMFormat } from '../../../../model/modellist'
 import type { Database } from '../../../../storage/database.svelte'
 import { PINNABLE_FORMATS } from '../../presetConnection'
 import type { TaskPreset } from '../../taskPreset'
+import type { IrisCardDraft } from '../../conversations/irisCards'
 import {
     argsHashOf, argsHashOfText, continuationNote, continuedCreateNeedsYes, groupRows, namedInMessage, readStoredRun,
     repeatedChange, runFits, runFormatGoesOn, type RunRow,
@@ -74,6 +75,31 @@ describe('the note (T24)', () => {
         expect(note).toContain('\n- x y M  ail: called\n')
         const long = continuationNote([{ tool: 't', path: '\u{1F600}'.repeat(200), outcome: 'ran' }])
         expect(long).toContain(`- t ${'\u{1F600}'.repeat(120)}: done`)
+    })
+})
+
+describe('the note of earlier suggestions (T8)', () => {
+    const HEAD = '[Suggested earlier in this same task, before it waited for approval. These suggestions are kept. Do not make them again:'
+    const TAIL = 'Continue with what is left of the task.]'
+    const draft = (tool: string, target: IrisCardDraft['target'], args: IrisCardDraft['args']): IrisCardDraft => ({ tool, target, args, fp: 'f' })
+
+    test('one line per suggestion, after the other blocks, naming the target and the arguments', () => {
+        const suggested = [
+            draft('iris-propose-lorebook-edit', { k: 'character', id: 'C1' }, { changes: 1 }),
+            draft('iris-propose-settings-edit', { k: 'settings' }, { temperature: 40 }),
+        ]
+        expect(continuationNote([RAN], suggested)).toBe(
+            '[Done earlier in this same task, before it waited for approval. Do not do it again:\n- folder_write summaries/meeting.md: done\n' + TAIL
+            + `\n\n${HEAD}\n- iris-propose-lorebook-edit C1 {"changes":1}\n- iris-propose-settings-edit settings {"temperature":40}\n${TAIL}`,
+        )
+        expect(continuationNote([], [])).toBe('')
+    })
+
+    test('brackets and line breaks in the arguments cannot end the block, and the arguments are cut to 400 code points', () => {
+        const note = continuationNote([], [draft('iris-propose-character-edit', { k: 'character', id: 'a]\nb' }, { description: 'x]\n[y' })])
+        expect(note).toBe(`${HEAD}\n- iris-propose-character-edit a  b {"description":"x \\n y"}\n${TAIL}`)
+        const long = continuationNote([], [draft('t', { k: 'new-character' }, { name: '\u{1F600}'.repeat(500) })])
+        expect(long).toContain(`- t new-character {"name":"${'\u{1F600}'.repeat(400 - '{"name":"'.length)}\n`)
     })
 })
 

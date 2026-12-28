@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { createIrisCardSink } from '../irisCardSink'
 import { fpOf, LIFECYCLE_FP } from '../irisCardFacts'
 import type { IrisAnyProposal, IrisProposal } from '../irisProposal'
+import type { IrisCardDraft } from '../../process/utility/conversations/irisCards'
 
 function proposalOf(chaId = 'A', before = 'old'): IrisProposal {
     return {
@@ -170,6 +171,47 @@ describe('E5 lifecycle suggestions (delete and new character)', () => {
         expect(held.sink.storeLifecycle!(DEL)).toBe('tool-limit')
     })
 })
+describe('suggestions of earlier parts', () => {
+    const DEL = { tool: 'iris-propose-character-delete', target: { k: 'character', id: 'C' }, args: {} } as const
+    const PERSONA = { tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p1' }, args: { note: 'n' }, fp: 'fp-p' } as const
+    const CHAR = { tool: 'iris-propose-character-edit', target: { k: 'character', id: 'A' }, args: { description: 'new' }, fp: fpOf(proposalOf()) } as const
+    const earlier = (...drafts: IrisCardDraft[]) => ({ drafts, full: false })
+
+    test('they count toward the card, delete and size limits of the run, and come first', () => {
+        const counted = make({ limit: 2, earlier: earlier(PERSONA) })
+        expect(counted.sink(proposalOf(), ORIGIN)).toBe(true)
+        expect(counted.sink.storeOwned!({ ...PERSONA, args: { note: 'other' } })).toBe('limit')
+        expect(counted.items().map((draft) => draft.tool)).toEqual([PERSONA.tool, 'iris-propose-character-edit'])
+
+        const deletes = make({ toolLimits: { delete: 1, create: 1 }, earlier: earlier({ ...DEL, fp: LIFECYCLE_FP }) })
+        expect(deletes.sink.storeLifecycle!({ ...DEL, target: { k: 'character', id: 'D' } })).toBe('tool-limit')
+
+        const sized = make({ turnBytesLimit: 16384, earlier: earlier({ ...PERSONA, args: { note: 'x'.repeat(5000) } }) })
+        expect(sized.sink(proposalOf(), { tool: 'iris-propose-character-edit', args: { description: 'x'.repeat(5000) } })).toBe(false)
+        expect(sized.sink.sizeRefused?.()).toBe(true)
+    })
+
+    test('an equal suggestion of any kind is answered as stored, adds nothing and does not mark the reply full', () => {
+        const held = make({ limit: 1, toolLimits: { delete: 1, create: 1 }, earlier: earlier(CHAR, PERSONA, { ...DEL, fp: LIFECYCLE_FP }) })
+        expect(held.sink(proposalOf(), ORIGIN)).toBe(true)
+        expect(held.sink.storeOwned!(PERSONA)).toBe('stored')
+        expect(held.sink.storeLifecycle!(DEL)).toBe('stored')
+        expect(held.items()).toHaveLength(3)
+        expect(held.full()).toBe(false)
+    })
+
+    test('a full mark of an earlier part stays', () => {
+        expect(make({ earlier: { drafts: [], full: true } }).full()).toBe(true)
+    })
+
+    test('a repeat within one part is stored as before', () => {
+        const held = make()
+        expect(held.sink(proposalOf(), ORIGIN)).toBe(true)
+        expect(held.sink(proposalOf(), ORIGIN)).toBe(true)
+        expect(held.items()).toHaveLength(2)
+    })
+})
+
 describe('E6 owned suggestions (settings and persona)', () => {
     const SETTINGS = { tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 }, fp: 'fp-s' } as const
     const PERSONA = { tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p1' }, args: { note: 'n' }, fp: 'fp-p' } as const
