@@ -100,3 +100,66 @@ The first pending test ("a page opened after three days") opens the page 5 minut
 ## Artifacts
 
 All in `C:/Users/yoonc/AppData/Local/Temp/risu-b715/schedlate/gate2/probe/`: `vitest.config.ts` (applies the patch in memory; `NOPATCH=1` leaves it out, `FIX=1` adds the proposed fix), `zone.test.ts`, `due.mjs` and the `.log` files. Nothing in the worktree was changed.
+
+---
+
+[APPROVE]
+
+# Gate 2, #3058 L49 (round 2, delta)
+
+Read: commit 643126fd7fa98a898ce9f0ff9979ac3af6d4b9d2, as a delta from 2d936fb5b, with `git diff fbb14cafb 643126fd7` for the runner, the ledger, the preparer and their tests. `src-tauri`, `src/lang` and `src/lib/Setting` did not change since round 1, so round 1 stands for them.
+
+## Summary
+
+F1 and F2 are closed. The runner edit matches what I reviewed and fits #3124. I found no new way to lose or repeat a run that normal or occasional use reaches. No open findings.
+
+## 1. F1 and F2
+
+**F1: closed.** `lateMinutesFor` (scheduleLedger.ts) gives the stricter of the set time and 15 minutes when the due slot has the same key as the last recorded one.
+- Page: used in `handleDue` for both the plugin wait and the lateness check. Zone test at 0, 15 and 86400 minutes: one request.
+- Server: the same `handleDue`. My own probe on the Node rig (late start 0, Seoul to Berlin): 20 days later still 1 run.
+- Android: the preparer uses the same rule, so the old slot is not listed once it is more than 15 minutes past. Android runs only listed slots.
+- MC-13604 is kept: in the probe the slot still runs when its local time comes round on time in the new zone.
+
+**F2: closed.** The header of schedulePrepare.ts describes the slots as the code now lists them.
+
+**The tests fail without the fix.** Mutants applied in memory, on the merged code:
+
+| Mutant | Caught by the repository's tests |
+|---|---|
+| `lateMinutesFor` always returns the set time | 3 fail (preparer zone test, page zone test at 0 and 86400) |
+| preparer ignores the rule | 1 fails (preparer zone test) |
+| runner ignores the rule | 2 fail (page zone test at 0 and 86400) |
+| the plugin wait keeps a fixed 15 minutes | 1 fails (nodeRunnerRun, longer late start) |
+
+My server probe also failed under the first and third mutant.
+
+## 2. The runner edit with #3124
+
+The edit is the reviewed patch with `lateMinutes` from `lateMinutesFor` in both places. The order is now: fixed skips, plugin wait, lateness, busy waits, then on the server the outbox, the waiting replies and the length, then the claim.
+- Late: decided before any summary is planned, so a run that is too late costs nothing. The claim checks the set time again after the longer server steps and records `missed`.
+- Too long: judged only for a run that is still in time, then `prompt-too-long` or a summary, as #3124 has it.
+- Waiting replies without an answer: the slot is left. With no limit it stays left until the server answers, then runs once (probe: five hours without an answer, then one run).
+
+## 3. New ways to lose or repeat a run
+
+None that blocks. The rule only applies when the same local date and time was already recorded for that schedule. An edit does not lose a run by it: a new confirmation already excludes earlier slots.
+
+For the PR body, one more line:
+- After a move west, a phone that was prepared in the new zone before the slot's new time, and was then switched off, can still start that already finished run late. It needs the zone move, the app opened in between and the phone off at that moment.
+
+## Evidence
+
+- Run by me on 643126fd7: nodeRunnerRun, scheduledRunLate, schedulePrepare, scheduleLedger and nodeRunSummary, 5 files, 236 passed. That count includes my 3 server probes, added in memory.
+- Four mutant runs over three of these files, results above.
+- CI on 643126fd7 was still running when I wrote this; merging still needs it green.
+
+## Not checked
+
+- Kotlin, a device, a real server, a build and the type check: not run by me. The Note 9 check runs in parallel and I have not seen its result.
+- The Android line for the PR body is reasoned from the code, not executed.
+- #3124 was read only where it touches `handleDue` and the length check.
+
+## Artifacts
+
+`C:/Users/yoonc/AppData/Local/Temp/risu-b715/schedlate/gate2/probe2/`: `vitest.config.ts` (probes and mutants, in memory) and the logs. Nothing in the worktree was changed.
