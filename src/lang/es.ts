@@ -6831,7 +6831,7 @@ export const languageSpanish = {
         cardLeftPermission: "Lo decides tú: el permiso para esto está desactivado o se cambió la programación",
         cardLeftUndo: "Lo decides tú: en este chat no hay espacio para los valores anteriores",
         cardLeftFailed: "Lo decides tú: no se pudo aplicar",
-        cardsFull: "Esta respuesta alcanzó el límite de sugerencias, así que algunos cambios no se sugirieron. Puedes aumentar los límites en Ajustes, en \"Entrada y accesibilidad\".",
+        cardsFull: "Esta respuesta alcanzó el límite de sugerencias, así que algunos cambios no se sugirieron. Cuando el Asistente Iris está activado, puedes aumentar los límites en Ajustes, en \"Entrada y accesibilidad\".",
         noteDiscarded: "Sugerencia descartada para {name}: {fields}",
         noteDeleted: "{name} se movió a la papelera",
         noteCreated: "Se creó {name}",
@@ -7553,7 +7553,7 @@ export const languageSpanish = {
             assistantChoosePresetNotice: "Elige un preset para este asistente. No podrá iniciar un chat hasta que lo hagas.",
             assistantDefaultLabel: "Asistente predeterminado",
             assistantReadsAppData: "Leer datos de la app",
-            assistantReadsAppDataHelp: "Permite que este asistente lea el personaje abierto con sus módulos adjuntos y su chat, tus presets y personas, algunos ajustes y los nombres de todos tus personajes y módulos. Pregunta antes de leer cualquier otro personaje, salvo que lo hayas permitido para la conversación o siempre, y pregunta en cada respuesta antes de leer uno privado. También puede sugerir cambios al personaje abierto, a tus ajustes, a una persona, a un módulo o a un preset, un personaje nuevo o mover un personaje a la papelera; aplicas cada uno tú, salvo que hayas activado la aprobación automática o permitido que una programación haga cambios. Lo que lee se envía a su modelo.",
+            assistantReadsAppDataHelp: "Permite que este asistente lea el personaje abierto con sus módulos adjuntos y su chat, tus presets y personas, algunos ajustes y los nombres de todos tus personajes y módulos. Pregunta antes de leer cualquier otro personaje, salvo que lo hayas permitido para la conversación o siempre, y pregunta en cada respuesta antes de leer uno privado. También puede sugerir cambios al personaje abierto, a tus ajustes, a una persona, a un módulo o a un preset, un personaje nuevo o mover un personaje a la papelera; aplicas cada uno tú, salvo que hayas elegido \"Aprobar todo automáticamente\" o permitido que una programación haga cambios. Lo que lee se envía a su modelo.",
             readGrants: {
                 heading: "Personajes permitidos siempre",
                 empty: "No hay personajes permitidos siempre.",

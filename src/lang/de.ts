@@ -6849,7 +6849,7 @@ export const languageGerman = {
         "cardLeftPermission": "Ihnen überlassen: Die Berechtigung dafür ist ausgeschaltet, oder der Zeitplan wurde geändert",
         "cardLeftUndo": "Ihnen überlassen: In diesem Chat ist kein Platz für die alten Werte",
         "cardLeftFailed": "Ihnen überlassen: Dies konnte nicht angewendet werden",
-        "cardsFull": "Diese Antwort hat das Limit für Vorschläge erreicht, daher wurden einige Änderungen nicht vorgeschlagen. Sie können die Limits in den Einstellungen unter „Eingabe & Barrierefreiheit“ erhöhen.",
+        "cardsFull": "Diese Antwort hat das Limit für Vorschläge erreicht, daher wurden einige Änderungen nicht vorgeschlagen. Wenn die Iris-Assistentin eingeschaltet ist, können Sie die Limits in den Einstellungen unter „Eingabe & Barrierefreiheit“ erhöhen.",
         "noteDiscarded": "Vorschlag für {name} verworfen: {fields}",
         "noteDeleted": "{name} in den Papierkorb verschoben",
         "noteCreated": "{name} erstellt",
@@ -7571,7 +7571,7 @@ export const languageGerman = {
             "assistantChoosePresetNotice": "Wähle eine Voreinstellung für diesen Assistenten. Ohne sie kann er keinen Chat starten.",
             "assistantDefaultLabel": "Standardassistent",
             "assistantReadsAppData": "App-Daten lesen",
-            "assistantReadsAppDataHelp": "Erlaubt diesem Assistenten, den geöffneten Charakter mit seinen angehängten Modulen und seinem Chat, Ihre Voreinstellungen und Personas, einige Einstellungen sowie die Namen aller Ihrer Charaktere und Module zu lesen. Vor dem Lesen eines anderen Charakters fragt er nach, sofern Sie es nicht für die Unterhaltung oder immer erlaubt haben, und vor dem Lesen eines privaten Charakters fragt er in jeder Antwort nach. Er kann auch Änderungen am geöffneten Charakter, an Ihren Einstellungen, einer Persona, einem Modul oder einer Voreinstellung, einen neuen Charakter oder das Verschieben eines Charakters in den Papierkorb vorschlagen; Sie wenden jeden Vorschlag selbst an, außer Sie haben die automatische Freigabe aktiviert oder einem Zeitplan erlaubt, Änderungen vorzunehmen. Was er liest, wird an sein Modell gesendet.",
+            "assistantReadsAppDataHelp": "Erlaubt diesem Assistenten, den geöffneten Charakter mit seinen angehängten Modulen und seinem Chat, Ihre Voreinstellungen und Personas, einige Einstellungen sowie die Namen aller Ihrer Charaktere und Module zu lesen. Vor dem Lesen eines anderen Charakters fragt er nach, sofern Sie es nicht für die Unterhaltung oder immer erlaubt haben, und vor dem Lesen eines privaten Charakters fragt er in jeder Antwort nach. Er kann auch Änderungen am geöffneten Charakter, an Ihren Einstellungen, einer Persona, einem Modul oder einer Voreinstellung, einen neuen Charakter oder das Verschieben eines Charakters in den Papierkorb vorschlagen; Sie wenden jeden Vorschlag selbst an, außer Sie haben „Alles automatisch freigeben“ gewählt oder einem Zeitplan erlaubt, Änderungen vorzunehmen. Was er liest, wird an sein Modell gesendet.",
             "readGrants": {
                 "heading": "Immer zugelassene Charaktere",
                 "empty": "Keine Charaktere sind immer zugelassen.",

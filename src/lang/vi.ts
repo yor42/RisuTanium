@@ -6825,7 +6825,7 @@ export const languageVietnamese = {
         cardLeftPermission: "Để bạn quyết định: quyền cho việc này đang tắt, hoặc lịch đã bị thay đổi",
         cardLeftUndo: "Để bạn quyết định: cuộc trò chuyện này không còn chỗ để lưu các giá trị cũ",
         cardLeftFailed: "Để bạn quyết định: không thể áp dụng mục này",
-        cardsFull: "Câu trả lời này đã đạt giới hạn đề xuất nên một số thay đổi không được đề xuất. Bạn có thể nâng các giới hạn trong Cài đặt, mục \"Đầu vào & khả năng tiếp cận\".",
+        cardsFull: "Câu trả lời này đã đạt giới hạn đề xuất nên một số thay đổi không được đề xuất. Khi Trợ lý Iris đang bật, bạn có thể nâng các giới hạn trong Cài đặt, mục \"Đầu vào & khả năng tiếp cận\".",
         noteDiscarded: "Đã bỏ qua đề xuất cho {name}: {fields}",
         noteDeleted: "Đã chuyển {name} vào thùng rác",
         noteCreated: "Đã tạo {name}",
@@ -7537,7 +7537,7 @@ export const languageVietnamese = {
             assistantChoosePresetNotice: "Hãy chọn cài đặt trước cho trợ lý này. Trợ lý chưa thể bắt đầu trò chuyện cho đến khi bạn chọn.",
             assistantDefaultLabel: "Trợ lý mặc định",
             assistantReadsAppData: "Đọc dữ liệu ứng dụng",
-            assistantReadsAppDataHelp: "Cho phép trợ lý này đọc nhân vật đang mở cùng các mô-đun và cuộc trò chuyện đính kèm, các cài đặt trước và persona của bạn, một số cài đặt, và tên của tất cả nhân vật và mô-đun của bạn. Trợ lý sẽ hỏi trước khi đọc bất kỳ nhân vật nào khác, trừ khi bạn đã cho phép trong cuộc trò chuyện này hoặc luôn cho phép, và sẽ hỏi trong mỗi câu trả lời trước khi đọc một nhân vật riêng tư. Trợ lý cũng có thể đề xuất thay đổi nhân vật đang mở, cài đặt của bạn, một persona, một mô-đun hoặc một cài đặt trước, tạo nhân vật mới hoặc chuyển một nhân vật vào thùng rác; bạn tự áp dụng từng đề xuất, trừ khi bạn đã bật tự động phê duyệt hoặc cho phép một lịch thực hiện thay đổi. Nội dung đã đọc sẽ được gửi đến mô hình của trợ lý.",
+            assistantReadsAppDataHelp: "Cho phép trợ lý này đọc nhân vật đang mở cùng các mô-đun và cuộc trò chuyện đính kèm, các cài đặt trước và persona của bạn, một số cài đặt, và tên của tất cả nhân vật và mô-đun của bạn. Trợ lý sẽ hỏi trước khi đọc bất kỳ nhân vật nào khác, trừ khi bạn đã cho phép trong cuộc trò chuyện này hoặc luôn cho phép, và sẽ hỏi trong mỗi câu trả lời trước khi đọc một nhân vật riêng tư. Trợ lý cũng có thể đề xuất thay đổi nhân vật đang mở, cài đặt của bạn, một persona, một mô-đun hoặc một cài đặt trước, tạo nhân vật mới hoặc chuyển một nhân vật vào thùng rác; bạn tự áp dụng từng đề xuất, trừ khi bạn đã chọn \"Tự động phê duyệt tất cả\" hoặc cho phép một lịch thực hiện thay đổi. Nội dung đã đọc sẽ được gửi đến mô hình của trợ lý.",
             readGrants: {
                 heading: "Nhân vật luôn được cho phép",
                 empty: "Không có nhân vật nào luôn được cho phép.",
