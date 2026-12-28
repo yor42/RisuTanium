@@ -14,7 +14,7 @@ import { roundTrip } from '../../../../storage/tests/store2/codecFixtures'
 import { DBState } from '../../../../stores.svelte'
 import { boundAssistantTurn, turnBytes, type Conversation, type Turn } from '../conversationModel'
 import {
-    getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, writeIrisCardOutcome,
+    getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks, writeIrisCardOutcome, noteIrisCardLeft,
 } from '../conversationStore'
 import {
     decidedItem, IRIS_CARD_RESERVE_BYTES, IRIS_CARDS_KEY, IRIS_DECISIONS, irisCardReserve, irisCardsMember, pendingCount, readIrisCardShapes, type IrisCardDraft,
@@ -314,5 +314,46 @@ describe('an applied owned item with the old values it replaced', () => {
         const grown = turnBytes(turnWith({ [IRIS_CARDS_KEY]: { v: 1, items: [decidedItem(pending, 'applied', Date.now(), { undo: { v: 1, kept: false } })] } }))
         const before = turnBytes(turnWith({ [IRIS_CARDS_KEY]: member(pending) }))
         expect(grown - before).toBeLessThanOrEqual(IRIS_CARD_RESERVE_BYTES)
+    })
+})
+
+describe('T22 the delete stamp, the reason a schedule left a card and the full mark', () => {
+    const stamped = draft(1, { tool: 'iris-propose-character-delete', stamp: 's'.repeat(64) })
+
+    test('they survive the store2 round trip and the outcome write of another card', () => {
+        const items = (irisCardsMember([stamped, draft(2)], true) as { items: Array<Record<string, unknown>> }).items
+        const cards = { v: 1, full: true, items: [{ ...items[0], left: 'changed' }, items[1]] }
+        const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: cards })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read
+        resetConversationWriter()
+        const storedTurn = () => getSavedConversation('c1')!.turns[1]
+        const second: PendingIrisItem = { ...draft(2), n: 2, state: 'pending' }
+        const expected = canonicalJson(plain((storedTurn()[IRIS_CARDS_KEY] as { items: unknown[] }).items[1]) as never)
+        expect(writeIrisCardOutcome('c1', 'a1', 2, decidedItem(second, 'discarded', 6), expected)).toEqual({ ok: true })
+        const shapes = readIrisCardShapes(storedTurn())
+        expect(shapes).toMatchObject({ kind: 'items', full: true, items: [{ kind: 'pending', item: { stamp: 's'.repeat(64), left: 'changed' } }, { kind: 'decided' }] })
+    })
+
+    test('a left note is written over one item and keeps the full mark', () => {
+        DBState.db = {} as never
+        resetConversationWriter()
+        const cards = irisCardsMember([stamped], true)
+        seed([{ id: 'u1', role: 'user', content: 'hi', at: 1 }, turnWith({ [IRIS_CARDS_KEY]: cards })])
+        expect(noteIrisCardLeft('c1', 'a1', 1, 'busy', itemJson(1))).toEqual({ ok: true })
+        expect(readIrisCardShapes(stored())).toMatchObject({ full: true, items: [{ kind: 'pending', item: { left: 'busy', stamp: 's'.repeat(64) } }] })
+    })
+
+    test('an unknown reason code reads as no reason, and a member without them reads as before', () => {
+        const items = (member(draft(1)) as { items: Array<Record<string, unknown>> }).items
+        const read = readIrisCardShapes(turnWith({ [IRIS_CARDS_KEY]: { v: 1, full: 'yes', items: [{ ...items[0], left: 'something-new', stamp: 7 }] } }))
+        expect(read.kind === 'items' && read.full).toBeFalsy()
+        const item = read.kind === 'items' && read.items[0].kind === 'pending' ? read.items[0].item : null
+        expect(item).not.toBeNull()
+        expect(item?.left).toBeUndefined()
+        expect(item?.stamp).toBeUndefined()
+        const plainMember = irisCardsMember([draft(1)]) as Record<string, unknown>
+        expect(Object.keys(plainMember).sort()).toEqual(['items', 'v'])
+        expect(Object.keys((plainMember.items as Array<Record<string, unknown>>)[0]).sort()).toEqual(['args', 'fp', 'n', 'state', 'target', 'tool'])
     })
 })

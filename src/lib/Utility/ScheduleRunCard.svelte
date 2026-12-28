@@ -13,6 +13,7 @@
     import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
+    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
@@ -105,9 +106,9 @@
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
     type ExceptionChoice = ScheduleOnException | 'pause'
-    function startAuthority(): { tools: boolean, files: boolean, onException: ExceptionChoice, pauseHours: number } {
+    function startAuthority(): { tools: boolean, files: boolean, appData: boolean, onException: ExceptionChoice, pauseHours: number } {
         return {
-            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny',
+            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, appData: editing?.auth?.appData === true, onException: editing?.fields.onException ?? 'deny',
             pauseHours: editing?.fields.pauseHours ?? 24,
         }
     }
@@ -128,6 +129,8 @@
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
     let files = $state(authorityStart.files)
+    // May change characters and settings; off unless the person ticks it.
+    let appData = $state(authorityStart.appData)
     let onException = $state<ExceptionChoice>(authorityStart.onException)
     let fileLimits = $state<{ changes: number, megabytes: number } | null>(null)
     // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
@@ -176,6 +179,7 @@
     // MC-17331). A schedule's model formats offer no search of the provider's own.
     let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && servicesInput().length > 0)
     let fullControls = $derived(toolHost === true && assistantName !== null)
+    let appDataReadingOff = $derived(assistantId !== null && findAssistant(assistantId)?.readsAppData !== true)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
     // The preset line is what Save will store now, so it is read for a new run, an edit and Turn on again alike.
@@ -318,7 +322,7 @@
         if (fullControls) {
             const services = servicesInput()
             const hours = onException === 'pause' && (!storedPause || hoursTouched) ? { pauseHours } : {}
-            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }) }
+            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }), ...(tools && appData ? { appData: true as const } : {}) }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -536,6 +540,22 @@
                 {/if}
                 {#if filesOnline}
                     <p class="text-sm text-draculared" data-testid="schedule-run-files-online">{language.scheduledRuns.cardFilesOnlineWarning}</p>
+                {/if}
+            </div>
+        {/if}
+        <!-- The desktop app's switches for what a run may change in the app itself. -->
+        {#if hostKind === 'desktop'}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-appdata">
+                <CheckInput bind:check={appData} name={language.scheduledRuns.cardAppDataLabel} disabled={!tools} className="min-h-11" />
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
+                {#if pauseInForce}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{language.scheduledRuns.cardAppDataPauseNote}</span>
+                {/if}
+                {#if tools && appData}
+                    <p class="text-sm text-draculared" data-testid="schedule-run-appdata-warning">{language.scheduledRuns.cardAppDataWarning}</p>
+                    {#if appDataReadingOff}
+                        <p class="text-sm text-textcolor2" data-testid="schedule-run-appdata-reading-off">{language.scheduledRuns.cardAppDataReadingOff(assistantName ?? '')}</p>
+                    {/if}
                 {/if}
             </div>
         {/if}

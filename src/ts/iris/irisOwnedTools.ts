@@ -1,7 +1,8 @@
 /**
  * The tools of the owned suggestions: one proposes changes to the app's settings, one to a persona, three to a module and three to a preset. A
- * handler writes nothing: it parses, hands one draft to the run's sink, which stores it as a card, and the person's Apply tap
- * is the only write. A leaf: only types, the card constants and the fingerprint are imported; the parse modules load by dynamic
+ * handler writes nothing: it parses, hands one draft to the run's sink, which stores it as a card. Only applying the card
+ * writes: the person's Apply tap, their auto-approve choice, or a schedule they
+ * switched on. A leaf: only types, the card constants and the fingerprint are imported; the parse modules load by dynamic
  * import so the proposal graph stays out of the static Iris and MCP graph.
  */
 import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'

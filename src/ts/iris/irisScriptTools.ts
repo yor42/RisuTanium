@@ -171,7 +171,8 @@ export async function readTriggers(args: unknown, ctx?: { subject?: RunSubject, 
 
 /**
  * Hands one script suggestion to the run's sink, which shows it as a card. Nothing is written here and neither the
- * apply module nor the review state is loaded: the user's confirmation and Apply tap are the only write.
+ * apply module nor the review state is loaded. Only applying the card writes, after the user's confirmation and tap, by
+ * their auto-approve choice, or by a schedule they switched on.
  */
 export async function proposeScript(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
     const target = irisTargetOf(ctx)

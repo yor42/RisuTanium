@@ -1,6 +1,7 @@
 /**
  * The `appData` flag of `advertisedFor` is off by default: the five read tools are offered only to a caller that asks,
- * never in a read-only request, and the one production source that asks is the send of a run (T-ADV1, T-ADV2, T-RUN8).
+ * never in a read-only request, and the only production sources that ask are the send of a run and the loop of a schedule
+ * whose switch is on (T-ADV1, T-ADV2, T-RUN8).
  */
 import { describe, expect, test, vi } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -147,7 +148,7 @@ describe('T1 and T27 the propose set', () => {
     })
 })
 
-describe('T-ADV2 the family is offered only by the send of a run', () => {
+describe('T-ADV2 the family is offered only by the send of a run and by a schedule with the switch on', () => {
     test('the client lists no tool and its constant is exactly the six names', async () => {
         expect(await new AppDataClient().getToolList()).toEqual([])
         expect(APPDATA_TOOLS.map((tool) => tool.name)).toEqual(ALL_NAMES)
@@ -161,7 +162,7 @@ describe('T-ADV2 the family is offered only by the send of a run', () => {
         }
     })
 
-    test('only the conversation engine passes the flag, and not as a literal true', () => {
+    test('only the conversation engine and the schedule loop pass the flag, and not as a literal true', () => {
         const root = join(process.cwd(), 'src')
         const found: string[] = []
         const registered: string[] = []
@@ -184,10 +185,30 @@ describe('T-ADV2 the family is offered only by the send of a run', () => {
             }
         }
         walk(root)
-        expect(found.filter((path) => !path.includes('/tests/'))).toEqual(['ts/process/utility/utilityConversation.svelte.ts'])
-        const engine = readFileSync(join(root, 'ts/process/utility/utilityConversation.svelte.ts'), 'utf8')
-        expect(engine).toMatch(/\bappData\s*:\s*appDataInput\s*!==\s*null/)
-        // T-RUN3: a scheduled run, a sub-task, a compaction or an Iris sheet never registers an app-data run.
-        expect(registered.filter((path) => !path.includes('/tests/'))).toEqual(['ts/process/utility/utilityConversation.svelte.ts'])
+        const read = (path: string): string => readFileSync(join(root, path), 'utf8')
+        const engineFile = 'ts/process/utility/utilityConversation.svelte.ts'
+        const loopFile = 'ts/process/utility/schedules/unattendedRun.ts'
+        // Files that only carry the schedule's own `appData` switch: they build no tool set.
+        const switchFiles = [
+            'lib/Utility/ScheduleRunCard.svelte',
+            'ts/process/utility/schedules/runCommands.ts',
+            'ts/process/utility/schedules/scheduleArmHash.ts',
+            'ts/process/utility/schedules/scheduleState.ts',
+        ]
+        expect(found.filter((path) => !path.includes('/tests/')).sort()).toEqual([...switchFiles, loopFile, engineFile].sort())
+        for (const path of switchFiles) {
+            expect(read(path), path).not.toMatch(/\b(?:advertisedFor|assembleRunScope|buildTurnScope)\s*\(/)
+        }
+        expect(read(engineFile)).toMatch(/\bappData\s*:\s*appDataInput\s*!==\s*null/)
+        // The loop asks only for an arm with the switch, never on the server, and offers the tools only with loaded app data.
+        const loop = read(loopFile)
+        expect(loop).toMatch(/\bconst wantsAppData = auth\.appData === true && !serverFolder\b/)
+        expect(loop).toMatch(/\bconst appData = wantsAppData \? await loadAppData\(run\) : null\b/)
+        expect(loop).toMatch(/\bassembleRunScope\(\{[^{}]*\bappData: appData !== null\b/)
+        // The one other `appData` is the gate's reading of the arm, not an offer of tools.
+        expect(loop).toMatch(/\bwantsAppData && read\.appData === true \? \{ appData: true as const \}/)
+        expect([...loop.matchAll(/\bappData\s*:\s*([^,}]*)/g)].map((match) => match[1].trim())).toEqual(['appData !== null', 'true as const'])
+        // T-RUN3: a scheduled run without the switch, a sub-task, a compaction or an Iris sheet never registers an app-data run.
+        expect(registered.filter((path) => !path.includes('/tests/')).sort()).toEqual([loopFile, engineFile].sort())
     })
 })

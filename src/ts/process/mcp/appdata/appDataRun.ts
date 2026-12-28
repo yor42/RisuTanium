@@ -28,6 +28,10 @@ export const MODULE_SCOPE = 'Error: that module is not attached to the open char
 export const PRIVATE = 'Error: that character is private and its content is not readable.'
 /** Said for a module read that an unconfirmed private target blocks; it never says whether the card holds that module. */
 export const MODULE_PRIVATE = 'Error: the open character is private. Reading it asks the user; its attached modules are readable after a yes.'
+/** The same three refusals in a run nobody watches: nobody can be asked there, so nothing asks the user to do anything. */
+export const UNATTENDED_SCOPE = 'Error: that character is not allowed for this scheduled run.'
+export const UNATTENDED_PRIVATE = 'Error: that character is private and a scheduled run cannot read it.'
+export const UNATTENDED_MODULE_PRIVATE = 'Error: the open character is private, so a scheduled run cannot read its attached modules.'
 export const NOT_LOADED = 'Error: that could not be loaded.'
 export const CHAT_NOT_LOADED = 'Error: the chat is not loaded.'
 export const UNAVAILABLE = 'Error: app data is not available in this run.'
@@ -86,6 +90,8 @@ export interface AppDataRunInput {
     readonly targetHeld?: () => boolean
     /** Set only by the run owner: the conversation, assistant and reads epoch (read when the run started) this run belongs to, so a conversation-long grant is read and made under them. */
     readonly grantKey?: GrantKey
+    /** Set by a run nobody watches: told of each call refused because nobody could be asked. A throw changes nothing. */
+    readonly onRefused?: (tool: string) => void
 }
 
 interface RunRecord {
@@ -110,6 +116,7 @@ interface RunRecord {
     readonly allowed: (() => boolean) | undefined
     readonly targetHeld: (() => boolean) | undefined
     readonly grantKey: GrantKey | undefined
+    readonly onRefused: ((tool: string) => void) | undefined
     revoked: boolean
     targetDropped: boolean
 }
@@ -124,7 +131,7 @@ export function registerAppDataRun(loop: ToolLoopState, input: AppDataRunInput):
     runs.set(loop, {
         initial: input.target, once: new Map(), remembered: new Set(), rememberable: false, reads: 0, applied: 0,
         peerEnds: input.grantKey === undefined ? 0 : readsEndCount(input.grantKey.assistantId, input.grantKey.readsEpoch),
-        privateOnce: new Set(), autoApproved: input.autoApproved, auto: [], audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, revoked: false, targetDropped: false,
+        privateOnce: new Set(), autoApproved: input.autoApproved, auto: [], audited: new Set(), asker: input.asker, allowed: input.allowed, targetHeld: input.targetHeld, grantKey: input.grantKey, onRefused: input.onRefused, revoked: false, targetDropped: false,
     })
     registerIrisTarget(loop, input.target)
 }
@@ -356,6 +363,15 @@ export function initialTargetOf(loop: ToolLoopState): IrisTarget | null {
 
 export function askerOf(loop: ToolLoopState): AppDataAsker | undefined {
     return runs.get(loop)?.asker
+}
+
+/** Tells the run of one refused call, if it asked to hear of them. */
+export function reportRefusal(loop: ToolLoopState, tool: string): void {
+    try {
+        runs.get(loop)?.onRefused?.(tool)
+    } catch (error) {
+        console.error(error)
+    }
 }
 
 /** Grants one more character for this run only, until its remembered permission is removed; with `auto`, only while the auto-approve choice stays on. */

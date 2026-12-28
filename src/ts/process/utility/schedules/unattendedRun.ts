@@ -1,11 +1,13 @@
+import type { JsonObject } from '../../../storage/blockFrame'
 import type { PresetRequestRest } from '../../mcp/delegateSink'
+import type { AdvertisedTool } from '../advertisedFor'
 import type { Step } from '../conversations/conversationModel'
-import type { UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
+import type { ToolLoopState, UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
 import type { RunRow } from './runContinuation'
 import type { OpenRunFolders, RunFolders } from './runFolderGrants'
 import type { LoopRun, RunLoop } from './scheduledRun'
 import type { ScheduleArmAuth } from './scheduleState'
-import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type ToolsReport } from './schedTools'
+import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type ToolsReport } from './schedTools'
 
 /**
  * The tool loop of a scheduled run, on the server's runner page and in the desktop app: what `loopFor` answers for an item marked `tools` whose arm holds the tool authority.
@@ -24,6 +26,9 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  *
  * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; of a
  * sub-task's own calls the folder calls are among them and the pure ones stay with the sub-task.
+ *
+ * In the desktop app an arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant
+ * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`).
  *
  * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
  * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.
@@ -124,6 +129,71 @@ async function recordRun(run: ContinuedLoopRun): Promise<Recorder> {
 }
 
 /**
+ * What a run that may read app data needs, loaded before its loop is built: null when its conversation is unbound or its
+ * assistant does not read app data. `register` makes the loop an app-data run and, unless the run goes on from an earlier
+ * part (it has nowhere to keep cards), gives it a suggestion sink; the answer is the loop's `cards`, or undefined.
+ */
+async function loadAppData(run: ContinuedLoopRun) {
+    const [{ readsAppDataFor }, { findAssistant }, { registerAppDataRun, stillAllowed }, { raiseException }, { unattendedText, unattendedSchema }, sink, proposals, cardModel, limits, { readUtilityLimits }, runCards, { DBState }] = await Promise.all([
+        import('../utilityConversation.svelte'),
+        import('../assistants/assistantModel'),
+        import('../../mcp/appdata/appDataRun'),
+        import('../../mcp/unattended'),
+        import('../../../iris/irisUnattendedText'),
+        import('../../../iris/irisCardSink'),
+        import('../../../iris/irisProposalSink'),
+        import('../conversations/irisCards'),
+        import('../../../iris/irisLimits'),
+        import('../conversations/conversationLimits'),
+        import('./runCardApply'),
+        import('../../../stores.svelte'),
+    ])
+    const assistantId = run.assistantId
+    const readsEpoch = assistantId === null ? null : findAssistant(assistantId)?.readsEpoch ?? null
+    if (assistantId === null || readsEpoch === null || !readsAppDataFor(assistantId)) {
+        return null
+    }
+    const runId = schedRunId(run.id, run.slot, run.slotAt)
+    return {
+        register: (loop: ToolLoopState): (() => JsonObject) | undefined => {
+            registerAppDataRun(loop, {
+                // Nothing is open for a run nobody watches, and the run id matches no conversation-long permission of the page.
+                target: null,
+                grantKey: { conversationId: runId, assistantId, readsEpoch },
+                allowed: () => readsAppDataFor(assistantId) && findAssistant(assistantId)?.readsEpoch === readsEpoch,
+                onRefused: (tool) => { if (loop.unattended !== undefined) { raiseException(loop.unattended, tool, null, 'refused') } },
+            })
+            if (run.earlier !== undefined) {
+                return undefined
+            }
+            const db = DBState.db
+            // Only this reply's suggestions count: older cards left over would otherwise stop the schedule for good.
+            const held = sink.createIrisCardSink({
+                limit: limits.readIrisCardLimit(db),
+                storedPending: 0,
+                toolLimits: { delete: limits.readIrisPendingDeleteLimit(db), create: limits.readIrisPendingCreateLimit(db) },
+                turnBytesLimit: readUtilityLimits(db).turnBytes,
+                signal: run.signal,
+                allowed: () => stillAllowed(loop),
+            })
+            proposals.registerIrisProposalSink(loop, held.sink)
+            return () => {
+                const items = held.items()
+                if (items.length === 0) {
+                    return {}
+                }
+                runCards.holdRunCards(runId, { conversationId: run.conversationId, turnId: pageReplyId(run.id, run.slot, run.slotAt), assistantId, readsEpoch, readAuth: run.readAuth })
+                return { [cardModel.IRIS_CARDS_KEY]: cardModel.irisCardsMember(items, held.full()) }
+            }
+        },
+        /** The advertised tools with the sentences that expect a person to answer replaced. */
+        definitions: (tools: AdvertisedTool[]): AdvertisedTool[] => tools.map((tool) => tool.mcpURL === 'internal:iris' || tool.mcpURL === 'internal:appdata'
+            ? { ...tool, description: unattendedText(tool.description), inputSchema: unattendedSchema(tool.inputSchema) }
+            : tool),
+    }
+}
+
+/**
  * The loop of one run, or null when the arm holds no tool authority (the run is then tool-free). With `openFolders` the files
  * authority opens the assistant's own folders and the server folder is never looked up; without it no folder of the PC is reached.
  */
@@ -158,10 +228,13 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files && serverFolder, signal: run.signal })
     const assistantFolder = folders.assistantFolder
     const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
+    // The server runner never gets these tools, whatever its state file says.
+    const wantsAppData = auth.appData === true && !serverFolder
+    const appData = wantsAppData ? await loadAppData(run) : null
     const scope = buildTurnScope({
         ...assembleRunScope({
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed: pureToolsAllowed(run.copy.model, true), checklistAllowed: false,
-            subTasks: true, canRemind: false, appData: false, propose: false, services: serviceTools, grants: held?.grants ?? null,
+            subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && run.earlier === undefined, services: serviceTools, grants: held?.grants ?? null,
         }),
         folderDelete: false,
     })
@@ -209,7 +282,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         ...record?.seams,
         snapshot: async () => {
             const read = await run.readAuth()
-            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services }
+            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services, ...(wantsAppData && read.appData === true ? { appData: true as const } : {}) }
         },
         onException: (row: UnattendedException) => {
             const tool = clipToolName(row.tool)
@@ -225,6 +298,11 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
                 overflow += 1
             }
         },
+    }
+    // Registered in the step the tools are advertised in, so no call meets one without the other.
+    const cards = appData?.register(loop)
+    if (wantsAppData && appData === null) {
+        loop.unattended.onException({ tool: 'app_read', cap: null, outcome: refusedAs, reason: 'refused' })
     }
     if (held !== null && held.lacking !== null) {
         loop.unattended.onException({ tool: 'folder', cap: null, outcome: refusedAs, reason: held.lacking === 'none' ? 'folder-access' : 'folder-missing' })
@@ -281,5 +359,6 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     }
     const report = (): ToolsReport => ({ ran: dispatched, policy: run.policy, rows: [...rows.values()].map((row) => ({ ...row })), overflow, undo })
     const steps = () => ({ rows: [...stepRows], omitted: stepsOmitted })
-    return { state: loop, executedTool: () => dispatched > 0, tools: scope.tools, report, steps, usageProgress, ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
+    const tools = appData === null ? scope.tools : appData.definitions(scope.tools)
+    return { state: loop, executedTool: () => dispatched > 0, tools, report, steps, usageProgress, ...(cards === undefined ? {} : { cards }), ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
 }

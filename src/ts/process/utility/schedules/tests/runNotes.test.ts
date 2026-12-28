@@ -45,10 +45,13 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 vi.mock('../../../../tokenizer', () => ({ tokenizeNum: async (text: string) => new Array<number>(text.length).fill(0) }))
 
 import { DBState } from '../../../../stores.svelte'
+import { toPlainJson } from '../../../../storage/store2/codec/normalize'
+import { canonicalJson } from '../../../../storage/store2/format/canonicalJson'
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { createNote, deleteNote, setCasualMemory } from '../../assistants/memoryStore'
 import { CHECKLIST_READ_ONLY_PREFIX, CHECKLIST_PREFIX, checklistPromptBlock } from '../../conversations/checklist'
-import { getSavedConversation, writeChecklist } from '../../conversations/conversationStore'
+import { appendUserTurn, getSavedConversation, settleAssistantTurn, writeChecklist, writeIrisCardOutcome } from '../../conversations/conversationStore'
+import { decidedItem, IRIS_SETTINGS_TOOL, irisCardsMember, readIrisCardShapes } from '../../conversations/irisCards'
 import { readUsedMemory } from '../../conversations/usedMemory'
 import { openUtilityConversation, sendUtility, setUtilityPrompts, utilityConversation, utilitySelection } from '../../utilityConversation.svelte'
 import { abortAllUtilityRuns, utilityRunLive } from '../../utilityRuns.svelte'
@@ -187,6 +190,25 @@ describe('nothing to read leaves the request as it was', () => {
         await h.runner.trigger()
         expect(sent().map((message) => message.content)).toEqual(TODAY)
         expect(readUsedMemory(replyTurn()).kind).not.toBe('list')
+    })
+})
+
+describe('the outcome of an earlier reply\'s suggestion card reaches the request', () => {
+    test('a chat with a decided card: the request carries its [Note] line, with no memory at all', async () => {
+        h = await setup()
+        const draft = { tool: IRIS_SETTINGS_TOOL, target: { k: 'settings' as const }, args: { temperature: 40 }, fp: 'x' }
+        appendUserTurn(CONVERSATION_ID, { id: 'card-u', role: 'user', content: 'change it', at: Date.now() - 2000 }, null)
+        settleAssistantTurn(CONVERSATION_ID, { id: 'card-a', role: 'assistant', content: 'Suggested.', at: Date.now() - 1000, state: 'done', irisCards: irisCardsMember([draft]) }, 100_000)
+        const read = readIrisCardShapes(getSavedConversation(CONVERSATION_ID)!.turns.at(-1)!)
+        const shape = read.kind === 'items' ? read.items[0] : undefined
+        expect(shape?.kind).toBe('pending')
+        if (shape?.kind === 'pending') {
+            const stored = canonicalJson(toPlainJson((getSavedConversation(CONVERSATION_ID)!.turns.at(-1)!.irisCards as { items: unknown[] }).items[0]))
+            expect(writeIrisCardOutcome(CONVERSATION_ID, 'card-a', 1, decidedItem(shape.item, 'applied', Date.now()), stored).ok).toBe(true)
+        }
+        rig.request.mockImplementation(async () => streamOf(['ok']))
+        await h.runner.trigger()
+        expect(text()).toContain('[Note]')
     })
 })
 
