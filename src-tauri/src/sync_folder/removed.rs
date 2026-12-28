@@ -152,7 +152,8 @@ pub(super) fn collect<F: FolderFs, O: FileOps>(ctx: &SyncCtx<'_, F, O>) -> Resul
         (Some(folder), None) => folder,
         _ => return Err(SyncCode::NotHonoured),
     };
-    // The record and the list lie in the same directory.
+    // On a PC the record and the list lie in the same directory. A phone keeps its record
+    // elsewhere, so this placement holds for a PC only.
     let dir = ctx.record_path.parent().ok_or(SyncCode::Io)?;
     let current = log_path(dir, folder);
     let older = read_part(ctx.ops, &older_path(&current))?;

@@ -32,7 +32,7 @@ use super::envelope::ObjKeys;
 use super::folder_sink::{self, FolderSink};
 use super::keys::{SyncKeys, RAW_KEYS_LEN};
 use super::push::{Phase, PushMachine};
-use super::record::{record_file_path, Bind, OwnedRun, RecordState, RecordV1, SyncState};
+use super::record::{record_file_path, record_path, Bind, OwnedRun, RecordState, RecordV1, SyncState};
 use super::sink::{Id26, SinkError, SyncSink, Tag8};
 use super::slots::{read_marker, MarkerState};
 use super::view::{BadSet, RunView, SeenMap, ViewCache};
@@ -68,11 +68,13 @@ pub(crate) enum SessionCode {
     BadKeyBody,
     /// A request body or header that is not the shape the command takes.
     BadRequest,
+    /// A phone's folder is bound but the app cannot reach it any more.
+    AccessLost,
 }
 
 impl SessionCode {
     #[cfg(test)]
-    pub(crate) const ALL: [SessionCode; 19] = [
+    pub(crate) const ALL: [SessionCode; 20] = [
         SessionCode::Busy,
         SessionCode::SessionGone,
         SessionCode::Order,
@@ -92,6 +94,7 @@ impl SessionCode {
         SessionCode::MarkerNotOk,
         SessionCode::BadKeyBody,
         SessionCode::BadRequest,
+        SessionCode::AccessLost,
     ];
 
     pub(crate) const fn as_str(self) -> &'static str {
@@ -115,6 +118,7 @@ impl SessionCode {
             SessionCode::MarkerNotOk => "marker-not-ok",
             SessionCode::BadKeyBody => "bad-key-body",
             SessionCode::BadRequest => "bad-request",
+            SessionCode::AccessLost => "access-lost",
         }
     }
 }
@@ -549,15 +553,33 @@ impl SessionState {
         header_folder: &str,
         opener: impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError>,
     ) -> Result<OpenReply, SessionCode> {
-        let result = self.open_inner(state, ops, local_dir, raw, header_folder, opener);
+        self.open_at(state, ops, &record_file_path(local_dir), local_dir, raw, header_folder, opener)
+    }
+
+    /// `open_using`, for a record that does not lie in the data directory. The base files are
+    /// placed from `local_dir`, never beside the record.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn open_at<O: FileOps>(
+        &self,
+        state: &SyncState,
+        ops: &O,
+        record_path: &Path,
+        local_dir: &Path,
+        raw: &mut [u8],
+        header_folder: &str,
+        opener: impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError>,
+    ) -> Result<OpenReply, SessionCode> {
+        let result = self.open_inner(state, ops, record_path, local_dir, raw, header_folder, opener);
         raw.zeroize();
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn open_inner<O: FileOps>(
         &self,
         state: &SyncState,
         ops: &O,
+        record_path: &Path,
         local_dir: &Path,
         raw: &mut [u8],
         header_folder: &str,
@@ -569,21 +591,26 @@ impl SessionState {
         }
         let header = Id26::parse(header_folder).ok_or(SessionCode::FolderChanged)?;
         let run = state.begin_owned_run().map_err(|_| SessionCode::Busy)?;
-        let record_path = record_file_path(local_dir);
-        let (root, tag) = match state.observe(ops, &record_path).0 {
+        let (root, tag) = match state.observe(ops, record_path).0 {
             RecordState::Ok(RecordV1 { root: Some(root), device_tag, .. }) => (root, device_tag),
             RecordState::ReadFailed => return Err(SessionCode::Io),
             _ => return Err(SessionCode::NotBound),
         };
         let tag = Tag8::parse(&tag).ok_or(SessionCode::Io)?;
-        let sink = opener(&root.canon, tag.clone()).map_err(|_| SessionCode::Io)?;
+        let sink = opener(&root.canon, tag.clone()).map_err(|error| {
+            if folder_sink::access_lost(&root.canon, error) {
+                SessionCode::AccessLost
+            } else {
+                SessionCode::Io
+            }
+        })?;
         let listing = sink.list().map_err(|_| SessionCode::Io)?;
         match read_marker(&sink, &listing).map_err(|_| SessionCode::Io)? {
             MarkerState::Ok { folder_id, .. } if folder_id == header => {}
             MarkerState::Ok { .. } => return Err(SessionCode::FolderChanged),
             _ => return Err(SessionCode::MarkerNotOk),
         }
-        let bound = state.bind(ops, &record_path, header.as_str(), root.at).map_err(|_| SessionCode::Io)?;
+        let bound = state.bind(ops, record_path, header.as_str(), root.at).map_err(|_| SessionCode::Io)?;
         match bound {
             Bind::FolderChanged => return Err(SessionCode::FolderChanged),
             Bind::RootChanged => return Err(SessionCode::NotBound),
@@ -797,9 +824,11 @@ pub(crate) async fn sync_folder_session_open(app: AppHandle, request: tauri::ipc
     tauri::async_runtime::spawn_blocking(move || {
         let mut raw = raw;
         let local = app.path().app_local_data_dir().map_err(|_| SessionCode::Io)?;
+        let record = record_path(&app).map_err(|_| SessionCode::Io)?;
         let state = app.state::<SyncState>();
         let sessions = app.state::<SessionState>();
-        sessions.open(&state, &crate::durable_write::RealOps, &local, &mut raw, &folder)
+        let opener = |canon: &str, tag: Tag8| folder_sink::open_bound_in(&app, canon, tag);
+        sessions.open_at(&state, &crate::durable_write::RealOps, &record, &local, &mut raw, &folder, opener)
     })
     .await
     .map_err(|_| failed(SessionCode::Io))?

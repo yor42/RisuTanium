@@ -12,7 +12,7 @@ use super::sink::{
 };
 use super::sink_desktop::DesktopSink;
 use super::sink_saf::SafSink;
-use super::slots::{build_marker_at, init_commit, slot_publish, slots_prune, TestSlot};
+use super::slots::{build_marker_at, init_commit, slot_publish, slots_list, slots_prune, TestSlot};
 use super::test_util::{is_code_text, Scratch};
 use crate::saf_tree::plugin::test_provider::{Fail, FakeProvider, Fold, Injection, RootRow, AUTH, BASE};
 use crate::saf_tree::plugin::Transport;
@@ -717,4 +717,82 @@ fn errors_carry_only_a_code() {
     provider.grant_gone();
     let error = sink.list().unwrap_err();
     assert!(is_code_text(&format!("{error}")) && is_code_text(&format!("{error:?}")));
+}
+
+// ---------------------------------------------------------------------------
+// What a phone's publish and delete must not get wrong
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_rival_of_the_same_length_after_a_lost_move_reply_is_io_and_both_files_stay() {
+    let (provider, sink) = fresh();
+    let target = rel(&pack());
+    provider.before("move", move |provider| provider.add_file_bytes(&target, b"riva"));
+    provider.script("move", lost(false));
+    assert_eq!(code(put(&sink, &pack(), b"mine")), SinkCode::Io);
+    assert_eq!(provider.bytes_of(&rel(&pack())).unwrap(), b"riva");
+    assert_eq!(provider.bytes_of(&format!("tmp/{}", pack().file_name())).unwrap(), b"mine");
+    assert_eq!(provider.count("deleteFile"), 0);
+}
+
+#[test]
+fn a_half_written_file_that_this_call_made_is_removed_with_its_bytes() {
+    for name in [ObjName::Marker, ObjName::Slot(id('s'))] {
+        let (provider, sink) = fresh();
+        provider.refuse_writes(true);
+        let at = rel(&name);
+        // Bytes are in the file when the write fails.
+        let written = at.clone();
+        provider.before("openWrite", move |provider| provider.add_file_bytes(&written, b"half"));
+        let size_at_delete = Arc::new(Mutex::new(None));
+        let (seen, looked) = (Arc::clone(&size_at_delete), at.clone());
+        provider.before("deleteFile", move |provider| *seen.lock().unwrap() = provider.size(&looked));
+        assert_eq!(code(sink.create_exclusive(&name, b"whole")), SinkCode::Io);
+        assert!(!provider.has(&at), "the half-written file is gone: {at}");
+        assert_eq!(*size_at_delete.lock().unwrap(), Some(4), "it held bytes when it was removed");
+    }
+}
+
+/// A file that takes no flush on this host.
+fn unflushable(scratch: &Scratch) -> SafWriteFile {
+    #[cfg(unix)]
+    let file = {
+        let _ = scratch;
+        fs::OpenOptions::new().write(true).open("/dev/null").unwrap()
+    };
+    #[cfg(not(unix))]
+    let file = {
+        let at = scratch.path().join("read-only");
+        fs::write(&at, b"").unwrap();
+        fs::File::open(&at).unwrap()
+    };
+    SafWriteFile::from_file(file, WriteMode::InPlace)
+}
+
+#[test]
+fn the_flush_comes_before_the_move_of_a_publish() {
+    let scratch = Scratch::new();
+    assert!(unflushable(&scratch).sync().is_err(), "the fixture must refuse a flush");
+    let (provider, sink) = fresh();
+    let mut temp = sink.create_temp().unwrap();
+    sink.append(&mut temp, b"bytes").unwrap();
+    temp.file = unflushable(&scratch);
+    let published = sink.sync_all(temp).and_then(|synced| sink.publish(synced, &pack()));
+    assert_eq!(published.map(drop), Err(SinkError(SinkCode::Io)));
+    assert_eq!((provider.count("rename"), provider.count("move")), (0, 0));
+    assert!(provider.names("packs/aa").is_empty());
+}
+
+#[test]
+fn only_the_slots_reply_of_a_phone_folder_says_that_it_keeps_old_key_files() {
+    let (_provider, phone) = fresh();
+    init_commit(&phone, &slot('s', None, 1), &id('f'), &id('s')).unwrap();
+    let reply = serde_json::to_value(slots_list(&phone).unwrap()).unwrap();
+    assert_eq!(reply.get("keepsOldSlots"), Some(&serde_json::Value::Bool(true)), "{reply}");
+
+    let scratch = Scratch::new();
+    let desktop = DesktopSink::open(&fs::canonicalize(scratch.path()).unwrap(), tag()).unwrap();
+    init_commit(&desktop, &slot('s', None, 1), &id('f'), &id('s')).unwrap();
+    let reply = serde_json::to_value(slots_list(&desktop).unwrap()).unwrap();
+    assert!(reply.get("keepsOldSlots").is_none(), "{reply}");
 }

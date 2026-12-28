@@ -9,7 +9,12 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::base::BaseState;
+use super::push::{run_advance, run_recover, run_verify};
 use super::record::{is_base32hex, phone_record_path, read_record, Bind, RecordState, RecordV1, RootRec, RECORD_READ_CAP};
+use super::tests_pull::{closure_bytes, push_to_root};
+use super::tests_session::Rig as SessionRig;
+use super::view::run_view;
 use super::test_util::{is_code_text, FaultOps, Rig, AT, LEAF};
 use super::SyncCode;
 use crate::durable_write::RealOps;
@@ -505,17 +510,26 @@ fn only_the_record_module_knows_where_the_record_is() {
     let mut callers: Vec<&str> =
         sources.iter().filter(|(_, text)| text.contains("record_file_path(")).map(|(path, _)| path.as_str()).collect();
     callers.sort_unstable();
-    // The fence of the PC folder tools, and the openers of the commands a phone keeps closed.
-    assert_eq!(
-        callers,
-        ["folder_fs/commands.rs", "sync_folder/record.rs", "sync_folder/session.rs", "sync_folder/slots.rs"]
-    );
+    // The fence of the PC folder tools, and the session opener that keeps its signature.
+    assert_eq!(callers, ["folder_fs/commands.rs", "sync_folder/record.rs", "sync_folder/session.rs"]);
 
     let text = |name: &str| &sources.iter().find(|(path, _)| path == name).unwrap().1;
     let pick = text("sync_folder/pick.rs");
     let ctx = &pick[pick.find("fn with_sync_ctx").unwrap()..];
     let ctx = &ctx[..ctx.find("\n}\n").unwrap()];
     assert!(ctx.contains("record_path(app)?") && !ctx.contains("app_local_data_dir"), "{ctx}");
+
+    let body = |file: &str, signature: &str| {
+        let source = text(file);
+        let from = &source[source.find(signature).unwrap()..];
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    let slots = body("sync_folder/slots.rs", "fn with_bound_sink<");
+    assert!(slots.contains("record_path(app)") && !slots.contains("app_local_data_dir"), "{slots}");
+    assert!(!slots.contains("record_file_path"), "{slots}");
+    let session = body("sync_folder/session.rs", "async fn sync_folder_session_open(");
+    assert!(session.contains("record_path(&app)") && session.contains("sessions.open_at("), "{session}");
+    assert!(!session.contains("record_file_path"), "{session}");
 
     let record = text("sync_folder/record.rs");
     let chooser = &record[record.find("pub(crate) fn record_path<").unwrap()..];
@@ -524,4 +538,46 @@ fn only_the_record_module_knows_where_the_record_is() {
     let android = &chooser[start..end];
     assert!(android.contains("saf_tree::plugin::record_path(app)"), "{android}");
     assert!(!android.contains("app_local_data_dir") && !android.contains("record_file_path"), "{android}");
+}
+
+// ---------------------------------------------------------------------------
+// A new phone: the base files travelled, the record did not
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_new_phone_with_a_pending_upload_chooses_the_folder_again_and_recovers_as_after_a_kill() {
+    for root_arrived in [true, false] {
+        let rig = SessionRig::new();
+        let token = rig.open().expect("open").token;
+        let closure = {
+            let mut lease = rig.sessions.lease(token).unwrap();
+            push_to_root(&mut lease, 'a', 1, "st", None, &[])
+        };
+        // Killed before the base moved, and only the record is lost with the old phone.
+        rig.sessions.revoke_on_reload();
+        let old = match read_record(&RealOps, &rig.record_path()) {
+            RecordState::Ok(record) => record.device_tag,
+            other => panic!("{other:?}"),
+        };
+        std::fs::remove_file(rig.record_path()).unwrap();
+        if !root_arrived {
+            std::fs::remove_dir_all(rig.folder_dir.join("snapshots")).unwrap();
+        }
+        let canon = rig.folder_dir.to_str().unwrap().to_owned();
+        rig.state.pick_root(&RealOps, &rig.record_path(), RootRec::path(canon, "Leaf".into(), AT)).expect("pick");
+
+        let reply = rig.open().expect("join");
+        assert!(reply.newly_bound);
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        assert_ne!(lease.session().tag().as_str(), old, "a new device tag");
+        run_view(&mut lease, &RealOps, 2).expect("a view");
+        let recovered = run_recover(&mut lease, &RealOps).expect("recover");
+        assert_eq!(recovered.action, if root_arrived { "present" } else { "absent" });
+        if root_arrived {
+            run_verify(&mut lease, &RealOps, &closure_bytes(&closure)).expect("verified");
+            run_advance(&mut lease, &RealOps).expect("adopted");
+            let adopted = rig.base_store().read(&RealOps);
+            assert!(matches!(adopted, BaseState::Ok(file) if file.base.is_some() && file.pending.is_none()));
+        }
+    }
 }

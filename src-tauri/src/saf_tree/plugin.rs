@@ -683,7 +683,6 @@ fn state_of<R: Runtime>(app: &AppHandle<R>) -> FResult<tauri::State<'_, SafState
 }
 
 /// The transport of the registered Kotlin class.
-#[cfg_attr(not(feature = "measure"), allow(dead_code))] // only the self-test calls it so far
 pub(crate) fn transport_of<R: Runtime>(app: &AppHandle<R>) -> FResult<Arc<dyn Transport>> {
     state_of(app)?.transport()
 }
@@ -760,7 +759,6 @@ pub(crate) fn record_path<R: Runtime>(app: &AppHandle<R>) -> FResult<PathBuf> {
 }
 
 /// `Authority::tree_of_key` of the app's authority. Runs on a blocking thread.
-#[allow(dead_code)] // the phone's opener is its caller
 pub(crate) fn tree_of_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> FResult<Option<Identity>> {
     state_of(app)?.built(app)?.authority.tree_of_key(key)
 }

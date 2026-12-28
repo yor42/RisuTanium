@@ -1,22 +1,28 @@
 //! The sink of the bound folder, whichever way it is reached: a local folder or a folder
 //! behind Android's folder access. It passes every `SyncSink` call to the sink it holds, so
 //! the session, the slots commands and the push have one type, and a temp file of the other
-//! variant is `io`. Production code builds only the desktop variant, through `open_bound`.
+//! variant is `io`. `open_bound_in` opens the bound folder of the platform, and is the only
+//! place that builds the Android variant; `open_bound` is the PC's opener.
 
 use std::fmt;
 use std::path::Path;
+
+use tauri::{AppHandle, Runtime};
 
 use super::sink::{
     Capability, Deleted, Listing, ObjName, OwnDir, Published, SetAside, SinkCode, SinkError, StrayRef, SyncSink, Tag8,
 };
 use super::sink_desktop::{DesktopSink, RealSinkOs};
 use super::sink_saf::SafSink;
+use crate::folder_fs::FResult;
+use crate::saf_tree::key::key_of_canon;
+use crate::saf_tree::plugin::{self, CALL_WAIT};
+use crate::saf_tree::tree_io::Identity;
 
 type Desktop = DesktopSink<RealSinkOs>;
 
 pub(crate) enum FolderSink {
     Desktop(Desktop),
-    #[cfg_attr(not(test), allow(dead_code))]
     Saf(SafSink),
 }
 
@@ -30,9 +36,45 @@ pub(crate) enum FolderSynced {
     Saf(<SafSink as SyncSink>::Synced),
 }
 
-/// The sink of the bound folder at `canon`: the only opener of production code.
+/// Whether `canon` names a phone's folder, which is a key and never a path.
+fn is_phone_canon(canon: &str) -> bool {
+    canon.starts_with("saf:")
+}
+
+/// The sink of the bound folder at `canon` on a PC. A phone's canon is `io`: it is not a path,
+/// and must not be opened as one.
 pub(crate) fn open_bound(canon: &str, tag: Tag8) -> Result<FolderSink, SinkError> {
+    if is_phone_canon(canon) {
+        return Err(SinkError(SinkCode::Io));
+    }
     DesktopSink::open(Path::new(canon), tag).map(FolderSink::Desktop)
+}
+
+/// The tree of a phone's sync folder. A canon that is not a `saf:` key and a failed look at
+/// the grants are `io`; a key that no tree held with read and write answers is `root-missing`.
+pub(crate) fn phone_tree(
+    canon: &str,
+    find: impl FnOnce(&str) -> FResult<Option<Identity>>,
+) -> Result<Identity, SinkError> {
+    let key = key_of_canon(canon).ok_or(SinkError(SinkCode::Io))?;
+    find(key).map_err(|_| SinkError(SinkCode::Io))?.ok_or(SinkError(SinkCode::RootMissing))
+}
+
+/// The sink of the bound folder of this platform. On Android it blocks on the plugin, so it
+/// runs on a blocking thread.
+pub(crate) fn open_bound_in<R: Runtime>(app: &AppHandle<R>, canon: &str, tag: Tag8) -> Result<FolderSink, SinkError> {
+    if !cfg!(target_os = "android") {
+        return open_bound(canon, tag);
+    }
+    let (authority, tree_doc_id) = phone_tree(canon, |key| plugin::tree_of_key(app, key))?;
+    let transport = plugin::transport_of(app).map_err(|_| SinkError(SinkCode::Io))?;
+    SafSink::open(transport, CALL_WAIT, &authority, &tree_doc_id, tag).map(FolderSink::Saf)
+}
+
+/// Whether an opener's refusal means the app cannot reach a phone's folder any more. A PC's
+/// missing folder is not this: it stays `io`.
+pub(crate) fn access_lost(canon: &str, error: SinkError) -> bool {
+    is_phone_canon(canon) && error.code() == SinkCode::RootMissing
 }
 
 /// The variant's own formatting, which carries no path and no name of the folder.

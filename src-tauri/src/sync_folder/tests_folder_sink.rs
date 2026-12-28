@@ -15,9 +15,9 @@ use base64::Engine as _;
 use serde_json::json;
 use tauri::ipc::InvokeBody;
 
-use super::base::{BaseFile, BaseState};
+use super::base::{base_file_name, BaseFile, BaseState};
 use super::clean::{run_apply, run_list, Chosen, Item};
-use super::folder_sink::{FolderSink, FolderSynced, FolderTemp};
+use super::folder_sink::{open_bound, phone_tree, FolderSink, FolderSynced, FolderTemp};
 use super::gc::run_sweep;
 use super::gc::tests_sweep::{World, DAY, HOUR, NOW};
 use super::gc::tests_sweep_age::{folder_one, folder_two};
@@ -30,16 +30,20 @@ use super::session::{Lease, SessionCode};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
 use super::sink_saf::SafSink;
-use super::slots::{init_begin, init_commit, run_on_bound_sink_using, TestSlot};
+use super::record::RootRec;
+use super::slots::{init_begin, init_commit, run_on_bound_sink, run_on_bound_sink_using, slots_list, SlotsCode, TestSlot};
 use super::sync_body;
 use super::tests_envelope::plain_of;
-use super::test_util::Scratch;
+use super::test_util::{Scratch, AT};
 use super::tests_pull::{closure_bytes, push_to_root};
 use super::tests_session::{folder, id, raw_keys, Rig};
 use super::view::{run_read_objects, run_view, ViewData};
 use crate::durable_write::RealOps;
-use crate::saf_tree::plugin::test_provider::{Fail, FakeProvider, Fold, Injection, AUTH, BASE};
-use crate::saf_tree::plugin::Transport;
+use crate::saf_tree::authority::Authority;
+use crate::saf_tree::key::derive_key;
+use crate::saf_tree::plugin::test_provider::{Fail, FakeProvider, Fold, Injection, RootRow, AUTH, BASE};
+use crate::saf_tree::plugin::{AndroidSaf, Link, SafAuthority, Transport};
+use crate::saf_tree::store::STORE_FILE_NAME;
 
 const OTHER_TAG: &str = "vvvvvvvv";
 
@@ -591,26 +595,149 @@ fn every_sync_folder_command_is_gated_before_it_reaches_the_record_or_the_sink()
 }
 
 #[test]
-fn only_test_files_build_the_saf_variant_and_the_opener_builds_the_desktop_one() {
+fn only_the_phone_opener_builds_the_saf_variant_after_asking_for_the_tree() {
     let mut files = Vec::new();
     production_sources(&source_root(), &mut files);
-    let mut opener = None;
+    let mut openers = None;
     for (file, text) in &files {
         if file == "folder_sink.rs" {
-            // Here the variant is only matched: every mention stands left of a `=>`.
-            for line in text.lines().filter(|line| line.contains("Self::Saf") || line.contains("FolderSink::Saf")) {
+            let phone = body_at(text, text.find("fn open_bound_in<").expect("the phone's opener"));
+            let pc = body_at(text, text.find("fn open_bound(").expect("the PC's opener"));
+            // Outside the phone's opener the variant is only matched: every mention stands left of a `=>`.
+            let rest = text.replace(phone, "");
+            for line in rest.lines().filter(|line| line.contains("Self::Saf") || line.contains("FolderSink::Saf")) {
                 let arrow = line.find("=>").expect("a match arm");
                 let last = line.rfind("Self::Saf").or_else(|| line.rfind("FolderSink::Saf")).unwrap();
                 assert!(last < arrow, "{line}");
             }
-            opener = text.find("fn open_bound(").map(|at| body_at(text, at).to_owned());
+            openers = Some((pc.to_owned(), phone.to_owned()));
         } else {
             assert!(!text.contains("FolderSink::Saf") && !text.contains("FolderSink::*"), "{file}");
         }
     }
-    let opener = opener.expect("the shared opener");
-    assert!(opener.contains("FolderSink::Desktop") && !opener.contains("Saf"), "{opener}");
-    for (file, call) in [("session.rs", "folder_sink::open_bound"), ("slots.rs", "folder_sink::open_bound")] {
+    let (pc, phone) = openers.expect("the openers");
+    assert!(pc.contains("FolderSink::Desktop") && !pc.contains("Saf"), "{pc}");
+    let asked = phone.find("plugin::tree_of_key(").expect("the tree is asked for");
+    let built = phone.find("FolderSink::Saf").expect("the variant is built");
+    assert!(asked < built && phone.matches("FolderSink::Saf").count() == 1, "{phone}");
+    let calls = [("session.rs", "folder_sink::open_bound_in(&app,"), ("slots.rs", "folder_sink::open_bound_in(app,")];
+    for (file, call) in calls {
         assert!(files.iter().any(|(name, text)| name == file && text.contains(call)), "{file}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// A phone's folder through the opener's own decision
+// ---------------------------------------------------------------------------
+
+fn phone_canon() -> String {
+    format!("saf:{}", derive_key(AUTH, BASE).expect("a key of the fake's tree"))
+}
+
+fn phone_authority(rig: &Rig, provider: &Arc<FakeProvider>) -> SafAuthority {
+    let link = Link::new(Arc::clone(provider) as Arc<dyn Transport>, Duration::from_secs(10));
+    Authority::new(AndroidSaf::new(link), RealOps, rig.local.join(STORE_FILE_NAME), "pkg")
+}
+
+/// The phone's opener over a real authority: `open_bound_in` with the fake as its transport.
+fn phone_opener<'a>(
+    authority: &'a SafAuthority,
+    provider: &'a Arc<FakeProvider>,
+) -> impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError> + 'a {
+    move |canon, tag| {
+        let (authority_name, tree_doc_id) = phone_tree(canon, |key| authority.tree_of_key(key))?;
+        let transport = Arc::clone(provider) as Arc<dyn Transport>;
+        SafSink::open(transport, Duration::from_secs(10), &authority_name, &tree_doc_id, tag).map(FolderSink::Saf)
+    }
+}
+
+/// A set-up phone folder whose record lies apart from the local data, as on Android.
+fn phone_rig() -> (Rig, Arc<FakeProvider>, PathBuf) {
+    let rig = Rig::new();
+    let provider = FakeProvider::with_real_files(Fold::Exact);
+    set_up_phone(&rig, &provider);
+    let record = rig.local.join("no_backup").join(".sync-folder.json");
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    rig.state.pick_root(&RealOps, &record, RootRec::saf(phone_canon(), "RisuSync".to_owned(), AT)).unwrap();
+    (rig, provider, record)
+}
+
+fn open_phone(rig: &Rig, record: &Path, provider: &Arc<FakeProvider>) -> Result<u64, SessionCode> {
+    let authority = phone_authority(rig, provider);
+    let mut raw = raw_keys();
+    let opener = phone_opener(&authority, provider);
+    let opened = rig.sessions.open_at(&rig.state, &RealOps, record, &rig.local, &mut raw, folder().as_str(), opener);
+    assert!(raw.iter().all(|byte| *byte == 0), "the raw body is wiped");
+    opened.map(|reply| reply.token)
+}
+
+fn list_phone(rig: &Rig, record: &Path, provider: &Arc<FakeProvider>) -> Result<(), SlotsCode> {
+    let authority = phone_authority(rig, provider);
+    let opener = phone_opener(&authority, provider);
+    run_on_bound_sink_using(&rig.state, record, opener, |sink| slots_list(sink).map(drop))
+}
+
+#[test]
+fn a_phone_folder_that_cannot_be_reached_is_access_lost_and_the_pending_upload_stays() {
+    let (rig, provider, record) = phone_rig();
+    let token = open_phone(&rig, &record, &provider).expect("open");
+    let mut lease = rig.sessions.lease(token).unwrap();
+    push_to_root(&mut lease, 'a', 1, "st", None, &[]);
+    close(&rig, lease);
+    let pending = fs::read(rig.base_path()).expect("the base record lies in the data directory");
+    assert!(!record.parent().unwrap().join(base_file_name(&folder())).exists(), "not beside the sync record");
+    assert!(matches!(rig.base_store().read(&RealOps), BaseState::Ok(file) if file.pending.is_some()));
+
+    let lost = |rig: &Rig| {
+        assert_eq!(open_phone(rig, &record, &provider), Err(SessionCode::AccessLost));
+        assert_eq!(list_phone(rig, &record, &provider), Err(SlotsCode::AccessLost));
+        assert!(!rig.state.running() && rig.sessions.is_empty());
+        assert_eq!(fs::read(rig.base_path()).unwrap(), pending);
+    };
+    for root in [RootRow::Missing, RootRow::File] {
+        provider.set_root(root);
+        lost(&rig);
+    }
+    // The card is back: the same record opens without a pick.
+    provider.set_root(RootRow::Dir);
+    assert_eq!(list_phone(&rig, &record, &provider), Ok(()));
+    let token = open_phone(&rig, &record, &provider).expect("open again");
+    rig.sessions.close(&RealOps, token).expect("close");
+    let pending = fs::read(rig.base_path()).unwrap();
+
+    provider.grant_gone();
+    assert_eq!(open_phone(&rig, &record, &provider), Err(SessionCode::AccessLost));
+    assert_eq!(list_phone(&rig, &record, &provider), Err(SlotsCode::AccessLost));
+    assert_eq!(fs::read(rig.base_path()).unwrap(), pending);
+}
+
+#[test]
+fn the_pc_opener_refuses_a_phone_canon_as_io_and_creates_nothing() {
+    let canon = phone_canon();
+    assert_eq!(open_bound(&canon, tag()).map(drop), Err(SinkError(SinkCode::Io)));
+    assert!(!Path::new(&canon).exists());
+
+    // A hand-copied phone record on a PC is `io`, never the phone's lost access.
+    let rig = Rig::new();
+    rig.state.pick_root(&RealOps, &rig.record_path(), RootRec::saf(canon, "RisuSync".to_owned(), AT)).unwrap();
+    assert_eq!(rig.open(), Err(SessionCode::Io));
+    let listed = run_on_bound_sink(&rig.state, &rig.record_path(), |sink| slots_list(sink).map(drop));
+    assert_eq!(listed, Err(SlotsCode::Io));
+}
+
+#[test]
+fn a_reload_while_a_phone_session_is_open_frees_the_run_and_the_next_open_works() {
+    let rig = Rig::new();
+    let provider = mirrored(&rig.folder_dir);
+    let open = || {
+        let mut raw = raw_keys();
+        rig.sessions.open_using(&rig.state, &RealOps, &rig.local, &mut raw, folder().as_str(), saf_opener(&provider))
+    };
+    let token = open().expect("open").token;
+    assert!(rig.state.running());
+    assert_eq!(open().map(drop), Err(SessionCode::Busy));
+    rig.sessions.revoke_on_reload();
+    assert!(!rig.state.running() && rig.sessions.is_empty());
+    assert_eq!(rig.sessions.lease(token).err(), Some(SessionCode::SessionGone));
+    open().expect("the next open works");
 }
