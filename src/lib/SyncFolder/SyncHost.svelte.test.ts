@@ -18,6 +18,12 @@ import 'src/ts/polyfill'
 
 //#region module mocks (see file header)
 
+const platformBox = vi.hoisted(() => ({ android: false }))
+vi.mock(import('../../ts/storage/tauriByteTransport'), async (importOriginal) => ({
+    ...await importOriginal(),
+    isAndroidTransport: () => platformBox.android,
+}))
+
 vi.mock('localforage', () => ({
     default: {
         createInstance: () => ({
@@ -180,6 +186,7 @@ afterEach(async () => {
     resetTaskHostForTests()
     resetAlertPromptsForTests()
     resetBackHandlersForTests()
+    platformBox.android = false
     alertStore.set({ type: 'none', msg: '' } as never)
     vi.clearAllMocks()
 })
@@ -359,6 +366,20 @@ describe('the pull screen', () => {
         task.close()
         await settle()
         expect(inertAbove(target.querySelector('[data-test="page"]')!)).toBe(true)
+    })
+})
+
+describe('T9: the line under the take-over card', () => {
+    test.each([
+        [true, "Don't lock the screen or switch to another app until this finishes."],
+        [false, undefined],
+    ] as const)('on a phone %s', async (android, line) => {
+        platformBox.android = android
+        await show()
+        showScreen({ kind: 'pulling' })
+        await settle()
+        expect(byPart('pattern-task-root')).not.toBeNull()
+        expect(byPart('pattern-task-subtitle')?.textContent).toBe(line)
     })
 })
 

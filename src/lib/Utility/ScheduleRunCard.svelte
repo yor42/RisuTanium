@@ -682,8 +682,8 @@
                 {:else}
                     <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
                 {/if}
-                {#if pauseInForce}
-                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{hostKind === 'node' ? language.scheduledRuns.cardAppDataPauseNoteServer : language.scheduledRuns.cardAppDataPauseNote}</span>
+                {#if hostKind === 'node' && pauseInForce}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{language.scheduledRuns.cardAppDataPauseNoteServer}</span>
                 {/if}
                 {#if tools && appData}
                     <p class="text-sm text-draculared" data-testid="schedule-run-appdata-warning">{language.scheduledRuns.cardAppDataWarning}</p>

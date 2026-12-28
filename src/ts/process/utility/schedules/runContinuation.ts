@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { LLMFormat } from '../../../model/types'
+import type { IrisCardDraft } from '../conversations/irisCards'
 import type { Database } from '../../../storage/database.svelte'
 import { snapshotArgs } from '../../mcp/approvalSlot'
 import type { UnattendedFolderChange } from '../../request/toolLoop'
@@ -11,7 +12,8 @@ import { scheduleRunModel } from './scheduleRunTarget'
  * The pure rules of a scheduled run that goes on after a person's answer: the `run` member of a waiting call (what the run did
  * so far), what may not be done again, the note the next request carries, and which models and new files the rules allow.
  * A row holds names, normalized paths and a hash of the arguments, never content, raw arguments, output, a server's URL or id,
- * or a token.
+ * or a token. The note also repeats the model's own suggestions of the earlier parts with their arguments; it is sent with a
+ * request and never stored.
  */
 
 /** A folder change: one that ran, or one the person did not allow. */
@@ -187,15 +189,16 @@ export function repeatedChange(tool: string, rels: readonly string[], argsHash: 
 }
 
 /** A path or name as one line of the note: a file name can then neither add a line nor end its block. */
-function noteText(text: string): string {
-    return Array.from(text.replace(/[\p{Cc}\u2028\u2029[\]]/gu, ' ')).slice(0, 120).join('')
+function noteText(text: string, length = 120): string {
+    return Array.from(text.replace(/[\p{Cc}\u2028\u2029[\]]/gu, ' ')).slice(0, length).join('')
 }
 
 /**
  * The note that follows the schedule's message in the request of a run that went on, or an empty string when there is nothing
- * to say. A move names its source only.
+ * to say. A move names its source only. `suggested` holds the suggestions the earlier parts made, so the model does not make
+ * them again.
  */
-export function continuationNote(rows: readonly RunRow[]): string {
+export function continuationNote(rows: readonly RunRow[], suggested: readonly IrisCardDraft[] = []): string {
     const done: string[] = []
     const denied: string[] = []
     const called: string[] = []
@@ -215,6 +218,8 @@ export function continuationNote(rows: readonly RunRow[]): string {
         ...block('Done earlier in this same task, before it waited for approval. Do not do it again:', done),
         ...block('Earlier in this same task, a change waited for approval and was not allowed. Do not try it again:', denied),
         ...block('Called earlier in this same task, before it waited for approval. The answers were not kept. Do not repeat a call that sent or changed something:', called),
+        ...block('Suggested earlier in this same task, before it waited for approval. These suggestions are kept. Do not make them again:',
+            suggested.map((draft) => `- ${noteText(draft.tool)} ${noteText('id' in draft.target ? draft.target.id : draft.target.k)} ${noteText(JSON.stringify(draft.args), 400)}`)),
     ].join('\n\n')
 }
 

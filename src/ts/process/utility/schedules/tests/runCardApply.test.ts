@@ -98,7 +98,7 @@ import { scheduleRunModel } from '../scheduleRunTarget'
 import { reportPageRun } from '../scheduleToolReport'
 import type { ScheduleArmAuth } from '../scheduleState'
 import { createScheduledRunner, type PageRunReport, type ScheduledRunSeams } from '../scheduledRun'
-import { unattendedLoopFor } from '../unattendedRun'
+import { unattendedLoopFor, type ContinuedLoopRun } from '../unattendedRun'
 import type { LoopRun } from '../scheduledRun'
 import { putBackCharacters } from '../../../../iris/tests/unattendedKit.test-helpers'
 import type { JsonObject } from '../../../../storage/blockFrame'
@@ -684,20 +684,33 @@ describe('the loop a run gets', () => {
         expect(reports[0].tools?.exceptions ?? []).toEqual([])
     })
 
-    test.each([['an empty list', []], ['rows', [{ tool: 'folder_write', path: 'a.txt', outcome: 'ran' as const }]]])('a part that goes on, with %s of earlier steps, reads but cannot suggest', async (_name, earlier) => {
+    const goingOn = (earlier: ContinuedLoopRun['earlier']): ContinuedLoopRun => ({
+        id: ITEM_ID, slot: '2026-12-19T11:55', slotAt: SLOT_AT, mode: 'hybrid', conversationId: CONVERSATION_ID, assistantId: ASSISTANT, tokensLeft: null,
+        policy: 'deny', signal: new AbortController().signal, copy: { model: 'gpt4o' } as never, request: async () => ({ type: 'fail', result: '' }) as never,
+        readAuth: async () => WITH_APP_DATA, usage: () => { }, end: () => { }, earlier,
+    })
+
+    test.each([['an empty list', []], ['rows', [{ tool: 'folder_write', path: 'a.txt', outcome: 'ran' as const }]]])('a part of the desktop app that goes on, with %s of earlier steps, is offered the suggestion tools', async (_name, earlier) => {
         await desktop()
-        const loop = await unattendedLoopFor({
-            id: ITEM_ID, slot: '2026-12-19T11:55', slotAt: SLOT_AT, mode: 'hybrid', conversationId: CONVERSATION_ID, assistantId: ASSISTANT, tokensLeft: null,
-            policy: 'deny', signal: new AbortController().signal, copy: { model: 'gpt4o' } as never, request: async () => ({ type: 'fail', result: '' }) as never,
-            readAuth: async () => WITH_APP_DATA, usage: () => { }, end: () => { }, earlier,
-        }, async () => null)
+        const loop = await unattendedLoopFor(goingOn(earlier), async () => null)
 
         const names = loop!.tools!.map((tool) => tool.name)
-        expect(names).toContain('app_read')
+        expect(names).toContain('iris-propose-character-edit')
+        expect(names).toContain('app_open_character')
+        expect(loop!.cards).toBeDefined()
+        expect(loop!.pausedCards).toBeDefined()
+    })
+
+    test('a part that goes on with a server folder is offered none', async () => {
+        await desktop()
+        const loop = await unattendedLoopFor(goingOn([]))
+
+        const names = loop!.tools!.map((tool) => tool.name)
         expect(names.filter((name) => name.startsWith('iris-'))).toEqual([])
         expect(names).not.toContain('app_open_character')
         expect(loop!.cards).toBeUndefined()
-        })
+        expect(loop!.pausedCards).toBeUndefined()
+    })
 })
 
 describe('the held facts', () => {

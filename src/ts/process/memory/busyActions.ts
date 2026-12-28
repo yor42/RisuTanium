@@ -73,7 +73,8 @@ const BUSY_TOKEN_MAX_AGE_MS = 2 * 60 * 60 * 1000
 // applies and the keep-alive consumer reports it.
 const RESTORE_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const inFlightTokens = new Map<BusyHandle, () => void>()
-// A backup restore keeps the Android screen on while its entry is open: the copy is page-driven, and a screen-off run stalled.
+// A backup restore and a Sync keep the Android screen on while their entry is open: the work is page-driven, and a
+// screen-off run stalls.
 const screenHolds = new Map<BusyHandle, () => void>()
 // A backup load that copies files inside the page also plays the inaudible keep-alive tone (`playToneForPageCopy`), so the
 // page keeps running while hidden. A copy made by the native job holds none: the tone takes the phone's audio focus. The
@@ -146,7 +147,7 @@ export function beginBusy(kind: BusyKind): BusyHandle {
     inFlightTokens.set(handle, kind === 'backupLoad'
         ? beginInFlight('restore', { maxAgeMs: RESTORE_TOKEN_MAX_AGE_MS })
         : beginInFlight('busy', { maxAgeMs: BUSY_TOKEN_MAX_AGE_MS }))
-    if (kind === 'backupLoad') {
+    if (kind === 'backupLoad' || kind === 'sync') {
         screenHolds.set(handle, holdKeepScreenOn())
     }
     return handle

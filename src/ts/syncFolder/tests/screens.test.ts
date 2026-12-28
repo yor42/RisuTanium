@@ -94,7 +94,7 @@ describe('screenOf: a run that did not land', () => {
         const result = await held.world.sync(answer)
         expect(pageHoldsLandedPull()).toBe(true)
         expect(of(result, { landed: true, answered: { ask, answer } }))
-            .toEqual({ kind: 'restart', lines: ['This PC now has Test PC\'s data from <1002>.'] })
+            .toEqual({ kind: 'restart', lines: ['This device now has Test PC\'s data from <1002>.'] })
     })
 
     test('a pull without a question names the PC and the time of the sync it took', async () => {
@@ -103,7 +103,7 @@ describe('screenOf: a run that did not land', () => {
         const result = await world.sync()
         expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled', pulled: { device: 'Test PC' } } })
         const { createdAt } = (result as Extract<SyncResult, { kind: 'done' }>).did.pulled!
-        expect(of(result, { landed: true })).toEqual({ kind: 'restart', lines: [`This PC now has Test PC's data from <${createdAt}>.`] })
+        expect(of(result, { landed: true })).toEqual({ kind: 'restart', lines: [`This device now has Test PC's data from <${createdAt}>.`] })
     })
 
     test('an answer of an earlier question does not name the sync that landed', async () => {
@@ -117,7 +117,7 @@ describe('screenOf: a run that did not land', () => {
         const result = await world.sync(answer)
         expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled' } })
         const screen = of(result, { landed: true, answered: { ask: named, answer } })
-        expect(screen.kind === 'restart' && screen.lines[0]).toMatch(/^This PC now has Test PC's data from <\d+>\.$/)
+        expect(screen.kind === 'restart' && screen.lines[0]).toMatch(/^This device now has Test PC's data from <\d+>\.$/)
     })
 
     test('a pull finished after a crash, with no question, names the sync it finished', async () => {
@@ -127,7 +127,7 @@ describe('screenOf: a run that did not land', () => {
         expect(result).toMatchObject({ kind: 'done', did: { action: 'pulled', resumed: true, pulled: { device: 'Test PC' } } })
         const { createdAt } = (result as Extract<SyncResult, { kind: 'done' }>).did.pulled!
         const screen = of(result, { landed: true })
-        expect(screen.kind === 'restart' && screen.lines[0]).toBe(`This PC now has Test PC's data from <${createdAt}>.`)
+        expect(screen.kind === 'restart' && screen.lines[0]).toBe(`This device now has Test PC's data from <${createdAt}>.`)
     })
 
     test('the finish of an old pull names the interrupted sync', async () => {
@@ -136,7 +136,7 @@ describe('screenOf: a run that did not land', () => {
         const answer = { act: 'finish' as const, fingerprint: ask.fingerprint }
         const result = await held.world.sync(answer)
         expect(of(result, { landed: true, answered: { ask, answer } }))
-            .toEqual({ kind: 'restart', lines: ['This PC now has Test PC\'s data from <1004>.', 'An interrupted sync was finished.'] })
+            .toEqual({ kind: 'restart', lines: ['This device now has Test PC\'s data from <1004>.', 'An interrupted sync was finished.'] })
     })
 })
 
@@ -172,7 +172,7 @@ describe('T1-LANDED, screen half: every landed end has "Restart now"', () => {
     test('a first pull: the result, with "Restart now"', async () => {
         const { world } = await targetWorld()
         const { screen } = await screenAfter(world)
-        expect(screen).toEqual({ kind: 'restart', lines: ['This PC now has Test PC\'s data from <1002>.'] })
+        expect(screen).toEqual({ kind: 'restart', lines: ['This device now has Test PC\'s data from <1002>.'] })
     })
 
     test.each([
@@ -202,12 +202,12 @@ describe('T1-LANDED, screen half: every landed end has "Restart now"', () => {
         expect(screen.kind).toBe('restart')
         const expected = code === 'replace-failed'
             ? '1 file couldn\'t be replaced. Restart the app and sync again to finish.'
-            : 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this PC.'
+            : 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this device.'
         expect(screen).toEqual({ kind: 'restart', lines: [expected] })
     })
 
     test('every code but the two with their own text is "unsure" on a landed page, and so is a throw', () => {
-        const unsure = 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this PC.'
+        const unsure = 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this device.'
         for (const code of ['flush-failed', 'base-damaged', 'newer', 'session-gone', 'canceled', 'busy', 'not-bound'] as const) {
             expect(stopped(code, { landed: true }), code).toEqual({ kind: 'restart', lines: [unsure] })
         }

@@ -3,7 +3,7 @@ import {
     pauseAgain, pauseClaim, pauseContinue, pauseCreate, pauseFinish, pauseList, pauseRead, scheduleContinueCapable, schedulePauseCapable,
     type RunnerAnswer,
 } from './nodeRunnerTransport'
-import type { PauseCreateBody, PauseEntry } from './pausedCall'
+import type { PauseCards, PauseCreateBody, PauseEntry } from './pausedCall'
 import { chargeScheduleDay, type DayChargeResult } from './scheduleClaimPort'
 import { dropGranted, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket } from './scheduleClaimRegistry'
 import type { ScheduleAbortCause, ScheduleOwner } from './scheduleLedger'
@@ -25,8 +25,11 @@ export interface NodePauseSeams {
     read: (key: string) => Promise<RunnerAnswer>
     /** Claims one answered waiting call. Rejects on a transport failure. */
     claim: (key: string, claim: string) => Promise<RunnerAnswer>
-    /** Ends one waiting call with its landing record, and the reply when it has one. Rejects on a transport failure. */
-    finish: (key: string, claim: string | null, header: string, body64?: string) => Promise<RunnerAnswer>
+    /**
+     * Ends one waiting call with its landing record, and the reply when it has one. `cards` are the suggestions of the whole
+     * run when they are more than the entry holds; only the desktop app's landing takes them. Rejects on a transport failure.
+     */
+    finish: (key: string, claim: string | null, header: string, body64?: string, cards?: PauseCards) => Promise<RunnerAnswer>
     /** Whether the server lets a run go on after an answer; false means an answered call ends without a reply. */
     goesOn: boolean
     /** Says that the approved change is made and the run goes on. Rejects on a transport failure. */

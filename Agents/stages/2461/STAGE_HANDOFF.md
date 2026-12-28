@@ -1,15 +1,15 @@
 # Stage handoff: #2461, schedules change characters and settings
 
-Date 2026-12-29. Sizing (`SIZING.md`, `check1.md`) is done; where the plans below differ from it, the plans win. Rulings: MC-17390 to MC-17392, MC-17395, MC-17470 to MC-17473 (`Agents/mc/irisauto.md`).
+Date 2026-12-29. Sizing (`SIZING.md`, `check1.md`) is done; where the plans below differ from it, the plans win. Rulings: MC-17390 to MC-17392, MC-17395, MC-17470 to MC-17473 (Agents/Maintainer-Context.md) and MC-17530 (`Agents/mc/irispause.md`).
 
 Path keys: S = `src/ts/process/utility/schedules`, I = `src/ts/iris`, U = `src/ts/process/utility/conversations`, T = `src/ts/studio`.
 
 | Part | State |
 |---|---|
 | 1. Undo on applied persona, settings and preset cards | merged, PR #3126 |
-| 2. The switch on a schedule, desktop | built, PR #3129 |
-| 3. Paused runs keep and apply their cards (MC-17472) | sketch in `PLAN-schedule.md` |
-| 4. Server: applied when a page fetches the reply (MC-17392) | not planned |
+| 2. The switch on a schedule, desktop | merged, PR #3129 |
+| 3. Paused runs keep and apply their cards, desktop (MC-17472, MC-17530) | built, PR #3136 |
+| 4. Server: applied when a page fetches the reply (MC-17392) | in progress in its own session (`irissrv`) |
 
 ## Part 1: decisions in the code
 
@@ -34,18 +34,26 @@ Plan: `PLAN-schedule.md`; `CHECKLIST-schedule.md` wins over it. Reviews: `g1-sch
 - **Closed characters** are written through T/edit/characterWriteGrant.ts and closed again.
 - **Choices the plan didn't settle:** suggestion limits count only the cards of the same reply. While a popup editor is open, edits stay cards, and so does a delete of the open character.
 
-## Part 3: what to do next (paused runs, MC-17472)
+## Part 3: decisions in the code
 
-Start from a main that has PR #3129. The sketch is "PR 3 sketch" in `PLAN-schedule.md`; it still needs a plan and Gate 1, because it adds a member to the pause entry.
+Plan: `PLAN-pause.md`; `CHECKLIST-pause.md` wins over it. Reviews: `g1-pause.md`, `g2-pause.md`. Running app: `WINDOWS-ROWS-pause.md`.
 
-1. Today the first part of a run that pauses loses its suggestions, and a run that goes on after a question changes nothing. `cardAppDataPauseNote` tells the user so; remove it in all 8 languages.
-2. Keep the cards in the pause entry, seed the next part's sink with them, and call the same `applyRunCards` when the reply lands.
-3. After a restart, rebuild the held facts from the entry and read the switch again.
-4. Open for the maintainer: should the suggestions stay visible when the question is denied or expires?
+- **The entry** of a waiting call has the optional member `cards`: `{readsEpoch, member}`, where `member` is what `irisCardsMember` returns (S/pausedCall.ts). At most 512 KiB. The sink of a run that can pause refuses more, so nothing has to be dropped later. An entry over 1 MiB could never be read or removed again.
+- **Every part suggests.** The sink starts from the earlier cards (`earlier`), so numbers and limits cover the whole run. A suggestion equal to one of an earlier part isn't stored again, and the continuation note names the earlier ones.
+- **The landing** (S/pauseLanding.ts) puts the cards on the turn `<key>/a`. A later part hands its cards over as the last argument of `finish`; without it, the entry's cards count.
+- **Only a landing with a reply applies**, once, after its first covered save, through `holdRunCards` and `applyRunCards`. None of its facts depends on the run's own loop, so a restart before the answer changes nothing. Any other ending leaves the cards (MC-17530).
+- **One epoch per run**, the one of the first suggestions: turning "Read app data" off and on again leaves the cards.
+- **Older versions:** v0.1.4 to v0.1.6 don't contain the code of the desktop's pause file, so they neither read nor write it.
 
 ## Part 4: what to do next (server, MC-17392)
 
-Not planned. The server doesn't run the app-data tools, and the loop keeps the switch off for server folders. The sizing for a page that applies on fetching the reply is in `SIZING.md`. Settle first which page applies when two are open.
+In progress in its own session (worktree `irissrv`); its plan wins over this section. On main, the server doesn't run the app-data tools, and the loop keeps the switch off for server folders. The sizing for a page that applies on fetching the reply is in `SIZING.md`. Settle first which page applies when two are open.
+
+From part 3, for part 4:
+
+- `suggests` and `pausedCards` in S/unattendedRun.ts require `!serverFolder` themselves. A part that goes on suggests nothing on a server, also when `wantsAppData` is true there. Test T16 in `runCardApply.test.ts` checks it. Whoever merges second runs it once more with `suggests = true`: it must fail.
+- A first part on a server that suggests and then stops to ask loses its suggestions: nothing keeps them. Suggestions of paused runs on a server are a later part.
+- The server's `finish` ignores the fifth argument, and its entries have no `cards`.
 
 ## Facts from tracing that the sizing left open
 
@@ -55,4 +63,4 @@ Not planned. The server doesn't run the app-data tools, and the loop keeps the s
 
 ## Not tested
 
-A phone, a screen reader, opening the data in an older version, and what `WINDOWS-ROWS.md` lists as not covered.
+A phone, a screen reader, opening the data in an older version, and what `WINDOWS-ROWS.md` and `WINDOWS-ROWS-pause.md` list as not covered.

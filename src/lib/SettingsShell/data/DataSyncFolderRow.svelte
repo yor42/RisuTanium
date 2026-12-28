@@ -20,8 +20,7 @@
     const uid = $props.id()
     const reasonId = `${uid}-reason`
     const desktop = isDesktopTransport()
-    // A phone gets the row in a measurement build only. The flag is read first, so other builds do not ask what they run on.
-    const works = desktop || (import.meta.env.VITE_RISU_MEASURE === '1' && isAndroidTransport())
+    const works = desktop || isAndroidTransport()
 
     let status = $state.raw<SyncFolderStatus | null>(null)
     let loading = $state(false)

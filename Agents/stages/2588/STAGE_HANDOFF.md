@@ -1,8 +1,50 @@
-# #2588 handoff after stage 2b (#3107), 2026-12-28
+# #2588 handoff after stage 3 (#3097), 2026-12-29
 
-Next is **#3097** (stage 3: the visible row, the wording, tests with a real sync app). Read this, `SIZING.md`, the last section of `PLAN-S3.md` (it overrides the text above it) and the rulings MC-17280 to MC-17282 (`Agents/mc/syncandroid.md`), MC-17320, MC-17321 (`syncsaf.md`), MC-17340 to MC-17343 (`syncsaf2.md`), MC-17360 to MC-17365 (`syncsaf3.md`). No earlier transcript is needed.
+All three stages of the sync folder on Android are done with this PR (#3131). Nothing is planned after it. For later work read this file, `SIZING.md`, `PLAN-S4.md` (its last section overrides the text above it) and the rulings MC-17280 to MC-17282, MC-17320, MC-17321, MC-17340 to MC-17343, MC-17360 to MC-17365 and MC-17520 to MC-17525 (`Agents/mc/syncshow.md`).
 
-**Done:** sizing; stage 1, the folder access layer (PR #3103, #3095); stage 2a, what a phone's upload contains (PR #3108, #3096); stage 2b, how a phone reaches the folder (PR #3117, #3107). Nothing is visible to users: the row works on a phone only in a build with `VITE_RISU_MEASURE=1`.
+**Done:** sizing; stage 1, the folder access layer (PR #3103, #3095); stage 2a, what a phone's upload contains (PR #3108, #3096); stage 2b, how a phone reaches the folder (PR #3117, #3107); stage 3, the visible row, the wording and the runs with a real sync app (PR #3131, #3097).
+
+## What stage 3 built
+
+- **Row:** works on desktop and Android in every build (`DataSyncFolderRow.svelte`). It stays off until the person chooses a folder. The measurement switch is gone.
+- **Warning:** on a phone without a folder, `flow.svelte.ts` shows `phonePrompt()` before `pickFolder()`. Not confirmed: nothing is chosen or written.
+- **Form for a new folder**, phones only: one more line (MC-17523).
+- **Progress card**, phones only: `screenLine()` (MC-17524). The second sentence stands exactly when the background button does.
+- **Screen:** a `sync` run holds the screen on through the hold of a backup restore (`busyActions.ts`).
+- **Wording:** "this device" instead of "this PC" in 8 languages (MC-17521). `deviceWords.test.ts` guards it; "PC" stays where only a PC does something.
+- No Rust, no folder format and no saved data changed.
+
+**Gate 1:** `[EDITORIAL]` (`S4-gate1-r1.md`). **Gate 2:** `[EDITORIAL]`, no code change (`S4-gate2-r1.md`); its three translation fixes are made.
+
+## Last look at the formats (MC-350): closed
+
+The folder record, the permission row and the base files stay as they are; the table is in `PLAN-S4.md`. The rows below gave no reason for a change. From the first release with this row they are fixed, and a change needs a forward migration. Not looked at: a folder on a real memory card.
+
+## Device results of stage 3
+
+Made-up data and keys only. Builds from d851bc353: "M" release measurement build, "R" ordinary release, "P" PC build with its own identifier. The three translation fixes and the merge of main came later and were not on a device.
+
+| Row | Where | Result |
+|---|---|---|
+| A1 set up, Sync, restart, Sync | Emulator, Android 17, R | Pass: the warning first, Cancel opens no picker, uploaded, after the restart "Up to date.", no "Clean up". The maintainer pressed the picker and found the texts fine |
+| S1 screen, on battery, time-out 30 s | Note 9, M | Pass in the second run: on to the end of an upload of about 2 min 40 s (in the background after 16 s) and a take-over of about 9 min 30 s; off 11 to 46 s after each end. The upload was shorter than the planned 5 minutes; the take-over uses the same hold |
+| L1 30,000 pictures, 887.6 MiB | Note 9, M | Pass: upload 2 to 2.4 min, take-over 13 min (9.5 min in the S1 run), same app process, 20 characters, no new file at the last Sync. Peak memory of app and sandbox: 645 MiB up, 727 MiB down |
+| M2 half arrived, first contact | Note 9, M; PC, P; MEGA | Pass: 2 of 10 packs missing. "Use Test PC's data" took over nothing and said "This sync is missing files."; the folder was unchanged |
+| M1 join, change on the phone, back to the PC | same | Pass: 20 characters, 43 pictures; the PC took the phone's change without a question; the made-up key is plain on the PC |
+| M3 half arrived, later Sync | same | Pass: "Test PC's latest sync is missing 40 files."; phone unchanged; after MEGA finished, 83 pictures |
+| M4 a PC removes old syncs and the old key file | same | Pass: gone on the phone too, new password taken, nothing came back |
+| M5 a PC removes unused packs | same | Pass: 7 packs gone on both sides, 83 of 83 pictures readable, nothing came back. The waiting time was imitated by moving the times in the PC's record back |
+
+- MEGA: a free account, so the text stays "Tested with MEGA." (MC-17525). After the links were made, it moved nothing to the phone for about 7 minutes, until its app was opened once; then it kept working behind our app.
+- MEGA puts `.megaignore`, `.debris/` and `Rubbish/` into the folder. The app takes a folder with only `.megaignore` as new and ignores the rest. No conflict copy was seen.
+- The plan asked for three made-up keys; the library held one. Three keys passed between phone and PC in row N2 of stage 2b.
+- The half state of M2 and M3 was real: Wi-Fi was switched off while MEGA was downloading.
+
+## Known limits of stage 3
+
+- The list is in PR #3131. The two most visible: the first question over a half-arrived folder does not say that files are missing (the app says so after the press and takes over nothing), and a take-over of many small pictures runs for minutes without a count.
+- Not run: Samsung Smart Switch, a real memory card, Android's own page for folder permissions. If Smart Switch copied the no-backup folder, two phones would share one device tag; it only names unfinished files.
+- Allowing a workspace and the sync folder to overlap is #3110.
 
 ## What stage 2b built
 
@@ -17,9 +59,9 @@ Next is **#3097** (stage 3: the visible row, the wording, tests with a real sync
 - **Gates:** 50 of 54 commands answer on Android. PC only: `clean_list`, `clean_apply`, `removed_save` (MC-17280, MC-17363). One is a measurement self-test.
 - **Android manifest and backup rules:** no change.
 
-**Gate 1:** rounds 1 and 2 `[REJECT]`, round 3 `[EDITORIAL]`; advisor `[PROCEED]`. **Gate 2:** round 1 `[EDITORIAL]`, passed (`S3-gate2-r1.md`), its two wording fixes are made; round 2 `[APPROVE]` for the fix of device row N6 (`S3-gate2-r2.md`).
+**Gates of stage 2b:** `S3-gate2-r1.md`, `S3-gate2-r2.md`.
 
-## Device results
+## Device results of stage 2b
 
 Made-up data and keys only. "M" is a release measurement build, "D" a debug build. Note 9 is Android 10.
 
@@ -41,22 +83,13 @@ Made-up data and keys only. "M" is a release measurement build, "D" a debug buil
 - The first N5 Sync took 71.7 s, over the 60 s of the plan, with a slower test script. The prepared change (files flushed in parallel on Android) was built and compared on the same phone: 49.2 and 58.3 s with it, 57.6 and 57.1 s without. That is far from the required quarter, so it is not in the PR.
 - The fix for N6 had its own review: `S3-gate2-r2.md`, `[APPROVE]`. Two limits from it: a folder that goes away in the middle of a Sync still gives the storage text, and a folder app that dies at that moment gives it once.
 
-## Next: #3097
-
-1. **Last look at the formats.** The record and the permission row are fixed from the first release that shows the row (MC-350); no release before that can write them. Look at both once more after the runs with MEGA and with Android 11 or later.
-2. **The page's gate.** The row opens on a phone through the measurement switch only. #3097 replaces that condition by the real option, off by default, with one clear warning.
-3. **Wording.** Many texts say "this PC" or "your PCs"; 8 languages. The warning also has to say that a sync app must keep the chosen folder up to date.
-4. **Real sync app** (MC-17282, MEGA first): a folder that has only half arrived, and a delete by a PC that the sync app carries to the phone.
-5. **Screen off** (MC-17365): before users see the row, a line on the progress card that says to keep the screen on and the app in front; also look at keeping the screen on during a Sync (`src/ts/android/keepScreenOn.ts`, used by a restore).
-6. **Transfer apps of phone makers.** Android's documentation says that its own backup and transfer leave out the no-backup folder (`S3-android-docs.md`). Whether Samsung Smart Switch does the same is unknown. If it copies the folder, two phones could share one device tag, and that needs a maintainer question about a new tag.
-7. **A test for R10** of Gate 2 (`S3-gate2-r1.md`), an idea of the reviewer, not required.
-8. **Android's own folder permission page and a real memory card** were not run; see "Dropped against r1" in `PLAN-S3.md`.
-
 ## Running device rows
 
 - The folder picker starts at the top of the storage in a normal build. No allowed route of the guard reaches a folder from there: that picker has no search. A build with the Rust feature `measure` starts it inside `/sdcard/RisuSafSelftest`. Make `adbg-synth-*` folders in there, then `pick --name`, `tap`, `pick --confirm folder`. For a debug build pass `-Config '{"build":{"features":["measure"]}}'` to `build-apk.ps1`; `-MeasureFeature` is for release builds only.
 - Load a made-up backup by `push` into the app's own folder under `/sdcard/Android/data` and the guard verb `file-chooser`; `import-bin.ps1` refuses a measurement build.
 - A build with another signer needs `uninstall` first (MC-3874).
+- On the emulator a person presses the folder picker; the guard refuses it there.
+- MEGA rows: an account needs the maintainer. Link empty folders first, open the MEGA app on the phone once, and start the watcher that cuts Wi-Fi before the PC's Sync: 150 MB arrive in about 3 seconds.
 
 ## Known limits, still true
 

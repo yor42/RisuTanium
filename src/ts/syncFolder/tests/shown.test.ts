@@ -1,6 +1,6 @@
 /**
  * T3-SHOWN: every build has the section of the sync folder, its row and its search hit, on every platform. The row says itself
- * that it works on desktop only (`DataSyncFolderRow.svelte.test.ts`, T1-PLATFORM).
+ * that it works in the desktop and Android apps only (`DataSyncFolderRow.svelte.test.ts`, T1-PLATFORM).
  *
  * MOCKED: the application modules the setting data files import for their click handlers, as in `settingsSearch.test.ts`.
  */
