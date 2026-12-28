@@ -59,7 +59,8 @@ import { readView, type SyncView } from './syncView'
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
  * sync noted, so the next question is formed from facts read after the last write. A pull the person declined, at the question
  * about unsaved edits or about low space, is dropped too, with its recorded choice, so the next Sync starts over instead of
- * resuming it. A canceled upload, at its low-space question too, loses its recorded choice the same way and keeps its packs.
+ * resuming it. A canceled upload, at its low-space question or at a phone's question too, loses its recorded choice the same
+ * way and keeps its packs.
  */
 
 export type SyncDeps = PullDeps
@@ -123,7 +124,7 @@ export interface SyncDid {
 export type SyncResult =
     | { readonly kind: 'unlock', readonly result: NotOpened }
     | { readonly kind: 'stopped', readonly stop: SyncStop }
-    /** The person declined at the low-space question. */
+    /** The person declined at the low-space question, or at a phone's question about lost keys. */
     | { readonly kind: 'declined' }
     | { readonly kind: 'ask', readonly ask: SyncAsk }
     | { readonly kind: 'done', readonly did: SyncDid }
