@@ -85,7 +85,7 @@ A device that was removed, or whose address the notification service no longer k
 
 - A reminder you confirm on any page of this server is sent to every device with push on, also when you confirm it on a page served over plain `http`. The devices that receive it still need the requirements above.
 - "Reminder notifications on this device" in Settings turns reminders off for that device only. The others still get them. If every device with push has it off when a reminder falls due, the server sends none and the reminder shows as missed.
-- A reminder can arrive up to 24 hours late, with the time it was due: after the server was stopped or had no internet, and when no device had push on. After 24 hours it shows as missed.
+- A reminder can arrive up to 24 hours late: after the server was stopped or had no internet, and when no device had push on. After 24 hours it shows as missed. If the server sends it more than 5 minutes late, it says when it was due.
 - An open page still shows its own notification. With push on in that browser, the push replaces it. If an open page showed a reminder while no device had push on, a device that turns push on within 24 hours gets it again.
 - The page that saves or opens a reminder works out the due time from its own clock and time zone. The server sends it when its own clock reaches that time.
 - After you update the server, open the app once on each device. Until then, that device gets reminders in English. Reminders you confirmed before the update are sent once you open the browser that confirmed them with push on there. For a browser without push, choose "Send to all devices" in Settings > Reminders and scheduled runs.

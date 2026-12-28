@@ -1,6 +1,6 @@
 # Stage handoff: #2986, reminders by browser push from the Node server
 
-Date 2026-12-28. Session remindpush, branch `claude/remindpush`, base e7ae66ded, with main merged up to 656f9f6cc. Sizing: `Agents/stages/2610/SIZING.md` section 5. Rulings: MC-17382 to MC-17386 (`Agents/mc/approvesize.md`), MC-17440 to MC-17444 (`Agents/mc/remindpush.md`; 17445 to 17449 are unused). Push itself: `Agents/stages/2459/STAGE_HANDOFF.md`.
+Date 2026-12-28. Session remindpush, branch `claude/remindpush`, base e7ae66ded, with main merged up to f4396f9ff. Sizing: `Agents/stages/2610/SIZING.md` section 5. Rulings: MC-17382 to MC-17386 (`Agents/mc/approvesize.md`), MC-17440 to MC-17444 (`Agents/mc/remindpush.md`; 17445 to 17449 are unused). Push itself: `Agents/stages/2459/STAGE_HANDOFF.md`.
 
 Path keys: N = `server/node`, S = `src/ts/process/utility/schedules`, P = `src/ts/push`.
 
@@ -33,7 +33,7 @@ Path keys: N = `server/node`, S = `src/ts/process/utility/schedules`, P = `src/t
 
 ## Tests
 
-`src/ts/storage/tests/pushReminders.test.ts` (rules, timer, two processes) and `nodePushReminders.test.ts` (real server, fake push service). Page side: the tests beside S. No request to a real push service was made by a test.
+`src/ts/storage/tests/pushReminders.test.ts` (rules, timer, two processes) and `nodePushReminders.test.ts` (real server, fake push service). Page side: the tests beside S. No request to a real push service was made by a test. By hand, with real pushes through Google's service and the build of 01b0f2477 (2026-12-28): Chrome on Windows with the page open and closed, late after a server stop, delete and edit with the server off, a plain http page; Chrome on a Note 9 with the page closed, swiped away and open, the switch for one device, an edit, a press on the notice.
 
 ## Unresolved
 
