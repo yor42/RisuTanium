@@ -740,6 +740,13 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
             .toBe('The folder has files this PC can\'t read, so old files stay. Open "Clean up" to see them.')
         expect(sweepLine({ ...did, sweep: { stop: 'io' } }, FORMATS)).toBeNull()
     })
+
+    test('T25 a sweep that answers phone adds no line to the result', async () => {
+        const did = await realDid()
+        const phone = { stop: 'phone', retention: { stop: 'phone', deleted: 0, failed: 0 }, by: null, gaps: [] } as unknown as SyncDid['sweep']
+        expect(sweepLine({ ...did, sweep: phone }, FORMATS)).toBeNull()
+        expect(linesOf({ ...did, sweep: phone })).toEqual(linesOf({ ...did, sweep: null }))
+    })
 })
 
 // ---------------------------------------------------------------- T1-DIFF and the other texts
@@ -833,6 +840,7 @@ const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, StopAction]>> =
     restart: ['Restart the app, then sync again.', 'restart'],
     canceled: ['Upload canceled. The parts already uploaded are kept for the next Sync.', 'ok'],
     'keys-locked': ["Sync stopped because saved keys can't be read right now. Try again in a moment. If this happens again, restart the app or enter the keys again.", 'ok'],
+    'access-lost': ['The app can\'t open the sync folder. If it is on a memory card or USB drive, connect it and try again. Otherwise choose the same folder again. To use a different one, choose "Forget this folder" first.', 'choose-folder'],
 }
 
 describe('T1-TABLES: every stop and set-up sentence, written out', () => {

@@ -64,10 +64,13 @@ export type PushStopCode =
     | 'canceled'
     /** The vault gives no answer now: the settings cannot be unlocked. */
     | 'keys-locked'
+    /** A phone's sync folder is bound but the app cannot reach it any more. */
+    | 'access-lost'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
     'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled', 'keys-locked',
+    'access-lost',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */

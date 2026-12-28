@@ -580,3 +580,29 @@ fn every_session_code_is_a_bare_wire_code() {
         assert!(texts.contains(&text), "{text}");
     }
 }
+
+// ---------------------------------------------------------------- the folder that is gone
+
+#[test]
+fn a_missing_pc_folder_is_io_for_the_session_and_the_slots() {
+    let rig = Rig::new();
+    fs::remove_dir_all(&rig.folder_dir).unwrap();
+    assert_eq!(rig.open(), Err(SessionCode::Io));
+    let listed = super::slots::run_on_bound_sink(&rig.state, &rig.record_path(), |sink| super::slots::slots_list(sink).map(drop));
+    assert_eq!(listed, Err(super::slots::SlotsCode::Io));
+    assert!(!rig.state.running());
+}
+
+// ---------------------------------------------------------------- the reload hook of Android
+
+#[test]
+fn android_revokes_the_session_when_the_main_window_starts_to_load() {
+    let lib = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap().replace("\r\n", "\n");
+    let at = lib
+        .find("if cfg!(target_os = \"android\") {\n        builder = builder.on_page_load(")
+        .expect("the page load hook of Android");
+    let hook = &lib[at..at + lib[at..].find("\n    }\n").expect("the block ends")];
+    assert!(hook.contains("webview.label() == \"main\""), "{hook}");
+    assert!(hook.contains("payload.event() == tauri::webview::PageLoadEvent::Started"), "{hook}");
+    assert!(hook.contains("sync_folder::session::revoke_on_reload(webview.app_handle());"), "{hook}");
+}

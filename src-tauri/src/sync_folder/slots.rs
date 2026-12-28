@@ -70,6 +70,8 @@ pub(crate) enum SlotsCode {
     ReplacesOrder,
     KeepNotCandidate,
     KeepNamed,
+    /// A phone's folder is bound but the app cannot reach it any more.
+    AccessLost,
 }
 
 impl SlotsCode {
@@ -86,6 +88,7 @@ impl SlotsCode {
             SlotsCode::ReplacesOrder => "replaces-order",
             SlotsCode::KeepNotCandidate => "keep-not-candidate",
             SlotsCode::KeepNamed => "keep-named",
+            SlotsCode::AccessLost => "access-lost",
         }
     }
 }
@@ -430,6 +433,10 @@ pub(crate) struct SlotsReply {
     pub(crate) newer_present: bool,
     pub(crate) damaged_present: bool,
     pub(crate) too_many: bool,
+    /// The folder's sink leaves old key files to later (`leaves_old_files_to_pcs`), so the
+    /// page must not delete one during a password change. A PC's reply has no such member.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) keeps_old_slots: bool,
 }
 
 /// The marker and every candidate slot with its bytes, for the page's unlock.
@@ -444,6 +451,7 @@ pub(crate) fn slots_list<S: SyncSink>(sink: &S) -> Result<SlotsReply, SlotsCode>
         newer_present: false,
         damaged_present: false,
         too_many: false,
+        keeps_old_slots: sink.leaves_old_files_to_pcs(),
     };
     let MarkerState::Ok { folder_id, created } = &snap.marker else {
         return Ok(reply);
@@ -627,7 +635,7 @@ pub(crate) fn slots_prune<S: SyncSink>(sink: &S, keep: &Id26) -> Result<PruneRep
 // Test-only until the settings screen exists: nothing in the page calls them yet.
 
 fn gate() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 /// The sink over the bound folder, built on a blocking thread.
@@ -637,16 +645,17 @@ fn with_bound_sink<T>(
 ) -> Result<T, SlotsCode> {
     use tauri::Manager;
 
-    use super::record::{record_file_path, SyncState};
+    use super::record::{record_path, SyncState};
 
-    let local = app.path().app_local_data_dir().map_err(|_| SlotsCode::Io)?;
-    let record_path = record_file_path(&local);
+    let record = record_path(app).map_err(|_| SlotsCode::Io)?;
     let state = app.state::<SyncState>();
-    run_on_bound_sink(&state, &record_path, body)
+    let opener = |canon: &str, tag: Tag8| folder_sink::open_bound_in(app, canon, tag);
+    run_on_bound_sink_using(&state, &record, opener, body)
 }
 
-/// Takes the run lock first and holds it to the end of `body`, so a slot command never
-/// overlaps a session's run (`busy`); a session's own unlock calls come before it opens.
+/// `run_on_bound_sink_using` with the PC's opener. It takes the run lock first and holds it to
+/// the end of `body`, so a slot command never overlaps a session's run (`busy`); a session's
+/// own unlock calls come before it opens.
 pub(crate) fn run_on_bound_sink<T>(
     state: &super::record::SyncState,
     record_path: &std::path::Path,
@@ -655,7 +664,8 @@ pub(crate) fn run_on_bound_sink<T>(
     run_on_bound_sink_using(state, record_path, folder_sink::open_bound, body)
 }
 
-/// `run_on_bound_sink`, with the opener of the sink: it gets the bound root and the device tag.
+/// Runs `body` on the sink of the bound folder under the run lock. The opener gets the bound
+/// root and the device tag.
 pub(crate) fn run_on_bound_sink_using<T>(
     state: &super::record::SyncState,
     record_path: &std::path::Path,
@@ -668,7 +678,13 @@ pub(crate) fn run_on_bound_sink_using<T>(
     let canon = state.bound_canon(&RealOps, record_path).ok_or(SlotsCode::NotBound)?;
     let tag = state.device_tag(&RealOps, record_path).map_err(|_| SlotsCode::Io)?;
     let tag = Tag8::parse(&tag).ok_or(SlotsCode::Io)?;
-    let sink = opener(&canon, tag)?;
+    let sink = opener(&canon, tag).map_err(|error| {
+        if folder_sink::access_lost(&canon, error) {
+            SlotsCode::AccessLost
+        } else {
+            SlotsCode::Io
+        }
+    })?;
     body(&sink)
 }
 

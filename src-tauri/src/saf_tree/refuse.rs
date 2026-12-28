@@ -9,6 +9,9 @@
 //! 5. the app's own external directory, or a directory containing it -> `app-data`;
 //! 6. overlap with any stored row of any `use` other than `replacing` -> `overlap`;
 //! 7. flags without both read and write -> `unverifiable`.
+//!
+//! `check_pick` is the workspace folder's. `check_sync_pick` is the sync folder's, which
+//! leaves out rule 4 (MC-13055).
 
 use super::key::split_tree_doc_id;
 use super::store::Row;
@@ -80,6 +83,28 @@ pub(crate) fn check_pick(
     replacing: Option<&str>,
     app_pkg: &str,
 ) -> Result<PickedTree, PickRefusal> {
+    check(result_uri, flags, existing_rows, replacing, app_pkg, true)
+}
+
+/// The refusals of a sync folder. `existing_rows` are the rows it must not overlap: the
+/// sync rows are not among them, since choosing again replaces the sync folder.
+pub(crate) fn check_sync_pick(
+    result_uri: &str,
+    flags: u32,
+    existing_rows: &[Row],
+    app_pkg: &str,
+) -> Result<PickedTree, PickRefusal> {
+    check(result_uri, flags, existing_rows, None, app_pkg, false)
+}
+
+fn check(
+    result_uri: &str,
+    flags: u32,
+    existing_rows: &[Row],
+    replacing: Option<&str>,
+    app_pkg: &str,
+    floor: bool,
+) -> Result<PickedTree, PickRefusal> {
     let segments = android_path_segments(result_uri).ok_or(PickRefusal::Invalid)?;
     let authority = authority_of(result_uri).ok_or(PickRefusal::Invalid)?;
     let [tree, tree_doc_id] = segments.as_slice() else {
@@ -99,7 +124,7 @@ pub(crate) fn check_pick(
         return Err(PickRefusal::DriveRoot);
     }
     let refs: Vec<&str> = components.iter().map(String::as_str).collect();
-    if floor_dir(&refs, true) {
+    if floor && floor_dir(&refs, true) {
         return Err(PickRefusal::FloorDir);
     }
     let key = folded(&components);

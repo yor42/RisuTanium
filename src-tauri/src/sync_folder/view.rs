@@ -1315,7 +1315,7 @@ pub(crate) fn run_need<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) 
 // ---------------------------------------------------------------- commands
 
 fn gate() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 fn failed(code: SessionCode) -> String {
@@ -1361,7 +1361,7 @@ pub(crate) async fn sync_folder_read_objects(app: AppHandle, request: tauri::ipc
 
     gate()?;
     let token = token_of(&request).map_err(failed)?;
-    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    let body = super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
@@ -1381,7 +1381,7 @@ pub(crate) async fn sync_folder_need(app: AppHandle, request: tauri::ipc::Reques
 
     gate()?;
     let token = token_of(&request).map_err(failed)?;
-    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    let body = super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
@@ -1401,7 +1401,7 @@ pub(crate) async fn sync_folder_locate(app: AppHandle, request: tauri::ipc::Requ
 
     gate()?;
     let token = token_of(&request).map_err(failed)?;
-    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    let body = super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;
@@ -1421,7 +1421,7 @@ pub(crate) async fn sync_folder_leaf_head(app: AppHandle, request: tauri::ipc::R
 
     gate()?;
     let token = token_of(&request).map_err(failed)?;
-    let body = crate::asset_batch::raw_body(request.body()).map_err(|_| failed(SessionCode::BadRequest))?.to_vec();
+    let body = super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;

@@ -9,15 +9,18 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::authority::{Authority, PickReply};
+use super::authority::{Authority, PickReply, SyncPickError};
 use super::fake::FakeGrants;
-use super::key::{canon, derive_key};
+use super::key::{canon, derive_key, key_of_canon};
+use super::refuse::PickRefusal;
 use super::store::{decode, encode, load, Decoded, Load, Row, EMPTY_V1, STORE_FILE_NAME};
 use super::tree_io::TreeErr;
 use super::uri::encode_component;
-use super::{EXTERNAL_STORAGE_AUTHORITY, USE_FOLDER};
+use super::{EXTERNAL_STORAGE_AUTHORITY, USE_FOLDER, USE_SYNC};
 use crate::durable_write::{FileOps, RealOps};
 use crate::folder_fs::Code;
+use crate::sync_folder::record::{read_record, RecordState, RecordV1, RootRec, SyncState};
+use crate::sync_folder::SyncCode;
 
 const AUTH: &str = EXTERNAL_STORAGE_AUTHORITY;
 const PKG: &str = "io.github.yor42.risutanium";
@@ -445,7 +448,7 @@ fn saf_authority_overlap_folded_nested_and_replacing() {
     assert!(rig.pick("primary:Notes/Other", None).is_ok());
     assert!(rig.pick("1A2B-3C4D:Notes/Deep", None).is_ok());
     // An unknown-use row on the tree overlaps too.
-    let rig = Rig::new(Some(vec![row_of("sync", "primary:Sync")]), &[]);
+    let rig = Rig::new(Some(vec![row_of("other", "primary:Sync")]), &[]);
     assert_eq!(rig.pick("primary:sync/inner", None), Err(Code::Overlap));
     // `replacing` leaves out its own row only.
     let rig = Rig::new(Some(vec![folder("primary:Notes"), folder("primary:Docs")]), &[&tree_uri("primary:Notes"), &tree_uri("primary:Docs")]);
@@ -799,4 +802,367 @@ fn saf_authority_store_bytes_stay_decodable_after_every_operation() {
     assert!(matches!(decode(&rig.bytes().unwrap()), Decoded::Rows(rows) if rows.len() == 2));
     rig.auth.retain(&[canon_of("primary:A")]).unwrap();
     assert!(matches!(decode(&rig.bytes().unwrap()), Decoded::Rows(rows) if rows.len() == 1));
+}
+
+// ---------------------------------------------------------------------------
+// The sync folder's rows
+// ---------------------------------------------------------------------------
+
+const OLD: &str = "primary:Old";
+const NEW: &str = "primary:RisuSync";
+const SPELLED: &str = "primary:risusync";
+const FOLDER_ID: &str = "0123456789abcdefghijklmnop";
+
+fn sync_row(tree_doc_id: &str) -> Row {
+    row_of(USE_SYNC, tree_doc_id)
+}
+
+/// The rows as `(use, tree id)`.
+fn shape(rows: &[Row]) -> Vec<(String, String)> {
+    rows.iter().map(|row| (row.use_.clone(), row.tree_doc_id.clone())).collect()
+}
+
+fn pair(use_: &str, tree_doc_id: &str) -> (String, String) {
+    (use_.to_owned(), tree_doc_id.to_owned())
+}
+
+/// The sync record beside the rig's store, with the real state that writes it.
+struct SyncRecord {
+    state: SyncState,
+    path: PathBuf,
+}
+
+impl SyncRecord {
+    fn of(rig: &Rig) -> SyncRecord {
+        SyncRecord { state: SyncState::new(), path: rig.dir.0.join(".sync-folder.json") }
+    }
+
+    /// A record bound to `tree_doc_id` with one folder entry.
+    fn bound(rig: &Rig, tree_doc_id: &str) -> SyncRecord {
+        let record = SyncRecord::of(rig);
+        record.write(&canon_of(tree_doc_id), "Old", 7).unwrap();
+        record.state.bind(&RealOps, &record.path, FOLDER_ID, 7).unwrap();
+        record
+    }
+
+    fn write(&self, canon_key: &str, label: &str, at: u64) -> Result<(), SyncCode> {
+        let root = RootRec::saf(canon_key.to_owned(), label.to_owned(), at);
+        self.state.pick_root(&RealOps, &self.path, root)
+    }
+
+    fn read(&self) -> RecordV1 {
+        match read_record(&RealOps, &self.path) {
+            RecordState::Ok(record) => record,
+            other => panic!("expected an Ok record, got {other:?}"),
+        }
+    }
+
+    fn key(&self) -> String {
+        key_of_canon(&self.read().root.expect("a root").canon).expect("a canon").to_owned()
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(&self.path).unwrap()
+    }
+}
+
+/// A pick of the sync folder whose record step succeeds.
+fn pick_sync(rig: &Rig, tree_doc_id: &str) -> Result<PickReply, SyncPickError<()>> {
+    rig.grants().script_pick(&tree_uri(tree_doc_id), RW);
+    rig.auth.pick_sync(|_, _, _| Ok(()))
+}
+
+#[test]
+fn saf_sync_pick_writes_the_row_then_the_record_then_drops_the_old_row_and_releases_it() {
+    let rig = Rig::new(Some(vec![sync_row(OLD)]), &[&tree_uri(OLD)]);
+    rig.grants().script_pick(&tree_uri(NEW), RW);
+    let events = rig.grants().events();
+    let reply = rig.auth.pick_sync(|canon_key, label, _| {
+        events.lock().unwrap().push(format!("record:{canon_key}:{label}"));
+        Ok::<(), ()>(())
+    });
+    assert_eq!(reply, Ok(PickReply::Picked { canon: canon_of(NEW), label: "RisuSync".into() }));
+    let trail: Vec<String> = events.lock().unwrap().iter().filter(|event| *event != "pick").cloned().collect();
+    assert_eq!(
+        trail,
+        [
+            format!("take:{}", tree_uri(NEW)),
+            "write".to_owned(),
+            format!("record:{}:RisuSync", canon_of(NEW)),
+            "write".to_owned(),
+            format!("release:{}", tree_uri(OLD)),
+        ]
+    );
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, NEW)]);
+    assert_eq!(rig.grants().held(), [tree_uri(NEW)]);
+}
+
+#[test]
+fn saf_sync_pick_that_cannot_write_the_row_keeps_the_old_folder_and_gives_back_its_grant() {
+    let rig = Rig::new(Some(vec![sync_row(OLD)]), &[&tree_uri(OLD)]);
+    let before = rig.bytes();
+    rig.fail.store(true, Ordering::SeqCst);
+    rig.grants().script_pick(&tree_uri(NEW), RW);
+    let reply = rig.auth.pick_sync(|_, _, _| -> Result<(), ()> { panic!("no record without a row") });
+    assert_eq!(reply, Err(SyncPickError::Failed(Code::StoreWriteFailed)));
+    assert_eq!(rig.bytes(), before);
+    assert_eq!(rig.grants().releases(), [tree_uri(NEW)]);
+    assert_eq!(rig.grants().held(), [tree_uri(OLD)]);
+}
+
+#[test]
+fn saf_sync_pick_whose_record_fails_writes_the_rows_back_and_releases_only_the_new_grant() {
+    let rig = Rig::new(Some(vec![folder("primary:Work"), sync_row(OLD)]), &[&tree_uri("primary:Work"), &tree_uri(OLD)]);
+    rig.grants().script_pick(&tree_uri(NEW), RW);
+    let reply = rig.auth.pick_sync(|_, _, _| Err(SyncCode::Io));
+    assert_eq!(reply, Err(SyncPickError::Sync(SyncCode::Io)));
+    assert_eq!(shape(&rig.rows()), [pair(USE_FOLDER, "primary:Work"), pair(USE_SYNC, OLD)]);
+    assert_eq!(rig.grants().releases(), [tree_uri(NEW)]);
+    assert_eq!(rig.grants().held(), [tree_uri("primary:Work"), tree_uri(OLD)]);
+}
+
+#[test]
+fn saf_sync_pick_during_a_run_leaves_row_grant_and_record() {
+    let rig = Rig::new(Some(vec![sync_row(OLD)]), &[&tree_uri(OLD)]);
+    let record = SyncRecord::bound(&rig, OLD);
+    let (rows, bytes) = (rig.rows(), record.bytes());
+    let _run = record.state.begin_run().unwrap();
+    rig.grants().script_pick(&tree_uri(NEW), RW);
+    let reply = rig.auth.pick_sync(|canon_key, label, at| record.write(canon_key, label, at));
+    assert_eq!(reply, Err(SyncPickError::Sync(SyncCode::Busy)));
+    assert_eq!(rig.rows(), rows);
+    assert_eq!(record.bytes(), bytes);
+    assert_eq!(rig.grants().releases(), [tree_uri(NEW)]);
+    assert_eq!(rig.grants().held(), [tree_uri(OLD)]);
+}
+
+#[test]
+fn saf_sync_pick_releases_nothing_when_the_write_back_fails_too() {
+    let rig = Rig::new(Some(vec![sync_row(OLD)]), &[&tree_uri(OLD)]);
+    rig.grants().script_pick(&tree_uri(NEW), RW);
+    let fail = rig.fail.clone();
+    let reply = rig.auth.pick_sync(|_, _, _| {
+        fail.store(true, Ordering::SeqCst);
+        Err(SyncCode::Io)
+    });
+    assert_eq!(reply, Err(SyncPickError::Sync(SyncCode::Io)));
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, OLD), pair(USE_SYNC, NEW)], "the added row stays as a spare");
+    assert_eq!(rig.grants().releases().len(), 0);
+    assert_eq!(rig.grants().held(), [tree_uri(OLD), tree_uri(NEW)]);
+}
+
+#[test]
+fn saf_sync_pick_of_the_same_folder_keeps_the_grant_it_already_holds() {
+    let rig = Rig::new(Some(vec![sync_row(NEW)]), &[&tree_uri(NEW)]);
+    rig.fail.store(true, Ordering::SeqCst);
+    assert_eq!(pick_sync(&rig, NEW), Err(SyncPickError::Failed(Code::StoreWriteFailed)));
+    assert_eq!(rig.grants().held(), [tree_uri(NEW)], "the folder still opens");
+    assert_eq!((rig.grants().takes().len(), rig.grants().releases().len()), (0, 0));
+    assert_eq!(rig.auth.tree_of_key(&key_of(NEW)), Ok(Some(ident(NEW))));
+
+    rig.fail.store(false, Ordering::SeqCst);
+    assert!(pick_sync(&rig, NEW).is_ok());
+    assert_eq!((rig.grants().takes().len(), rig.grants().releases().len()), (0, 0));
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, NEW)]);
+}
+
+/// What a process stopped at one point leaves behind.
+struct Stop {
+    point: &'static str,
+    store: Vec<u8>,
+    held: Vec<String>,
+    record_key: String,
+}
+
+/// The states between each pair of writes of a pick that replaces the folder `old` with
+/// `new`.
+fn stops_of_a_pick(old: &str, new: &str) -> Vec<Stop> {
+    let rig = Rig::new(Some(vec![sync_row(old)]), &[&tree_uri(old)]);
+    let record = Arc::new(SyncRecord::bound(&rig, old));
+    let stops = Arc::new(Mutex::new(Vec::new()));
+    let keep: Arc<dyn Fn(&'static str) + Send + Sync> = {
+        let (auth, record, stops, file) = (rig.auth.clone(), record.clone(), stops.clone(), rig.dir.file());
+        Arc::new(move |point| {
+            let stop = Stop { point, store: fs::read(&file).unwrap(), held: auth.grants().held(), record_key: record.key() };
+            stops.lock().unwrap().push(stop);
+        })
+    };
+    let at_take = keep.clone();
+    rig.grants().on_take(Some(Arc::new(move || at_take("grant taken"))));
+    let at_release = keep.clone();
+    rig.grants().on_release(Some(Arc::new(move || at_release("rows final"))));
+    rig.grants().script_pick(&tree_uri(new), RW);
+    rig.auth
+        .pick_sync(|canon_key, label, at| {
+            keep("row written");
+            record.write(canon_key, label, at)?;
+            keep("record written");
+            Ok::<(), SyncCode>(())
+        })
+        .unwrap();
+    keep("done");
+    rig.grants().on_take(None);
+    rig.grants().on_release(None);
+    let stops = std::mem::take(&mut *stops.lock().unwrap());
+    stops
+}
+
+#[test]
+fn saf_sync_pick_stopped_between_any_two_writes_still_opens_the_records_folder() {
+    for (old, new) in [(OLD, NEW), (NEW, SPELLED)] {
+        let stops = stops_of_a_pick(old, new);
+        let points: Vec<&str> = stops.iter().map(|stop| stop.point).collect();
+        assert_eq!(points, ["grant taken", "row written", "record written", "rows final", "done"], "{old} to {new}");
+        for stop in stops {
+            let held: Vec<&str> = stop.held.iter().map(String::as_str).collect();
+            let rig = Rig::new(None, &held);
+            fs::write(rig.dir.file(), &stop.store).unwrap();
+            let label = format!("{old} to {new}, {}", stop.point);
+            rig.auth.sweep_now().unwrap_or_else(|code| panic!("{label}: {code:?}"));
+            let tree = rig.auth.tree_of_key(&stop.record_key).unwrap().unwrap_or_else(|| panic!("{label}: no tree"));
+            assert_eq!(derive_key(&tree.0, &tree.1).unwrap(), stop.record_key, "{label}");
+            assert!(rig.grants().holds(&tree), "{label}: the sweep kept the grant");
+        }
+    }
+}
+
+#[test]
+fn saf_tree_of_key_answers_the_rows_own_tree_first() {
+    let key = key_of(NEW);
+    assert_eq!(key, key_of(SPELLED), "two spellings of one folder");
+    let both = [tree_uri(NEW), tree_uri(SPELLED)];
+    let both: Vec<&str> = both.iter().map(String::as_str).collect();
+
+    // The row's tree, though another spelling is listed before it.
+    let rig = Rig::new(Some(vec![sync_row(SPELLED)]), &both);
+    assert_eq!(rig.auth.tree_of_key(&key), Ok(Some(ident(SPELLED))));
+    // Without a row, with an unreadable store and when the row's tree holds no grant: the
+    // grant whose derived key matches.
+    let rig = Rig::new(None, &both);
+    assert_eq!(rig.auth.tree_of_key(&key), Ok(Some(ident(NEW))));
+    fs::write(rig.dir.file(), UNPARSABLE).unwrap();
+    assert_eq!(rig.auth.tree_of_key(&key), Ok(Some(ident(NEW))));
+    assert_eq!(rig.bytes().unwrap(), UNPARSABLE);
+    let rig = Rig::new(Some(vec![sync_row(SPELLED)]), &[&tree_uri(NEW)]);
+    assert_eq!(rig.auth.tree_of_key(&key), Ok(Some(ident(NEW))));
+    assert_eq!(rig.auth.tree_of_key(&key_of(OLD)), Ok(None));
+
+    // A grant that can only read, or only write, is no tree, by the row or by the search.
+    for (read, write) in [(true, false), (false, true)] {
+        let rig = Rig::new(Some(vec![sync_row(NEW)]), &[]);
+        rig.grants().seed_flags(&tree_uri(NEW), read, write);
+        assert_eq!(rig.auth.tree_of_key(&key), Ok(None), "read {read}, write {write}");
+    }
+    assert_eq!(rig.grants().releases().len(), 0, "a lookup releases nothing");
+}
+
+#[test]
+fn saf_workspace_sweep_forget_retain_and_forget_all_keep_the_sync_folder() {
+    let rows = vec![folder("primary:Work"), sync_row(NEW)];
+    let held = [tree_uri("primary:Work"), tree_uri(NEW)];
+    let held: Vec<&str> = held.iter().map(String::as_str).collect();
+    let rig = Rig::new(Some(rows), &held);
+    rig.auth.sweep_now().unwrap();
+    rig.auth.forget(&canon_of(NEW)).unwrap();
+    assert_eq!(rig.rows().len(), 2, "a workspace forget does not reach the sync row");
+    rig.auth.retain(&[]).unwrap();
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, NEW)]);
+    rig.auth.forget_all().unwrap();
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, NEW)]);
+    assert_eq!(rig.grants().held(), [tree_uri(NEW)]);
+}
+
+#[test]
+fn saf_a_workspace_folder_and_the_sync_folder_never_overlap() {
+    const BASE: &str = "primary:Work/Sync";
+    let relations = [BASE, "primary:Work", "primary:Work/Sync/x", "primary:work/SYNC"];
+    for chosen in relations {
+        // The sync folder first, then a workspace pick.
+        let rig = Rig::new(Some(vec![sync_row(BASE)]), &[&tree_uri(BASE)]);
+        assert_eq!(rig.pick(chosen, None), Err(Code::SyncFolder), "{chosen}");
+        assert_eq!((rig.grants().takes().len(), rig.grants().releases().len()), (0, 0), "{chosen}");
+        assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, BASE)], "{chosen}");
+
+        // A workspace folder first, then the sync pick.
+        let rig = Rig::new(Some(vec![folder(BASE)]), &[&tree_uri(BASE)]);
+        assert_eq!(pick_sync(&rig, chosen), Err(SyncPickError::Refused(PickRefusal::Overlap)), "{chosen}");
+        assert_eq!((rig.grants().takes().len(), rig.grants().releases().len()), (0, 0), "{chosen}");
+        assert_eq!(shape(&rig.rows()), [pair(USE_FOLDER, BASE)], "{chosen}");
+    }
+    // A folder that meets both answers as a workspace overlap.
+    let rows = vec![folder("primary:Work/Notes"), sync_row(BASE)];
+    let held = [tree_uri("primary:Work/Notes"), tree_uri(BASE)];
+    let held: Vec<&str> = held.iter().map(String::as_str).collect();
+    let rig = Rig::new(Some(rows), &held);
+    assert_eq!(rig.pick("primary:Work", None), Err(Code::Overlap));
+}
+
+#[test]
+fn saf_the_same_sync_folder_chosen_again_without_a_grant_replaces_its_row() {
+    const WORK: &str = "primary:Work";
+    for (chosen, record_fails) in [(NEW, false), (SPELLED, false), (SPELLED, true)] {
+        let label = format!("{chosen}, record fails: {record_fails}");
+        let rig = Rig::new(Some(vec![folder(WORK), sync_row(NEW)]), &[&tree_uri(WORK)]);
+        let record = SyncRecord::bound(&rig, NEW);
+        let before = record.read();
+        rig.grants().script_pick(&tree_uri(chosen), RW);
+        let reply = rig.auth.pick_sync(|canon_key, name, at| {
+            if record_fails {
+                return Err(SyncCode::Io);
+            }
+            record.write(canon_key, name, at)
+        });
+        assert_eq!(rig.grants().takes(), [tree_uri(chosen)], "{label}");
+        let row_doc = if record_fails { NEW } else { chosen };
+        assert_eq!(shape(&rig.rows()), [pair(USE_FOLDER, WORK), pair(USE_SYNC, row_doc)], "{label}");
+        assert!(rig.auth.check(&canon_of(WORK)).is_ok(), "{label}: the workspace folder still answers");
+        let after = record.read();
+        assert_eq!((after.device_tag, after.folders), (before.device_tag, before.folders), "{label}");
+        if record_fails {
+            assert_eq!(reply, Err(SyncPickError::Sync(SyncCode::Io)), "{label}");
+            assert_eq!(rig.grants().releases(), [tree_uri(chosen)], "{label}");
+        } else {
+            assert!(reply.is_ok(), "{label}");
+            assert_eq!(rig.grants().releases().len(), 0, "{label}");
+            assert_eq!(rig.auth.tree_of_key(&record.key()), Ok(Some(ident(chosen))), "{label}");
+        }
+    }
+}
+
+#[test]
+fn saf_the_sync_folder_is_forgotten_without_a_grant_a_root_or_a_readable_store() {
+    for label in ["no grant", "no root"] {
+        let held = if label == "no root" { vec![tree_uri(OLD)] } else { Vec::new() };
+        let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        let rig = Rig::new(Some(vec![sync_row(OLD)]), &held);
+        rig.grants().set_root_error(&ident(OLD), Some(TreeErr::Missing));
+        let record = SyncRecord::bound(&rig, OLD);
+        let tag = record.read().device_tag;
+        assert_eq!(rig.auth.forget_sync(|| record.state.forget(&RealOps, &record.path)), Ok(()), "{label}");
+        let after = record.read();
+        assert_eq!((after.root.clone(), after.device_tag.clone()), (None, tag), "{label}");
+        assert_eq!(rig.rows(), Vec::new(), "{label}");
+        assert_eq!(rig.grants().held().len(), 0, "{label}");
+        // A different folder can be chosen and bound.
+        rig.grants().script_pick(&tree_uri(NEW), RW);
+        assert!(rig.auth.pick_sync(|canon_key, name, at| record.write(canon_key, name, at)).is_ok(), "{label}");
+        assert_eq!(record.key(), key_of(NEW), "{label}");
+    }
+
+    let rig = Rig::new(None, &[]);
+    let record = SyncRecord::bound(&rig, OLD);
+    fs::write(rig.dir.file(), UNPARSABLE).unwrap();
+    assert_eq!(rig.auth.forget_sync(|| record.state.forget(&RealOps, &record.path)), Ok(()));
+    assert_eq!(record.read().root, None);
+    assert_eq!(rig.bytes().unwrap(), UNPARSABLE);
+}
+
+#[test]
+fn saf_the_sync_folder_is_not_forgotten_during_a_run() {
+    let rig = Rig::new(Some(vec![sync_row(OLD)]), &[&tree_uri(OLD)]);
+    let record = SyncRecord::bound(&rig, OLD);
+    let _run = record.state.begin_run().unwrap();
+    assert_eq!(rig.auth.forget_sync(|| record.state.forget(&RealOps, &record.path)), Err(SyncCode::Busy));
+    assert_eq!(shape(&rig.rows()), [pair(USE_SYNC, OLD)]);
+    assert_eq!(rig.grants().held(), [tree_uri(OLD)]);
 }

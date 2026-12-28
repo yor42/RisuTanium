@@ -48,11 +48,22 @@ class SafTreeOps(private val context: Context) {
     return JSONObject().put("rows", rows).toString()
   }
 
-  // The tree's own root document.
+  // The tree's own root document. It is asked through a client of the provider, not through the
+  // resolver, whose null cursor also stands for a dead provider.
   fun rootInfo(treeUri: String): String {
     val uri = tree(treeUri)
     val root = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
-    return query(root.toString())
+    val asked = document(root.toString())
+    return SafTreePolicy.rootReply(
+      { resolver.acquireUnstableContentProviderClient(asked) },
+      { client ->
+        client.query(asked, COLUMNS, null, null, null)?.use {
+          if (!it.moveToFirst()) throw java.io.FileNotFoundException("no such document")
+          row(it).toString()
+        }
+      },
+      { it.close() },
+    )
   }
 
   // One document's row, or not-found when the provider has none.

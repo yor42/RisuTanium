@@ -29,7 +29,7 @@ import {
 import { screenOf, type Answered, type Outcome, type Screen } from './screens'
 import { cleanPcName, commitMessage, folderContent, pickWarnings } from './setup'
 import {
-    appFormats, checkLines, cleanListLine, cleanResultLines, folderText, forgetPrompt, leftOutPrompt, lostKeysPrompt,
+    appFormats, checkLines, cleanListLine, cleanResultLines, folderText, forgetPrompt, leftOutPrompt, lostKeysPrompt, phoneText,
     lowSpacePrompt, retryStopText, retryUnlockText, rewrapText, SAVED_LIST_TEXTS, savedListErrorText, STATUS_TEXTS, thrownText,
     unsavedPrompt,
     type DialogText, type Formats, type LowSpaceSide, type PromptText, type StopAction,
@@ -855,6 +855,10 @@ class Press {
     private failed(error: unknown): Ending {
         console.warn('The sync folder failed', codeOf(error) ?? '')
         const code = codeOf(error)
+        const phone = code === null ? null : phoneText(code)
+        if (phone !== null) {
+            return { kind: 'message', text: phone.text, action: phone.action }
+        }
         if (this.inFolder && code !== null) {
             return message(folderText(code))
         }
