@@ -277,10 +277,31 @@ function inflateBounded(data: Uint8Array, budget: UnpackBudget, fileLimit: numbe
     return out
 }
 
+/**
+ * The first bytes of a deflated entry that starts with a stored block, as packers write data that does not compress. The
+ * inflater gives nothing of such a block (up to 64 KiB) before all of it has arrived, so it is read here directly.
+ */
+function storedHead(data: Uint8Array): Uint8Array | undefined {
+    for (let at = 0; at + 5 <= Math.min(data.length, HEAD_INPUT) && (data[at] & 6) === 0; at += 5) {
+        const length = data[at + 1] | (data[at + 2] << 8)
+        if (length >= FILE_HEAD_BYTES) {
+            return data.subarray(at + 5, at + 5 + FILE_HEAD_BYTES)
+        }
+        if (length > 0) {
+            return undefined
+        }
+    }
+    return undefined
+}
+
 /** The first bytes of an entry, to tell a picture or a PDF before a limit is chosen; empty when they cannot be had. */
 function entryHead(data: Uint8Array, method: number): Uint8Array {
     if (method === 0) {
         return data.subarray(0, FILE_HEAD_BYTES)
+    }
+    const stored = storedHead(data)
+    if (stored !== undefined) {
+        return stored
     }
     const head = new Uint8Array(FILE_HEAD_BYTES)
     let produced = 0

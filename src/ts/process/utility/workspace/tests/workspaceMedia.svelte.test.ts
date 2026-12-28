@@ -269,6 +269,22 @@ describe('zip import and export', () => {
         expect(h.pdfReads).toEqual(['SCAN'])
     })
 
+    test('a PDF or picture whose data does not compress is told by its first bytes too', () => {
+        const noise = new Uint8Array(150000)
+        for (let index = 0, value = 7; index < noise.length; index++) {
+            value ^= value << 13
+            value ^= value >>> 17
+            value ^= value << 5
+            noise[index] = value & 0xff
+        }
+        for (const level of [1, 6, 9] as const) {
+            const png = new Uint8Array([...picture('png'), ...noise])
+            const source = new Uint8Array([...pdf(''), ...noise])
+            const plan = planZipImport(zipSync({ 'a.png': png, 'b.pdf': source }, { level }), [], 100000, undefined, { pdfs: new Map() })
+            expect(plan.ok === true && [plan.refused.map(entry => entry.reason), plan.unreadPdfs.map(entry => entry.index)]).toEqual([['picture-too-large'], [1]])
+        }
+    })
+
     test('a PDF or picture is told by its first bytes at every compression level, also after a long block header', async () => {
         const noise = new Uint8Array(40000)
         for (let index = 0, value = 7; index < noise.length; index++) {
