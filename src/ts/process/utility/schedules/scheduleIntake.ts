@@ -414,7 +414,7 @@ function decodeBase64(b64: string): Uint8Array | null {
     }
 }
 
-async function readBody(host: IntakeHost, key: string): Promise<Uint8Array | null> {
+export async function readBody(host: Pick<IntakeHost, 'outboxRead'>, key: string): Promise<Uint8Array | null> {
     const chunks: Uint8Array[] = []
     let offset = 0
     let total = Number.POSITIVE_INFINITY
