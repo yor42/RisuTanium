@@ -74,7 +74,7 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 - That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
 - Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.
 
-# Part 3: PDFs and images (L15), PR 1 and 2 of 3
+# Part 3: PDFs and images (L15), PR 1 to 3
 
 - Review: one independent review of b7dcc64a4, no defect; two wording points and one test row were taken.
 - Deliverable: PR #3101 of branch `claude/limits7`, "Refs #3057". PDF text in real folders. The issue stays open for PR 2 and 3 of L15.
@@ -128,11 +128,18 @@ Windows check (2026-12-28, same kit as below, made-up files, network blocked):
 
 Not tried: a real provider, a phone, the Node server.
 
-## For PR 3 (in-app workspaces)
+## PR 3: PDFs and images in in-app workspaces
 
-- Stored as text, no format change (MC-17302): the text of a PDF, and an image coded as text. `readPdfText` can be used as it is.
-- PR 3 is the last open part of #3057, so it gets "Closes #3057". The maintainer is asked before it starts (MC-3621).
+- Deliverable: the PR of branch `claude/limits7c`, "Closes #3057" (the last open part). Rulings MC-17302, MC-17304.
+- Stored form, no format change: a picture is one file at its own path whose text is exactly `data:<type>;base64,<data>`; a PDF is a text file `<name>.pdf.txt` with the text `readPdfText` gives. The PDF itself is not kept.
+- `utility/workspace/workspacePictures.ts` is the only place that knows the coded form. `pictureTypeOf` answers without decoding the picture, so a list or a search over many pictures stays cheap; `pictureOf` also gives the bytes. Every place that hands workspace text to a model has to ask it first: today the workspace tools, the instruction files and the approval judge do.
+- `utility/workspace/workspaceImport.ts` holds the import rules for picked files and zips. The per-file limit counts the coded picture (a third more than the file) and the text of a PDF, not the PDF, which may be up to 16 MiB. The skill library and the copy of a skill into a workspace still take text only.
+- Export writes the real picture, so a zip imported again gives the same stored text.
+- Old versions: a workspace holding coded pictures (one of 4 MB as text) and PDF text in this form was encoded and loaded through the storage code of 0.1.3, 0.1.4 (5c72b686f), 0.1.5 and 0.1.6 unchanged. They show and send such a picture as text.
 
+Windows check (2026-12-28, same kit, made-up files): the "Add files" button with two pictures, a PDF, a scan, a damaged PDF, another binary file and a picture that is only too large once coded: 3 added, 4 refused with the right reason. Read, list, search and edit through the workspace tools, with and without image input, never gave coded text. Export and import gave equal files; everything was the same after a restart. Not tried: a real provider, a phone, the Node server.
+
+One independent review of 1a039cc7e: no blocking point. Its small points were taken in one round: a refused PDF leaves its `.pdf.txt` name to a text file, and the look at the first bytes of zip entries is cheap also for a crafted zip.
 
 # Part 3b: skills and servers without a workspace (L16)
 

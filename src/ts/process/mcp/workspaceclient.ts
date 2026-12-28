@@ -11,6 +11,8 @@ import { normalizeWorkspacePath } from "../utility/workspace/paths";
 import { filterDeniedPaths, getWorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { commitWorkspaceChange, hasWorkspace, listFiles, readText, readWorkspaceFiles, statFile, type WorkspaceLimits, type WorkspaceOp } from "../utility/workspace/workspaceModel.svelte";
 import { readWorkspaceLimits } from "../utility/workspace/workspaceLimits";
+import { pictureOf, pictureTypeOf } from "../utility/workspace/workspacePictures";
+import { pictureResult } from "./pictureAnswer";
 
 /** At most this many UTF-8 bytes of file text come back from one `read_file` call. */
 export const READ_FILE_MAX_BYTES = 64 * 1024;
@@ -29,12 +31,12 @@ const stringProp = (description: string) => ({ type: 'string', description });
 export const WORKSPACE_TOOLS: readonly MCPTool[] = [
     {
         name: 'list_files',
-        description: 'List the files of the workspace, optionally only those under a directory. At most 500 per call: an answer with nextOffset has more.',
+        description: 'List the files of the workspace, optionally only those under a directory. A picture says its type. At most 500 per call: an answer with nextOffset has more.',
         inputSchema: { type: 'object', properties: { dir: stringProp('Directory to list, e.g. "notes". Omit for every file.'), offset: { type: 'integer', description: 'First file to return, starting at 1.' } } },
     },
     {
         name: 'read_file',
-        description: 'Read a text file of the workspace, by line range. At most 64 KiB of text come back per call; a skill\'s SKILL.md is read with this tool too.',
+        description: 'Read a text file of the workspace, by line range, or see a picture (PNG, JPEG, WebP or GIF). At most 64 KiB of text come back per call; a skill\'s SKILL.md is read with this tool too.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -47,7 +49,7 @@ export const WORKSPACE_TOOLS: readonly MCPTool[] = [
     },
     {
         name: 'search_files',
-        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the workspace files.',
+        description: 'Find lines containing a piece of text (plain substring, not a pattern) in the workspace files. Pictures are not searched.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -200,7 +202,11 @@ function listTool(workspaceId: string, args: unknown): ToolResult {
             ? { path: file.path, size: file.size, mtime: file.mtime, damaged: true }
             : { path: file.path, size: file.size, mtime: file.mtime });
     const start = (offset ?? 1) - 1;
-    const page = files.slice(start, start + LIST_FILES_MAX);
+    const page = files.slice(start, start + LIST_FILES_MAX).map(file => {
+        const read = readText(workspaceId, file.path);
+        const type = read.state === 'ok' ? pictureTypeOf(read.text) : null;
+        return type === null ? file : { ...file, type };
+    });
     if (files.length <= LIST_FILES_MAX) {
         return { files: page };
     }
@@ -208,7 +214,8 @@ function listTool(workspaceId: string, args: unknown): ToolResult {
     return next < files.length ? { files: page, total: files.length, nextOffset: next + 1 } : { files: page, total: files.length };
 }
 
-function readTool(workspaceId: string, args: unknown): ToolResult {
+/** A picture answers as the picture itself (or what it is), whatever line range was asked for; its stored text never leaves. */
+async function readTool(workspaceId: string, args: unknown, signal: AbortSignal | null, showsImages: boolean): Promise<ToolResult | RPCToolCallContent[]> {
     const target = pathArg(args, 'path');
     if ('error' in target) {
         return target.error;
@@ -216,6 +223,10 @@ function readTool(workspaceId: string, args: unknown): ToolResult {
     const content = textOfFile(workspaceId, target.path);
     if ('error' in content) {
         return content.error;
+    }
+    const picture = pictureOf(content.text);
+    if (picture !== null) {
+        return await pictureResult(target.path, picture.bytes.length, picture.bytes, picture.type, showsImages, signal ?? undefined);
     }
     const lines = splitLines(content.text);
     const offset = argInteger(args, 'offset');
@@ -268,6 +279,9 @@ function searchTool(workspaceId: string, args: unknown): ToolResult {
     scan: for (const file of files) {
         if (file.text === undefined) {
             damaged.push(file.path);
+            continue;
+        }
+        if (pictureTypeOf(file.text) !== null) {
             continue;
         }
         const lines = splitLines(file.text);
@@ -334,6 +348,9 @@ async function editTool(workspaceId: string, args: unknown, signal: AbortSignal 
     const content = textOfFile(workspaceId, target.path);
     if ('error' in content) {
         return content.error;
+    }
+    if (pictureTypeOf(content.text) !== null) {
+        return fail(`"${target.path}" is a picture, so its text cannot be edited. Replace it with write_file or delete it.`, 'picture');
     }
     const pieces = content.text.split(oldText);
     const replacements = pieces.length - 1;
@@ -431,7 +448,7 @@ export async function readSkillTool(workspaceId: string, args: unknown): Promise
     return { name: skill.label, path, text, truncated: read.truncated || text.length < read.text.length };
 }
 
-const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown, signal: AbortSignal | null) => ToolResult | Promise<ToolResult>>> = {
+const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown, signal: AbortSignal | null, showsImages: boolean) => ToolResult | Promise<ToolResult | RPCToolCallContent[]>>> = {
     list_files: listTool,
     read_file: readTool,
     search_files: searchTool,
@@ -464,7 +481,7 @@ export class WorkspaceClient extends MCPClientLike {
         return [];
     }
 
-    async callTool(toolName: string, args: any, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
+    async callTool(toolName: string, args: any, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState, showsImages?: boolean }): Promise<RPCToolCallContent[]> {
         const workspaceId = ctx?.toolLoop?.workspace?.id;
         if (!workspaceId && toolName === 'read_skill' && libraryScopeOf(ctx?.toolLoop) === LOOSE_SCOPE) {
             // A run without a workspace reads the skills of the user's own list, and nothing else of this client.
@@ -481,7 +498,8 @@ export class WorkspaceClient extends MCPClientLike {
             return asContent(fail(`Unknown workspace tool: ${toolName}`));
         }
         try {
-            return asContent(await handler(workspaceId, args, ctx?.toolLoop?.signal ?? null));
+            const answer = await handler(workspaceId, args, ctx?.toolLoop?.signal ?? null, ctx?.showsImages === true);
+            return Array.isArray(answer) ? answer : asContent(answer);
         } catch (error) {
             return asContent(fail(`${toolName} failed: ${error instanceof Error ? error.message : String(error)}`));
         }

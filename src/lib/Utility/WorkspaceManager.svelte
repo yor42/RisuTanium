@@ -26,6 +26,8 @@
         type WorkspaceLimits,
     } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { readWorkspaceLimits } from 'src/ts/process/utility/workspace/workspaceLimits'
+    import { utf8ByteLength } from 'src/ts/process/utility/workspace/textGuard'
+    import { FILE_HEAD_BYTES, PDF_SOURCE_LIMIT, isPdfFile, tooLargeReason } from 'src/ts/process/utility/workspace/workspaceImport'
     import {
         exportWorkspaceZip,
         importZipIntoWorkspace,
@@ -70,7 +72,7 @@
     import WorkspaceServers from './WorkspaceServers.svelte'
     import FolderUndoPanel from './FolderUndoPanel.svelte'
     import { createFolderUndoController, folderUndoBlocked, folderUndoBusy, loadFolderUndoModules } from './folderUndoRun.svelte'
-    import { formatBytes, importPickedFiles, type PickedFile } from './workspaceFiles'
+    import { formatBytes, importPickedFiles, preparePickedFile, type PickedFile } from './workspaceFiles'
 
     const text = $derived(language.utility.workspaces)
     const lib = $derived(language.utility.library)
@@ -712,28 +714,55 @@
             if (!picked) {
                 return null
             }
-            // The caps are checked before any file is read, over the files that will be read: a file past the per-file
-            // cap is only listed as refused, so it never counts and an oversized pick never fills memory.
+            // The caps are checked before any file is read, over the files that will be read whole: a file past the per-file
+            // cap is only listed as refused, so it never counts and an oversized pick never fills memory. Only the first bytes
+            // are read to tell a PDF, whose limit counts its text and not the file.
             const caps = await readWorkspaceLimits()
-            const readableFiles = picked.filter((file) => file.size <= caps.fileBytes)
-            if (readableFiles.length > caps.workspaceFiles) {
+            const heads: Uint8Array[] = []
+            for (const file of picked) {
+                heads.push(new Uint8Array(await file.slice(0, FILE_HEAD_BYTES).arrayBuffer()))
+            }
+            const plain = picked.filter((file, index) => !isPdfFile(heads[index]) && file.size <= caps.fileBytes)
+            const plainBytes = plain.reduce((sum, file) => sum + file.size, 0)
+            if (plain.length > caps.workspaceFiles) {
                 return { notice: text.capsRefused(text.caps['too-many-files']), refused: [] }
             }
-            if (readableFiles.reduce((sum, file) => sum + file.size, 0) > caps.workspaceBytes) {
+            if (plainBytes > caps.workspaceBytes) {
                 return { notice: text.capsRefused(text.caps['workspace-too-large']), refused: [] }
             }
-            // A file past the cap is never read into memory; it is listed as refused like any other entry.
+            // A file past its cap is never read into memory; it is listed as refused like any other entry. PDFs are read one
+            // after the other, and only their text is held, which the same caps bound as it is added.
             const tooLarge: ZipRefusedEntry[] = []
             const readable: PickedFile[] = []
-            for (const file of picked) {
-                if (file.size > caps.fileBytes) {
-                    tooLarge.push({ name: file.name, reason: 'too-large', detail: '' })
+            let pdfFiles = 0
+            let pdfBytes = 0
+            for (const [index, file] of picked.entries()) {
+                const isPdf = isPdfFile(heads[index])
+                if (file.size > (isPdf ? PDF_SOURCE_LIMIT : caps.fileBytes)) {
+                    tooLarge.push({ name: file.name, reason: isPdf ? 'pdf-too-large' : tooLargeReason(heads[index]), detail: '' })
+                    continue
                 }
-                else {
-                    readable.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })
+                const prepared = await preparePickedFile({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })
+                if (!('pdf' in prepared) || prepared.pdf.ok === false) {
+                    readable.push(prepared)
+                    continue
+                }
+                const size = utf8ByteLength(prepared.pdf.text)
+                if (size > caps.fileBytes) {
+                    tooLarge.push({ name: file.name, reason: 'too-large', detail: '' })
+                    continue
+                }
+                readable.push(prepared)
+                pdfFiles++
+                pdfBytes += size
+                if (plain.length + pdfFiles > caps.workspaceFiles) {
+                    return { notice: text.capsRefused(text.caps['too-many-files']), refused: tooLarge }
+                }
+                if (plainBytes + pdfBytes > caps.workspaceBytes) {
+                    return { notice: text.capsRefused(text.caps['workspace-too-large']), refused: tooLarge }
                 }
             }
-            const result = await importPickedFiles(id, readable, askCollision, undefined, caps)
+            const result = await importPickedFiles(id, readable, askCollision, undefined, caps, { media: true })
             if (result.ok === false) {
                 if (result.reason === 'cancelled') {
                     return null

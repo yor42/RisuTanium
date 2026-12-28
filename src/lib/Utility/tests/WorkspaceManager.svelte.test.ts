@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
     pickMany: vi.fn(async (_ext: string[]): Promise<File[] | null> => null),
     pickOne: vi.fn(async (_ext: string[]): Promise<File | null> => null),
     revoked: vi.fn(),
+    pdfRead: vi.fn(),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -29,6 +30,15 @@ vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm, alertSelect: h.select 
 vi.mock('src/ts/globalApi.svelte', () => ({ downloadFile: h.download }))
 vi.mock('src/ts/util', () => ({ selectMultipleFileObjects: h.pickMany, selectSingleFileObject: h.pickOne }))
 vi.mock('src/ts/process/mcp/toolGrants', () => ({ removeWorkspaceToolGrants: h.revoked }))
+vi.mock('src/ts/process/dynamicutils/pdfText', () => ({
+    readPdfText: async (content: Uint8Array) => {
+        h.pdfRead()
+        if (new TextDecoder().decode(content.subarray(9, 12)) === 'BIG') {
+            return { ok: true, text: 'x'.repeat(1_000_000), pages: 1, cut: false }
+        }
+        return { ok: true, text: `--- Page 1 of 1 ---\n${new TextDecoder().decode(content.subarray(9, 14))}\n`, pages: 1, cut: false }
+    },
+}))
 
 import { language } from 'src/lang'
 import { listFiles, listWorkspaces, readText } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
@@ -472,5 +482,82 @@ describe('a workspace with many files', () => {
         flushSync()
         expect(all(root, 'workspace-file')).toHaveLength(1200)
         expect(root.querySelector('[data-testid="workspace-files-more"]')).toBeNull()
+    })
+})
+
+describe('pictures and PDFs', () => {
+    const pdf = (body: string, padding = 0): Uint8Array => {
+        const head = bytes(`%PDF-1.7\n${body}`)
+        const out = new Uint8Array(head.length + padding)
+        out.set(head)
+        return out
+    }
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+    const oversized = (name: string, content: Uint8Array, size: number): { file: File, read: ReturnType<typeof vi.fn> } => {
+        const file = fileOf(name, content)
+        const read = vi.fn(async () => new ArrayBuffer(1))
+        file.arrayBuffer = read
+        Object.defineProperty(file, 'size', { value: size })
+        return { file, read }
+    }
+
+    test('(R) a PDF past the per-file cap is read and kept as its text, and a picture is kept coded', async () => {
+        seed({})
+        h.pickMany.mockResolvedValue([fileOf('report.pdf', pdf('words', 2 * 1024 * 1024)), fileOf('p.png', png)])
+        const root = open()
+        selectWorkspace(root)
+
+        buttonWithText(root, text.addFiles).click()
+        await settled(root)
+
+        expect(readText('w1', 'report.pdf.txt')).toEqual({ state: 'ok', text: '--- Page 1 of 1 ---\nwords\n' })
+        const stored = readText('w1', 'p.png')
+        expect(stored.state === 'ok' && stored.text.startsWith('data:image/png;base64,')).toBe(true)
+        expect(byId(root, 'workspace-notice').textContent).toBe(text.importDone(2, 0))
+    })
+
+    test('(R) an oversize picture or PDF is refused by its own reason without being read', async () => {
+        seed({})
+        const big = oversized('p.png', png, 2 * 1024 * 1024)
+        const huge = oversized('book.pdf', pdf('words'), 16 * 1024 * 1024 + 1)
+        h.pickMany.mockResolvedValue([big.file, huge.file])
+        const root = open()
+        selectWorkspace(root)
+
+        buttonWithText(root, text.addFiles).click()
+        await settled(root)
+
+        const refused = byId(root, 'workspace-refused')
+        expect(refused.textContent).toContain(text.refusedLine('p.png', text.reason['picture-too-large']))
+        expect(refused.textContent).toContain(text.refusedLine('book.pdf', text.reason['pdf-too-large']))
+        expect(big.read).not.toHaveBeenCalled()
+        expect(huge.read).not.toHaveBeenCalled()
+    })
+
+    test('(R) the text of many PDFs stops the reading once it passes the workspace cap', async () => {
+        seed({})
+        h.pickMany.mockResolvedValue(Array.from({ length: 40 }, (_, index) => fileOf(`r${index}.pdf`, pdf('BIG'))))
+        const root = open()
+        selectWorkspace(root)
+
+        buttonWithText(root, text.addFiles).click()
+        await settled(root)
+
+        expect(byId(root, 'workspace-notice').textContent).toBe(text.capsRefused(text.caps['workspace-too-large']))
+        expect(h.pdfRead).toHaveBeenCalledTimes(27)
+    })
+
+    test('(R) more PDFs than the file cap stop the reading at the first one over it', async () => {
+        seed({})
+        h.pickMany.mockResolvedValue(Array.from({ length: 520 }, (_, index) => fileOf(`r${index}.pdf`, pdf('words'))))
+        const root = open()
+        selectWorkspace(root)
+
+        buttonWithText(root, text.addFiles).click()
+        await settled(root)
+
+        expect(byId(root, 'workspace-notice').textContent).toBe(text.capsRefused(text.caps['too-many-files']))
+        expect(h.pdfRead).toHaveBeenCalledTimes(501)
+        expect(listFiles('w1')).toHaveLength(0)
     })
 })

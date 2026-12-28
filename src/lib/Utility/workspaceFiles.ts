@@ -1,5 +1,5 @@
 import { normalizeWorkspacePath, workspacePathKey } from 'src/ts/process/utility/workspace/paths'
-import { decodeWorkspaceBytes } from 'src/ts/process/utility/workspace/textGuard'
+import { importContent, isPdfFile, pdfContent, readPdfImport, type ImportContent, type PdfImport } from 'src/ts/process/utility/workspace/workspaceImport'
 import {
     commitWorkspaceChange, hasWorkspace, listFiles, WORKSPACE_LIMITS,
     type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceLimits, type WorkspaceOp,
@@ -7,14 +7,28 @@ import {
 import type { CollisionChoice, ZipRefusedEntry } from 'src/ts/process/utility/workspace/workspaceZip'
 
 /**
- * Plain text files picked one by one go through the same rules as a zip import: the same path rules, the same text guard,
+ * Files picked one by one go through the same rules as a zip import: the same path rules, the same text guard,
  * one collision question for the whole import (MC-3411), and one commit so a cap overrun leaves the workspace untouched.
- * Nothing here touches the picker or the UI.
+ * Pictures and PDFs are taken only when the caller asks for them (the workspace's own "Add files"); copying a skill takes
+ * text only. Nothing here touches the picker or the UI.
  */
 
-export interface PickedFile {
-    name: string
-    bytes: Uint8Array
+/** A file as picked: its bytes, or, for a PDF already read, what was read from it (the PDF itself is not held). */
+export type PickedFile =
+    | { name: string, bytes: Uint8Array }
+    | { name: string, pdf: PdfImport }
+
+export interface ImportOptions {
+    /** Keep pictures coded and PDFs as their text. */
+    media?: boolean
+}
+
+/** Reads a PDF into its text, so only the text is kept in memory. Any other file is returned as it is. */
+export async function preparePickedFile(file: PickedFile): Promise<PickedFile> {
+    if ('pdf' in file || !isPdfFile(file.bytes)) {
+        return file
+    }
+    return { name: file.name, pdf: await readPdfImport(file.bytes) }
 }
 
 export interface FileImportPlan {
@@ -24,7 +38,7 @@ export interface FileImportPlan {
     collisions: string[]
 }
 
-export function planFileImport(files: readonly PickedFile[], existingPaths: readonly string[], limits: WorkspaceLimits = WORKSPACE_LIMITS): FileImportPlan {
+export function planFileImport(files: readonly PickedFile[], existingPaths: readonly string[], limits: WorkspaceLimits = WORKSPACE_LIMITS, options: ImportOptions = {}): FileImportPlan {
     const accepted: FileImportPlan['accepted'] = []
     const refused: ZipRefusedEntry[] = []
     const existingByKey = new Map<string, string>()
@@ -33,12 +47,14 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
     }
     const existing = new Set(existingPaths)
     const seen = new Map<string, string>()
+    // Names held only by a PDF that was not kept: a text file may still take one, another PDF may not.
+    const freed = new Set<string>()
     const collisions: string[] = []
     for (const file of files) {
         const refuse = (reason: ZipRefusedEntry['reason'], detail: string): void => {
             refused.push({ name: file.name, reason, detail })
         }
-        const normalized = normalizeWorkspacePath(file.name)
+        const normalized = normalizeWorkspacePath('pdf' in file ? `${file.name}.txt` : file.name)
         if (normalized.ok === false) {
             refuse('bad-name', `The path is not allowed (${normalized.reason}).`)
             continue
@@ -46,26 +62,34 @@ export function planFileImport(files: readonly PickedFile[], existingPaths: read
         const path = normalized.path
         const key = workspacePathKey(path)
         const earlier = seen.get(key)
-        if (earlier !== undefined) {
+        if (earlier !== undefined && ('pdf' in file || !freed.has(key))) {
             refuse(earlier === path ? 'duplicate' : 'case-collision', `The path repeats "${earlier}".`)
             continue
         }
         seen.set(key, path)
+        freed.delete(key)
         const present = existingByKey.get(key)
         if (present !== undefined && present !== path) {
             refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
             continue
         }
-        if (file.bytes.length > limits.fileBytes) {
-            refuse('too-large', `The file holds ${file.bytes.length} bytes; a file holds at most ${limits.fileBytes}.`)
+        let content: ImportContent
+        if ('pdf' in file) {
+            content = pdfContent(file.pdf, limits.fileBytes)
+            if (content.ok === false) {
+                freed.add(key)
+            }
+        } else if (options.media === true && isPdfFile(file.bytes)) {
+            // A PDF is never taken as text; `preparePickedFile` turns it into its text first.
+            content = { ok: false, reason: 'binary', detail: 'The PDF was not read.' }
+        } else {
+            content = importContent(file.bytes, limits.fileBytes, options.media === true)
+        }
+        if (content.ok === false) {
+            refuse(content.reason, content.detail)
             continue
         }
-        const decoded = decodeWorkspaceBytes(file.bytes)
-        if (decoded.ok === false) {
-            refuse('binary', 'Only text files are accepted.')
-            continue
-        }
-        accepted.push({ path, text: decoded.text })
+        accepted.push({ path, text: content.text })
         if (existing.has(path)) {
             collisions.push(path)
         }
@@ -90,11 +114,20 @@ export async function importPickedFiles(
     askCollision: (collisions: readonly string[]) => Promise<CollisionChoice>,
     env?: WorkspaceEnv,
     limits: WorkspaceLimits = WORKSPACE_LIMITS,
+    options: ImportOptions = {},
 ): Promise<FileImportResult> {
     if (!hasWorkspace(workspaceId)) {
         return { ok: false, reason: 'no-workspace' }
     }
-    const plan = planFileImport(files, listFiles(workspaceId).map(file => file.path), limits)
+    const prepared: PickedFile[] = []
+    for (const file of files) {
+        prepared.push(options.media === true ? await preparePickedFile(file) : file)
+    }
+    // Reading PDFs waits, so the workspace can be gone by now.
+    if (!hasWorkspace(workspaceId)) {
+        return { ok: false, reason: 'no-workspace' }
+    }
+    const plan = planFileImport(prepared, listFiles(workspaceId).map(file => file.path), limits, options)
     let choice: CollisionChoice = 'replace'
     let current = plan
     if (plan.collisions.length > 0) {
@@ -105,7 +138,7 @@ export async function importPickedFiles(
         if (!hasWorkspace(workspaceId)) {
             return { ok: false, reason: 'no-workspace' }
         }
-        current = planFileImport(files, listFiles(workspaceId).map(file => file.path), limits)
+        current = planFileImport(prepared, listFiles(workspaceId).map(file => file.path), limits, options)
         const asked = new Set(plan.collisions)
         if (current.collisions.some(path => !asked.has(path))) {
             return { ok: false, reason: 'changed' }
