@@ -1,6 +1,7 @@
 import type { JsonObject } from '../../../storage/blockFrame'
 import type { PresetRequestRest } from '../../mcp/delegateSink'
 import type { AdvertisedTool } from '../advertisedFor'
+import type { ChecklistItem } from '../conversations/checklist'
 import type { Step } from '../conversations/conversationModel'
 import type { ToolLoopState, UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
 import type { RunRow } from './runContinuation'
@@ -30,9 +31,14 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  * In the desktop app an arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant
  * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`).
  *
+ * In the desktop app a first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`)
+ * and the runner stores it with the reply. A run that ends any other way, or stops to ask, drops it, and its step then says refused.
+ *
  * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
  * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.
  */
+
+const CHECKLIST_TOOL_NAME = 'update_checklist'
 
 type UsageProgress = NonNullable<PresetRequestRest['usageProgress']>
 
@@ -212,7 +218,7 @@ export async function unattendedLoopFor(run: ContinuedLoopRun, openFolders?: Ope
 }
 
 async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: RunFolders | null, serverFolder: boolean): Promise<RecordingRunLoop> {
-    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }, { readToolRounds }, { DBState }] = await Promise.all([
+    const [{ newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS }, { applyTurnScope, buildTurnScope }, { assembleRunScope, resolveRunScopeFolders }, { bindAuditRunId }, { registerDelegateSink }, { FOLDER_WRITE_TOOLS }, { pureToolsAllowed }, { storedStep }, { STEPS_MAX }, { readToolRounds }, { DBState }, { getSavedConversation }, { readChecklist }, { registerChecklistSink }] = await Promise.all([
         import('../../request/toolLoop'),
         import('../turnScope'),
         import('../runScope'),
@@ -224,6 +230,9 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         import('../conversations/conversationModel'),
         import('../toolRounds'),
         import('../../../stores.svelte'),
+        import('../conversations/conversationStore'),
+        import('../conversations/checklist'),
+        import('../../mcp/checklistSink'),
     ])
     const folders = await resolveRunScopeFolders({ workspaceId: null, assistantId: run.assistantId, files: auth.files && serverFolder, signal: run.signal })
     const assistantFolder = folders.assistantFolder
@@ -231,9 +240,14 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     // The server runner never gets these tools, whatever its state file says.
     const wantsAppData = auth.appData === true && !serverFolder
     const appData = wantsAppData ? await loadAppData(run) : null
+    const pureAllowed = pureToolsAllowed(run.copy.model, true)
+    const conversation = getSavedConversation(run.conversationId)
+    // A part that goes on lands through a stored record, which has no place for a list.
+    const changesChecklist = pureAllowed && !serverFolder && run.earlier === undefined
+        && conversation !== undefined && readChecklist(conversation.record.checklist).unreadable !== true
     const scope = buildTurnScope({
         ...assembleRunScope({
-            mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed: pureToolsAllowed(run.copy.model, true), checklistAllowed: false,
+            mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed, checklistAllowed: changesChecklist,
             subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && run.earlier === undefined, services: serviceTools, grants: held?.grants ?? null,
         }),
         folderDelete: auth.files && auth.deletes === true,
@@ -282,7 +296,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         ...record?.seams,
         snapshot: async () => {
             const read = await run.readAuth()
-            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services, ...(wantsAppData && read.appData === true ? { appData: true as const } : {}), ...(read.deletes === true ? { deletes: true as const } : {}) }
+            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services, ...(wantsAppData && read.appData === true ? { appData: true as const } : {}), ...(read.deletes === true ? { deletes: true as const } : {}), ...(changesChecklist ? { checklist: true as const } : {}) }
         },
         onException: (row: UnattendedException) => {
             const tool = clipToolName(row.tool)
@@ -301,6 +315,13 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     }
     // Registered in the step the tools are advertised in, so no call meets one without the other.
     const cards = appData?.register(loop)
+    let checklist: ChecklistItem[] | null = null
+    if (changesChecklist) {
+        registerChecklistSink(loop, (items) => {
+            checklist = items
+            return 'ok'
+        })
+    }
     if (wantsAppData && appData === null) {
         loop.unattended.onException({ tool: 'app_read', cap: null, outcome: refusedAs, reason: 'refused' })
     }
@@ -358,7 +379,14 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         mainReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
     }
     const report = (): ToolsReport => ({ ran: dispatched, policy: run.policy, rows: [...rows.values()].map((row) => ({ ...row })), overflow, undo })
-    const steps = () => ({ rows: [...stepRows], omitted: stepsOmitted })
+    const steps = (checklistTaken = false) => ({
+        rows: stepRows.map((row) => row.name === CHECKLIST_TOOL_NAME && row.outcome === 'ran' && checklist !== null && !checklistTaken ? { ...row, outcome: 'refused' } : row),
+        omitted: stepsOmitted,
+    })
+    const checklistChange = {
+        items: () => checklist,
+        kept: () => { loop.unattended?.onException({ tool: CHECKLIST_TOOL_NAME, cap: 'free', outcome: refusedAs, reason: 'checklist-changed' }) },
+    }
     const tools = appData === null ? scope.tools : appData.definitions(scope.tools)
-    return { state: loop, executedTool: () => dispatched > 0, tools, report, steps, usageProgress, ...(cards === undefined ? {} : { cards }), ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
+    return { state: loop, executedTool: () => dispatched > 0, tools, report, steps, usageProgress, ...(cards === undefined ? {} : { cards }), ...(changesChecklist ? { checklist: checklistChange } : {}), ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
 }

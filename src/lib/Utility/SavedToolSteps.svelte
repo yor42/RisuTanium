@@ -26,6 +26,11 @@
 
     const outcomeWords: Readonly<Record<string, string>> = $derived(language.utility.steps.outcome)
 
+    // A refused checklist step is a scheduled run's list that was not stored, so it says that the checklist is as before.
+    function outcomeText(name: string, outcome: string): string {
+        return name === 'update_checklist' && outcome === 'refused' ? language.utility.steps.checklistNotChanged : outcomeWords[outcome]
+    }
+
     function failed(outcome: string): boolean {
         return outcome === 'denied' || outcome === 'refused' || outcome === 'error'
     }
@@ -43,7 +48,7 @@
                         <li class="flex flex-wrap items-baseline gap-x-2">
                             <bdi class="font-bold">{step.name}</bdi>
                             {#if Object.hasOwn(outcomeWords, step.outcome)}
-                                <span class={failed(step.outcome) ? 'text-draculared' : 'text-textcolor2'}>{outcomeWords[step.outcome]}</span>
+                                <span class={failed(step.outcome) ? 'text-draculared' : 'text-textcolor2'}>{outcomeText(step.name, step.outcome)}</span>
                             {/if}
                             {#if step.summary !== ''}
                                 <bdi class="min-w-0 break-all text-textcolor2">{step.summary}</bdi>
