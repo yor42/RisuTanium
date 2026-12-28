@@ -30,6 +30,8 @@ Live check on 2026-12-28 with the real Node server, the app from the Vite dev se
 
 Not checked live: a whole restore from a backup file, the schedule card, the log entries (tests only), a plugin that edits requests.
 
+Gate 2 (opus-reviewer) read ba1e58125: accepted, no blocking finding, 22 mutants killed. Its two text corrections (the guide, the PR body) are made; no code changed after it.
+
 ## Unresolved
 
 None. The known limitations are in the PR body.
