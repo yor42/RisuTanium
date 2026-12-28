@@ -322,6 +322,16 @@ describe('A2-T12 the slot window', () => {
         expect(entry.slots[0].at).toBe(Date.UTC(2026, 11, 20, 11, 55))
     })
 
+    test('a slot that ran before the zone moved west is listed again only within the starting 15 minutes', async () => {
+        await readyLate(0)
+        const file = p.h.file()
+        file.ledger = { [ITEM_ID]: { slot: '2026-12-19T11:55', slotAt: SLOT_AT - 3_600_000, state: 'done', at: SLOT_AT - 3_500_000, owner: null } }
+        p.h.put(file)
+        expect((await entryOf()).entry.slots[0].at).toBe(SLOT_AT)
+        p.ctx = { ...p.ctx, now: SLOT_AT + 15 * 60_000 + 1 }
+        expect((await entryOf()).entry.slots[0].at).toBe(SLOT_AT + DAY)
+    })
+
     test('a slot before the arm is not listed', async () => {
         await ready()
         const file = p.h.file()

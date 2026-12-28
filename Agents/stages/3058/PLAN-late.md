@@ -22,6 +22,8 @@ One rule on both sides: of one schedule's slots at or before now, above the arm 
 - Android: `SchedTarget.candidates` drops every due slot but the latest before any other test. The prepared entry lists the latest past slot, when it is in time, and the coming ones.
 - The claim reads the setting in the same locked step as the ledger, on both sides. A lowered value refuses the claim (`late`), a raised one lets it through.
 
+- A slot that already ran and comes round again after a move to a zone further west (MC-13604) starts only within the stricter of the set time and 15 minutes (`lateMinutesFor`, Gate 2 F1). Otherwise every finished one-time run would repeat after a flight.
+
 ## What a long time would break
 
 - **A second run on Android.** Reported claim rows were dropped after 8 days. Without its row a one-time schedule that ran would look missed and would run again. The newest row of each schedule id now stays.
