@@ -18,8 +18,8 @@
 // A remembered yes is in `save/__mcp-programs.json`:
 // `{"v":1,"entries":[{owner,hash,at}]}`, with no command and no value. A file
 // that cannot be parsed, has another version or a wrong shape admits nothing and
-// is kept; the next Remember or restore clear renames it aside. An I/O error
-// admits nothing and the next call reads again.
+// is kept; the next Remember, yes of a schedule or restore clear renames it aside.
+// An I/O error admits nothing and the next call reads again.
 //
 // The names the user added besides the built-in ones are in
 // `save/__mcp-own-programs.json`: `{"v":1,"programs":[...]}`. It is read at

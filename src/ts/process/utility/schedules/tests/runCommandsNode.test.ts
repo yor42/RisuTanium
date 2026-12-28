@@ -426,9 +426,13 @@ describe('T12 the yes of a schedule\'s programs on a Node page', () => {
             }
         }
 
+        const before = yeses(id)
+
         const done = await editRun(viewOf(id), editValues(ticked()), deps())
 
         expect(done.ok).toBe(false)
+        expect(before).toHaveLength(1)
+        expect(yeses(id)).toEqual(before)
         expect(log).not.toContain('run-approvals:true')
     })
 
