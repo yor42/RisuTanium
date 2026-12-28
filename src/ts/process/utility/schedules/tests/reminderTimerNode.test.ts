@@ -615,6 +615,20 @@ describe('a Node page whose server sends reminders', () => {
         tab.timer.stopReminderTimer()
     })
 
+    test('the switch off here records no miss while the server\'s list cannot be read', async () => {
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        expect((await tab.commands.setSwitch(false)).ok).toBe(true)
+        net = 'down'
+        at('2026-12-19T09:00:05Z')
+
+        await start(tab, '2026-12-19T08:59:00Z')
+
+        expect(ledger().x).toBeUndefined()
+        expect(posts()).toEqual([])
+        tab.timer.stopReminderTimer()
+    })
+
     test('a reminder the server waits for is posted as usual by a page open at the due time', async () => {
         const tab = await page()
         await addItem(tab, 'x', 9, 0, true)

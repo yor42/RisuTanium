@@ -414,12 +414,6 @@ export function serverEntry(view: ServerView, id: string): ServerItem | null {
     return read.items.find((entry) => entry.id === id && entry.base === read.base) ?? null
 }
 
-/** Whether the server holds `id` as confirmed, in any version. Only an answer that just read says so. */
-export function serverConfirms(view: ServerView, id: string): boolean {
-    const entry = view.kind === 'ok' ? serverEntry(view, id) : null
-    return entry !== null && entry.state !== 'gone'
-}
-
 /** A delete the server was not told yet, under the baseline it was made on. */
 export type RememberedGone = { id: string, base: string | null }
 

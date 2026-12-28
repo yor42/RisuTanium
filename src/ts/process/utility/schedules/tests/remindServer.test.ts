@@ -26,7 +26,7 @@ import { remindArmHash } from '../remindArm'
 import { buildRemindItem, readRemindFields } from '../remindRule'
 import {
     clearServerReminders, forgetRememberedGone, lastServerView, putServerReminder, readRememberedGone, readServerReminders,
-    rememberRemindGone, resetRemindServerForTests, sendServerGone, serverConfirms, serverEntry, serverPart, serverStanding,
+    rememberRemindGone, resetRemindServerForTests, sendServerGone, serverEntry, serverPart, serverStanding,
     writeServerReminders, type ReadableView, type RemindPut, type ServerItem, type ServerView,
 } from '../remindServer'
 
@@ -329,11 +329,7 @@ describe('what an entry means', () => {
         expect(serverPart(view, 'a')).toBe(part)
     })
 
-    test('the server confirms any version of this baseline, not a deleted one, and only in an answer just read', () => {
-        expect(serverConfirms(ok([entry({ state: 'missed', rev: 5 })]), 'a')).toBe(true)
-        expect(serverConfirms(ok([entry({ base: 'stamp-0' })]), 'a')).toBe(false)
-        expect(serverConfirms(ok([{ id: 'a', base: 'stamp-1', state: 'gone', at: 1 }]), 'a')).toBe(false)
-        expect(serverConfirms(failed(ok([entry()])), 'a')).toBe(false)
+    test('the entry is that of this baseline, and after a failed read the one of the last answer', () => {
         expect(serverEntry(failed(ok([entry()])), 'a')).toEqual(entry())
         expect(serverEntry(ok([entry({ base: 'stamp-0' })]), 'a')).toBeNull()
     })

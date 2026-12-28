@@ -648,13 +648,13 @@ export async function deleteRemind(view: ScheduleView, options: RemindDeleteOpti
 }
 
 /** Removes one Missed reminder. An entry in any other state, and an inert or unreadable one, is kept. */
-export async function dismissRemind(view: ScheduleView, partial?: Partial<RemindDeps>, options?: RemindDeleteOptions): Promise<RemindDone> {
+export async function dismissRemind(view: ScheduleView, partial?: Partial<RemindDeps>): Promise<RemindDone> {
     const listing = await listRemind(partial)
     const entry = listing.entries.find((candidate) => candidate.view.raw === view.raw)
     if (entry === undefined || entry.view.status !== 'readable' || entry.derived.kind !== 'missed') {
         return fail('not-missed')
     }
-    return await deleteRemind(entry.view, options)
+    return await deleteRemind(entry.view)
 }
 
 /** The Missed reminders Dismiss all would remove: readable ones only. */

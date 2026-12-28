@@ -981,6 +981,18 @@ describe('a Node page whose server sends reminders', () => {
         expect(await derived('id1')).toMatchObject({ kind: 'upcoming' })
     })
 
+    test('Turn on again the server does not take writes nothing here', async () => {
+        addDevice()
+        const view = await seed(later('a'), false)
+        const armBefore = memory.getItem(REMIND_NODE_KEY)
+        net = 'write-500'
+
+        expect(await turnOnAgain(view, deps())).toEqual({ ok: false, reason: 'server-failed' })
+
+        expect(memory.getItem(REMIND_NODE_KEY)).toBe(armBefore)
+        expect(await derived('a')).toMatchObject({ kind: 'needs-confirmation' })
+    })
+
     test('a creation while the server does not answer is not put and says so', async () => {
         addDevice()
         await listed()
@@ -1102,7 +1114,7 @@ describe('a Node page whose server sends reminders', () => {
         expect(await derived('a')).toMatchObject({ kind: 'missed', cause: 'server' })
 
         expect(await dismissRemind(viewOf('a'), deps())).toEqual({ ok: false, reason: 'server-not-told' })
-        expect(await dismissRemind(viewOf('a'), deps(), { anyway: true })).toEqual({ ok: true })
+        expect(await deleteRemind(viewOf('a'), { anyway: true })).toEqual({ ok: true })
         expect(list()).toEqual([])
     })
 

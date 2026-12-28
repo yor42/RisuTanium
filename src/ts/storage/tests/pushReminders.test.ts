@@ -576,6 +576,7 @@ describe('T11. an edit, a delete or a restore stops the retries', () => {
         ['an edit', async (r) => { await stored(r, [{ id: 'x', due: NOW + HOUR, updatedAt: 2000 }]) }],
         ['a delete', async (r) => { r.reminders.write(writeBody({ gone: ['x'] })) }],
         ['a restore', async (r) => { r.reminders.clear() }],
+        ['a moved due time', async (r) => { await stored(r, [{ id: 'x', due: NOW + HOUR }]) }],
     ])('%s', async (_name, change) => {
         const r = rig()
         r.device(1)
@@ -586,6 +587,61 @@ describe('T11. an edit, a delete or a restore stops the retries', () => {
         await change(r)
         await r.runRetries()
         expect(r.sent).toHaveLength(1)
+    })
+
+    test('a process that lost the lease retries no more', async () => {
+        const mono = { value: 0 }
+        const first = rig({ realLease: { mono } })
+        first.device(1)
+        first.answer.reply = () => 503
+        await stored(first, [{ id: 'x', due: NOW }])
+        await first.tick()
+        expect(first.sent).toHaveLength(1)
+
+        const second = rig({ dir: first.dir, realLease: { mono }, now: first.now })
+        await second.tick()
+        mono.value += 4 * MINUTE
+        second.lease.tick()
+        expect(second.lease.state()).toBe('holder')
+
+        await first.runRetries()
+        expect(first.sent).toHaveLength(1)
+    })
+
+    test('a moved due time is tried at that time, without the wait after a failed round', async () => {
+        const r = rig()
+        r.device(1)
+        r.answer.reply = () => 403
+        await stored(r, [{ id: 'x', due: NOW }])
+        await r.tick()
+        expect(r.sent).toHaveLength(1)
+
+        await stored(r, [{ id: 'x', due: NOW + MINUTE }])
+        r.answer.reply = () => 201
+        r.now.value += MINUTE
+        await r.tick()
+        expect(r.sent).toHaveLength(2)
+        expect(itemsOf(r).x.state).toBe('sent')
+    })
+
+    test('a version accepted after an edit does not mark the edited reminder sent, and it is sent', async () => {
+        const r = rig()
+        r.device(1)
+        const accept: { run: ((status: number) => void) | null } = { run: null }
+        r.answer.reply = () => new Promise<number>((done) => { accept.run = done })
+        await stored(r, [{ id: 'x', due: NOW }])
+        await r.tick()
+        expect(r.sent).toHaveLength(1)
+
+        await stored(r, [{ id: 'x', due: NOW, updatedAt: 2000, text: 'Newer' }])
+        accept.run!(201)
+        await r.settle()
+        expect(itemsOf(r).x).toMatchObject({ rev: 2000, state: 'waiting', text: 'Newer' })
+
+        r.answer.reply = () => 201
+        await r.tick()
+        expect(r.sent).toHaveLength(2)
+        expect(itemsOf(r).x.state).toBe('sent')
     })
 })
 
