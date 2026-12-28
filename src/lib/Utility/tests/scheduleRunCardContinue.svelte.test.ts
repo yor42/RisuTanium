@@ -40,7 +40,7 @@ vi.mock('../../../ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => true, fileOperationsAvailable: async () => true, fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
     libraryServersAvailable: async () => false, libraryPrivateAllowed: async () => false, pauseAvailable: async () => true,
-    scheduleHostKind: async () => 'node',
+    scheduleHostKind: async () => 'node', serverUndoLimits: async () => null,
 }))
 
 import { language } from '../../../lang'

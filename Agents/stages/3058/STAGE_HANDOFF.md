@@ -199,3 +199,26 @@ Date 2026-12-28. Session schedlate, branch `claude/schedlate`, PR #3123. Plan: `
 ## Known limits
 
 They are in the PR body.
+
+# Part 7: a schedule may delete files (L50, first part)
+
+Date 2026-12-29. Session scheddel, branch `claude/scheddel`, PR #3132, base d5da38c6f. Design: section 2 of `SIZING-L46-L50.md`. Review: `g2-deletes.md`. Rows in the running apps: `ROWS-deletes.md`. No new ruling; MC-17540 to 17549 are unused. M = `src/ts/process/mcp`.
+
+## Decisions in the code
+
+- **The permission** is `deletes: true` beside `tools` and `files` in the schedule's confirmation. It is outside the hash, so a schedule saved before stays confirmed. Only the card's save writes it. `makeArm`, `armAuthOf`, `authorityAuth` and the card each drop it when File operations are off.
+- **One gate.** `unattendedGate` in M/unattended.ts lets only the class `folder-delete` pass. An instruction file has the class `instruction-write` and a protected file is refused by the floor, both with the switch on.
+- **Read twice per call.** `letApprovedUnattended` in M/toolAuthorize.ts writes the log entry first and then reads the confirmation again.
+- **Never asked.** A delete never reaches the approver of "Pause and ask me", with the switch on or off.
+- **No limit.** These deletes don't count toward the changes per run.
+
+## For the next part (ticked programs on a server)
+
+- The yes for a program doesn't go into the confirmation as `deletes` does: the hidden browser's key can write that file (section 4, step 3). For deletes this gives that key no right it lacks: it can delete in the folder already.
+- `serverUndoLimits` in S/scheduleToolHost.ts shows how the card reads a number from `/api/caps`. The card's server and desktop texts are chosen by `hostKind`.
+- In the card the switch sits between File operations and External services; a test fixes that order.
+- A server check needs a paired hidden browser. After the user's page saves, that browser reloads by itself and starts due runs some seconds late.
+
+## Known limits
+
+They are in the PR body.

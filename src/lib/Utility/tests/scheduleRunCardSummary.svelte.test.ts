@@ -37,7 +37,7 @@ vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, scheduleHostKind: mocks.scheduleHostKind,
     fileOperationsAvailable: mocks.fileOperationsAvailable, libraryServersAvailable: mocks.libraryServersAvailable,
     fileOperationLimits: vi.fn(async () => ({ changes: 20, megabytes: 5 })), fileOperationFolders: vi.fn(async () => null),
-    libraryPrivateAllowed: vi.fn(async () => false), pauseAvailable: vi.fn(async () => false),
+    libraryPrivateAllowed: vi.fn(async () => false), pauseAvailable: vi.fn(async () => false), serverUndoLimits: vi.fn(async () => null),
 }))
 vi.mock('../../../ts/process/mcp/ownPrograms', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../ts/process/mcp/ownPrograms')>()), programListed: mocks.programListed,
