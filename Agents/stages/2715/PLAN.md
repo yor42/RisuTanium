@@ -26,7 +26,7 @@ A plugin's `nativeFetch` goes straight from the browser on a Node page, on the r
 
 ## The press
 
-`allowPluginOnServer` reads what the plugin with this exact script holds in this browser now (the same rules as `requestPluginPermission`, without asking). Expired, denied or never given permissions are not copied. Without the provider permission the ordinary question is asked first; a "no" stores nothing. Then one warning names the plugin, the permissions and that it runs unattended for all schedules.
+`allowPluginOnServer` reads what the plugin with this exact script holds in this browser now (the same rules as `requestPluginPermission`, without asking). Expired, denied or never given permissions are not copied. For a plugin that answers a model and lacks the provider permission, the ordinary question is asked first, from the card and from Settings alike; a "no" stores nothing, and the next press asks again. Then one warning names the plugin, the permissions and that it runs unattended for all schedules.
 
 ## The runner
 

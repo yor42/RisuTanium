@@ -395,6 +395,17 @@ describe('the press that allows a plugin on the server', () => {
         expect((await entryOf(script))?.permissions).toEqual(['provider'])
     })
 
+    test('a plugin that registered a provider is asked for it without `needsProvider`', async () => {
+        const script = 'press-registered'
+        makeApi('p', script).addProvider('press-registered-provider', vi.fn(async () => ({ success: true, content: '' })))
+
+        expect(await allowPluginOnServer({ name: 'p', script })).toBe('saved')
+
+        expect(alertConfirmMock.mock.calls[0]).toEqual([language.providerPermissionConsent.replace('{}', 'p')])
+        expect(alertConfirmMock).toHaveBeenCalledTimes(2)
+        expect((await entryOf(script))?.permissions).toEqual(['provider'])
+    })
+
     test('a no to that question stores nothing', async () => {
         alertConfirmMock.mockResolvedValueOnce(false)
 

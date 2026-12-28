@@ -884,8 +884,9 @@ export type AllowPluginResult = RunnerPluginWrite | 'denied' | 'cancelled'
 
 /**
  * The user's press that allows a plugin on the server: one warning names the permissions this browser grants this exact
- * script, and only those still granted after the answer are stored. `needsProvider` asks for the provider permission first
- * when it is not held; a "no" stores nothing.
+ * script, and only those still granted after the answer are stored. For a plugin that answers a model (`needsProvider`, or a
+ * provider it registered on this page) the provider permission is asked first when it is not held, since no run could use the
+ * plugin without it; a "no" stores nothing.
  */
 export async function allowPluginOnServer(plugin: { name: string, displayName?: string, script: string, needsProvider?: boolean }): Promise<AllowPluginResult> {
     if(isRunnerPage()){
@@ -893,7 +894,8 @@ export async function allowPluginOnServer(plugin: { name: string, displayName?: 
     }
     try {
         const scriptHash = await hasher(new TextEncoder().encode(plugin.script))
-        if(plugin.needsProvider && !(await heldPluginPermissions(plugin.name, scriptHash)).includes('provider')){
+        const answersModel = plugin.needsProvider || [...providerOwners.values()].some((owner) => owner.script === plugin.script)
+        if(answersModel && !(await heldPluginPermissions(plugin.name, scriptHash)).includes('provider')){
             // The press is the user's own, so an earlier "no" of this session is asked again instead of repeated silently.
             permissionSessionCache.forgetDenial(scriptHash, 'provider')
             if(!await getPluginPermission(plugin.name, scriptHash, 'provider')){
