@@ -105,7 +105,7 @@ import {
 } from '../../conversations/conversationStore'
 import {
     applyRunEdit, createRun, deleteRun, disarmConversationRuns, editRun, listRuns, prepareRun, readRunFields, readRunState, resetRunCaps, runArmHashOf,
-    runPresetChoiceOf, runsSupported, saveRunCaps, setRunPaused, type RunDeps, type RunFailure,
+    runPresetChoiceOf, runsSupported, saveRunCaps, setRunPaused, type RunDeps, type RunFailure, type RunInput,
 } from '../runCommands'
 import { buildRemindItem } from '../remindRule'
 import { onRescanRequest } from '../remindRuntime'
@@ -678,6 +678,69 @@ describe('what a save writes of the pause choice (T25, T26)', () => {
         const created = await createRun({ ...INPUT, conversationId: 'c3', authority: { ...allowed, onException: 'skip', pauseHours: 6 } }, deps())
         expect(created.ok).toBe(true)
         expect(itemOf('run1')).not.toHaveProperty('pauseHours')
+    })
+})
+
+describe('what each old repeat kind stores (T14)', () => {
+    test.each<[string, RunInput['repeat'], Record<string, unknown>, string]>([
+        ['once', { kind: 'once', date: '2026-12-25' }, { kind: 'once', date: '2026-12-25' }, '83f7992ac3a54e4cf5253242ce8e05afc7152d71374de6a84610864d406763dd'],
+        ['daily', { kind: 'daily' }, { kind: 'daily' }, '8d2d0642ee0a567b76b5ca919d3d571f04f42cdb3e62cb44089266adc40e6970'],
+        ['weekdays', { kind: 'weekdays' }, { kind: 'weekdays' }, 'c4a063dbde84c03c372ccd616a2097e816ca4a2332ed1f76e0aedc6886a40cd4'],
+        ['weekly', { kind: 'weekly', days: [3, 1] }, { kind: 'weekly', days: [1, 3] }, '1c83afdb472b86291afd4ad77e2337ba53152f6e674040cfee140c2b6654a125'],
+    ])('T14 %s keeps its stored form and hash', async (_name, repeat, stored, hash) => {
+        await createRun({ ...INPUT, repeat }, deps())
+
+        expect(itemOf('run1').trigger).toEqual({ kind: 'wall', time: { h: 13, m: 0 }, repeat: stored })
+        expect(await expectedHash(itemOf('run1'), 'p1')).toBe(hash)
+        expect(armsOf().run1.hash).toBe(hash)
+    })
+})
+
+describe('editing between repeat kinds (T13)', () => {
+    const KINDS: Array<[string, RunInput['repeat']]> = [
+        ['once', { kind: 'once', date: '2026-12-25' }],
+        ['daily', { kind: 'daily' }],
+        ['weekdays', { kind: 'weekdays' }],
+        ['weekly', { kind: 'weekly', days: [1, 3] }],
+        ['hours', { kind: 'hours', every: 4 }],
+        ['monthly', { kind: 'monthly', day: 5 }],
+    ]
+    const pairs = KINDS.flatMap(([from, before]) => KINDS.filter(([to]) => to !== from).map(([to, after]) => ({ from, to, before, after })))
+
+    test.each(pairs)('T13 $from to $to leaves no member of the old kind', async ({ before, after }) => {
+        createSchedule(runRaw('r1', 'c1', { repeat: { ...before, extra: 1 } as JsonObject }))
+
+        expect(await editRun(viewOf('r1'), { ...FIELDS, repeat: after }, deps())).toEqual({ ok: true, armed: true })
+
+        expect((itemOf('r1').trigger as JsonObject).repeat).toEqual({ ...after, extra: 1 })
+        const entry = (await listRuns(deps())).entries[0]
+        expect(entry.group).toBe('active')
+        expect(entry.nextAt).not.toBeNull()
+    })
+
+    test.each<[string, RunInput['repeat']]>([
+        ['hours', { kind: 'hours', every: 5 }],
+        ['monthly', { kind: 'monthly', day: 32 }],
+    ])('a %s value outside the list is refused', async (_name, repeat) => {
+        expect(reasonOf(await createRun({ ...INPUT, repeat }, deps()))).toBe('invalid-time')
+    })
+})
+
+describe('an edit after a run that already happened (T3)', () => {
+    test('T3 the row shows the new time instead of nothing', async () => {
+        clock.now = Date.UTC(2026, 11, 19, 8, 0)
+        await createRun({ ...INPUT, h: 9 }, deps())
+        clock.now = Date.UTC(2026, 11, 19, 10, 0)
+        putFile(world, {
+            ...fileOf(world),
+            ledger: { run1: { slot: '2026-12-19T09:00', slotAt: Date.UTC(2026, 11, 19, 9, 0), state: 'done', at: Date.UTC(2026, 11, 19, 9, 1) } },
+        })
+
+        expect((await editRun(viewOf('run1'), { ...INPUT, h: 18 }, deps())).ok).toBe(true)
+
+        const entry = (await listRuns(deps())).entries[0]
+        expect(entry.group).toBe('active')
+        expect(entry.nextAt).toBe(Date.UTC(2026, 11, 19, 18, 0))
     })
 })
 

@@ -74,6 +74,7 @@ import { defHash } from '../../ts/process/mcp/library/mcpServerHash'
 import { addServerRecord, writeOAuthSlotValue, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
 import { addHttp, originOf, pickOf, recordOf } from '../../ts/process/utility/schedules/tests/runServicesRig'
 import { pauseNoticesPossible } from '../../ts/process/utility/schedules/pauseNotify'
+import { runTimesText } from '../../ts/process/utility/schedules/runCopy'
 import { DBState } from '../../ts/stores.svelte'
 import ScheduleRunCard from './ScheduleRunCard.svelte'
 
@@ -210,10 +211,10 @@ describe('creating', () => {
         expect(mocks.createRun).not.toHaveBeenCalled()
     })
 
-    test('the repeat control is a radio group of the four kinds', async () => {
+    test('the repeat control is a radio group of the six kinds', async () => {
         const { root } = await open()
         const group = root.querySelector('[role="radiogroup"]')!
-        expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => radio.value)).toEqual(['once', 'daily', 'weekdays', 'weekly'])
+        expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => radio.value)).toEqual(['once', 'daily', 'weekdays', 'weekly', 'hours', 'monthly'])
         expect(group.querySelector<HTMLInputElement>('input[value="daily"]')!.checked).toBe(true)
     })
 
@@ -373,6 +374,96 @@ describe('editing', () => {
         const { root } = await open({ editing: { view, fields } })
         await save(root)
         expect(errorOf(root)).toBe(message)
+    })
+})
+
+describe('T17 the repeats of several times a day and of a month', () => {
+    const testid = (root: HTMLElement, id: string): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`)
+
+    async function choose(root: HTMLElement, id: string, value: number): Promise<void> {
+        const select = testid(root, id) as HTMLSelectElement
+        select.selectedIndex = [...select.options].findIndex((option) => option.textContent === (id === 'schedule-run-interval' ? text.cardIntervalOption(value) : String(value)))
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        await settle()
+    }
+
+    async function openHours(time: string, every = 4): Promise<HTMLElement> {
+        const { root } = await open()
+        fill(root, { text: 'x', time })
+        await pickRepeat(root, 'hours')
+        await choose(root, 'schedule-run-interval', every)
+        return root
+    }
+
+    test('saves both kinds, with a default interval of 4 hours', async () => {
+        const { root } = await open()
+        fill(root, { text: 'x', time: '08:05' })
+        await pickRepeat(root, 'hours')
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].repeat).toEqual({ kind: 'hours', every: 4 })
+        await choose(root, 'schedule-run-interval', 12)
+        await save(root)
+        expect(mocks.createRun.mock.calls[1][0].repeat).toEqual({ kind: 'hours', every: 12 })
+        await pickRepeat(root, 'monthly')
+        await choose(root, 'schedule-run-month-day', 17)
+        await save(root)
+        expect(mocks.createRun.mock.calls[2][0].repeat).toEqual({ kind: 'monthly', day: 17 })
+    })
+
+    test.each<[RunFields['repeat'], string, string]>([
+        [{ kind: 'hours', every: 6 }, 'schedule-run-interval', text.cardIntervalOption(6)],
+        [{ kind: 'monthly', day: 30 }, 'schedule-run-month-day', '30'],
+    ])('an edit of %o starts from the stored value', async (repeat, id, shown) => {
+        const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+        const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old', h: 7, m: 0, repeat }
+        const { root } = await open({ editing: { view, fields } })
+        const select = testid(root, id) as HTMLSelectElement
+        expect(select.options[select.selectedIndex].textContent).toBe(shown)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].repeat).toEqual(repeat)
+    })
+
+    test('the times line follows the time and the interval', async () => {
+        const root = await openHours('08:00')
+        const line = () => testid(root, 'schedule-run-times')?.textContent
+        expect(line()).toBe(text.cardRunsAt(runTimesText([8, 12, 16, 20], 0)))
+        fill(root, { time: '09:30' })
+        await settle()
+        expect(line()).toBe(text.cardRunsAt(runTimesText([9, 13, 17, 21], 30)))
+        await choose(root, 'schedule-run-interval', 12)
+        expect(line()).toBe(text.cardRunsAt(runTimesText([9, 21], 30)))
+        fill(root, { time: '' })
+        await settle()
+        expect(testid(root, 'schedule-run-times')).toBeNull()
+    })
+
+    test.each<[string, string, number, number, number | null]>([
+        ['24 runs against a limit of 10', '00:00', 1, 10, 24],
+        ['4 runs against a limit of 10', '08:00', 4, 10, null],
+        ['10 runs against a limit of 10', '05:00', 2, 10, null],
+        ['24 runs with the limit off', '00:00', 1, 0, null],
+    ])('the limit line: %s', async (_name, time, every, runsPerDay, runs) => {
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps: { ...caps, runsPerDay }, assistantName: null })
+        const root = await openHours(time, every)
+        expect(testid(root, 'schedule-run-over-limit')?.textContent).toBe(runs === null ? undefined : text.cardOverDayLimit(runs, runsPerDay))
+    })
+
+    test('the server line shows on a server page with hours only', async () => {
+        const root = await openHours('08:00')
+        expect(testid(root, 'schedule-run-server-keeps')?.textContent).toBe(text.cardServerKeeps)
+        await pickRepeat(root, 'monthly')
+        expect(testid(root, 'schedule-run-server-keeps')).toBeNull()
+        mocks.scheduleHostKind.mockResolvedValue('desktop')
+        expect(testid(await openHours('08:00'), 'schedule-run-server-keeps')).toBeNull()
+    })
+
+    test('the shorter-month line shows from day 29', async () => {
+        const { root } = await open()
+        await pickRepeat(root, 'monthly')
+        await choose(root, 'schedule-run-month-day', 28)
+        expect(testid(root, 'schedule-run-month-short')).toBeNull()
+        await choose(root, 'schedule-run-month-day', 29)
+        expect(testid(root, 'schedule-run-month-short')?.textContent).toBe(text.cardMonthShort)
     })
 })
 

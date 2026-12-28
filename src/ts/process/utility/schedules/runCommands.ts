@@ -20,7 +20,7 @@ import { lastNodeRunnerZone, readNodeRunnerNote } from './nodeRunnerNote'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
-import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
+import { dueSlot, isHourStep, isMonthDay, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
 import {
     CAP_RANGES, capReached, capValue, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
@@ -77,6 +77,8 @@ export type RunRepeatInput =
     | { kind: 'daily' }
     | { kind: 'weekdays' }
     | { kind: 'weekly', days: number[] }
+    | { kind: 'hours', every: number }
+    | { kind: 'monthly', day: number }
 /**
  * What the person allowed a run to do with tools. `undefined` on an input means this page sets no authority: a create writes no
  * member, an edit keeps the item's members as they are. `files` counts only with `tools` on.
@@ -383,6 +385,10 @@ function checkFields(text: string, h: number, m: number, repeat: RunRepeatInput,
             return null
         case 'weekly':
             return validDays(repeat.days) ? null : fail('invalid-days')
+        case 'hours':
+            return isHourStep(repeat.every) ? null : fail('invalid-time')
+        case 'monthly':
+            return isMonthDay(repeat.day) ? null : fail('invalid-time')
         default:
             return fail('invalid-time')
     }
@@ -393,9 +399,14 @@ function storedRepeat(repeat: RunRepeatInput): JsonObject {
     switch (repeat.kind) {
         case 'once': return { kind: 'once', date: repeat.date }
         case 'weekly': return { kind: 'weekly', days: [...repeat.days].sort((a, b) => a - b) }
+        case 'hours': return { kind: 'hours', every: repeat.every }
+        case 'monthly': return { kind: 'monthly', day: repeat.day }
         default: return { kind: repeat.kind }
     }
 }
+
+/** The member each repeat kind keeps beside `kind`; `daily` and `weekdays` have none. */
+const REPEAT_MEMBER: Readonly<Record<string, string>> = { once: 'date', weekly: 'days', hours: 'every', monthly: 'day' }
 
 export type RunEditValues = { text: string, h: number, m: number, repeat: RunRepeatInput, presetId: string, authority?: RunAuthorityInput }
 
@@ -403,7 +414,7 @@ export type RunEditValues = { text: string, h: number, m: number, repeat: RunRep
  * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat, preset and, when the page sets an
  * authority, the `tools`/`onException`/`pauseHours` members (tools off removes all; a choice other than `pause` removes
  * `pauseHours`; `pause` without hours keeps what is stored). The repeat is edited in place: its kind is set, the
- * member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays. `files` is never written
+ * member of the old kind (`date`, `days`, `every` or `day`) goes when the kind changes, and every other member stays. `files` is never written
  * into the item: it lives only in the arm.
  */
 export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
@@ -412,12 +423,8 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     const repeat = plainObject(trigger.repeat)
     const run = plainObject(copy.run)
     const next = storedRepeat(values.repeat)
-    if (repeat.kind !== next.kind) {
-        if (repeat.kind === 'once') {
-            delete repeat.date
-        } else if (repeat.kind === 'weekly') {
-            delete repeat.days
-        }
+    if (repeat.kind !== next.kind && typeof repeat.kind === 'string' && Object.hasOwn(REPEAT_MEMBER, repeat.kind)) {
+        delete repeat[REPEAT_MEMBER[repeat.kind]]
     }
     for (const name of Object.keys(next)) {
         repeat[name] = next[name]

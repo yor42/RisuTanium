@@ -5,18 +5,34 @@
  * A slot is a local date and time in `zone`, keyed `YYYY-MM-DDTHH:mm`, and an instant. Every comparison (floor, last slot, now)
  * is by instant, never by key, so the repeated hour of a fall-back does not make today's slot look like a later one. A local time
  * that does not exist (a spring-forward gap) is the first instant after the gap; one that occurs twice (a fall-back overlap) is
- * its first instance. Of several slots at or before `now` only the latest counts; an earlier one never runs.
+ * its first instance. Two slots on one instant (two times of one day in a gap) are one slot, under the earliest key. Of several
+ * slots at or before `now` only the latest counts; an earlier one never runs.
  *
  * The floor is exclusive: no slot at or before `max(floorAt, last.slotAt)` is due. `clock-changed` means the stored last slot is
- * after the current slot's instant, or was recorded more than `CLOCK_SKEW_MS` in the future: the clock moved back and nothing is due
- * until it catches up. An invalid `zone` makes the calculator throw (`RangeError`); the caller treats that as not due.
+ * after `now`, or was recorded more than `CLOCK_SKEW_MS` in the future: the clock moved back and nothing is due until it catches
+ * up. An invalid `zone` makes the calculator throw (`RangeError`); the caller treats that as not due.
  */
+
+/** The steps in hours an `hours` repeat may use. */
+export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const
+export type HourStep = typeof HOUR_STEPS[number]
+
+export function isHourStep(value: unknown): value is HourStep {
+    return HOUR_STEPS.some((step) => step === value)
+}
+
+/** A day of the month, 1 to 31; a shorter month takes its last day. */
+export function isMonthDay(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 31
+}
 
 export type WallRepeat =
     | { kind: 'once', date: string }
     | { kind: 'daily' }
     | { kind: 'weekdays' }
     | { kind: 'weekly', days: number[] }
+    | { kind: 'hours', every: HourStep }
+    | { kind: 'monthly', day: number }
 export type WallTrigger = { kind: 'wall', time: { h: number, m: number }, repeat: WallRepeat }
 
 export type DueLast = { slotAt: number, at: number }
@@ -29,8 +45,17 @@ export type DueResult =
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How far a recorded outcome may lie ahead of the clock before the clock counts as set back. */
 export const CLOCK_SKEW_MS = 15 * 60 * 1000
-/** How many local days before and after today are searched for a repeating trigger's slots: more than the longest repeat, a week. */
-const SEARCH_DAYS = 8
+/**
+ * How many local days before and after today are searched for a repeating trigger's slots: more than the longest gap between two
+ * slots of the kind.
+ */
+function searchDays(repeat: WallRepeat): number {
+    switch (repeat.kind) {
+        case 'hours': return 1
+        case 'monthly': return 32
+        default: return 8
+    }
+}
 
 type LocalFields = { y: number, mo: number, d: number, h: number, mi: number, s: number }
 type LocalDate = { y: number, mo: number, d: number }
@@ -137,12 +162,40 @@ function onDate(repeat: WallRepeat, date: LocalDate): boolean {
             return day >= 1 && day <= 5
         }
         case 'weekly': return repeat.days.includes(weekdayOf(date))
+        case 'hours': return true
+        case 'monthly': return date.d === Math.min(repeat.day, new Date(Date.UTC(date.y, date.mo, 0)).getUTCDate())
     }
 }
 
-function slotOn(trigger: WallTrigger, date: LocalDate, zone: string): Slot {
+/** The hours of one local day at which `repeat` runs, from `h` on; never past midnight. */
+export function dayHours(h: number, repeat: WallRepeat): number[] {
+    if (repeat.kind !== 'hours') {
+        return [h]
+    }
+    const hours: number[] = []
+    for (let hour = h; hour < 24; hour += repeat.every) {
+        hours.push(hour)
+    }
+    return hours
+}
+
+function slotsOn(trigger: WallTrigger, date: LocalDate, zone: string): Slot[] {
     const { h, m } = trigger.time
-    return { key: `${dateKey(date)}T${pad(h)}:${pad(m)}`, at: localToInstant(date, h, m, zone) }
+    return dayHours(h, trigger.repeat).map((hour) => ({
+        key: `${dateKey(date)}T${pad(hour)}:${pad(m)}`,
+        at: localToInstant(date, hour, m, zone),
+    }))
+}
+
+/** `slots` by instant, keeping the first of equal instants. */
+function distinctSlots(slots: readonly Slot[]): Slot[] {
+    const out: Slot[] = []
+    for (const slot of [...slots].sort((a, b) => a.at - b.at)) {
+        if (out.length === 0 || out[out.length - 1].at < slot.at) {
+            out.push(slot)
+        }
+    }
+    return out
 }
 
 /** The slots of `trigger` around `now`, earliest first: a window of local days for a repeating trigger, the one date of `once`. */
@@ -153,18 +206,19 @@ function slotsAround(trigger: WallTrigger, zone: string, now: number): Slot[] {
         if (match === null) {
             return []
         }
-        return [slotOn(trigger, { y: Number(match[1]), mo: Number(match[2]), d: Number(match[3]) }, zone)]
+        return distinctSlots(slotsOn(trigger, { y: Number(match[1]), mo: Number(match[2]), d: Number(match[3]) }, zone))
     }
     const f = localFields(now, zone)
     const today: LocalDate = { y: f.y, mo: f.mo, d: f.d }
     const slots: Slot[] = []
-    for (let offset = -SEARCH_DAYS; offset <= SEARCH_DAYS; offset++) {
+    const span = searchDays(repeat)
+    for (let offset = -span; offset <= span; offset++) {
         const date = addDays(today, offset)
         if (onDate(repeat, date)) {
-            slots.push(slotOn(trigger, date, zone))
+            slots.push(...slotsOn(trigger, date, zone))
         }
     }
-    return slots.sort((a, b) => a.at - b.at)
+    return distinctSlots(slots)
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -184,7 +238,7 @@ export function readWallTrigger(value: unknown): WallTrigger | null {
     if (!isFiniteNumber(h) || !isFiniteNumber(m)) {
         return null
     }
-    const rep = repeat as { kind?: unknown, date?: unknown, days?: unknown }
+    const rep = repeat as { kind?: unknown, date?: unknown, days?: unknown, every?: unknown, day?: unknown }
     switch (rep.kind) {
         case 'once': return typeof rep.date === 'string' ? { kind: 'wall', time: { h, m }, repeat: { kind: 'once', date: rep.date } } : null
         case 'daily': return { kind: 'wall', time: { h, m }, repeat: { kind: 'daily' } }
@@ -193,6 +247,8 @@ export function readWallTrigger(value: unknown): WallTrigger | null {
             return Array.isArray(rep.days) && rep.days.every(isFiniteNumber)
                 ? { kind: 'wall', time: { h, m }, repeat: { kind: 'weekly', days: [...rep.days] } }
                 : null
+        case 'hours': return isHourStep(rep.every) ? { kind: 'wall', time: { h, m }, repeat: { kind: 'hours', every: rep.every } } : null
+        case 'monthly': return isMonthDay(rep.day) ? { kind: 'wall', time: { h, m }, repeat: { kind: 'monthly', day: rep.day } } : null
         default: return null
     }
 }
@@ -232,28 +288,22 @@ export function slotsWithin(trigger: WallTrigger, zone: string, from: number, to
     if (repeat.kind === 'once') {
         const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(repeat.date)
         if (match !== null) {
-            found.push(slotOn(trigger, { y: Number(match[1]), mo: Number(match[2]), d: Number(match[3]) }, zone))
+            found.push(...slotsOn(trigger, { y: Number(match[1]), mo: Number(match[2]), d: Number(match[3]) }, zone))
         }
     } else {
         const a = localFields(from, zone)
         const b = localFields(to, zone)
         const last = addDays({ y: b.y, mo: b.mo, d: b.d }, 1)
         let date = addDays({ y: a.y, mo: a.mo, d: a.d }, -1)
-        // The loop is bounded by the span between the ends, which every caller keeps to about a month.
+        // The loop is bounded by the span between the ends, which every caller keeps to about three months.
         for (let guard = 0; guard < 400 && dateKey(date) <= dateKey(last); guard++) {
             if (onDate(repeat, date)) {
-                found.push(slotOn(trigger, date, zone))
+                found.push(...slotsOn(trigger, date, zone))
             }
             date = addDays(date, 1)
         }
     }
-    const out: Slot[] = []
-    for (const slot of found.sort((x, y) => x.at - y.at)) {
-        if (slot.at >= from && slot.at <= to && (out.length === 0 || out[out.length - 1].at < slot.at)) {
-            out.push(slot)
-        }
-    }
-    return out
+    return distinctSlots(found).filter((slot) => slot.at >= from && slot.at <= to)
 }
 
 /** The latest of `slots` (earliest first) at or before `now`. */
@@ -277,8 +327,7 @@ export function dueSlot(input: DueInput): DueResult {
     const slots = slotsAround(trigger, zone, now)
     const current = latestOf(slots, now)
     if (last !== null) {
-        const afterCurrent = current === null ? last.slotAt > now : last.slotAt > current.at
-        if (afterCurrent || last.at > now + CLOCK_SKEW_MS) {
+        if (last.slotAt > now || last.at > now + CLOCK_SKEW_MS) {
             return { kind: 'clock-changed' }
         }
     }

@@ -2,11 +2,11 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, limitsText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, limitsText, nodeZoneLine, runTimesText } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { localZone } from 'src/ts/process/utility/schedules/remindRuntime'
     import { pauseNoticesPossible } from 'src/ts/process/utility/schedules/pauseNotify'
-    import { wallFieldsAt } from 'src/ts/process/utility/schedules/scheduleDue'
+    import { dayHours, HOUR_STEPS, wallFieldsAt, type HourStep, type WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
@@ -34,7 +34,9 @@
 
     const uid = $props.id()
     type RepeatKind = RunRepeatInput['kind']
-    const REPEAT_KINDS: RepeatKind[] = ['once', 'daily', 'weekdays', 'weekly']
+    const REPEAT_KINDS: RepeatKind[] = ['once', 'daily', 'weekdays', 'weekly', 'hours', 'monthly']
+    const MONTH_DAYS = Array.from({ length: 31 }, (_, index) => index + 1)
+    const DEFAULT_STEP: HourStep = 4
 
     function pad(value: number): string {
         return String(value).padStart(2, '0')
@@ -45,8 +47,12 @@
         return wallFieldsAt(Date.now() + 60 * 60 * 1000, lastNodeRunnerZone() ?? localZone())
     }
 
+    function dayOfMonth(date: string): number {
+        return Number(date.slice(8))
+    }
+
     /** A new run starts daily at the time one hour ahead on the page's zone; an edit starts from what the run says now. */
-    function startValues(): { text: string, time: string, kind: RepeatKind, date: string, days: number[] } {
+    function startValues(): { text: string, time: string, kind: RepeatKind, date: string, days: number[], every: HourStep, monthDay: number } {
         const ahead = aheadFields()
         const fallbackDate = ahead.date
         if (editing !== undefined) {
@@ -55,9 +61,14 @@
                 text, time: `${pad(h)}:${pad(m)}`, kind: repeat.kind,
                 date: repeat.kind === 'once' ? repeat.date : fallbackDate,
                 days: repeat.kind === 'weekly' ? [...repeat.days] : [],
+                every: repeat.kind === 'hours' ? repeat.every : DEFAULT_STEP,
+                monthDay: repeat.kind === 'monthly' ? repeat.day : dayOfMonth(repeat.kind === 'once' ? repeat.date : fallbackDate),
             }
         }
-        return { text: '', time: `${pad(ahead.h)}:${pad(ahead.m)}`, kind: 'daily', date: fallbackDate, days: [] }
+        return {
+            text: '', time: `${pad(ahead.h)}:${pad(ahead.m)}`, kind: 'daily', date: fallbackDate, days: [],
+            every: DEFAULT_STEP, monthDay: dayOfMonth(fallbackDate),
+        }
     }
 
     const start = startValues()
@@ -66,6 +77,20 @@
     let kind = $state<RepeatKind>(start.kind)
     let date = $state(start.date)
     let days = $state<number[]>(start.days)
+    let every = $state(start.every)
+    let monthDay = $state(start.monthDay)
+    let monthDayTouched = false
+    /** The daily run limit in force; 0 until the preview answered, and while the limit is off. */
+    let runsPerDay = $state(0)
+    /** The hours of one day the chosen interval runs at; empty without a whole time. */
+    let dayTimes = $derived.by(() => {
+        const match = /^(\d{2}):(\d{2})$/.exec(time)
+        if (match === null) {
+            return { hours: [] as number[], minute: 0 }
+        }
+        const repeat: WallRepeat = { kind: 'hours', every }
+        return { hours: dayHours(Number(match[1]), repeat), minute: Number(match[2]) }
+    })
     // A field the person typed in is never rewritten by a later answer of the server's zone.
     let timeTouched = false
     let dateTouched = false
@@ -95,6 +120,9 @@
             }
             if (!dateTouched && (editing === undefined || editing.fields.repeat.kind !== 'once')) {
                 date = ahead.date
+            }
+            if (editing === undefined && !dateTouched && !monthDayTouched) {
+                monthDay = dayOfMonth(ahead.date)
             }
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the runner zone:', caught)
@@ -199,6 +227,7 @@
                 assistantName = null
                 assistantId = null
                 previewOk = false
+                runsPerDay = 0
                 usesMemory = false
                 knownWindow = false
                 error = failureText(prepared)
@@ -206,6 +235,7 @@
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = limitsText(prepared.caps)
+            runsPerDay = prepared.caps.runsPerDay
             usesMemory = prepared.usesMemory
             knownWindow = prepared.knownWindow === true
             assistantName = prepared.assistantName ?? null
@@ -336,6 +366,8 @@
             case 'daily': return language.scheduledRuns.repeatDaily
             case 'weekdays': return language.scheduledRuns.repeatWeekdays
             case 'weekly': return language.scheduledRuns.repeatWeekly
+            case 'hours': return language.scheduledRuns.repeatHours
+            case 'monthly': return language.scheduledRuns.repeatMonthly
         }
     }
 
@@ -345,6 +377,8 @@
             case 'weekly': return { kind: 'weekly', days: [...days].sort((a, b) => a - b) }
             case 'daily': return { kind: 'daily' }
             case 'weekdays': return { kind: 'weekdays' }
+            case 'hours': return { kind: 'hours', every }
+            case 'monthly': return { kind: 'monthly', day: monthDay }
         }
     }
 
@@ -447,6 +481,49 @@
         <div class="flex flex-col gap-1">
             <span class="text-textcolor2">{language.scheduledRuns.cardDays}</span>
             <WeekStrip {days} onToggle={toggleDay} label={language.scheduledRuns.cardDays} />
+        </div>
+    {:else if kind === 'hours'}
+        <div class="flex flex-col gap-1">
+            <label class="flex min-w-40 flex-col gap-1">
+                <span class="text-textcolor2">{language.scheduledRuns.cardInterval}</span>
+                <select
+                    class="min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                    data-testid="schedule-run-interval"
+                    bind:value={every}
+                >
+                    {#each HOUR_STEPS as step (step)}
+                        <option value={step}>{language.scheduledRuns.cardIntervalOption(step)}</option>
+                    {/each}
+                </select>
+            </label>
+            {#if dayTimes.hours.length > 0}
+                <span class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="schedule-run-times">{language.scheduledRuns.cardRunsAt(runTimesText(dayTimes.hours, dayTimes.minute))}</span>
+            {/if}
+            {#if runsPerDay > 0 && dayTimes.hours.length > runsPerDay}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-over-limit">{language.scheduledRuns.cardOverDayLimit(dayTimes.hours.length, runsPerDay)}</span>
+            {/if}
+            {#if hostKind === 'node'}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-server-keeps">{language.scheduledRuns.cardServerKeeps}</span>
+            {/if}
+        </div>
+    {:else if kind === 'monthly'}
+        <div class="flex flex-col gap-1">
+            <label class="flex min-w-40 flex-col gap-1">
+                <span class="text-textcolor2">{language.scheduledRuns.cardMonthDay}</span>
+                <select
+                    class="min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                    data-testid="schedule-run-month-day"
+                    onchange={() => { monthDayTouched = true }}
+                    bind:value={monthDay}
+                >
+                    {#each MONTH_DAYS as day (day)}
+                        <option value={day}>{day}</option>
+                    {/each}
+                </select>
+            </label>
+            {#if monthDay >= 29}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-month-short">{language.scheduledRuns.cardMonthShort}</span>
+            {/if}
         </div>
     {/if}
     {#if runsWith !== ''}
