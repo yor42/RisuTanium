@@ -63,7 +63,9 @@
     /** The lines under a field: what it takes, the note on a stored value, what 0 means and the bound Android sets. */
     function hintOf(name: keyof ScheduleCaps): string {
         const android = name === 'minutes' && isAndroidTransport() ? language.scheduledRuns.capMinutesAndroid : ''
-        return [capRangeText(CAP_RANGES[name].min), noteOf(name), offNoteOf(name), android].filter((line) => line !== '').join(' ')
+        // With the limit off the summary is bound by the same length as the reply.
+        const summary = name === 'replyTokens' && offNoteOf(name) === '' ? language.scheduledRuns.capReplyTokensSummary : ''
+        return [capRangeText(CAP_RANGES[name].min), noteOf(name), offNoteOf(name), summary, android].filter((line) => line !== '').join(' ')
     }
 
     async function apply(action: () => Promise<{ ok: true } | RunFailure>): Promise<void> {

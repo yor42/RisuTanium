@@ -612,8 +612,8 @@ export function writeIrisCardOutcome(
  * Mutation 14: Continue on a capped turn. It applies only when the stored last two turns are exactly `userTurnId` and
  * `assistantTurnId`, the last a failed assistant turn with a known `capped`; otherwise it changes nothing. In one assignment
  * it removes that pair and appends `newUserTurn` (a new id, the same text), so earlier chunks are untouched, and a save is
- * requested. `compaction.through` never names a removed turn: a compaction never covers the newest user message, and the
- * pair's user turn is the newest.
+ * requested. `compaction.through` never names a removed turn. The pair's user turn is the newest: a typed compaction ends
+ * before it, and a scheduled summary, which may cover the newest user message, ends before any pair Continue removes.
  */
 export function continueCapped(id: string, userTurnId: string, assistantTurnId: string, newUserTurn: Turn): WriteResult {
     const index = indexOfReadable(id)
