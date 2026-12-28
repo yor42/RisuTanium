@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import * as nodeFs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { buildPauseEntry } from '../../process/utility/schedules/pausedCall'
 import { noticeName } from '../../process/utility/schedules/runCopy'
 import { schedRecordKey } from '../../process/utility/schedules/scheduleRecordKey'
@@ -645,6 +645,26 @@ describe('A8. answers of a push service', () => {
         expect(rig.read().devices).toHaveLength(result === 'gone' ? 0 : 1)
         expect(rig.sent[0].arg.headers).toMatchObject({ ttl: '60', urgency: 'high' })
         expect(JSON.parse(decrypt(browser, rig.sent[0].arg.body))).toEqual({ v: 1, title: 'It works', body: '', tag: 'risu-push-test', open: '' })
+    })
+
+    test('a push service that never answers is given up after 10 seconds', async () => {
+        const rig = pushRig()
+        const { id } = rig.add()
+        const limit = new AbortController()
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+        try {
+            rig.answer.reply = () => new Promise<number>((_resolve, reject) => {
+                const { signal } = rig.sent[0].arg
+                signal.addEventListener('abort', () => reject(signal.reason))
+            })
+            const result = rig.push.test(id, { text: 'It works' })
+            limit.abort(new DOMException('late', 'TimeoutError'))
+            expect(await result).toEqual({ status: 200, body: { result: 'unreachable' } })
+            expect(timeout.mock.calls).toEqual([[10_000]])
+            expect(rig.logs.join('\n')).toContain('unreachable (TimeoutError)')
+        } finally {
+            timeout.mockRestore()
+        }
     })
 
     test('the test of a device whose sign-in is gone sends nothing; an unknown or bad id and text are refused', async () => {

@@ -15,8 +15,8 @@
 //
 // A push is sent after the turn that stored the record, so a slow or failing
 // push service never delays or changes the answer to the runner. No private
-// key, address, browser key, token, device name or text reaches a log line or an
-// answer.
+// key, full address, browser key or token reaches a log line or an answer, and no
+// device name or text a log line, which names only the push service's host.
 'use strict';
 
 const crypto = require('crypto');
@@ -77,9 +77,10 @@ function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Never the message of an error: it can quote a request or an address.
+// Never the message of an error: it can quote a request or an address. A timeout
+// has a number as its code, which says less than its name.
 function describeError(error) {
-    return error?.code ?? error?.name ?? 'unknown error';
+    return (typeof error?.code === 'string' ? error.code : error?.name) ?? 'unknown error';
 }
 
 function isText(value, limit) {
@@ -563,8 +564,8 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
         }
     }
 
-    // A waiting question was stored. Only schedules, never the call: the push
-    // carries the schedule's name alone.
+    // A waiting question was stored. Only the first line of the schedule's message
+    // is read from it, never the call it asks about.
     function questionStored({ key, firstQuestion, expires, blob }) {
         setImmediate(() => run(() => dispatch({
             kind: 'waiting',

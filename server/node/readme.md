@@ -75,7 +75,7 @@ Your browser's notification service (Google, Apple, Mozilla or Microsoft) delive
 
 The notification shows the first line of the schedule's message and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
 
-If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to empty the list and sign in again on every device you keep.
+If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to remove every key except the schedule runner's (the `keyHash` in `save/__schedule-runner.json`) and sign in again on every device you keep. Without its key in the list, the runner stops and no scheduled run starts.
 
 A device that was removed, or whose address the notification service no longer knows, says so the next time the app is opened there. Choose "Notify this device" to turn it on again.
 

@@ -304,7 +304,7 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
-describe('loadData(): no page life touches a service worker', () => {
+describe('loadData(): no page start registers a service worker', () => {
     test('guard: a page start with push on in this browser still registers nothing', async () => {
         localStorage.setItem('risu-push', JSON.stringify({ v: 1, id: 'a'.repeat(32), key: 'k' }))
         const { loadData, loadedStore } = await freshLoadData()
