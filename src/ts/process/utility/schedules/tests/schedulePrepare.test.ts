@@ -146,6 +146,14 @@ describe('A2-T9 the entry of each supported format', () => {
         expect(entry.credential.placement).toEqual({ kind: 'query', name: 'key' })
         expect(entry.request.readRule).toMatchObject({ kind: 'gemini-stream', saveSignatures: false, extractJson: null })
     })
+
+    test('the provider\'s own web search stays in the stored body as the request had it', async () => {
+        await ready({ format: 'anthropic' })
+        const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]
+        p.script.edit = (preview) => { preview.body.tools = tools }
+        const { entry } = await entryOf()
+        expect((JSON.parse(entry.request.body) as { tools: unknown }).tools).toEqual(tools)
+    })
 })
 
 describe('A2-T13 the arm copy', () => {

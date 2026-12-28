@@ -44,6 +44,8 @@ import { attemptVerdict, type ListingState } from './scheduleVerdict'
  * - failed reply: a success record whose replayed body says the reply broke off with a server error. Nothing is imported; each
  *   `done` row is written to the state file as failed, then every record is consumed and the rows acknowledged. A write that
  *   is refused holds the occurrence, so a record is never consumed before its failure is durable.
+ * - unfinished reply: a replay whose stop reason says the provider ended the reply while it waited for a further request.
+ *   With text it imports as a success record whose reply is stored `stopped`; with blank text it goes the way of a failed reply.
  * - success: a V1 record that imports. Order: import in one synchronous stretch, a commit that covers it, consume the other
  *   records and the V1 record last, then acknowledge. A crash anywhere leaves the occurrence importable again (`exists`) or
  *   record-less, so the next pass converges without a second import or a second usage count.
@@ -87,8 +89,14 @@ const REPORT_KIND = 'exception-report'
 export const needsUnknown = (listing: { needs: readonly unknown[] | null }): boolean =>
     listing.needs !== null && listing.needs.some((token) => typeof token !== 'string' || !KNOWN_NEEDS.includes(token))
 
-/** `failed`: the stored body says the reply broke off with a server error. */
-export type IntakeReplay = { modelText: string, usage: TokenUsage | null, failed?: boolean }
+/**
+ * `failed`: the stored body says the reply broke off with a server error. `unfinished`: the provider ended the reply before it
+ * was finished, waiting for a further request.
+ */
+export type IntakeReplay = { modelText: string, usage: TokenUsage | null, failed?: boolean, unfinished?: boolean }
+
+/** The stop reasons of a reply that waits for a further request. A reply cut at the length limit is not one. */
+const UNFINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['pause_turn', 'tool_use', 'tool_calls', 'function_call', 'TOO_MANY_TOOL_CALLS'])
 
 export interface IntakeHost {
     listOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>>
@@ -332,7 +340,7 @@ export function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
  * assistant turn's time. `asked` holds the calls the run asked about (`runStepsOf`, or the call of a landing record); they
  * stay first and are marked when the record has other steps or a count, within `STEPS_MAX` rows in all.
  */
-export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: number, asked: Step[] | null = null): { user: Turn, assistant: Turn } {
+export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: number, asked: Step[] | null = null, state: 'done' | 'stopped' = 'done'): { user: Turn, assistant: Turn } {
     // What went to the picked servers is saved on the reply, rebuilt; one that cannot be read never costs the reply.
     const summary = blob.external === undefined ? null : readExternalMember(blob.external)
     const kept = blob.steps === undefined ? null : readStepsMember(blob.steps)
@@ -346,7 +354,7 @@ export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: 
     }
     const user: Turn = { id: `${key}/u`, role: 'user', content: blob.text ?? '', at: blob.slotAt, sched: { id: blob.id, slot: blob.slot } }
     const assistant: Turn = {
-        id: `${key}/a`, role: 'assistant', content: text, at, state: 'done',
+        id: `${key}/a`, role: 'assistant', content: text, at, state,
         ...(summary === null ? {} : { external: summary }),
         ...(steps.length === 0 ? {} : { steps }),
         ...(omitted === 0 ? {} : { stepsOmitted: omitted }),
@@ -691,7 +699,8 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
             return hold(occurrence, 'parse')
         }
         // Ahead of the text checks: an error with no text before it is a failed run too, not an unreadable body.
-        if (replayed.failed === true) {
+        // A reply left unfinished before any words is a failed run as well.
+        if (replayed.failed === true || (replayed.unfinished === true && replayed.modelText.trim() === '')) {
             return await failOccurrence(occurrence, [...others, successKey])
         }
         // Only the landing record of a waiting call has no text, and it must be read whole: its steps are all it says.
@@ -717,7 +726,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
                 return decision
             }
             const before = deps.getMarkCount()
-            const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps)
+            const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps, replayed.unfinished === true ? 'stopped' : 'done')
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset, steps?.length ?? 0)
             if (written.ok === false && written.reason !== 'exists') {
                 return { reason: written.reason === 'absent' ? 'conversation' : 'full' }
@@ -982,8 +991,9 @@ export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], by
     ])
     const meter = createUsageMeter()
     // The replay reads only the blob's parse rule; the rest of a chat reply's blob has no scheduled-run counterpart.
-    const { modelText, failed } = await replayStreamRecord({ parse: readRule } as StreamReplyBlob, bytes, true, INERT_SUBJECT, meter)
-    return { modelText, usage: meter.reported(), failed }
+    const { modelText, stopReason, failed } = await replayStreamRecord({ parse: readRule } as StreamReplyBlob, bytes, true, INERT_SUBJECT, meter)
+    const unfinished = stopReason !== undefined && UNFINISHED_STOP_REASONS.has(stopReason)
+    return { modelText, usage: meter.reported(), failed, ...(unfinished ? { unfinished } : {}) }
 }
 
 /**

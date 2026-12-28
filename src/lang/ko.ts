@@ -5176,6 +5176,7 @@ export const languageKorean = {
         "prepareRefusedConnection": "이 연결은 예약 실행에 사용할 수 없습니다",
         "prepareRefusedPageOnly": "이 예약은 앱이 열려 있는 동안에만 실행됩니다.",
         "prepareRefusedTools": `이 예약은 도구를 사용하도록 설정되어 있으나, 이 기기에서는 도구를 실행할 수 없습니다. 실행에서 "도구 사용"을 끄세요.`,
+        "prepareRefusedExtraTools": `추가 파라미터에서 백그라운드에서 실행할 수 없는 도구를 켜고 있습니다. 백그라운드에서는 제공자 자체의 웹 검색만 실행할 수 있습니다.`,
         "prepareRefusedTooLarge": "대화가 너무 길어 예약 실행을 할 수 없습니다",
         "prepareRefusedConversation": "이 예약 실행의 대화는 변경할 수 없습니다",
         "prepareRefusedGeneric": "이 예약 실행은 이 기기에서 실행할 수 없습니다",

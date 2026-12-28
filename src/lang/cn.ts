@@ -5177,6 +5177,7 @@ export const languageChinese = {
         "prepareRefusedConnection": "此连接无法用于定时运行",
         "prepareRefusedPageOnly": "此定时运行仅在应用打开时运行。",
         "prepareRefusedTools": `此定时运行已设置为使用工具，但此设备无法运行工具。请为该运行关闭“使用工具”。`,
+        "prepareRefusedExtraTools": `额外参数启用了无法在后台运行的工具。只有提供商自带的网页搜索可以在后台运行。`,
         "prepareRefusedTooLarge": "此对话过长，无法进行定时运行",
         "prepareRefusedConversation": "此定时运行的对话无法更改",
         "prepareRefusedGeneric": "此定时运行无法在此设备上运行",

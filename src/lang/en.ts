@@ -5337,6 +5337,7 @@ export const languageEnglish = {
         prepareRefusedConnection: "This connection can't be used for scheduled runs",
         prepareRefusedPageOnly: "This schedule runs only while the app is open.",
         prepareRefusedTools: `This schedule is set to use tools, which this device can't run. Turn off "Use tools" for the run.`,
+        prepareRefusedExtraTools: `Additional Parameters turn on tools that can't run in the background. Only the provider's own web search can.`,
         prepareRefusedTooLarge: 'This conversation is too long for a scheduled run',
         prepareRefusedConversation: "This scheduled run's conversation can't be changed",
         prepareRefusedGeneric: "This scheduled run can't run on this device",

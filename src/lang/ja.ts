@@ -5317,6 +5317,7 @@ export const languageJapanese = {
         prepareRefusedConnection: "この接続はスケジュール実行に使用できません",
         prepareRefusedPageOnly: "このスケジュールはアプリを開いている間のみ実行されます。",
         prepareRefusedTools: `このスケジュールはツールを使用する設定ですが、このデバイスではツールを実行できません。この実行の「ツールを使用」をオフにしてください。`,
+        prepareRefusedExtraTools: `追加パラメータで、バックグラウンドで実行できないツールが有効になっています。バックグラウンドで実行できるのは、プロバイダ自体のウェブ検索のみです。`,
         prepareRefusedTooLarge: "この会話は長すぎるため、スケジュール実行できません",
         prepareRefusedConversation: "このスケジュール実行の会話は変更できません",
         prepareRefusedGeneric: "このスケジュール実行はこのデバイスでは実行できません",

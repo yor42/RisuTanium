@@ -44,7 +44,7 @@ import {
  * reconcile) decides what a refusal means; this module only classifies it as transient or final.
  *
  * The request is captured, not rebuilt: the same request path a page run takes builds a preview of exactly what a run would
- * send (same preset copy, same prompt, checklist and memory, streaming, no tools), so the native copy cannot drift from the
+ * send (same preset copy, same prompt, checklist and memory, streaming, no tools of the app's own), so the native copy cannot drift from the
  * page's. The notes are chosen again only when something they come from changed (`notesFor`), and are checked against the
  * live data for every entry; the entry keeps them until it is prepared again. The key is
  * never in the entry: the preview's key is replaced by a placeholder in the one place the credential's placement names, and
@@ -59,7 +59,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Days past the end of the local day that a prepared entry lists slots for. */
 const SLOT_HORIZON_DAYS = 31
 const DUE_FILE_MAX_BYTES = 8 * 1024 * 1024
-const BODY_TOOL_KEYS = ['tools', 'functions', 'tool_choice', 'toolConfig', 'tool_config']
+/** The members beside `tools` that pick or configure a tool; they stand only with tools. */
+const BODY_CHOICE_KEYS = ['tool_choice', 'toolConfig', 'tool_config']
+const GEMINI_SEARCH_KEYS: readonly string[] = ['googleSearch', 'google_search', 'googleSearchRetrieval', 'google_search_retrieval']
+const CHAT_SEARCH_TYPES: readonly string[] = ['openrouter:web_search', 'web_search', 'browser_search']
 
 type ReadRule =
     | { kind: 'openai-chat-stream', deepSeekThinkingOutput: boolean, extractJson: string | null, jsonSchema: boolean, multiGen: boolean }
@@ -181,14 +184,53 @@ function refuseUnsupportedFormat(arg: RequestDataArgumentExtended): LLMFormat {
     return format
 }
 
-function bodyCarriesTools(body: Record<string, unknown>): boolean {
-    return BODY_TOOL_KEYS.some((key) => {
-        const value = body[key]
-        if (value === undefined || value === null) {
+function isPresent(value: unknown): boolean {
+    if (value === undefined || value === null) {
+        return false
+    }
+    return Array.isArray(value) ? value.length > 0 : true
+}
+
+/** Whether a `tools` entry is the format's own web search. */
+function isOwnWebSearch(format: LLMFormat, entry: unknown): boolean {
+    if (!isRecord(entry)) {
+        return false
+    }
+    if (format === LLMFormat.GoogleCloud) {
+        const keys = Object.keys(entry)
+        return keys.length > 0 && keys.every((key) => GEMINI_SEARCH_KEYS.includes(key))
+    }
+    const type = entry.type
+    if (typeof type !== 'string') {
+        return false
+    }
+    switch (format) {
+        case LLMFormat.Anthropic:
+            return /^web_search_\d{8}$/.test(type)
+        case LLMFormat.OpenAIResponseAPI:
+            return /^web_search(_preview)?(_\d{4}_\d{2}_\d{2})?$/.test(type)
+        case LLMFormat.OpenAICompatible:
+            return CHAT_SEARCH_TYPES.includes(type)
+        default:
             return false
-        }
-        return Array.isArray(value) ? value.length > 0 : true
-    })
+    }
+}
+
+/**
+ * Whether the body asks for a tool other than the format's own web search. The search runs at the provider; every other
+ * entry needs an answer from the app, which the background sender cannot give.
+ */
+function carriesOtherTools(format: LLMFormat, body: Record<string, unknown>): boolean {
+    if (isPresent(body.functions)) {
+        return true
+    }
+    const tools = body.tools
+    if (!isPresent(tools)) {
+        return BODY_CHOICE_KEYS.some((key) => isPresent(body[key]))
+    }
+    // Gemini also takes one tool object instead of a list.
+    const entries: unknown[] | null = Array.isArray(tools) ? tools : format === LLMFormat.GoogleCloud ? [tools] : null
+    return entries === null || !entries.every((entry) => isOwnWebSearch(format, entry))
 }
 
 function placementCandidates(captured: Captured): PlacementCandidate[] {
@@ -483,7 +525,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     if (bodyIntercepterStore.some(({ scriptHash }) => !guarded || mayEditGuardedRequests(scriptHash))) {
         return refuse('needs-plugin')
     }
-    if (bodyCarriesTools(captured.body)) {
+    if (carriesOtherTools(format, captured.body)) {
         return refuse('needs-tools')
     }
 

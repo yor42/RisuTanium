@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":null,"delta":{"role":"assistant","content":""}}]}
+
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":null,"delta":{"content":"검색 결과에 따르면 "}}]}
+
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":null,"delta":{"content":"서울은 맑음 ☀️, "}}]}
+
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":null,"delta":{"annotations":[{"type":"url_citation","url_citation":{"url":"https://example.invalid/citation","title":"SEARCHTITLE 인용","start_index":0,"end_index":6}}]}}]}
+
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":null,"delta":{"content":"밤에는 흐려져요 ☁️."}}],"search_results":[{"title":"SEARCHTITLE 목록","url":"https://example.invalid/list","snippet":"CITED SEARCHQUERY"}]}
+
+data: {"id":"chatcmpl-made-up","object":"chat.completion.chunk","model":"synthetic","choices":[{"index":0,"finish_reason":"stop","delta":{}}],"usage":{"prompt_tokens":700,"completion_tokens":33,"total_tokens":733}}
+
+data: [DONE]
+

@@ -5183,6 +5183,7 @@ export const languageGerman = {
         "prepareRefusedConnection": "Diese Verbindung kann nicht für geplante Ausführungen verwendet werden",
         "prepareRefusedPageOnly": "Dieser Zeitplan wird nur ausgeführt, solange die App geöffnet ist.",
         "prepareRefusedTools": `Dieser Zeitplan ist auf die Verwendung von Tools eingestellt, die dieses Gerät nicht ausführen kann. Deaktiviere „Tools verwenden“ für die Ausführung.`,
+        "prepareRefusedExtraTools": `Zusätzliche Parameter aktivieren Tools, die nicht im Hintergrund ausgeführt werden können. Nur die eigene Websuche des Anbieters kann das.`,
         "prepareRefusedTooLarge": "Diese Unterhaltung ist für eine geplante Ausführung zu lang",
         "prepareRefusedConversation": "Die Unterhaltung dieser geplanten Ausführung kann nicht geändert werden",
         "prepareRefusedGeneric": "Diese geplante Ausführung kann auf diesem Gerät nicht laufen",
