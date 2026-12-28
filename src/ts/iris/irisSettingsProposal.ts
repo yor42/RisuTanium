@@ -12,7 +12,7 @@ import { addedSourceOf } from '../model/modelData/addedModels.svelte'
 import { isPluginModel } from '../model/pluginModel'
 import { listableModules } from '../process/mcp/appdata/appDataAdmit'
 import {
-    IRIS_MODULE_IDS_MAX, IRIS_SCALAR_SETTING_KEYS, IRIS_SETTING_RULES, IRIS_SETTINGS_WRITE_KEYS, MODULE_TOGGLE_REFUSED,
+    IRIS_MODULE_IDS_MAX, IRIS_SCALAR_SETTING_KEYS, IRIS_SETTING_RULES, IRIS_SETTINGS_WRITE_KEYS, MODULE_TOGGLE_REFUSED, settingReading,
     type IrisBeforeSetting, type IrisOwnedChange, type IrisOwnedFact, type IrisOwnedProposal, type IrisScalarSettingKey, type IrisSettingRule, type IrisSettingValue,
 } from './irisOwnedKind'
 
@@ -81,7 +81,7 @@ function enabledList(): string[] | null {
 }
 
 /** The refusal of a module toggle that names the module, or null. Every cause answers with the one text, so the refusal says nothing about why. */
-function moduleRefusal(id: string): string | null {
+export function moduleRefusal(id: string): string | null {
     const rows = moduleRows()
     if (!listableModules(rows).some((listed) => listed.id === id) || !moduleToggleAllowed(id, rows)) {
         return MODULE_TOGGLE_REFUSED
@@ -229,13 +229,7 @@ function deepFreeze<T extends object>(value: T): T {
 
 /** What the database holds now for a scalar setting; a value of the wrong type reads as absent. */
 function scalarNow(key: IrisScalarSettingKey): IrisBeforeSetting {
-    const value: unknown = (DBState.db as unknown as Record<string, unknown>)[key]
-    switch (ruleOf(key).kind) {
-        case 'number': return typeof value === 'number' && Number.isFinite(value) ? { had: true, value } : { had: false }
-        case 'switch': return typeof value === 'boolean' ? { had: true, value } : { had: false }
-        case 'option':
-        case 'model': return typeof value === 'string' ? { had: true, value } : { had: false }
-    }
+    return settingReading(DBState.db, key)
 }
 
 /** Whether a setting already has the value; a switch the database lacks is off. */

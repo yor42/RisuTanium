@@ -80,19 +80,20 @@ export function ownedBeforeFacts(p: IrisOwnedProposal): Json {
 
 /** The SHA-256 hex of the canonical JSON of the proposal's before facts. */
 export function fpOf(p: IrisAnyProposal): string {
-    return factsFingerprint(beforeFactsOf(p))
+    return jsonFingerprint(beforeFactsOf(p))
 }
 
 /** The SHA-256 hex of the canonical JSON of an owned suggestion's before facts. */
 export function ownedFpOf(p: IrisOwnedProposal): string {
-    return factsFingerprint(ownedBeforeFacts(p))
+    return jsonFingerprint(ownedBeforeFacts(p))
 }
 
-function factsFingerprint(facts: Json): string {
+/** The SHA-256 hex of the canonical JSON of `facts`. */
+export function jsonFingerprint(facts: Json): string {
     const hasher = new Sha256()
     hasher.update(new TextEncoder().encode(canonicalJson(facts)))
     return hasher.digestHex()
 }
 
 /** The fingerprint of a lifecycle card (a delete or a new character): it is made against no frozen before facts, so every one carries this value. */
-export const LIFECYCLE_FP: string = factsFingerprint({})
+export const LIFECYCLE_FP: string = jsonFingerprint({})

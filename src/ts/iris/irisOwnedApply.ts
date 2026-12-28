@@ -6,21 +6,29 @@
  * decided card cannot be applied again. Module and preset cards write through Studio History, whose writes can be refused, so
  * they write first (each field one step, rolled back as a whole when a write is refused) and the outcome is read back and decided
  * after. Everything after the loads runs in one synchronous block, so nothing interleaves between the checks, the decision and
- * the writes. Loaded only by dynamic import.
+ * the writes.
+ *
+ * An applied settings, persona or preset card stores the values it replaced on itself, when they fit. `undoOwnedCard` writes
+ * them back, only while every value is still the applied one, and never writes the conversation. Loaded only by dynamic import.
  */
 import type { JsonValue } from '../storage/blockFrame'
 import type { Database } from '../storage/database.svelte'
 import { sameJsonValue, toPlainJson } from '../storage/store2/codec/normalize'
 import { DBState } from '../stores.svelte'
-import type { IrisDecision } from '../process/utility/conversations/irisCards'
+import { IRIS_PERSONA_TOOL, IRIS_SETTINGS_TOOL, type DecidedIrisItem, type IrisDecision } from '../process/utility/conversations/irisCards'
 import type { LiveReader } from '../studio/history/historyModel'
-import type { OwnerHistoryService } from '../studio/history/ownerHistory.svelte'
+import type { OwnerHistoryService, StudioResult } from '../studio/history/ownerHistory.svelte'
 import type { OwnerKey } from '../studio/history/ownerPhase'
 import type { IrisApplyOutcome } from './irisApply'
 import type { HybridApplyResult } from './irisCardApply'
-import type { IrisOwnedChange, IrisOwnedProposal, IrisScalarSettingKey } from './irisOwnedKind'
+import {
+    IRIS_PERSONA_ARGS, IRIS_PRESET_FIELDS,
+    type IrisOwnedChange, type IrisOwnedProposal, type IrisPersonaArg, type IrisPresetArg, type IrisScalarSettingKey,
+} from './irisOwnedKind'
 import { personaRefused, personaStale } from './irisPersonaProposal'
-import { settingsRefused, settingsStale } from './irisSettingsProposal'
+import { moduleRefusal, settingsRefused, settingsStale } from './irisSettingsProposal'
+import { notKept, readUndo, undoFingerprint, undoRecordOf, undoUpperBound, type IrisUndoChange, type IrisUndoRecord } from './irisUndoRecord'
+import type { IrisUndoState } from './irisUndoState'
 
 /** The write operations an owned Apply needs, loaded on use so the module list operations and the persona list stay out of this module's own load. */
 export interface OwnedOps {
@@ -57,8 +65,12 @@ export async function loadOwnedOps(): Promise<OwnedOps> {
 export interface OwnedApplyContext {
     /** Whether the tap is still the live one: the key is held, no run of the conversation is live and the stored item is unchanged. */
     isLive: () => boolean
-    /** Stores the decision of the card; false when the store refused it. */
-    decide: (decision: IrisDecision) => boolean
+    /** Stores the decision of the card; false when the store refused it. `undo` is kept only on `applied`. */
+    decide: (decision: IrisDecision, undo?: IrisUndoRecord) => boolean
+    /** Whether the chat has room to keep `undo` on the applied card; without it no old value is kept. */
+    hasRoom?: (undo: IrisUndoRecord) => boolean
+    /** Set when nothing may change unless the old values can be kept: the card then stays pending (`no-undo-room`). */
+    requireUndo?: true
     /** Loads the write operations; defaults to the real ones. */
     load?: () => Promise<OwnedOps>
     /** Loads the Studio History service a module or preset card writes through; defaults to the real one. */
@@ -128,7 +140,7 @@ function decisionOf(outcome: IrisApplyOutcome): IrisDecision | null {
 
 /** Everything a module or preset Apply loads on use, so the Studio graph stays out of the settings and persona Apply. */
 async function loadStudio() {
-    const [apply, listApply, history, phase, form, setters, targets, presetForm, switcher, review, historyModel, moduleCard, presetCard] = await Promise.all([
+    const [apply, listApply, history, phase, form, setters, targets, presetForm, switcher, review, historyModel, moduleCard, presetCard, presetTarget] = await Promise.all([
         import('./irisApply'),
         import('./irisListApply'),
         import('../studio/history/studioHistoryService.svelte'),
@@ -142,8 +154,9 @@ async function loadStudio() {
         import('../studio/history/historyModel'),
         import('./irisModuleProposal'),
         import('./irisPresetProposal'),
+        import('../studio/edit/presetTarget'),
     ])
-    return { apply, listApply, history, phase, form, setters, targets, presetForm, switcher, review, historyModel, moduleCard, presetCard }
+    return { apply, listApply, history, phase, form, setters, targets, presetForm, switcher, review, historyModel, moduleCard, presetCard, presetTarget }
 }
 
 type Studio = Awaited<ReturnType<typeof loadStudio>>
@@ -250,12 +263,28 @@ function writeTemplate(change: TemplateChange, studio: Studio, service: OwnerHis
     }
 }
 
+/** A plain copy of the preset's regex scripts as they read now, or undefined when they are not a list that has a JSON form. */
+function regexRowsNow(studio: Studio, id: string): unknown[] | undefined {
+    try {
+        const rows = toPlainJson(studio.presetTarget.presetRegexRows(id))
+        return Array.isArray(rows) ? rows : undefined
+    } catch {
+        return undefined
+    }
+}
+
+/** The record stored with a card that was applied: the old values when they can be built and fit, else not kept. */
+function keptOrNot(record: IrisUndoRecord | null, context: OwnedApplyContext): IrisUndoRecord {
+    return record !== null && context.hasRoom?.(record) === true ? record : notKept()
+}
+
 /**
  * Applies a module or preset proposal after the person's tap. Block (a) re-checks the proposal against its kind's allow-list and
  * the live refusals; a refusal leaves the card pending and decides nothing, as does a preset a restore holds. A module that is
  * a store2 stub, or that no selected character attaches, answers `not-open`. Block (b) compares each `before` with the live
  * value; a difference settles the card `stale`. A background embedding is written only when its review was ticked, consumed here.
- * Then the writes run (a module inside its write grant) and the outcome is decided from the read-back.
+ * Then the writes run (a module inside its write grant) and the outcome is decided from the read-back. A preset card that
+ * requires Undo answers `no-undo-room` before anything is written when its old values might not fit.
  */
 async function applyStudioOwned(proposal: IrisOwnedProposal, context: OwnedApplyContext): Promise<HybridApplyResult> {
     const studio = await loadStudio()
@@ -320,6 +349,13 @@ async function applyStudioOwned(proposal: IrisOwnedProposal, context: OwnedApply
     if ((fields.length > 0 && fieldsStale(fields, reader)) || (template !== undefined && templateStale(template, reader))) {
         return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
     }
+    const rowsBefore = !isModule && list !== undefined ? regexRowsNow(studio, id) : undefined
+    if (context.requireUndo === true && !isModule) {
+        const bound = undoUpperBound(proposal, rowsBefore)
+        if (bound === null || context.hasRoom?.(bound) !== true) {
+            return { kind: 'no-undo-room' }
+        }
+    }
     if (studio.review.needsReview(proposal) && !studio.review.takeReviewConfirmation(proposal)) {
         return { kind: 'ignored' }
     }
@@ -356,14 +392,21 @@ async function applyStudioOwned(proposal: IrisOwnedProposal, context: OwnedApply
     if (decision === null) {
         return { kind: 'ignored' }
     }
-    return context.decide(decision) ? { kind: 'decided', decision, outcome: null } : { kind: 'ignored' }
+    let undo: IrisUndoRecord | undefined
+    if (decision === 'applied' && !isModule) {
+        const rowsAfter = list === undefined ? undefined : regexRowsNow(studio, id)
+        const lists = rowsBefore === undefined || rowsAfter === undefined ? undefined : { before: rowsBefore, after: rowsAfter }
+        undo = keptOrNot(undoRecordOf(proposal, lists), context)
+    }
+    return context.decide(decision, undo) ? { kind: 'decided', decision, outcome: null } : { kind: 'ignored' }
 }
 
 /**
  * Applies a frozen owned proposal after the person's tap. Block (a) re-checks every change against its kind's allow-list and
  * the live refusals; a refusal leaves the card pending and decides nothing. Block (b) compares each `before` with the live
  * value; a difference settles the card `stale`. For the settings and a persona the outcome is then decided, and only when it was
- * stored are the values written; a module or a preset is written first and decided from the read-back.
+ * stored are the values written; a module or a preset is written first and decided from the read-back. The settings, a
+ * persona and a preset keep their old values on the decided card when they fit.
  */
 export async function applyOwnedCard(proposal: IrisOwnedProposal, context: OwnedApplyContext): Promise<HybridApplyResult> {
     if (proposal.owner.k === 'module' || proposal.owner.k === 'preset') {
@@ -379,7 +422,11 @@ export async function applyOwnedCard(proposal: IrisOwnedProposal, context: Owned
     if (staleNow(proposal)) {
         return context.decide('stale') ? { kind: 'decided', decision: 'stale', outcome: null } : { kind: 'ignored' }
     }
-    if (!context.decide('applied')) {
+    const undo = keptOrNot(undoRecordOf(proposal), context)
+    if (context.requireUndo === true && undo.kept === false) {
+        return { kind: 'no-undo-room' }
+    }
+    if (!context.decide('applied', undo)) {
         return { kind: 'ignored' }
     }
     try {
@@ -391,4 +438,180 @@ export async function applyOwnedCard(proposal: IrisOwnedProposal, context: Owned
         console.error('Iris: A suggestion was applied but a value did not read back as written.')
     }
     return { kind: 'decided', decision: 'applied', outcome: null }
+}
+
+// ---------------------------------------------------------------- Undo
+
+/**
+ * `undone`: every changed value reads as before the card. `changed`: a value is no longer the applied one, so nothing was
+ * written. `failed`: the old values could not be written. `ignored`: there is nothing to undo here.
+ */
+export type IrisUndoResult = 'undone' | 'changed' | 'failed' | 'ignored'
+
+export interface OwnedUndoContext {
+    /** Whether the stored card is unchanged and its conversation can be written. */
+    isLive: () => boolean
+    requestSave: () => void
+    load?: () => Promise<OwnedOps>
+    loadService?: () => Promise<OwnerHistoryService>
+}
+
+/** Writes the old settings or persona values back. A module that may no longer be switched refuses the whole Undo before the first write. */
+function undoDirect(item: DecidedIrisItem, changes: readonly IrisUndoChange[], ops: OwnedOps): boolean {
+    if (changes.some((change) => change.k === 'module' && moduleRefusal(change.id) !== null)) {
+        return false
+    }
+    const db = DBState.db as unknown as Record<string, JsonValue>
+    const written: IrisScalarSettingKey[] = []
+    for (const change of changes) {
+        if (change.k === 'module') {
+            ops.setModuleGlobal(change.id, change.old)
+        } else if (change.k === 'value' && item.tool === IRIS_PERSONA_TOOL && item.target.k === 'persona') {
+            if (!change.had || typeof change.old !== 'string' || !ops.editPersona(DBState.db, item.target.id, IRIS_PERSONA_ARGS[change.key as IrisPersonaArg], change.old)) {
+                return false
+            }
+        } else if (change.k === 'value' && item.tool === IRIS_SETTINGS_TOOL) {
+            if (change.had) {
+                db[change.key] = change.old
+            } else {
+                delete db[change.key]
+            }
+            written.push(change.key as IrisScalarSettingKey)
+        }
+    }
+    if (written.length > 0) {
+        ops.refreshLook(written)
+    }
+    return true
+}
+
+/**
+ * The history writes that put a preset's old values back: one per field, one for the whole template, one list step for the
+ * regex scripts. Null when a stored list change does not rebuild the list its fingerprint names.
+ */
+function presetUndoWrites(changes: readonly IrisUndoChange[], studio: Studio, service: OwnerHistoryService, id: string, owner: OwnerKey): { write: () => StudioResult }[] | null {
+    const writes: { write: () => StudioResult }[] = []
+    for (const change of changes) {
+        if (change.k === 'value') {
+            const path = IRIS_PRESET_FIELDS[change.key as IrisPresetArg]
+            writes.push({
+                write: () => change.had
+                    ? service.editField(owner, path, change.old as string | number, { coalesceKey: null, reportStep: true })
+                    : service.clearField(owner, path),
+            })
+            continue
+        }
+        if (change.k !== 'list') {
+            return null
+        }
+        let live: unknown
+        if (change.key === 'regex') {
+            live = studio.presetTarget.presetRegexRows(id)
+        } else {
+            const reading = studio.presetTarget.readPresetField(id, TEMPLATE_PATH)
+            live = reading.had === true ? reading.value : undefined
+        }
+        if (!Array.isArray(live) || change.at + change.drop > live.length) {
+            return null
+        }
+        const old = toPlainJson([...live.slice(0, change.at), ...change.rows, ...live.slice(change.at + change.drop)]) as JsonValue[]
+        if (undoFingerprint(old) !== change.old) {
+            return null
+        }
+        if (change.key === 'promptTemplate') {
+            writes.push({ write: () => service.editField(owner, TEMPLATE_PATH, old, { coalesceKey: null, reportStep: true }) })
+            continue
+        }
+        writes.push({
+            write: () => {
+                service.closeOpenStep(owner)
+                return service.objEdit(owner, () => ({
+                    ok: true,
+                    label: { kind: 'obj', list: 'regex', action: 'replace', name: null },
+                    drafts: [
+                        ...Array.from({ length: change.drop }, () => ({ op: 'objRemove' as const, list: 'regex' as const, index: change.at })),
+                        ...change.rows.map((row, k) => ({ op: 'objInsert' as const, list: 'regex' as const, index: change.at + k, entry: toPlainJson(row) as object })),
+                    ],
+                    coalesceKey: null,
+                }), { reportStep: true })
+            },
+        })
+    }
+    return writes
+}
+
+/** The card's state now; only `offered` may be written. */
+type StateReader = (item: DecidedIrisItem) => IrisUndoState | null
+
+/** The refusal an Undo answers before writing anything, or null when it may write. */
+function undoRefusal(item: DecidedIrisItem, context: OwnedUndoContext, stateOf: StateReader): IrisUndoResult | null {
+    if (!context.isLive()) {
+        return 'ignored'
+    }
+    const state = stateOf(item)
+    if (state === null || state === 'not-kept') {
+        return 'ignored'
+    }
+    return state === 'offered' ? null : 'changed'
+}
+
+/** Saves, tells the card lists to look again and reports whether every value now reads as before the card. */
+function settleUndo(item: DecidedIrisItem, context: OwnedUndoContext, stateOf: StateReader, raise: () => void, written: boolean): IrisUndoResult {
+    context.requestSave()
+    raise()
+    return written && stateOf(item) === 'back' ? 'undone' : 'failed'
+}
+
+/**
+ * Puts back the values an applied card replaced, after the person's tap. Everything after the loads runs in one synchronous
+ * block: the card must read `offered`, then all its values are written (a preset through Studio History, all or nothing), and
+ * it must then read `back`. The conversation is never written.
+ */
+export async function undoOwnedCard(item: DecidedIrisItem, context: OwnedUndoContext): Promise<IrisUndoResult> {
+    const record = readUndo(item)
+    if (record === null || record === 'not-kept') {
+        return 'ignored'
+    }
+    const [{ undoStateOf }, { raiseIrisUndoSignal }] = await Promise.all([import('./irisUndoState'), import('./irisUndoSignal.svelte')])
+    if (item.target.k !== 'preset') {
+        const ops = await (context.load ?? loadOwnedOps)()
+        const refusal = undoRefusal(item, context, undoStateOf)
+        if (refusal !== null) {
+            return refusal
+        }
+        let written = false
+        try {
+            written = undoDirect(item, record.changes, ops)
+        } catch (error) {
+            console.error('Iris: A suggestion could not be undone:', error)
+        }
+        return settleUndo(item, context, undoStateOf, raiseIrisUndoSignal, written)
+    }
+    const id = item.target.id
+    const studio = await loadStudio()
+    const owner = studio.phase.presetOwnerKey(id)
+    let service: OwnerHistoryService
+    try {
+        service = await (context.loadService ?? studio.history.loadStudioHistoryService)()
+        await service.whenReady(owner)
+    } catch (error) {
+        console.error('Iris: The Studio history could not be loaded for an Undo:', error)
+        return 'failed'
+    }
+    const refusal = undoRefusal(item, context, undoStateOf)
+    if (refusal !== null) {
+        return refusal
+    }
+    if (studio.presetForm.presetWriteGated(id) || !service.view(owner).editable) {
+        return 'failed'
+    }
+    let written = false
+    try {
+        const writes = presetUndoWrites(record.changes, studio, service, id, owner)
+        written = writes !== null && studio.apply.runIrisTransaction(service, owner, writes).ok
+        service.closeOpenStep(owner)
+    } catch (error) {
+        console.error('Iris: A suggestion could not be undone:', error)
+    }
+    return settleUndo(item, context, undoStateOf, raiseIrisUndoSignal, written)
 }

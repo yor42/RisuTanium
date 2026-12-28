@@ -5,6 +5,7 @@ import { IRIS_PROPOSAL_FIELDS, irisFieldLabel, type IrisProposalArg } from '../.
 import { settingLabels } from '../../../iris/irisSettingText'
 import { noteName } from '../../../iris/irisListProposal'
 import { lifecycleSubjectState } from '../../../iris/irisLifecycleState'
+import { undoStateOf } from '../../../iris/irisUndoState'
 import { getSavedConversation } from './conversationStore'
 import { IRIS_CREATE_TOOL, IRIS_DELETE_TOOL, IRIS_MODULE_TOOL, IRIS_MODULE_TOOLS, IRIS_OWNED_TOOLS, IRIS_PRESET_TOOLS, IRIS_SETTINGS_TOOL, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
 
@@ -193,12 +194,12 @@ function ownedNameOf(item: DecidedIrisItem): string {
     return noteName(typeof shown === 'string' ? shown : '', language.iris.scriptUnnamed)
 }
 
-/** What a decided settings or persona item says; the outcome lines are the ones the field cards use. */
+/** What a decided settings, persona, module or preset item says; an applied one whose old values are all back says so. The other lines are the ones the field cards use. */
 function ownedOutcomeText(item: DecidedIrisItem): string | null {
     const name = ownedNameOf(item)
     const fields = ownedLabels(item).join(', ')
     switch (item.outcome) {
-        case 'applied': return fillLang(language.iris.noteApplied, { name, fields })
+        case 'applied': return fillLang(undoStateOf(item) === 'back' ? language.iris.noteChangedBack : language.iris.noteApplied, { name, fields })
         case 'discarded': return fillLang(language.iris.noteDiscarded, { name, fields })
         case 'stale': return fillLang(language.iris.assistantProposalStale, { fields })
         case 'partial': return fillLang(language.iris.proposalPartial, { fields })

@@ -84,6 +84,22 @@ export const IRIS_SETTINGS_WRITE_KEYS: readonly string[] = [...IRIS_SCALAR_SETTI
 
 export type IrisSettingValue = string | number | boolean
 
+/** What `db` holds now for a scalar setting; a value of the wrong type reads as absent. */
+export function settingReading(db: object, key: IrisScalarSettingKey): IrisBeforeSetting {
+    const value: unknown = (db as Record<string, unknown>)[key]
+    return settingValueFits(key, value) ? { had: true, value } : { had: false }
+}
+
+/** Whether a stored value is of the type the setting's rule takes. Ranges, option lists and the model list are not asked. */
+export function settingValueFits(key: IrisScalarSettingKey, value: unknown): value is IrisSettingValue {
+    switch ((IRIS_SETTING_RULES[key] as IrisSettingRule).kind) {
+        case 'number': return typeof value === 'number' && Number.isFinite(value)
+        case 'switch': return typeof value === 'boolean'
+        case 'option':
+        case 'model': return typeof value === 'string'
+    }
+}
+
 export const IRIS_MODULE_IDS_MAX = 20
 
 /** The tool argument of each persona field and the persona field `editPersona` writes. */
@@ -141,6 +157,11 @@ export const IRIS_PRESET_FIELDS = {
 } as const
 export type IrisPresetArg = keyof typeof IRIS_PRESET_FIELDS
 export type IrisPresetPath = (typeof IRIS_PRESET_FIELDS)[IrisPresetArg]
+
+/** The preset card arguments whose field holds a number; the others hold text. Agrees with `PRESET_FIELDS`, named here so a settings Apply does not load the Studio graph. */
+export const IRIS_PRESET_NUMBER_ARGS: readonly IrisPresetArg[] = [
+    'temperature', 'maxContext', 'maxResponse', 'frequencyPenalty', 'PresensePenalty', 'top_p', 'top_k', 'repetition_penalty', 'min_p', 'top_a',
+]
 
 /** Whom a stored owned card is about. */
 export type IrisOwnedOwner = Extract<IrisCardTarget, { k: 'settings' | 'persona' | 'module' | 'preset' }>
