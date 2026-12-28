@@ -36,6 +36,7 @@ const { createMcpTokens, failure: mcpTokensFailure } = require('./mcpTokens.cjs'
 const { createMcpPrograms } = require('./mcpPrograms.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
+const { createPush, BODY_LIMIT_BYTES: PUSH_BODY_LIMIT_BYTES } = require('./push.cjs');
 const { resolveUndoLimits } = require('./undoLimits.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
@@ -394,6 +395,7 @@ const scheduleOutbox = createScheduleOutbox({
     state: scheduleState,
     log: (message) => console.error(`[Schedule] ${message}`),
     releaseEntry: (key, landing) => schedulePauses.releaseEntry(key, landing),
+    onStored: (header) => push.recordStored(header),
 })
 const runnerBinding = createRunnerBinding({
     fs: require('fs'),
@@ -452,7 +454,17 @@ const schedulePauses = createSchedulePauses({
         return Object.hasOwn(epochs, assistant) ? epochs[assistant] : null
     },
     log: (message) => console.error(`[Schedule] ${message}`),
+    onStored: (question) => push.questionStored(question),
 })
+// Browser push (see push.cjs). Nothing is sent without `save/__push.json`.
+const push = createPush({
+    fs: require('fs'),
+    saveDir: savePath,
+    requestChecked,
+    isKnownKey: (keyHash) => knownKeys.includes(keyHash),
+    log: (message) => console.error(`[Push] ${message}`),
+})
+push.sweepTemps()
 const workspaceEngine = (() => {
     const nodeFs = require('fs')
     const configured = (process.env.RISU_WORKSPACE_ROOT ?? '').trim() || path.join(savePath, '__workspaces')
@@ -2693,6 +2705,7 @@ async function checkViewerKey(req, res) {
         answerRunnerIoError(res);
         return false;
     }
+    req.viewerKeyHash = keyHash;
     return true;
 }
 // The heartbeat verifies the signature of a key that may already be replaced,
@@ -2840,6 +2853,40 @@ app.post('/api/schedule/pauses/:key/finish', scheduleRouteLimiter, noStore, auth
 }));
 app.delete('/api/schedule/pauses/:key', scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey), asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, schedulePauses.remove(req.params.key));
+}));
+
+// Push devices of signed-in browsers (see push.cjs); the runner's key is
+// refused. A body holds a browser's push keys, and a parser's error can quote
+// it: it is answered here and never logged.
+function refusePushBody(error, req, res, next) {
+    if (typeof error?.type !== 'string') {
+        next(error);
+        return;
+    }
+    res.status(error.status === 413 ? 413 : 400).send({ error: 'The request is not valid.', code: 'push-bad-request' });
+}
+const pushGate = [scheduleRouteLimiter, noStore, authBeforeBody(checkViewerKey)];
+const pushBody = [express.json({ limit: PUSH_BODY_LIMIT_BYTES }), refusePushBody];
+app.get('/api/push', pushGate, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.list());
+}));
+app.post('/api/push/key', pushGate, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.publicKey());
+}));
+app.post('/api/push/devices', pushGate, pushBody, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.add(req.body, req.viewerKeyHash));
+}));
+app.post('/api/push/devices/:id', pushGate, pushBody, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.refresh(req.params.id, req.body, req.viewerKeyHash));
+}));
+app.post('/api/push/devices/:id/name', pushGate, pushBody, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.rename(req.params.id, req.body));
+}));
+app.post('/api/push/devices/:id/test', pushGate, pushBody, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, await push.test(req.params.id, req.body));
+}));
+app.delete('/api/push/devices/:id', pushGate, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, push.remove(req.params.id));
 }));
 
 // The assistant workspace routes. `fs/*` take the page's key or the runner's
