@@ -154,6 +154,18 @@ object SafTreePolicy {
     afterCall { if (delete()) true else null }
   }
 
+  // The row of a tree's own root, asked through a client of the provider itself. There a dead provider
+  // throws from `ask`, so a null answer is the provider reporting a missing document: not-found. With no
+  // client nothing was asked, which is io, never not-found. The client is closed however `ask` ends.
+  fun <C : Any> rootReply(acquire: () -> C?, ask: (C) -> String?, close: (C) -> Unit): String {
+    val client = acquire() ?: throw IllegalStateException("no provider")
+    return try {
+      ask(client) ?: throw FileNotFoundException("no such document")
+    } finally {
+      close(client)
+    }
+  }
+
   // The reply of createFile, rename and move: the id of the document the provider made or left. Never
   // throws: after the provider call returned, an id that cannot be read or has no ASCII form is
   // reported as the unrepresentable marker, which Rust treats as "state unknown".

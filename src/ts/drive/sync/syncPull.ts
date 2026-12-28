@@ -90,11 +90,13 @@ export type PullStopCode =
     | 'not-bound' | 'marker-not-ok'
     /** The vault gives no answer now: the settings cannot be unlocked. */
     | 'keys-locked'
+    /** A phone's sync folder is bound but the app cannot reach it any more. */
+    | 'access-lost'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PullStopCode>([
     'newer', 'missing', 'damaged', 'pull-pending', 'needs-choice', 'base-damaged', 'store-damaged', 'moved', 'unstable', 'order',
     'busy', 'session-gone', 'io', 'internal', 'saved', 'changed', 'guard-declined', 'refused', 'unconfirmed', 'replace-failed',
-    'restart', 'flush-failed', 'not-bound', 'marker-not-ok', 'keys-locked',
+    'restart', 'flush-failed', 'not-bound', 'marker-not-ok', 'keys-locked', 'access-lost',
 ])
 
 /** What became of one item the commit replaces after it landed. */

@@ -65599,3 +65599,138 @@ Kind: product ruling
 - Question: scheduled runs will summarise a chat that is too long before they reply. Should "Reply length (tokens)", 1,000 at the start, also apply to the summary?
 - Ruling ("No, only the reply", recommended option): "The summary can be as long as in a normal chat: the preset's own length, at most 8,192 tokens. It costs more per summary, but still counts in your tokens per day, time per run and the chat's token cap. The limits card says that a summary can be longer."
 - Not chosen: the limit holds for the summary too.
+
+### MC-17490 — #3058 L46: schedules repeat every few hours and monthly; short months run on the last day, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Both, on the last day"): a schedule can repeat every 1, 2, 3, 4, 6, 8 or 12 hours from a start time until midnight, and monthly on a chosen day. In a month without that day it runs on the month's last day.
+- The question stated that older versions keep such a schedule but don't run it.
+- Not chosen: skipping short months; later; never.
+
+### MC-17491 — #3058 L50: a switch on each schedule for deleting files, files without an Undo copy included, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Delete them too"): with the switch on, a schedule deletes files in the assistant's folders without asking. Files over 5 MB are deleted too, and the warning says that they can't be brought back. Off by default.
+- Effect: builds the delete part of MC-17085; amends MC-17071 where it says that a schedule never deletes. Auto-approve alone still doesn't let a schedule delete.
+- Not chosen: leaving large files and reporting them; later; never.
+
+### MC-17492 — #3058 L50: schedules on a server start local programs that are ticked on their card, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Build it, off by default"): the tick on the card is the permission for this schedule only. It works only where the server's owner has switched programs on. The question stated that the program has the server's rights and can read, change and delete the app's saved data and keys.
+- Effect: extends MC-17054 to servers, as MC-17085 announced. Built after MC-17491.
+- Not chosen: later; never.
+
+### MC-17493 — #3058 L50: no extra switch for scripts in schedules, 2026-12-28
+
+Kind: product ruling
+
+- Question: the app's Lua scripts exist only in workspace chats, where schedules can't run, and only turn text into text; scripts on the computer can be run by a ticked program that is able to; script files can be written with Auto-approve or "Pause and ask me".
+- Ruling ("Yes, no extra switch"): nothing extra is built. This settles "for scripts" in MC-17085.
+- Not chosen: Lua scripts in schedules as a later step.
+
+### MC-17494 — #3058 L47: schedules with tools may change the checklist, desktop first, then server, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Desktop first, then server"): two updates. On a server the change appears in the chat the next time the app is opened. If the user changed the list in the meantime, the user's version stays and the report says so.
+- Effect: settles the deferred part of MC-17411.
+- Not chosen: desktop only for now; later; never.
+
+### MC-17470 — #2461: the old value for Undo is kept in the chat, with the card, 2026-12-28
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion). Fills in MC-17391.
+- Ruling: "In the chat, with the card (Recommended)": "Undo sits on the card and works after a restart and on a synced PC. The old persona text is then part of that chat, so it is also in the .rtb backup and the sync folder, and deleting the chat deletes the Undo. If an old text is too long to keep, a schedule leaves the change as a card."
+- Rejected: "In a separate file on this device".
+
+### MC-17471 — #2461: a changed preset gets the same lasting Undo, 2026-12-28
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion). Question: Undo for a changed preset is lost today when the app closes, unlike for characters and modules.
+- Ruling: "Yes, the same Undo (Recommended)": "The card of a changed preset keeps the old text and gets an Undo button, too. Main prompts are long, so chats with such cards grow. If the old text is too long to keep, a schedule leaves the change as a card."
+- Rejected: "No, only the warning says so"; "Schedules leave presets as cards".
+
+### MC-17472 — #2461: a run that stopped to ask keeps and applies its changes, 2026-12-28
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion).
+- Ruling: "Keep and apply them (Recommended)": "The changes suggested before and after the question are applied when the reply is finished, as in any other run. More work in the files for paused runs, so it may come as a last, separate PR; until then the switch's text says that such runs change nothing."
+- Rejected: "Such runs change nothing".
+
+### MC-17473 — #2461: a schedule may also trash the character that is open on screen, 2026-12-28
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked after Gate 1 of the switch's plan). The question said that this is only about schedules with the switch on, and only if the character is unchanged since the suggestion and has no reply in progress.
+- Ruling: "Trash it like any other (Recommended)": "Same as "Auto-approve everything" in a chat, and it fits your answer that the switch covers everything. The character closes in front of you, and you can restore it from the trash for 30 days. The text beside the switch says so."
+- Rejected: "Leave it as a card".
+- Related: MC-17391.
+
+### MC-17480 — Scheduled runs: how late a missed run may start has no maximum, and 0 means always, 2026-12-28
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by the ticket session of #3058 L49). Date: 2026-12-28. Sweep ref: none.
+- Question (verbatim): "Scheduled runs (#3058, L49): today a missed run may still start up to 15 minutes late, for example when you open the app again. This time becomes a setting in Settings > Scheduled runs > Limits, and 15 minutes stays the starting value. Which range should it have?"
+- Answer: "Any time, 0 = always (Recommended)". Its option text: "From 1 minute up with no maximum. 0 means no limit, as with the other limits on that card: a missed run always starts when it can. Each schedule catches up once, with its latest missed run, never once per missed day. A line under the field says that missed runs can then start, and cost money, as soon as you open the app or turn scheduled runs back on." Not chosen: "Up to 7 days, no 'always'"; "Up to 24 hours, no 'always'".
+- Carries out `MC-17085` (L49) and `MC-13230`; amends `MC-13144` (the 15 minutes are the starting value). Related: `MC-17084`.
+
+### MC-17481 — Scheduled runs: the late-start time is entered as a number of minutes, 2026-12-28
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, same round as `MC-17480`). Date: 2026-12-28. Sweep ref: none.
+- Question (verbatim): "How should the late-start time be entered on the Limits card?"
+- Answer: "Number of minutes (Recommended)". Its option text: "A number field like the other limits on the card. Under it the app shows longer times in hours or days, for example 1440 = 1 day." Not chosen: "List of times".
+
+### MC-17440 — #2986 is built in full, with confirming on plain http pages, 2026-12-28
+
+Kind: product ruling
+
+- Question: the start of #2986 was asked again with the corrected size of 900 to 1,300 lines and full review (MC-17382 had been answered with 500 to 700).
+- Ruling: "Build all of it": reminders by push for https pages, and confirming a reminder from a page on plain http.
+- Effect: MC-17386 stays as it is. The smaller option of `Agents/stages/2610/SIZING.md` section 5, without plain http pages, is not taken.
+- Related: MC-17382, MC-17385, MC-17386.
+
+### MC-17441 — #2986: the switch "Reminder notifications on this device" silences only that device, 2026-12-28
+
+Kind: product ruling
+
+- Question: the switch is per device today. With reminders sent to every device with push on, does it silence only this device or all of them?
+- Ruling: "Only this device": the server stops sending reminders to that device, and the other devices still get them.
+- Related: MC-17382.
+
+### MC-17442 — #2986: a reminder that is due while no device has push on waits up to 24 hours, 2026-12-28
+
+Kind: product ruling
+
+- Question: a reminder is due, but no device has push on, for example because the only phone's subscription ended. Should it wait? The question also said that the plan now expects about 1,450 to 1,700 lines instead of 900 to 1,300.
+- Ruling: "Wait up to 24 hours (Recommended)": "If you turn push on again within 24 hours, that device gets the reminder with the time it was due. After that it shows as missed. If an open page already showed it, you can see it a second time. If devices have push on but their reminder switch is off, it is missed at once, as today."
+- Rejected: "Missed at once".
+- Related: MC-17385.
+
+### MC-17443 — #2986: the assistant offers reminders only when at least one device would get them, 2026-12-28
+
+Kind: product ruling
+
+- Question: what if every device with push on has its reminder switch off?
+- Ruling: "Don't offer them then (Recommended)": "Reminders are offered only if at least one device would really get them. A computer page that can show notices by itself still offers them, as today."
+- Effect: narrows MC-17386 ("once any device has push on") to devices whose reminder switch is on.
+- Rejected: "Offer them anyway".
+- Related: MC-17386, MC-17441.
+
+### MC-17444 — #2986: deleting a reminder while the server can't take the change asks first, then deletes, 2026-12-28
+
+Kind: product ruling
+
+- Question: a reminder is deleted or dismissed, but the server can't be reached, or was killed within the last 3 minutes or so. What should the app do?
+- Ruling: "Ask: delete anyway? (Recommended)": "The app warns that the server may still send this reminder. If you confirm, it is deleted from the list, and the app tells the server at the next chance. Editing is refused with a message until the server answers."
+- Rejected: "Refuse, try again later".
+- Correction to the question as asked: it named a second cause, about 3 minutes after the server was killed. The plan (r2) no longer needs the schedule lock to store a change, so only a server that doesn't answer or can't write leads to this question.

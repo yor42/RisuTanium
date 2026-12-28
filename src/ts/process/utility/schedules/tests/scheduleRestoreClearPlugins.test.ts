@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 /**
  * The plugins allowed on the server in the restore step: emptied whatever the file holds, sealed until the composed release,
- * and a failure stops the restore. The mutants "the step is left out" and "release leaves the plugin seal" turn these red.
+ * and a failure stops the restore. The mutants "the step is left out" and "release leaves the plugin seal" turn these red. The
+ * reminders the server sends are cleared after them: a failure there lifts the plugin seal too, and a plugin list that cannot be
+ * emptied leaves the reminders alone.
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 
-const rig = vi.hoisted(() => ({ store: null as unknown }))
+const rig = vi.hoisted(() => ({ store: null as unknown, clearServer: vi.fn() }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
@@ -17,6 +19,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
         getAppStoreKind: async () => 'tauri',
     }
 })
+vi.mock('../remindServer', () => ({ clearServerReminders: rig.clearServer }))
 vi.mock('src/ts/android/schedHost', () => ({ clearScheduledRunsNative: async () => ({ ok: true }) }))
 
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
@@ -31,6 +34,7 @@ let store: MemoryByteStore
 beforeEach(() => {
     store = createMemoryByteStore()
     rig.store = store
+    rig.clearServer.mockReset().mockResolvedValue({ ok: true })
     resetScheduleStateForTests()
     resetRunnerPluginsForTests()
 })
@@ -58,8 +62,19 @@ describe('the restore step and the plugins allowed on the server', () => {
         const result = await disarmSchedulesForRestore()
 
         expect(result).toEqual({ ok: false, detail: 'disk full' })
+        expect(rig.clearServer).not.toHaveBeenCalled()
         expect(scheduleStateSealed()).toBe(false)
         store.failWrite = null
         expect(await allowRunnerPlugin('b'.repeat(64), GRANT)).toBe('saved')
+    })
+
+    test('a failed clear of the reminders the server sends lifts the plugin seal too', async () => {
+        rig.clearServer.mockResolvedValue({ ok: false, detail: 'push-reminders-unreachable' })
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result).toEqual({ ok: false, detail: 'push-reminders-unreachable' })
+        expect(scheduleStateSealed()).toBe(false)
+        expect(await allowRunnerPlugin(HASH, GRANT)).toBe('saved')
     })
 })

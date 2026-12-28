@@ -46,6 +46,8 @@ export const SLOT_LEN = 220
 export const SLOT_AAD_LEN = 140
 /** Candidates one unlock tries, newest first; more sets `extraSlots`. */
 export const MAX_UNLOCK_SLOTS = 8
+/** How old the opened key file must be before a folder that keeps old ones lets an opening delete them (MC-17362). */
+const KEEP_OLD_SLOTS_MS = 120_000n
 const FK_LEN = 32
 const MAGIC = Uint8Array.of(0x52, 0x54, 0x53, 0x4b, 0x0d, 0x0a, 0x1a, 0x0a)
 const HEAD_LEN = 10
@@ -291,7 +293,8 @@ export interface SlotOptions {
     readonly cost?: { readonly m: number, readonly t: number }
 }
 
-export type PruneOutcome = 'done' | 'skipped' | 'failed'
+/** `kept`: a password change left the old key files for a later opening. */
+export type PruneOutcome = 'done' | 'skipped' | 'failed' | 'kept'
 
 export type NotOpened =
     | { readonly kind: 'marker', readonly state: 'absent' | 'newer' | 'damaged', readonly copies: boolean }
@@ -352,7 +355,8 @@ export async function unlock(native: SyncNative, password: Uint8Array, options: 
         if (outcome.kind === 'commitFail') {
             commitFail++
         } else if (outcome.kind === 'ok') {
-            const prune = await pruneAfterOpen(native, slot, candidates, reply.newerPresent)
+            const young = reply.keepsOldSlots === true && isYoung(slot, (options.now ?? Date.now)())
+            const prune = await pruneAfterOpen(native, slot, candidates, reply.newerPresent || young)
             return {
                 kind: 'ok',
                 slotId: slot.slotId,
@@ -377,10 +381,16 @@ export async function unlock(native: SyncNative, password: Uint8Array, options: 
     return { kind: 'wrong', damagedPresent, extraSlots }
 }
 
-async function pruneAfterOpen(native: SyncNative, opened: ParsedSlot, candidates: readonly ParsedSlot[], newerPresent: boolean): Promise<PruneOutcome> {
+/** Whether `slot` was written less than two minutes ago by its own time. A time in the future is not young. */
+function isYoung(slot: ParsedSlot, now: number): boolean {
+    const age = BigInt(now) - slot.created
+    return age >= 0n && age < KEEP_OLD_SLOTS_MS
+}
+
+async function pruneAfterOpen(native: SyncNative, opened: ParsedSlot, candidates: readonly ParsedSlot[], hold: boolean): Promise<PruneOutcome> {
     const named = candidates.some(c => c.replaces === opened.slotId)
     const deletable = candidates.some(c => c.slotId !== opened.slotId && mayDelete(opened, c))
-    if (newerPresent || named || !deletable) {
+    if (hold || named || !deletable) {
         return 'skipped'
     }
     try {
@@ -400,7 +410,7 @@ export type RewrapResult =
 /**
  * Changes the password: unlock with the old one, write a new slot that replaces the opened
  * one with `created` above it, verify it opens with the new password, publish, read it back
- * and only then prune. A newer slot beside the opened one stops it before anything is built.
+ * and only then prune, unless the folder keeps old key files. A newer slot beside the opened one stops it before anything is built.
  */
 export async function rewrap(native: SyncNative, oldPassword: Uint8Array, newPassword: Uint8Array, options: SlotOptions = {}): Promise<RewrapResult> {
     const kdf = options.kdf ?? deriveKek
@@ -441,11 +451,13 @@ export async function rewrap(native: SyncNative, oldPassword: Uint8Array, newPas
         if (stored === undefined || !equalBytes(fromBase64(stored.bytes), slot)) {
             return { kind: 'failed', stage: 'readback' }
         }
-        let prune: PruneOutcome = 'done'
-        try {
-            await native.slotsPrune(slotId)
-        } catch {
-            prune = 'failed'
+        let prune: PruneOutcome = back.keepsOldSlots === true ? 'kept' : 'done'
+        if (prune === 'done') {
+            try {
+                await native.slotsPrune(slotId)
+            } catch {
+                prune = 'failed'
+            }
         }
         return { kind: 'ok', slotId, created, prune }
     } finally {

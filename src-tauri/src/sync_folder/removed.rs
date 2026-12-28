@@ -23,7 +23,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use super::base::BASE_PREFIX;
-use super::pick::{gate, SyncCtx};
+use super::pick::SyncCtx;
 #[cfg(desktop)]
 use super::pick::run;
 use super::record::RecordState;
@@ -152,7 +152,8 @@ pub(super) fn collect<F: FolderFs, O: FileOps>(ctx: &SyncCtx<'_, F, O>) -> Resul
         (Some(folder), None) => folder,
         _ => return Err(SyncCode::NotHonoured),
     };
-    // The record and the list lie in the same directory.
+    // On a PC the record and the list lie in the same directory. A phone keeps its record
+    // elsewhere, so this placement holds for a PC only.
     let dir = ctx.record_path.parent().ok_or(SyncCode::Io)?;
     let current = log_path(dir, folder);
     let older = read_part(ctx.ops, &older_path(&current))?;
@@ -225,6 +226,11 @@ async fn save_dialog(app: &AppHandle) -> Result<Option<PathBuf>, String> {
         Some(path) => Ok(Some(path.into_path().map_err(|_| failed())?)),
         None => Ok(None),
     }
+}
+
+/// PCs only: phones never get this list (MC-17363).
+fn gate() -> Result<(), String> {
+    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| SyncCode::from(code).as_str().to_owned())
 }
 
 #[tauri::command]

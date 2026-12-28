@@ -117,7 +117,7 @@ fn saf_volume_root_is_refused_on_every_volume() {
 
 #[test]
 fn saf_floor_dir_is_folded() {
-    for floor in ["primary:.SSH", "primary:Docs/.Git/x", "1A2B-3C4D:Home/.AWS"] {
+    for floor in ["primary:.SSH", "primary:Docs/.Git/x", "1A2B-3C4D:Home/.AWS", "primary:.gnupg", "primary:.docker"] {
         assert_eq!(pick(floor).unwrap_err(), PickRefusal::FloorDir, "{floor}");
     }
 }

@@ -210,11 +210,15 @@ export interface UtilityTurn {
  * never starts the load: the probes read the window as they load, and the rejected load would surface in whatever is running then.
  */
 let probeCanNotify: () => RemindCanNotify = () => ({ ok: false, reason: 'host' })
+/** Whether the server that sends reminders would reach a device, which needs no notification of this page. */
+let probeServerReaches: () => boolean = () => false
 if (typeof window !== 'undefined') {
     void import('./schedules/pageCanNotify').then((probes) => { probeCanNotify = probes.canNotify }).catch(() => {})
+    void import('./schedules/remindServerSync').then((sync) => { probeServerReaches = sync.serverReaches }).catch(() => {})
 }
 function canNotify(): RemindCanNotify {
-    return probeCanNotify()
+    const page = probeCanNotify()
+    return page.ok || !probeServerReaches() ? page : { ok: true }
 }
 
 /** The stored identity of one shown turn, parallel to `turns`: its id and time, and the step log of an assistant turn. */

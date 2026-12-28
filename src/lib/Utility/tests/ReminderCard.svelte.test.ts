@@ -256,6 +256,8 @@ describe('refusals', () => {
         'empty-text': true, 'text-too-long': true, 'invalid-time': true, 'past': true, 'too-soon': true, 'cap-reached': true,
         'arm-store-unreadable': true, 'arm-failed': true, 'sealed': true, 'no-arm-store': true, 'list-refused': true, 'absent': true,
         'not-editable': true, 'not-future': true, 'not-missed': true, 'edit-failed': true, 'count-changed': true, 'store-refused': true,
+        'server-failed': true, 'server-changed': true, 'server-deleted': true, 'server-replaced': true, 'server-not-told': true,
+        'switch-not-told': true,
         'in-flight': true, 'read-only': true, 'no-turn': true, 'unreadable': true, 'no-card': true, 'not-pending': true,
     }
 
@@ -285,5 +287,39 @@ describe('refusals', () => {
         await settle()
         expect(byId(root, 'reminder-card-error')!.textContent).toBe(text.failGeneric)
         quiet.mockRestore()
+    })
+})
+
+describe('a Confirm the server did not confirm', () => {
+    const notSent = { ok: true, id: 'rid-1', armed: true, duplicate: false, outcomeWritten: true, notSent: true }
+
+    test('T58 the Confirm button says so as a status, not as an error', async () => {
+        mocks.confirm.mockResolvedValue(notSent)
+        const root = await open()
+        mocks.view.mockResolvedValue(view('confirmed'))
+        byId(root, 'reminder-card-confirm')!.click()
+        await settle()
+        const said = byId(root, 'reminder-card-not-sent')!
+        expect(said.textContent).toBe(text.savedNotSent)
+        expect(said.getAttribute('role')).toBe('status')
+        expect(byId(root, 'reminder-card-error')).toBeNull()
+    })
+
+    test("T58 the card's editor says so instead of saved", async () => {
+        mocks.confirm.mockResolvedValue(notSent)
+        const root = await open()
+        byId(root, 'reminder-card-edit')!.click()
+        await settle()
+        const save = [...root.querySelectorAll('button')].find((button) => button.textContent?.trim() === text.editorSave)!
+        save.click()
+        await settle()
+        expect(mocks.alertToast.mock.calls).toEqual([[text.savedNotSent]])
+    })
+
+    test('(G) a Confirm the server took says nothing about it', async () => {
+        const root = await open()
+        byId(root, 'reminder-card-confirm')!.click()
+        await settle()
+        expect(byId(root, 'reminder-card-not-sent')).toBeNull()
     })
 })

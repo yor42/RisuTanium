@@ -561,6 +561,7 @@ describe('T2-REWRAP', () => {
         ['ok, old slots gone', { kind: 'ok', slotId: 'x', created: 1n, prune: 'done' }, texts.password.changed],
         ['ok, old slot left', { kind: 'ok', slotId: 'x', created: 1n, prune: 'failed' }, texts.password.oldMayOpen],
         ['ok, prune skipped', { kind: 'ok', slotId: 'x', created: 1n, prune: 'skipped' }, texts.password.oldMayOpen],
+        ['ok, old slots kept', { kind: 'ok', slotId: 'x', created: 1n, prune: 'kept' }, texts.password.kept],
         ['verify', { kind: 'failed', stage: 'verify' }, texts.password.failed],
         ['publish', { kind: 'failed', stage: 'publish' }, texts.password.unsure],
         ['readback', { kind: 'failed', stage: 'readback' }, texts.password.unsure],
@@ -601,6 +602,20 @@ describe('T2-REWRAP', () => {
 })
 
 // ---------------------------------------------------------------- the name and the saved list
+
+describe('T33: a password change that keeps the old key files', () => {
+    test('says that the old password still works, and closes the form', async () => {
+        const held = rig(null, { rewrap: async (): Promise<RewrapResult> => ({ kind: 'ok', slotId: 'x', created: 1n, prune: 'kept' }) })
+        const run = flowOf(held).changePassword()
+        press(await screen('change-password'), changeAnswer(PASSWORD))
+        const lines = await close()
+        expect(lines).toEqual([texts.password.kept])
+        expect(lines[0]).not.toBe(texts.password.changed)
+        expect(lines[0]).toContain('The old one still works')
+        await run
+        expect(hostState.screen).toBeNull()
+    })
+})
 
 describe('rename', () => {
     test('the form is prefilled, a bad name asks again and the new one is saved', async () => {

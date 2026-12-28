@@ -12,7 +12,9 @@ import { syncOnPage } from '../../drive/sync/pageDeps'
 import type { PageSyncOwn } from '../../drive/sync/pageDeps'
 import type { SyncAsk } from '../../drive/sync/syncAsk'
 import type { PullDeps } from '../../drive/sync/syncPull'
-import type { SyncNative, SyncSessionNative } from '../../drive/sync/syncNative'
+import { SyncNativeError, type SyncNative, type SyncSessionNative } from '../../drive/sync/syncNative'
+import { syncCheck } from '../../drive/sync/syncCheck'
+import { rewrap } from '../../drive/sync/syncKeys'
 import type { SyncResult, SyncRunInput } from '../../drive/sync/syncRun'
 import {
     askOfResult, cheapKdf, folderSnapshot, PUSH_PASSWORD, type RunWorld,
@@ -722,5 +724,55 @@ describe('the console line', () => {
         await run
         expect(said.filter(value => String(value).startsWith('sync '))).toHaveLength(1)
         vi.unstubAllEnvs()
+    })
+})
+
+// ---------------------------------------------------------------- what only a phone's folder refuses
+
+describe('the refusals of a phone folder', () => {
+    const text = language.syncFolder
+    const refused = (code: string) => async (): Promise<never> => { throw new SyncNativeError(code) }
+    const lostSlots = (): SyncNative => ({
+        slotsList: refused('access-lost'), initBegin: refused('access-lost'), initCommit: refused('access-lost'),
+        slotPublish: refused('access-lost'), slotsPrune: refused('access-lost'),
+    })
+
+    /** A press over `patch`, ended at its message screen. */
+    async function message(patch: Partial<FlowPorts>, start: (flow: ReturnType<typeof createSyncFlow>) => Promise<void>, answer?: (held: Rig) => Promise<void>) {
+        const held = rig()
+        const ports: FlowPorts = { ...held.ports, ...patch }
+        const run = start(createSyncFlow(async () => ports))
+        await answer?.(held)
+        const shown = await screen('message')
+        const got = { text: shown.text, action: shown.action }
+        press(shown, { kind: 'cancel' })
+        await run
+        return got
+    }
+
+    const lost = { text: text.stop.accessLost, action: 'choose-folder' }
+
+    test('T22 a lost folder says the same and offers the folder choice in a Sync, a Check, set-up and a password change', async () => {
+        expect(await message({ slots: lostSlots() }, flow => flow.press())).toEqual(lost)
+        expect(await message({ slots: lostSlots(), check: async input => await syncCheck(input) }, flow => flow.check())).toEqual(lost)
+        const unpaired: FlowPorts['folder'] = {
+            ...rig().ports.folder,
+            status: async () => ({
+                state: 'bound', label: 'sync', driveRoot: false, running: false, paired: false, name: null, hostName: null, tag: 'abcdefgh',
+            }),
+        }
+        expect(await message({ folder: unpaired, slots: lostSlots() }, flow => flow.press())).toEqual(lost)
+        const changed = await message({ slots: lostSlots(), rewrap }, flow => flow.changePassword(), async () => {
+            press(await screen('change-password'), { kind: 'change-password', current: PASSWORD, next: 'another phrase' })
+        })
+        expect(changed).toEqual(lost)
+    })
+
+    test.each([
+        ['overlap', () => text.folder.workspaceOverlap],
+        ['pick-place', () => text.folder.pickPlace],
+    ] as const)('T22 a pick refused with %s shows its own text', async (code, expected) => {
+        const folder: FlowPorts['folder'] = { ...rig().ports.folder, pick: refused(code) }
+        expect(await message({ folder }, flow => flow.chooseFolder())).toEqual({ text: expected(), action: 'ok' })
     })
 })

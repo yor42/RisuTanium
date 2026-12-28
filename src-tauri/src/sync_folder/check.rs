@@ -295,7 +295,7 @@ pub(crate) fn run_step<O: FileOps>(lease: &mut Lease<'_>, ops: &O) -> Result<Che
 }
 
 fn platform() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 /// Lists what a Check will read.

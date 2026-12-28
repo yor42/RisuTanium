@@ -23,6 +23,14 @@
 
     const uid = $props.id()
 
+    /** What a save says. One the server did not confirm says that first, since it may not be sent. */
+    function savedText(saved: { duplicate: boolean, notSent?: boolean }): string {
+        if (saved.notSent) {
+            return language.reminders.savedNotSent
+        }
+        return saved.duplicate ? language.reminders.duplicateNote : language.reminders.saved
+    }
+
     function pad(value: number): string {
         return String(value).padStart(2, '0')
     }
@@ -64,7 +72,7 @@
                     error = cardFailureText(confirmed)
                     return
                 }
-                alertToast(confirmed.duplicate ? language.reminders.duplicateNote : language.reminders.saved)
+                alertToast(savedText(confirmed))
                 onsaved?.()
                 onclose()
                 return
@@ -76,7 +84,7 @@
                 error = failureText(result)
                 return
             }
-            alertToast(result.duplicate ? language.reminders.duplicateNote : language.reminders.saved)
+            alertToast(savedText(result))
             onsaved?.()
             onclose()
         } catch (caught) {

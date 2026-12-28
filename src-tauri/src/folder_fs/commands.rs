@@ -507,9 +507,10 @@ pub(crate) fn android_root_of<'a>(root: Option<&'a str>, handle: Option<&'a str>
     }
 }
 
-/// The sync-folder fence of an Android read. Android has no sync folder yet, so nothing is
-/// fenced. Invariant: #410's Android sync folder must replace this with the fence of the
-/// checked folder before it binds one, or its reads would reach into it (MC-14011).
+/// The sync-folder fence of an Android read: nothing is fenced, because a phone refuses a
+/// workspace folder and a sync folder that overlap, at both picks (MC-17360), so no grant
+/// here reaches the sync folder. Invariant: before a pick accepts such an overlap (#3110),
+/// this must be the fence of the checked folder, or its reads would reach into it.
 #[cfg(target_os = "android")]
 fn android_fence() -> Fence {
     Fence::Open

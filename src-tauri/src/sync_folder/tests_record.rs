@@ -9,7 +9,12 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use super::record::{is_base32hex, read_record, Bind, RecordState, RecordV1, RECORD_READ_CAP};
+use super::base::BaseState;
+use super::push::{run_advance, run_recover, run_verify};
+use super::record::{is_base32hex, phone_record_path, read_record, Bind, RecordState, RecordV1, RootRec, RECORD_READ_CAP};
+use super::tests_pull::{closure_bytes, push_to_root};
+use super::tests_session::Rig as SessionRig;
+use super::view::run_view;
 use super::test_util::{is_code_text, FaultOps, Rig, AT, LEAF};
 use super::SyncCode;
 use crate::durable_write::RealOps;
@@ -428,4 +433,151 @@ fn t1_name_a_record_with_a_name_is_v1_and_survives_bind_pick_and_update_until_fo
     assert_eq!(rig.state.bind(&RealOps, &rig.record_path, ID_A, AT), Ok(Bind::NewlyBound));
     let status = rig.status();
     assert_eq!((status.paired, status.name), (true, None), "forget dropped the name");
+}
+
+// ---------------------------------------------------------------------------
+// The record of a phone's sync folder
+// ---------------------------------------------------------------------------
+
+const SAF_CANON: &str = "saf:00112233445566778899aabbccddeeff";
+
+#[test]
+fn a_saf_record_is_written_as_these_bytes_and_read_back() {
+    let rig = Rig::new();
+    rig.plant(v1_text("null", FIXTURE_TAG, &format!(r#"{{"{ID_A}":{{"name":"My phone"}}}}"#)).as_bytes());
+    let root = RootRec::saf(SAF_CANON.to_owned(), "RisuSync".to_owned(), 1_767_000_000_000);
+    rig.state.pick_root(&RealOps, &rig.record_path, root.clone()).unwrap();
+    let expected = format!(
+        r#"{{"v":1,"root":{{"kind":"saf","canon":"{SAF_CANON}","label":"RisuSync","at":1767000000000}},"deviceTag":"0123abcd","folders":{{"{ID_A}":{{"name":"My phone"}}}}}}"#
+    );
+    assert_eq!(rig.bytes().unwrap(), expected.as_bytes());
+    assert_eq!(ok_record(&rig).root, Some(root));
+}
+
+#[test]
+fn a_saf_record_with_a_bad_canon_or_a_fifth_member_is_unparsable() {
+    let saf = |canon: &str, more: &str| {
+        let root = format!(r#"{{"kind":"saf","canon":"{canon}","label":"a","at":1{more}}}"#);
+        super::record::decode(v1_text(&root, FIXTURE_TAG, "{}").as_bytes())
+    };
+    assert!(matches!(saf(SAF_CANON, ""), RecordState::Ok(_)), "the fixture is honoured as it is");
+    for canon in ["", "saf:", "saf:00", "00112233445566778899aabbccddeeff", "saf:00112233445566778899AABBCCDDEEFF", "/a/b"] {
+        assert_eq!(saf(canon, ""), RecordState::Unparsable, "{canon:?}");
+    }
+    assert_eq!(saf(SAF_CANON, r#","x":2"#), RecordState::Unparsable);
+}
+
+#[test]
+fn a_pc_record_is_rewritten_byte_for_byte() {
+    let rig = Rig::new();
+    rig.pick(LEAF).unwrap();
+    let picked = rig.bytes().unwrap();
+    assert!(picked.starts_with(br#"{"v":1,"root":{"kind":"path","#));
+    rig.state.update(&RealOps, &rig.record_path, |_| {}).unwrap();
+    assert_eq!(rig.bytes().unwrap(), picked);
+}
+
+#[test]
+fn the_phone_record_lies_in_the_no_backup_directory_and_nowhere_else() {
+    let data = std::env::temp_dir().join("risu-record-data");
+    let below = data.join("no_backup");
+    assert_eq!(phone_record_path(below.to_str().unwrap(), &data), Ok(below.join(".sync-folder.json")));
+    let outside = std::env::temp_dir().join("risu-record-other");
+    for refused in [outside.to_str().unwrap(), data.to_str().unwrap(), "no_backup", ""] {
+        assert!(phone_record_path(refused, &data).is_err(), "{refused:?}");
+    }
+}
+
+/// The production Rust files below `dir`, as `(path from the source root, text)`.
+fn production_sources(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            production_sources(root, &path, out);
+        } else if name.ends_with(".rs") && !name.starts_with("test") && !name.ends_with("tests.rs") {
+            let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            out.push((rel, std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n")));
+        }
+    }
+}
+
+#[test]
+fn only_the_record_module_knows_where_the_record_is() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = Vec::new();
+    production_sources(&root, &root, &mut sources);
+    let mut callers: Vec<&str> =
+        sources.iter().filter(|(_, text)| text.contains("record_file_path(")).map(|(path, _)| path.as_str()).collect();
+    callers.sort_unstable();
+    // The fence of the PC folder tools, and the session opener that keeps its signature.
+    assert_eq!(callers, ["folder_fs/commands.rs", "sync_folder/record.rs", "sync_folder/session.rs"]);
+
+    let text = |name: &str| &sources.iter().find(|(path, _)| path == name).unwrap().1;
+    let pick = text("sync_folder/pick.rs");
+    let ctx = &pick[pick.find("fn with_sync_ctx").unwrap()..];
+    let ctx = &ctx[..ctx.find("\n}\n").unwrap()];
+    assert!(ctx.contains("record_path(app)?") && !ctx.contains("app_local_data_dir"), "{ctx}");
+
+    let body = |file: &str, signature: &str| {
+        let source = text(file);
+        let from = &source[source.find(signature).unwrap()..];
+        from[..from.find("\n}\n").unwrap()].to_owned()
+    };
+    let slots = body("sync_folder/slots.rs", "fn with_bound_sink<");
+    assert!(slots.contains("record_path(app)") && !slots.contains("app_local_data_dir"), "{slots}");
+    assert!(!slots.contains("record_file_path"), "{slots}");
+    let session = body("sync_folder/session.rs", "async fn sync_folder_session_open(");
+    assert!(session.contains("record_path(&app)") && session.contains("sessions.open_at("), "{session}");
+    assert!(!session.contains("record_file_path"), "{session}");
+
+    let record = text("sync_folder/record.rs");
+    let chooser = &record[record.find("pub(crate) fn record_path<").unwrap()..];
+    let start = chooser.find("#[cfg(target_os = \"android\")]").unwrap();
+    let end = chooser.find("#[cfg(not(target_os = \"android\"))]").unwrap();
+    let android = &chooser[start..end];
+    assert!(android.contains("saf_tree::plugin::record_path(app)"), "{android}");
+    assert!(!android.contains("app_local_data_dir") && !android.contains("record_file_path"), "{android}");
+}
+
+// ---------------------------------------------------------------------------
+// A new phone: the base files travelled, the record did not
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_new_phone_with_a_pending_upload_chooses_the_folder_again_and_recovers_as_after_a_kill() {
+    for root_arrived in [true, false] {
+        let rig = SessionRig::new();
+        let token = rig.open().expect("open").token;
+        let closure = {
+            let mut lease = rig.sessions.lease(token).unwrap();
+            push_to_root(&mut lease, 'a', 1, "st", None, &[])
+        };
+        // Killed before the base moved, and only the record is lost with the old phone.
+        rig.sessions.revoke_on_reload();
+        let old = match read_record(&RealOps, &rig.record_path()) {
+            RecordState::Ok(record) => record.device_tag,
+            other => panic!("{other:?}"),
+        };
+        std::fs::remove_file(rig.record_path()).unwrap();
+        if !root_arrived {
+            std::fs::remove_dir_all(rig.folder_dir.join("snapshots")).unwrap();
+        }
+        let canon = rig.folder_dir.to_str().unwrap().to_owned();
+        rig.state.pick_root(&RealOps, &rig.record_path(), RootRec::path(canon, "Leaf".into(), AT)).expect("pick");
+
+        let reply = rig.open().expect("join");
+        assert!(reply.newly_bound);
+        let mut lease = rig.sessions.lease(reply.token).unwrap();
+        assert_ne!(lease.session().tag().as_str(), old, "a new device tag");
+        run_view(&mut lease, &RealOps, 2).expect("a view");
+        let recovered = run_recover(&mut lease, &RealOps).expect("recover");
+        assert_eq!(recovered.action, if root_arrived { "present" } else { "absent" });
+        if root_arrived {
+            run_verify(&mut lease, &RealOps, &closure_bytes(&closure)).expect("verified");
+            run_advance(&mut lease, &RealOps).expect("adopted");
+            let adopted = rig.base_store().read(&RealOps);
+            assert!(matches!(adopted, BaseState::Ok(file) if file.base.is_some() && file.pending.is_none()));
+        }
+    }
 }

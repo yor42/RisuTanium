@@ -37,6 +37,7 @@ const { createMcpPrograms } = require('./mcpPrograms.cjs');
 const { createWorkspaceEngine, isWorkspaceId, parseWriteArgs } = require('./workspaceFs.cjs');
 const { createWorkspaceState, prepareWorkspaceRoot } = require('./workspaceState.cjs');
 const { createPush, BODY_LIMIT_BYTES: PUSH_BODY_LIMIT_BYTES } = require('./push.cjs');
+const { createPushReminders, BODY_LIMIT_BYTES: REMINDERS_BODY_LIMIT_BYTES } = require('./pushReminders.cjs');
 const { resolveUndoLimits } = require('./undoLimits.cjs');
 const { classifyAddress, isKindAllowed, redirectPolicy, literalHostKind, createCheckedLookup, blockedError, ProxyPolicyError, InvalidHeaderError, sanitizeOutboundHeaders } = require('./proxyPolicy.cjs');
 const { SECRET_REF_ERROR_HEADER, SecretRefUnavailableError, secretRefErrorBody, substituteReferences } = require('./envSecretRef.cjs');
@@ -465,6 +466,16 @@ const push = createPush({
     log: (message) => console.error(`[Push] ${message}`),
 })
 push.sweepTemps()
+// Reminders sent by push (see pushReminders.cjs). Nothing is done without `save/__push-reminders.json`.
+const pushReminders = createPushReminders({
+    fs: require('fs'),
+    saveDir: savePath,
+    push,
+    lease: scheduleLease,
+    log: (message) => console.error(`[Push] ${message}`),
+})
+pushReminders.sweepTemps()
+pushReminders.start()
 const workspaceEngine = (() => {
     const nodeFs = require('fs')
     const configured = (process.env.RISU_WORKSPACE_ROOT ?? '').trim() || path.join(savePath, '__workspaces')
@@ -2874,7 +2885,11 @@ app.post('/api/push/key', pushGate, asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, push.publicKey());
 }));
 app.post('/api/push/devices', pushGate, pushBody, asyncRoute(async (req, res) => {
-    sendRunnerAnswer(res, push.add(req.body, req.viewerKeyHash));
+    const answer = push.add(req.body, req.viewerKeyHash);
+    sendRunnerAnswer(res, answer);
+    if (answer.status === 200) {
+        pushReminders.wake();
+    }
 }));
 app.post('/api/push/devices/:id', pushGate, pushBody, asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, push.refresh(req.params.id, req.body, req.viewerKeyHash));
@@ -2887,6 +2902,17 @@ app.post('/api/push/devices/:id/test', pushGate, pushBody, asyncRoute(async (req
 }));
 app.delete('/api/push/devices/:id', pushGate, asyncRoute(async (req, res) => {
     sendRunnerAnswer(res, push.remove(req.params.id));
+}));
+// The reminders the server sends (see pushReminders.cjs).
+const remindersBody = [express.json({ limit: REMINDERS_BODY_LIMIT_BYTES }), refusePushBody];
+app.get('/api/push/reminders', pushGate, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, pushReminders.list());
+}));
+app.post('/api/push/reminders', pushGate, remindersBody, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, pushReminders.write(req.body));
+}));
+app.post('/api/push/reminders/clear', pushGate, asyncRoute(async (req, res) => {
+    sendRunnerAnswer(res, pushReminders.clear());
 }));
 
 // The assistant workspace routes. `fs/*` take the page's key or the runner's

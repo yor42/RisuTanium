@@ -3,6 +3,7 @@ import { type as osType } from '@tauri-apps/plugin-os'
 import { isAndroidPage } from 'src/ts/android/remindHost'
 import { inTray } from 'src/ts/desktopShell/trayState.svelte'
 import { readNotificationStatus, type NotificationStatus } from 'src/ts/gui/notificationPermission'
+import { pushOnHere } from 'src/ts/push/pushMark'
 import { DBState } from '../../../stores.svelte'
 import { postConversationNotice } from './conversationNotice'
 import { canNotify, markNotificationThrew } from './pageCanNotify'
@@ -18,6 +19,8 @@ import {
     addUntoldMisses, cachedArmHash, clearUntoldMisses, localZone, markPosted, onRescanRequest, pageLifeStart, postedKeys,
     setPageLifeStart, untoldMissCount,
 } from './remindRuntime'
+import { onNodePage, readServerReminders, serverStanding, type ServerStanding, type ServerView } from './remindServer'
+import { runRemindPass } from './remindServerSync'
 import { claimRemindDeliver, readRemindSnapshot, subscribeRemindChanges, updateRemindState } from './remindStore'
 import { readSchedules, type ScheduleView } from './scheduleList'
 
@@ -42,6 +45,12 @@ import { readSchedules, type ScheduleView } from './scheduleList'
  * re-reads the arm, the item and the ledger, skips what is settled, edited or no longer armed, posts and returns the ledger
  * record. The posted set of this page life holds the key of everything posted, so a record write that fails never becomes a
  * second post.
+ *
+ * On a Node page a scan that finds something due or missed first asks what the server says. A reminder the server waits for, or
+ * does not answer about, is posted as usual while the page is open and never recorded missed; one the server sent is recorded
+ * notified; one with a newer version or a delete on the server, or a page from before a restore, posts and records nothing.
+ * With push on here the post goes through the service worker under the tag of the push, so the later of the two replaces the
+ * earlier one.
  */
 
 const MINUTE_MS = 60 * 1000
@@ -101,6 +110,31 @@ async function readHostNotices(): Promise<HostNotices | null> {
     }
 }
 
+/**
+ * The post of a reminder. With push on here it goes through the worker's registration, and where that refuses, as a page
+ * without push posts. The record is written by then, so a post that fails late only makes the page unable to notify.
+ */
+function postReminder(title: string, options: { body: string, tag: string }, conversationId: string): void {
+    if (!pushOnHere()) {
+        postConversationNotice(title, options, conversationId)
+        return
+    }
+    void import('src/ts/push/pushNotices')
+        .then((push) => push.showThroughWorker(title, options, `remind:${conversationId}`))
+        .catch(() => null)
+        .then((shown) => {
+            if (shown !== null) {
+                return
+            }
+            try {
+                postConversationNotice(title, options, conversationId)
+            } catch (error) {
+                console.error('Reminders: The notification could not be shown:', error)
+                markNotificationThrew()
+            }
+        })
+}
+
 export function defaultReminderTimerDeps(): ReminderTimerDeps {
     return {
         now: () => Date.now(),
@@ -110,7 +144,7 @@ export function defaultReminderTimerDeps(): ReminderTimerDeps {
         toast: () => { },
         isVisible: () => typeof document !== 'undefined' && document.visibilityState === 'visible' && !inTray(),
         permission: readNotificationStatus,
-        post: postConversationNotice,
+        post: postReminder,
         hostNotices: readHostNotices,
     }
 }
@@ -146,6 +180,11 @@ function dueText(slot: string, now: number, zone: string): string {
 type Delivery = 'skipped' | 'notified' | 'missed'
 type DueItem = { view: ScheduleView, fields: RemindFields, instant: number, hash: string | null }
 
+/** The standings under which nothing is posted and nothing recorded: what the page holds is not the server's version. */
+function isOvertaken(standing: ServerStanding): boolean {
+    return standing === 'changed' || standing === 'deleted' || standing === 'replaced'
+}
+
 function record(fields: RemindFields, instant: number, at: number, state: 'notified' | 'missed', reason?: string): RemindRecord {
     const made: RemindRecord = { slot: fields.slot, slotAt: instant, rev: fields.updatedAt, state, at }
     if (reason !== undefined) {
@@ -154,7 +193,7 @@ function record(fields: RemindFields, instant: number, at: number, state: 'notif
     return made
 }
 
-async function deliver(item: DueItem, deps: ReminderTimerDeps, host: HostNotices | null): Promise<Delivery> {
+async function deliver(item: DueItem, deps: ReminderTimerDeps, host: HostNotices | null, standing: ServerStanding): Promise<Delivery> {
     const { view, fields, instant, hash } = item
     const tag = remindTag(fields)
     const answer = await claimRemindDeliver<Delivery>((stored) => {
@@ -171,16 +210,20 @@ async function deliver(item: DueItem, deps: ReminderTimerDeps, host: HostNotices
             return { record: null, result: 'skipped' }
         }
         const at = deps.now()
-        const missed = (reason: string): { record: { id: string, record: RemindRecord }, result: Delivery } => (
-            { record: { id: fields.id, record: record(fields, instant, at, 'missed', reason) }, result: 'missed' }
-        )
+        const done = { record: { id: fields.id, record: record(fields, instant, at, 'notified') }, result: 'notified' as const }
+        const missed = (reason: string): { record: { id: string, record: RemindRecord } | null, result: Delivery } => {
+            // The server may still send it, so it is no miss; one the server sent has reached the person.
+            if (standing === 'waiting' || standing === 'unknown') {
+                return { record: null, result: 'skipped' }
+            }
+            return standing === 'sent' ? done : { record: { id: fields.id, record: record(fields, instant, at, 'missed', reason) }, result: 'missed' }
+        }
         if (!stored.notify) {
             return missed(REMIND_MISSED_REASONS.remindersOff)
         }
         const zone = deps.zone()
         const text = cutText(fields.text)
         const body = at - instant > LATE_LABEL_MS ? deps.labels.late(text, dueText(fields.slot, at, zone)) : text
-        const done = { record: { id: fields.id, record: record(fields, instant, at, 'notified') }, result: 'notified' as const }
         if (host?.off !== true && deps.permission() === 'granted') {
             try {
                 deps.post(deps.labels.title, { body, tag }, fields.conversationId)
@@ -202,8 +245,8 @@ async function deliver(item: DueItem, deps: ReminderTimerDeps, host: HostNotices
     return answer.ok ? answer.result : 'skipped'
 }
 
-/** Records every reminder found missed because the app was closed in one step; the number of new records, or 0. */
-async function recordClosedMisses(records: { id: string, record: RemindRecord }[]): Promise<number> {
+/** Records every given outcome in one step; the number of new records, or 0. */
+async function recordAll(records: { id: string, record: RemindRecord }[]): Promise<number> {
     const answer = await updateRemindState((state) => {
         const read = readRemindLedger(state)
         if (read.kind === 'unreadable') {
@@ -242,7 +285,7 @@ export async function scanReminders(deps: ReminderTimerDeps): Promise<number | n
     const list = readSchedules(DBState.db.utilitySchedules)
     const views = list.kind === 'list' ? list.items : []
     const future: number[] = []
-    const closed: { id: string, record: RemindRecord }[] = []
+    const closed: { fields: RemindFields, instant: number, hash: string | null }[] = []
     const due: DueItem[] = []
     for (const view of views) {
         const fields = view.status === 'readable' && view.envelope.action === 'remind' ? readRemindFields(view.raw) : null
@@ -264,14 +307,28 @@ export async function scanReminders(deps: ReminderTimerDeps): Promise<number | n
         }
         if (instant < lifeStart) {
             if (matched === null) {
-                closed.push({ id: fields.id, record: record(fields, instant, started, 'missed', REMIND_MISSED_REASONS.appNotOpen) })
+                closed.push({ fields, instant, hash })
             }
             continue
         }
         due.push({ view, fields, instant, hash })
     }
-    if (closed.length > 0) {
-        addUntoldMisses(await recordClosedMisses(closed))
+    const server: ServerView = onNodePage() && (closed.length > 0 || due.length > 0) ? await readServerReminders() : { kind: 'none' }
+    const misses: { id: string, record: RemindRecord }[] = []
+    const sent: { id: string, record: RemindRecord }[] = []
+    for (const { fields, instant, hash } of closed) {
+        const standing = serverStanding(server, fields, hash)
+        if (standing === 'sent') {
+            sent.push({ id: fields.id, record: record(fields, instant, started, 'notified') })
+        } else if (standing === 'none' || standing === 'missed') {
+            misses.push({ id: fields.id, record: record(fields, instant, started, 'missed', REMIND_MISSED_REASONS.appNotOpen) })
+        }
+    }
+    if (misses.length > 0) {
+        addUntoldMisses(await recordAll(misses))
+    }
+    if (sent.length > 0) {
+        await recordAll(sent)
     }
     const host = due.length > 0 || untoldMissCount() > 0 ? await deps.hostNotices() : null
     const untold = untoldMissCount()
@@ -280,7 +337,10 @@ export async function scanReminders(deps: ReminderTimerDeps): Promise<number | n
         clearUntoldMisses()
     }
     for (const item of due) {
-        await deliver(item, deps, host)
+        const standing = serverStanding(server, item.fields, item.hash)
+        if (!isOvertaken(standing)) {
+            await deliver(item, deps, host, standing)
+        }
     }
     // A post that threw has just made this page unable to notify: no timer then.
     return deps.canNotify().ok ? nextCheck(deps.now(), future) : null
@@ -378,6 +438,23 @@ export function bootReminderDeps(): Partial<ReminderTimerDeps> {
     }
 }
 
+/** On a Node page the server is brought up to date at page start and each time the page is shown again. */
+function startServerPasses(): void {
+    if (!onNodePage()) {
+        return
+    }
+    if (typeof document !== 'undefined') {
+        const onShown = (): void => {
+            if (document.visibilityState === 'visible') {
+                void runRemindPass()
+            }
+        }
+        document.addEventListener('visibilitychange', onShown)
+        unsubscribers.push(() => document.removeEventListener('visibilitychange', onShown))
+    }
+    void runRemindPass({ pageStart: true })
+}
+
 /**
  * The launch work of reminders: the page timer, or in the Android app the first sync round with the host, then the removal of
  * delivered reminders older than 30 days. Never throws.
@@ -391,6 +468,7 @@ export async function startReminders(partial?: Partial<ReminderTimerDeps>): Prom
             await rounds.startRemindRounds({ now, zone, toast, isVisible })
         } else {
             startReminderTimer(boot)
+            startServerPasses()
         }
         await cleanupNotified()
     } catch (error) {

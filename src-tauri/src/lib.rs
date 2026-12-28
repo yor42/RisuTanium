@@ -1022,6 +1022,16 @@ pub fn run() {
         builder = builder.plugin(folder_fs::grants_file::store_plugin());
     }
 
+    // A document commit of the main window revokes the sync session: the page that held its keys is
+    // gone. Desktop does this in its own page load handler.
+    if cfg!(target_os = "android") {
+        builder = builder.on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                sync_folder::session::revoke_on_reload(webview.app_handle());
+            }
+        });
+    }
+
     // The context is built here so that a login start can create the main window hidden. The shell shows it again
     // at the end of its setup unless the tray is the way back.
     #[cfg_attr(mobile, allow(unused_mut))]

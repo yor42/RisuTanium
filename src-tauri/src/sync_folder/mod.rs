@@ -1,10 +1,12 @@
 //! The sync folder (#410): the record of the picked folder, the pick, forget and
-//! status commands, and the run lock. Everything here is desktop-only at run time
-//! and device-local: no value of this module is part of a `.bin`, `.rtb` or store
+//! status commands, and the run lock. Its commands answer on PCs and on Android
+//! (the clean-up and the saved list of deletes on PCs only). Everything here is
+//! device-local: no value of this module is part of a `.bin`, `.rtb` or store
 //! export.
 //!
-//! - `record`: `<app_local_data>/.sync-folder.json`, its decode states and the
-//!   process-wide lock every read-modify-write takes.
+//! - `record`: `.sync-folder.json`, in `<app_local_data>` on a PC and in the no-backup
+//!   folder on Android, its decode states and the process-wide lock every
+//!   read-modify-write takes.
 //! - `pick`: the pick checks, the command bodies and the Tauri layer.
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
@@ -38,6 +40,10 @@
 
 use std::fmt;
 
+use base64::Engine as _;
+use tauri::ipc::InvokeBody;
+
+use crate::folder_fs::commands::WRITE_BODY_FIELD;
 use crate::folder_fs::Code;
 
 pub(crate) mod base;
@@ -118,6 +124,31 @@ mod tests_stage;
 mod tests_vectors;
 #[cfg(test)]
 mod tests_view;
+
+/// The gate of the commands that PCs and phones share. The clean-up and the saved list of
+/// deletes are not among them and keep the PC's own gate (MC-17280, MC-17363).
+pub(crate) fn phone_gate() -> Result<(), String> {
+    crate::folder_fs::platform_gate(cfg!(any(desktop, target_os = "android")))
+        .map_err(|code| SyncCode::from(code).as_str().to_owned())
+}
+
+/// Whether this build takes a byte body as text. Android's bridge sends every call as JSON and
+/// takes no raw body, so there the page sends `{ bodyBase64 }`.
+pub(crate) const BODY_TEXT_ALLOWED: bool = cfg!(target_os = "android");
+
+/// The bytes of a command that takes bytes: a raw body or, where `text_allowed`, an object with
+/// exactly the field `bodyBase64` holding one standard base64 string. Anything else is none. There
+/// is no size cap here: each command keeps its own limits on the decoded bytes and answers its own
+/// code.
+pub(crate) fn sync_body(body: &InvokeBody, text_allowed: bool) -> Option<Vec<u8>> {
+    match body {
+        InvokeBody::Json(serde_json::Value::Object(map)) if text_allowed => match (map.len(), map.get(WRITE_BODY_FIELD)) {
+            (1, Some(serde_json::Value::String(text))) => base64::engine::general_purpose::STANDARD.decode(text).ok(),
+            _ => None,
+        },
+        other => crate::asset_batch::raw_body(other).ok().map(<[u8]>::to_vec),
+    }
+}
 
 /// Every refusal a sync-folder command can answer. The strings are the wire codes.
 #[derive(Clone, Copy, PartialEq, Eq)]

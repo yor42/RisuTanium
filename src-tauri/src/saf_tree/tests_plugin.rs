@@ -24,13 +24,20 @@ use super::plugin::{
     bounded, build_authority, precheck_store, refuse_page_invoke, with_picked, AndroidSaf, AndroidTreeIo, Link, PickFuture,
     SafState, Transport, CALL_WAIT, PLUGIN_NAME,
 };
-use super::store::STORE_FILE_NAME;
+use super::key::{derive_key, key_of_canon};
+use super::store::{load, update, Load, Row, STORE_FILE_NAME};
 use super::tree_io::{Grants, KotlinKind, Picker, PickerAnswer, TreeErr, TreeIo};
 use super::wire::{self, CallError, RowReply};
 use super::EXTERNAL_STORAGE_AUTHORITY;
 use crate::folder_fs::sync_fence::Fence;
 use crate::folder_fs::walk::{self, WalkCaps};
+use crate::durable_write::RealOps;
 use crate::folder_fs::Code;
+use crate::sync_folder::pick::{phone_forget, phone_pick, PhonePickCode, PickReply as SyncPickReply};
+use crate::sync_folder::record::{read_record, RecordState, RecordV1, SyncState};
+use crate::sync_folder::sink::Tag8;
+use crate::sync_folder::sink_saf::SafSink;
+use crate::sync_folder::SyncCode;
 
 const AUTH: &str = EXTERNAL_STORAGE_AUTHORITY;
 const ERRORS: &str = include_str!("../../gen/android/app/src/test/resources/saf-tree-v1/errors.txt");
@@ -440,6 +447,7 @@ struct World {
     root_gone: bool,
     root_is_file: bool,
     take_fails: bool,
+    persisted_fails: bool,
     /// `list` calls answered so far.
     lists: usize,
     /// What the provider does right after answering its n-th `list`.
@@ -492,6 +500,9 @@ impl Transport for Provider {
         match verb {
             "noBackupDir" => Ok(json!({ "path": esc(&world.no_backup) })),
             "persisted" => {
+                if world.persisted_fails {
+                    return Err(CallError::Kotlin(KotlinKind::Io));
+                }
                 let rows: Vec<Value> =
                     world.persisted.iter().map(|uri| json!({ "uri": esc(uri), "read": true, "write": true })).collect();
                 Ok(json!({ "rows": rows }))
@@ -1238,4 +1249,178 @@ fn forget_all_over_an_unusable_store_lets_the_next_pick_open_the_picker() {
         assert!(matches!(reply, PickReply::Picked { .. }));
         assert_eq!(rig.provider.calls("pick"), 1, "the picker opened once");
     }
+}
+
+// ---------------------------------------------------------------------------
+// The sync folder through the plugin
+// ---------------------------------------------------------------------------
+
+const SYNC_DOC: &str = "primary:RisuSync";
+const SYNC_URI: &str = "content://com.android.externalstorage.documents/tree/primary%3ARisuSync";
+
+/// A rig whose app holds the sync state, with a `saf` record bound to `SYNC_DOC` in the
+/// bytes the record writer pins, and the store holding its `sync` row, cut in half.
+fn rig_bound_with_a_damaged_store() -> (Rig, String) {
+    let rig = rig();
+    rig.app.manage(SyncState::new());
+    let key = derive_key(AUTH, SYNC_DOC).unwrap();
+    let record = format!(
+        r#"{{"v":1,"root":{{"kind":"saf","canon":"saf:{key}","label":"RisuSync","at":1767000000000}},"deviceTag":"0123abcd","folders":{{}}}}"#
+    );
+    fs::write(rig.no_backup.join(".sync-folder.json"), record).unwrap();
+    let row = Row {
+        key: key.clone(),
+        use_: "sync".into(),
+        authority: AUTH.into(),
+        tree_doc_id: SYNC_DOC.into(),
+        at: 1_767_000_000_000,
+    };
+    update(&rig.store(), &RealOps, |mut rows| {
+        rows.push(row);
+        rows
+    })
+    .unwrap();
+    let bytes = fs::read(rig.store()).unwrap();
+    fs::write(rig.store(), &bytes[..bytes.len() / 2]).unwrap();
+    rig.provider.world().persisted.push(SYNC_URI.to_owned());
+    (rig, key)
+}
+
+#[test]
+fn forget_all_over_an_unreadable_store_keeps_the_grant_of_the_bound_sync_folder() {
+    let (rig, key) = rig_bound_with_a_damaged_store();
+    run(super::plugin::forget_all(rig.handle())).expect("forget all");
+    assert_eq!(rig.provider.world().persisted, vec![SYNC_URI.to_owned()], "the sync grant stays");
+    let Load::Loaded(rows) = load(&rig.store()) else { panic!("a readable store") };
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].use_.as_str(), rows[0].key.as_str(), rows[0].tree_doc_id.as_str()), ("sync", key.as_str(), SYNC_DOC));
+}
+
+#[test]
+fn forget_all_over_an_unreadable_store_writes_nothing_when_the_grants_cannot_be_read() {
+    let (rig, _) = rig_bound_with_a_damaged_store();
+    let damaged = fs::read(rig.store()).unwrap();
+    rig.provider.world().persisted_fails = true;
+    assert_eq!(run(super::plugin::forget_all(rig.handle())), Err(Code::Io));
+    assert_eq!(fs::read(rig.store()).unwrap(), damaged, "nothing was written");
+    assert_eq!(rig.provider.calls("releasePersistable"), 0);
+}
+
+/// A rig whose app holds the sync state.
+fn sync_rig() -> Rig {
+    let rig = rig();
+    rig.app.manage(SyncState::new());
+    rig
+}
+
+fn record_of(rig: &Rig) -> RecordV1 {
+    match read_record(&RealOps, &rig.no_backup.join(".sync-folder.json")) {
+        RecordState::Ok(record) => record,
+        other => panic!("expected an Ok record, got {other:?}"),
+    }
+}
+
+/// The sync pick of a phone with the picker answering the tree of `tree_doc_id`.
+fn pick_phone(rig: &Rig, uri: &str, flags: i64) -> Result<SyncPickReply, PhonePickCode> {
+    rig.provider.world().picks.push_back(picked(uri, flags));
+    run(phone_pick(rig.handle()))
+}
+
+fn uri_of(tree_doc_id: &str) -> String {
+    format!("content://{AUTH}/tree/{}", super::uri::encode_component(tree_doc_id))
+}
+
+#[test]
+fn a_phone_pick_puts_the_record_in_the_no_backup_directory_and_forget_clears_it() {
+    let rig = sync_rig();
+    let reply = pick_phone(&rig, SYNC_URI, 3).expect("the pick binds");
+    assert_eq!(
+        reply,
+        SyncPickReply::Picked { label: "RisuSync".into(), overlap: false, page_reach: false, drive_root: false }
+    );
+    let data = rig.app.path().app_local_data_dir().unwrap();
+    assert!(rig.no_backup.join(".sync-folder.json").is_file());
+    assert!(!data.join(".sync-folder.json").exists(), "nothing in the app data directory");
+    let root = record_of(&rig).root.expect("a root");
+    assert_eq!((root.kind.as_str(), root.label.as_str()), ("saf", "RisuSync"));
+    assert_eq!(key_of_canon(&root.canon), derive_key(AUTH, SYNC_DOC).as_deref());
+
+    assert_eq!(run(phone_forget(rig.handle())), Ok(crate::sync_folder::pick::EmptyReply {}));
+    assert_eq!(record_of(&rig).root, None);
+    assert!(rig.provider.world().persisted.is_empty());
+    assert!(matches!(load(&rig.store()), Load::Loaded(rows) if rows.is_empty()));
+}
+
+#[test]
+fn a_cancelled_phone_pick_binds_nothing() {
+    let rig = sync_rig();
+    rig.provider.world().picks.push_back(Ok(json!({ "cancelled": true })));
+    assert_eq!(run(phone_pick(rig.handle())), Ok(SyncPickReply::Cancelled { cancelled: true }));
+    assert!(!rig.store().exists() && !rig.no_backup.join(".sync-folder.json").exists());
+}
+
+#[test]
+fn a_phone_pick_and_forget_during_a_run_or_over_an_unreadable_store_change_nothing() {
+    let rig = sync_rig();
+    pick_phone(&rig, SYNC_URI, 3).expect("the first pick binds");
+    let record = fs::read(rig.no_backup.join(".sync-folder.json")).unwrap();
+    let store = fs::read(rig.store()).unwrap();
+    let state = rig.app.state::<SyncState>();
+    {
+        let _run = state.begin_run().unwrap();
+        assert_eq!(pick_phone(&rig, TREE_URI, 3), Err(PhonePickCode::Sync(SyncCode::Busy)));
+        assert_eq!(run(phone_forget(rig.handle())), Err(SyncCode::Busy));
+    }
+    assert_eq!(rig.provider.calls("pick"), 1, "the picker did not open during the run");
+    assert_eq!(fs::read(rig.no_backup.join(".sync-folder.json")).unwrap(), record);
+    assert_eq!(fs::read(rig.store()).unwrap(), store);
+
+    for bytes in [&b"not json"[..], br#"{"v":2,"trees":[]}"#] {
+        fs::write(rig.store(), bytes).unwrap();
+        assert_eq!(pick_phone(&rig, TREE_URI, 3), Err(PhonePickCode::Sync(SyncCode::Io)));
+    }
+    assert_eq!(rig.provider.calls("pick"), 1, "the picker did not open over an unreadable store");
+}
+
+#[test]
+fn a_phone_accepts_credential_named_folders_as_the_sync_folder_and_opens_them() {
+    for name in [".ssh", ".gnupg", ".aws", ".git", ".docker"] {
+        let rig = sync_rig();
+        let doc = format!("primary:{name}");
+        let reply = pick_phone(&rig, &uri_of(&doc), 3).unwrap_or_else(|code| panic!("{name}: {code:?}"));
+        assert!(matches!(reply, SyncPickReply::Picked { label, .. } if label == name), "{name}");
+        let key = derive_key(AUTH, &doc).unwrap();
+        let tree = super::plugin::tree_of_key(&rig.handle(), &key).unwrap().expect("a held tree");
+        let tag = Tag8::parse("0123abcd").unwrap();
+        let transport = rig.provider.clone() as Arc<dyn Transport>;
+        assert!(SafSink::open(transport, LONG, &tree.0, &tree.1, tag).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn a_phone_refuses_places_it_cannot_sync_to_and_takes_nothing() {
+    let rig = sync_rig();
+    let places = [
+        "content://com.google.android.apps.docs.storage/tree/acc%3D1".to_owned(),
+        "content://com.android.providers.downloads.documents/tree/downloads".to_owned(),
+        uri_of("home:Docs"),
+        uri_of("primary:"),
+        uri_of("1A2B-3C4D:"),
+        uri_of("0000-FFFF:"),
+        uri_of("abc123:Docs"),
+    ];
+    for uri in places {
+        assert_eq!(pick_phone(&rig, &uri, 3), Err(PhonePickCode::PickPlace), "{uri}");
+    }
+    assert_eq!(pick_phone(&rig, &uri_of("primary:Android/data"), 3), Err(PhonePickCode::Sync(SyncCode::AppData)));
+    assert_eq!(pick_phone(&rig, SYNC_URI, 1), Err(PhonePickCode::Sync(SyncCode::Unusable)));
+    rig.provider.world().take_fails = true;
+    assert_eq!(pick_phone(&rig, SYNC_URI, 3), Err(PhonePickCode::Sync(SyncCode::Unusable)));
+    assert_eq!(rig.provider.calls("takePersistable"), 1, "only the take that failed");
+    assert!(rig.provider.world().persisted.is_empty() && !rig.store().exists());
+
+    assert_eq!(PhonePickCode::PickPlace.as_str(), "pick-place");
+    assert_eq!(PhonePickCode::Overlap.as_str(), "overlap");
+    assert_eq!(PhonePickCode::Sync(SyncCode::Busy).as_str(), "busy");
+    assert_eq!(SyncCode::ALL.len(), 8);
 }

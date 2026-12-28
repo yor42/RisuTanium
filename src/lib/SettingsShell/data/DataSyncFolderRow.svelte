@@ -6,7 +6,7 @@
     import { language } from '../../../lang'
     import { coversPage } from '../../../ts/alertEscape'
     import { alertStore } from '../../../ts/stores.svelte'
-    import { isDesktopTransport } from '../../../ts/storage/tauriByteTransport'
+    import { isAndroidTransport, isDesktopTransport } from '../../../ts/storage/tauriByteTransport'
     import type { SyncFolderStatus } from '../../../ts/drive/sync/syncNative'
     import type { SettingContext } from '../../../ts/setting/types'
     import { hostState } from '../../../ts/syncFolder/hostState.svelte'
@@ -20,6 +20,8 @@
     const uid = $props.id()
     const reasonId = `${uid}-reason`
     const desktop = isDesktopTransport()
+    // A phone gets the row in a measurement build only. The flag is read first, so other builds do not ask what they run on.
+    const works = desktop || (import.meta.env.VITE_RISU_MEASURE === '1' && isAndroidTransport())
 
     let status = $state.raw<SyncFolderStatus | null>(null)
     let loading = $state(false)
@@ -36,12 +38,12 @@
     const ready = $derived(status !== null && status.state === 'bound' && status.paired)
     const label = $derived(
         running && !hostState.upkeep ? texts.syncing
-            : !desktop || status?.state === 'none' ? texts.chooseFolder
+            : !works || status?.state === 'none' ? texts.chooseFolder
                 : unfinished ? texts.finishSetup : texts.sync,
     )
     const chooseShown = $derived(unfinished || status?.state === 'unreadable')
     const forgetShown = $derived(unfinished || status?.state === 'unreadable')
-    const unavailable = $derived(!desktop || running || loading)
+    const unavailable = $derived(!works || running || loading)
 
     async function refresh(): Promise<void> {
         const mine = ++reading
@@ -58,7 +60,7 @@
 
     // On mount, and again after every press ends, whichever row started it.
     $effect(() => {
-        if (desktop && !running) void refresh()
+        if (works && !running) void refresh()
     })
 
     type Kind = 'press' | 'choose' | 'clean' | 'check' | 'password' | 'rename' | 'save-list' | 'forget'
@@ -89,7 +91,7 @@
             case 'forget': await flow.pressForget(); break
         }
         // The state is read before the focus moves, so it does not land on a button that this press removed.
-        if (desktop) await refresh()
+        if (works) await refresh()
         await tick()
         // Focus comes back only when it was lost with the last dialog, never from a control the person has moved to.
         const active = document.activeElement
@@ -123,7 +125,7 @@
             data-part="settings-data-action"
             data-sync-action="press"
             aria-disabled={unavailable ? 'true' : undefined}
-            aria-describedby={desktop ? undefined : reasonId}
+            aria-describedby={works ? undefined : reasonId}
             onclick={(event) => press('press', event.currentTarget)}
         >{label}</button>
     {/if}
@@ -135,7 +137,9 @@
     {/if}
     {#if ready}
         {@render action('check', texts.tools.checkRepair)}
-        {@render action('clean', texts.tools.cleanUp)}
+        {#if desktop}
+            {@render action('clean', texts.tools.cleanUp)}
+        {/if}
         <button
             type="button"
             class={[buttonClass, { 'opacity-60': unavailable }]}
@@ -151,12 +155,14 @@
             <div id={moreId} class="flex flex-col pl-4" role="group" aria-label={texts.tools.moreLabel}>
                 {@render action('password', texts.tools.changePassword)}
                 {@render action('rename', texts.tools.changeName)}
-                {@render action('save-list', texts.tools.saveDeletes)}
+                {#if desktop}
+                    {@render action('save-list', texts.tools.saveDeletes)}
+                {/if}
                 {@render action('forget', texts.tools.forgetFolder)}
             </div>
         {/if}
     {/if}
-    {#if !desktop}
+    {#if !works}
         <p id={reasonId} class="text-sm text-(--settings-text-2) mb-2" data-sync-reason>{texts.folder.desktopOnly}</p>
     {/if}
     <div role="status" aria-live="polite" class="text-sm text-(--settings-text-2)" data-sync-last>

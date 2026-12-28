@@ -71,15 +71,18 @@ export async function closeEndedNotices(waiting: ReadonlySet<string>): Promise<v
     }
 }
 
-/** What a press on a notice does: `pause:<key>` opens that question's window, `blocked:<conversation id or nothing>` that conversation. */
+/**
+ * What a press on a notice does: `pause:<key>` opens that question's window; `blocked:<conversation id or nothing>` and
+ * `remind:<conversation id>` open that conversation.
+ */
 export async function openTarget(open: string): Promise<void> {
     if (open.startsWith('pause:')) {
         const key = open.slice('pause:'.length)
         if (PAUSE_KEY.test(key)) {
             answerPausedQuestion(key)
         }
-    } else if (open.startsWith('blocked:')) {
-        const id = open.slice('blocked:'.length)
+    } else if (open.startsWith('blocked:') || open.startsWith('remind:')) {
+        const id = open.slice(open.indexOf(':') + 1)
         const { openNoticeConversation } = await import('src/ts/process/utility/schedules/conversationOpen')
         await openNoticeConversation(id === '' ? null : id)
     }

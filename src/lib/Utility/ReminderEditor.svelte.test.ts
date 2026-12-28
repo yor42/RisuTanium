@@ -171,3 +171,14 @@ describe('editing', () => {
         expect(errorOf(root)).toBe(message)
     })
 })
+
+describe('a save the server did not confirm', () => {
+    test.each([false, true])('T44 says so instead of saved (duplicate %s)', async (duplicate) => {
+        mocks.createRemind.mockResolvedValue({ ok: true, id: 'r1', armed: true, duplicate, notSent: true })
+        const { root, onclose } = await open()
+        fill(root, { text: 'Call back', date: '2027-01-05', time: '08:05' })
+        await save(root)
+        expect(mocks.alertToast.mock.calls).toEqual([[text.savedNotSent]])
+        expect(onclose).toHaveBeenCalledTimes(1)
+    })
+})
