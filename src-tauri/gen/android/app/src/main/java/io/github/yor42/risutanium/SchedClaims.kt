@@ -371,8 +371,8 @@ class SchedClaims(
       val dayRead = readDay(ready.doc["day"])
       if (dayRead is DayRead.Unreadable) return ClaimResult.Refused(SCHED_CODE_DAY_UNREADABLE)
       val day = rolled(dayRead, clock.dayKey(now))
-      if (day.runs >= dueRead.caps.runsPerDay) return ClaimResult.Refused(SCHED_CODE_CAP_RUNS)
-      if (day.tokens >= dueRead.caps.tokensPerDay.toDouble()) return ClaimResult.Refused(SCHED_CODE_CAP_TOKENS)
+      if (SchedCapsReader.reached(day.runs.toDouble(), dueRead.caps.runsPerDay)) return ClaimResult.Refused(SCHED_CODE_CAP_RUNS)
+      if (SchedCapsReader.reached(day.tokens, dueRead.caps.tokensPerDay)) return ClaimResult.Refused(SCHED_CODE_CAP_TOKENS)
 
       val claimKey = claimKeyOf(id, slotKey, slotAt)
       val recordKey = SchedRecordKey.of(id, slotKey, slotAt, 1)
@@ -420,7 +420,7 @@ class SchedClaims(
     val base = rolled(dayRead, clock.dayKey(at))
     val day = DayCount(base.date, base.runs, base.tokens + used(usedTokens))
     writeDay(ready.doc, day)
-    if (day.tokens >= capsOf().tokensPerDay.toDouble()) {
+    if (SchedCapsReader.reached(day.tokens, capsOf().tokensPerDay)) {
       return if (store.write(SCHED_CLAIMS_FILE, ready.doc).ok) GateResult.refused(SCHED_CODE_CAP_TOKENS) else GateResult.refused(SCHED_CODE_IO)
     }
     row["attempt"] = JsonNum.of(n)

@@ -2,7 +2,7 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, limitsText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { localZone } from 'src/ts/process/utility/schedules/remindRuntime'
     import { pauseNoticesPossible } from 'src/ts/process/utility/schedules/pauseNotify'
@@ -197,7 +197,7 @@
                 return
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
-            limits = language.scheduledRuns.limitsInForce(prepared.caps.replyTokens, prepared.caps.minutes)
+            limits = limitsText(prepared.caps)
             assistantName = prepared.assistantName ?? null
             assistantId = prepared.assistantId ?? null
             autoApprove = prepared.autoApprove === true

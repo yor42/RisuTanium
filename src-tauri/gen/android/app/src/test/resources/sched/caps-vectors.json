@@ -1,6 +1,6 @@
 {
  "v": 1,
- "note": "expected = scheduleLedger.ts capsOf over the raw member; expected values computed by a line-for-line Node re-implementation of capsOf and CAP_RANGES",
+ "note": "expected = scheduleLedger.ts capsOf over the raw member; expected values computed by an independent Python implementation of capValue and CAP_RANGES",
  "cases": [
   {
    "name": "absent",
@@ -80,8 +80,8 @@
    "absent": false,
    "expected": {
     "replyTokens": 100,
-    "minutes": 1,
-    "runsPerDay": 1,
+    "minutes": 0,
+    "runsPerDay": 0,
     "tokensPerDay": 1000,
     "maxSchedules": 1
    }
@@ -91,11 +91,11 @@
    "raw": "{\"replyTokens\":99999,\"minutes\":16,\"runsPerDay\":51,\"tokensPerDay\":99999999,\"maxSchedules\":1000}",
    "absent": false,
    "expected": {
-    "replyTokens": 8000,
-    "minutes": 15,
-    "runsPerDay": 50,
-    "tokensPerDay": 2000000,
-    "maxSchedules": 50
+    "replyTokens": 99999,
+    "minutes": 16,
+    "runsPerDay": 51,
+    "tokensPerDay": 99999999,
+    "maxSchedules": 1000
    }
   },
   {
@@ -117,7 +117,7 @@
    "expected": {
     "replyTokens": 100,
     "minutes": 1,
-    "runsPerDay": 1,
+    "runsPerDay": 0,
     "tokensPerDay": 1000,
     "maxSchedules": 1
    }
@@ -141,7 +141,7 @@
    "expected": {
     "replyTokens": 1000,
     "minutes": 5,
-    "runsPerDay": 50,
+    "runsPerDay": 100,
     "tokensPerDay": 2000000,
     "maxSchedules": 10
    }
@@ -175,11 +175,35 @@
    "raw": "{\"replyTokens\":12345678901234567890,\"minutes\":1.0,\"runsPerDay\":1e0,\"tokensPerDay\":0,\"maxSchedules\":9007199254740993}",
    "absent": false,
    "expected": {
-    "replyTokens": 8000,
+    "replyTokens": 9007199254740991,
     "minutes": 1,
     "runsPerDay": 1,
-    "tokensPerDay": 1000,
-    "maxSchedules": 50
+    "tokensPerDay": 0,
+    "maxSchedules": 9007199254740991
+   }
+  },
+  {
+   "name": "noLimit",
+   "raw": "{\"replyTokens\":0,\"minutes\":0,\"runsPerDay\":0,\"tokensPerDay\":0,\"maxSchedules\":0}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 0,
+    "minutes": 0,
+    "runsPerDay": 0,
+    "tokensPerDay": 0,
+    "maxSchedules": 0
+   }
+  },
+  {
+   "name": "zeroForms",
+   "raw": "{\"replyTokens\":0.0,\"minutes\":-0.0,\"runsPerDay\":0e5,\"tokensPerDay\":-0,\"maxSchedules\":1e-9}",
+   "absent": false,
+   "expected": {
+    "replyTokens": 0,
+    "minutes": 0,
+    "runsPerDay": 0,
+    "tokensPerDay": 0,
+    "maxSchedules": 1
    }
   }
  ]

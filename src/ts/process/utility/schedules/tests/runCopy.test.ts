@@ -10,7 +10,7 @@ import { UNATTENDED_REASONS } from '../../../mcp/unattended'
 import type { RunFailureReason } from '../runCommands'
 import type { PrepareRefusal } from '../scheduledRequestRest'
 import {
-    capLabel, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
+    capLabel, limitsText, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
     nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
@@ -178,6 +178,14 @@ describe('formatters', () => {
         expect(new Set(groups).size).toBe(4)
         const caps = (['replyTokens', 'minutes', 'runsPerDay', 'tokensPerDay', 'maxSchedules'] as const).map(capLabel)
         expect(new Set(caps).size).toBe(5)
+    })
+
+    test('the limits line of the card names a limit that is off', () => {
+        const text = language.scheduledRuns
+        expect(limitsText({ replyTokens: 1000, minutes: 5 })).toBe(text.limitsInForce(1000, 5))
+        expect(limitsText({ replyTokens: 0, minutes: 5 })).toBe(text.limitsTimeOnly(5))
+        expect(limitsText({ replyTokens: 1000, minutes: 0 })).toBe(text.limitsTokensOnly(1000))
+        expect(limitsText({ replyTokens: 0, minutes: 0 })).toBe(text.limitsOff)
     })
 
     test('the page is renamed and the run action is Turn on again', () => {

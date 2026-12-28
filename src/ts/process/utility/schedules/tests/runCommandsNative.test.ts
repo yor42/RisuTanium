@@ -245,7 +245,7 @@ describe('A2-T26 limits, switch and Stop order', () => {
     })
 
     test('an invalid limits save is refused before any revocation', async () => {
-        expect(reasonOf(await saveRunCaps({ ...CAPS, minutes: 99 }))).toBe('caps-invalid')
+        expect(reasonOf(await saveRunCaps({ ...CAPS, minutes: -1 }))).toBe('caps-invalid')
         expect(sent).toEqual([])
     })
 

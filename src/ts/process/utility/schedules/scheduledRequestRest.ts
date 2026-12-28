@@ -15,7 +15,8 @@ import type { ScheduleClaimPort } from './scheduleClaimPort'
 
 export type ScheduledRestInput = {
     formated: OpenAIChat[]
-    maxTokens: number
+    /** Undefined leaves the length to the app's own setting. */
+    maxTokens: number | undefined
     temperature: number | undefined
     toolLoop: ToolLoopState
     usagePurpose: PresetRequestRest['usagePurpose']

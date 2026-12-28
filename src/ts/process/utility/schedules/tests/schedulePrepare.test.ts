@@ -206,20 +206,30 @@ describe('A2-T11 the allowance', () => {
         expect(entry.convAllowance).toBe(7)
     })
 
-    test('the daily cap is min(runsPerDay, 10): a runsPerDay of 50 still allows 10', async () => {
+    test('a runsPerDay of 50 allows the conversation 50', async () => {
         await ready({ seed: { caps: { runsPerDay: 50 } } })
         for (let n = 0; n < 2; n++) {
             sched(n, NOW - 3_600_000 - n)
         }
         const { entry } = await entryOf()
-        expect(entry.convAllowance).toBe(8)
+        expect(entry.convAllowance).toBe(48)
     })
 
-    test('the daily cap is min(runsPerDay, 10): a runsPerDay of 3 with one turn used leaves 2', async () => {
+    test('a runsPerDay of 3 with one turn used leaves 2', async () => {
         await ready({ seed: { caps: { runsPerDay: 3 } } })
         sched(1, NOW - 3_600_000)
         const { entry } = await entryOf()
         expect(entry.convAllowance).toBe(2)
+    })
+
+    test('a runsPerDay of 0 is no limit: the member stays, as builds up to 0.1.6 need it, and today is still listed', async () => {
+        await ready({ seed: { caps: { runsPerDay: 0 } } })
+        for (let n = 0; n < 60; n++) {
+            sched(n, NOW - 3_600_000 - n)
+        }
+        const { entry } = await entryOf()
+        expect(entry).toHaveProperty('convAllowance', null)
+        expect(entry.slots[0]).toEqual({ key: '2026-12-19T11:55', at: SLOT_AT })
     })
 
     test('turns of yesterday do not count', async () => {
@@ -323,6 +333,21 @@ describe('the caps', () => {
     test('a preset reply limit below the cap wins', async () => {
         await ready({ presetExtra: { maxTokens: 300 } })
         expect((await entryOf()).entry.maxTokens).toBe(300)
+    })
+
+    test('with the reply limit off the preset\'s own length is sent', async () => {
+        await ready({ presetExtra: { maxTokens: 20_000 }, seed: { caps: { replyTokens: 0 } } })
+        const { entry } = await entryOf()
+        expect(entry.maxTokens).toBe(20_000)
+        expect(JSON.parse(entry.request.body)).toMatchObject({ max_tokens: 20_000 })
+    })
+
+    test('with the reply limit off and no length in the preset, the request names none and the entry carries the app\'s setting as a number', async () => {
+        await ready({ seed: { caps: { replyTokens: 0 } } })
+        ;(p.db as Record<string, unknown>).maxResponse = 700
+        const { entry } = await entryOf()
+        expect(entry.maxTokens).toBe(700)
+        expect(rig.request.mock.calls.at(-1)?.[0].maxTokens).toBeUndefined()
     })
 })
 

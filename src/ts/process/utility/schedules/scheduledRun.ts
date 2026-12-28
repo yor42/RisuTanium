@@ -43,7 +43,7 @@ import { noticeName } from './runCopy'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import type { ScheduleAbortCause, ScheduleCaps, ScheduleOutcomeReport, ScheduleRunEntry, ScheduleRunState } from './scheduleLedger'
+import { cappedReplyTokens, capMinutesMs, type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleRunEntry, type ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
 import type { FolderTarget } from '../../mcp/folder/folderApproval'
 import { notePageRun } from './pageRunMirror.svelte'
@@ -269,6 +269,12 @@ export interface NodeRunnerSeams {
 /** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
 const DELIVERY_WINDOW_MS = 240_000
 const DELIVERY_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 15_000]
+
+/** When a delivery stops being tried again: after its window, or earlier at the end of the run's own time limit. */
+function deliveryEnd(now: number, startedAt: number, minutes: number): number {
+    const limit = capMinutesMs(minutes)
+    return Math.min(now + DELIVERY_WINDOW_MS, limit === null ? Number.POSITIVE_INFINITY : startedAt + limit)
+}
 
 /** The usage a Node reply carries in its record: what the provider reported, summed over every attempt; null when nothing was reported. */
 function sumReported(entries: readonly Pick<UsageSinkEntry, 'reported'>[]): TokenUsage | null {
@@ -788,7 +794,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
 
     /** Delivers a kept landing record for at most the delivery window, at least once. */
     async function deliverLanding(pauses: NodePauseSeams, key: string, startedAt: number, minutes: number, ctx: RunContext): Promise<FinishResult> {
-        const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + minutes * 60_000)
+        const windowEnd = deliveryEnd(seams.now(), startedAt, minutes)
         for (let step = 0; ; step++) {
             const result = await deliverFinish(pauses, key)
             if (result !== 'kept' || ctx.cause === 'restore' || scheduleStateSealed() || seams.now() >= windowEnd) {
@@ -802,12 +808,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
     }
 
-    /** The run's time limit, which ends it as `timeout`; answers what stops the timer. */
+    /** The run's time limit, which ends it as `timeout`; answers what stops the timer. With the limit off, Stop, a restore or the end of the app ends the run. */
     function startMinutes(ctx: RunContext, run: UtilityRun, caps: ScheduleCaps): () => void {
-        let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        const limit = capMinutesMs(caps.minutes)
+        let timer: ReturnType<typeof setTimeout> | null = limit === null ? null : setTimeout(() => {
             ctx.cause ??= 'timeout'
             abortUtilityRun(run.id)
-        }, caps.minutes * 60_000)
+        }, limit)
         return () => {
             if (timer !== null) {
                 clearTimeout(timer)
@@ -1549,7 +1556,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         try {
             response = await seams.request(
                 copy,
-                { ...scheduledRequestRest({ formated: promptMessages(copy, saved, item.text), maxTokens: Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
+                { ...scheduledRequestRest({ formated: promptMessages(copy, saved, item.text), maxTokens: cappedReplyTokens(copy.maxTokens, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
                 controller.signal,
             )
         } catch {
@@ -1762,16 +1769,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.run = run
         const keepAlive = createPageRunKeepAlive()
         keepAlive.start()
-        let minutesTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-            ctx.cause ??= 'timeout'
-            abortUtilityRun(run.id)
-        }, caps.minutes * 60_000)
-        const clearMinutes = (): void => {
-            if (minutesTimer !== null) {
-                clearTimeout(minutesTimer)
-                minutesTimer = null
-            }
-        }
+        const clearMinutes = startMinutes(ctx, run, caps)
         const nodeRunner = seams.nodeRunner
         const part: RunPart = {
             userText: item.text,
@@ -1967,7 +1965,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (saved === undefined) {
                 return { kind: 'failed', reason: 'conversation changed', transient: false, tokens: 0 }
             }
-            const maxTokens = Math.min(copy.maxTokens ?? Number.POSITIVE_INFINITY, caps.replyTokens)
+            const maxTokens = cappedReplyTokens(copy.maxTokens, caps.replyTokens)
             const rest = scheduledRequestRest({
                 // Where no stored turn holds the schedule's message, the request adds it.
                 formated: promptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText),
@@ -2210,7 +2208,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             ?? fitHeader((member) => replyLine(member), tools)
         const headerLine = withSteps(fitted, ctx.steps?.() ?? NO_STEPS)
         const body64 = utf8ToBase64(body)
-        const windowEnd = Math.min(seams.now() + DELIVERY_WINDOW_MS, startedAt + caps.minutes * 60_000)
+        const windowEnd = deliveryEnd(seams.now(), startedAt, caps.minutes)
         ctx.windowEnd = windowEnd
         for (let step = 0; ; step++) {
             if (ctx.cause === 'restore' || scheduleStateSealed()) {

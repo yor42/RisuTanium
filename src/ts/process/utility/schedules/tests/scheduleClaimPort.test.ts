@@ -515,6 +515,15 @@ describe('F2 day tokens (AS8)', () => {
         expect(await port.claim({ ...args(), slot: SLOT2, slotAt: SLOT2_AT })).toEqual({ ok: false, reason: 'cap-tokens', reports: [] })
     })
 
+    test('limits of 0 refuse nothing, and the claim says that no count is left to end the run', async () => {
+        seed({ caps: { runsPerDay: 0, tokensPerDay: 0 }, day: { date: '2026-12-19', runs: 5000, tokens: 9_000_000_000 } })
+        const claim = await port.claim(args())
+        expect(claim).toMatchObject({ ok: true, tokensLeft: null })
+        const ticket = (claim as Extract<typeof claim, { ok: true }>).ticket
+        expect(await port.noteAttempt(ticket, 2, 300)).toEqual({ ok: true })
+        expect(file().day).toEqual({ date: '2026-12-19', runs: 5001, tokens: 9_000_000_300 })
+    })
+
     test('noteAttempt adds the tokens of attempt n-1 in the write that moves attempts to n', async () => {
         seed()
         const ticket = await granted()
@@ -992,7 +1001,7 @@ describe('caps', () => {
     test('reads the clamped caps and writes nothing', async () => {
         seed({ caps: { runsPerDay: 500, minutes: 'x' } })
         const result = await port.caps()
-        expect(result).toEqual({ ok: true, caps: { replyTokens: 1000, minutes: 5, runsPerDay: 50, tokensPerDay: 100000, maxSchedules: 20 } })
+        expect(result).toEqual({ ok: true, caps: { replyTokens: 1000, minutes: 5, runsPerDay: 500, tokensPerDay: 100000, maxSchedules: 20 } })
         expect(store.writes).toEqual([])
     })
 

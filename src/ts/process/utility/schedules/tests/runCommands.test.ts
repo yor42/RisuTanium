@@ -313,6 +313,16 @@ describe('createRun: fields and limits', () => {
         expect(world.store.writes).toEqual([])
     })
 
+    test('a maxSchedules of 0 is no limit', async () => {
+        putFile(world, { v: 1, caps: { maxSchedules: 0 } })
+        for (let n = 0; n < 60; n++) {
+            createSchedule(runRaw(`r${n}`, 'c1'))
+        }
+
+        expect((await createRun(INPUT, deps())).ok).toBe(true)
+        expect(listOf()).toHaveLength(61)
+    })
+
     test('T-C6 a run this build does not read counts toward the limit', async () => {
         putFile(world, { v: 1, caps: { maxSchedules: 2 } })
         createSchedule(runRaw('r1', 'c1'))
@@ -743,26 +753,30 @@ describe('disarmConversationRuns (bind later, T63)', () => {
 
 describe('the limits (A7, I5, I6)', () => {
     const VALID: ScheduleCaps = { replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30 }
+    /** The smallest value of each limit, and a value above the largest one builds up to 0.1.6 took. */
     const RANGES: Record<keyof ScheduleCaps, [number, number]> = {
-        replyTokens: [100, 8000], minutes: [1, 15], runsPerDay: [1, 50], tokensPerDay: [1000, 2000000], maxSchedules: [1, 50],
+        replyTokens: [100, 8001], minutes: [1, 16], runsPerDay: [1, 51], tokensPerDay: [1000, 2000001], maxSchedules: [1, 51],
     }
 
-    test.each(Object.keys(RANGES) as (keyof ScheduleCaps)[])('T-K1 %s: below, above, fractional and NaN are refused with that field only', async (name) => {
-        const [min, max] = RANGES[name]
-        for (const bad of [min - 1, max + 1, min + 0.5, Number.NaN]) {
+    test.each(Object.keys(RANGES) as (keyof ScheduleCaps)[])('T-K1 %s: below, unsafe, fractional and NaN are refused with that field only; 0 and large values are saved', async (name) => {
+        const [min, above] = RANGES[name]
+        for (const bad of [min === 1 ? -1 : min - 1, 2 ** 53, min + 0.5, Number.NaN]) {
             const result = await saveRunCaps({ ...VALID, [name]: bad })
             expect(result).toEqual({ ok: false, reason: 'caps-invalid', fields: [name] })
         }
         expect(world.store.writes).toEqual([])
         expect(world.store.files.has(KEY)).toBe(false)
         expect(await saveRunCaps({ ...VALID, [name]: min })).toEqual({ ok: true })
-        expect(await saveRunCaps({ ...VALID, [name]: max })).toEqual({ ok: true })
+        expect(await saveRunCaps({ ...VALID, [name]: above })).toEqual({ ok: true })
+        expect(await saveRunCaps({ ...VALID, [name]: 0 })).toEqual({ ok: true })
+        expect(fileOf(world).caps).toEqual({ ...VALID, [name]: 0 })
+        expect(await readRunState([])).toMatchObject({ caps: { ...VALID, [name]: 0 }, capNotes: { [name]: null } })
     })
 
     test('T-K1 one invalid field refuses the whole Save: the valid fields are not written either', async () => {
         putFile(world, { v: 1, caps: { replyTokens: 500 } })
 
-        const result = await saveRunCaps({ ...VALID, replyTokens: 0, minutes: 99 })
+        const result = await saveRunCaps({ ...VALID, replyTokens: 50, minutes: -1 })
 
         expect(result).toEqual({ ok: false, reason: 'caps-invalid', fields: ['replyTokens', 'minutes'] })
         expect(stateWrites(world)).toBe(0)
@@ -859,9 +873,9 @@ describe('the read-only state (I6, A8)', () => {
 
         expect(read).toMatchObject({
             ok: true, dayUnreadable: true, capsShape: 'object',
-            capNotes: { replyTokens: 'default', runsPerDay: 'clamped', tokensPerDay: 'clamped', minutes: null, maxSchedules: null },
+            capNotes: { replyTokens: 'default', runsPerDay: null, tokensPerDay: 'clamped', minutes: null, maxSchedules: null },
         })
-        expect(read.ok && read.caps).toEqual({ replyTokens: 1000, minutes: 5, runsPerDay: 50, tokensPerDay: 1000, maxSchedules: 20 })
+        expect(read.ok && read.caps).toEqual({ replyTokens: 1000, minutes: 5, runsPerDay: 99, tokensPerDay: 1000, maxSchedules: 20 })
         expect(stateWrites(world)).toBe(0)
         expect(fileOf(world).day).toBe('junk')
 

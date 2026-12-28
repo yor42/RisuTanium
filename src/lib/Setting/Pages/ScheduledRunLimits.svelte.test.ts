@@ -14,7 +14,10 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CapNote, RunStateRead } from '../../../ts/process/utility/schedules/runCommands'
 
-const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), saveRunCaps: vi.fn(), resetRunCaps: vi.fn() }))
+const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), saveRunCaps: vi.fn(), resetRunCaps: vi.fn(), android: false }))
+vi.mock('../../../ts/storage/tauriByteTransport', async (original) => ({
+    ...(await original<typeof import('../../../ts/storage/tauriByteTransport')>()), isAndroidTransport: () => mocks.android,
+}))
 vi.mock('../../../ts/alert', () => ({ alertToast: mocks.alertToast }))
 vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({ saveRunCaps: mocks.saveRunCaps, resetRunCaps: mocks.resetRunCaps }))
 
@@ -74,6 +77,7 @@ function press(root: ParentNode, label: string): void {
 
 beforeEach(() => {
     vi.clearAllMocks()
+    mocks.android = false
     mocks.saveRunCaps.mockResolvedValue({ ok: true })
     mocks.resetRunCaps.mockResolvedValue({ ok: true })
 })
@@ -91,13 +95,13 @@ describe('the fields', () => {
         for (const name of NAMES) {
             const input = field(root, name)
             expect(input.value).toBe(String(caps[name]))
-            expect(input.min).toBe(String(CAP_RANGES[name].min))
-            expect(input.max).toBe(String(CAP_RANGES[name].max))
+            expect(input.min).toBe('0')
+            expect(input.max).toBe('')
             expect(root.querySelector(`label[for="${input.id}"]`)?.textContent).toBe(
                 { replyTokens: text.capReplyTokens, minutes: text.capMinutes, runsPerDay: text.capRunsPerDay, tokensPerDay: text.capTokensPerDay, maxSchedules: text.capMaxSchedules }[name],
             )
             const hint = root.querySelector(`#${input.getAttribute('aria-describedby')!.split(' ')[0]}`)!
-            expect(hint.textContent).toContain(text.capRange(CAP_RANGES[name].min, CAP_RANGES[name].max))
+            expect(hint.textContent).toContain(text.capRange(CAP_RANGES[name].min))
         }
     })
 
@@ -107,6 +111,26 @@ describe('the fields', () => {
         expect(hintOf('replyTokens')).toContain(text.capStoredDefault)
         expect(hintOf('minutes')).toContain(text.capStoredClamped)
         expect(hintOf('runsPerDay')).not.toContain(text.capStoredDefault)
+    })
+
+    test('the cost note is always there, and a field says what 0 means only while it holds 0', async () => {
+        const { root } = await open(okState())
+        const hintOf = (name: keyof ScheduleCaps) => root.querySelector(`#${field(root, name).getAttribute('aria-describedby')!.split(' ')[0]}`)!.textContent
+        expect(root.querySelector('[data-testid="scheduled-runs-limits-note"]')?.textContent).toBe(text.limitsNote)
+        expect(hintOf('minutes')).not.toContain(text.capMinutesOff)
+        type(root, 'minutes', '0')
+        type(root, 'replyTokens', '0')
+        expect(hintOf('minutes')).toContain(text.capMinutesOff)
+        expect(hintOf('minutes')).not.toContain(text.capMinutesAndroid)
+        expect(hintOf('replyTokens')).toContain(text.capReplyTokensOff)
+        type(root, 'minutes', '')
+        expect(hintOf('minutes')).not.toContain(text.capMinutesOff)
+    })
+
+    test('on Android the time field names the bound of background runs', async () => {
+        mocks.android = true
+        const { root } = await open(okState())
+        expect(root.textContent).toContain(text.capMinutesAndroid)
     })
 
     test('T-W3 a state that is not ok shows the defaults read-only, with no Save and no Reset', async () => {
@@ -151,7 +175,7 @@ describe('Save and Reset', () => {
         expect(bad.getAttribute('aria-invalid')).toBe('true')
         const ids = bad.getAttribute('aria-describedby')!.split(' ')
         const message = root.querySelector(`#${ids[1]}`)
-        expect(message?.textContent).toBe(text.capInvalid(CAP_RANGES.minutes.min, CAP_RANGES.minutes.max))
+        expect(message?.textContent).toBe(text.capInvalid(CAP_RANGES.minutes.min))
         expect(field(root, 'replyTokens').getAttribute('aria-invalid')).toBeNull()
         expect(root.querySelector('[role="alert"]')?.textContent).toBe(text.failCapsInvalid)
         expect(bad.value).toBe('9999')
