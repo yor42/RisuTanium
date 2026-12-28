@@ -25,7 +25,9 @@
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import ScheduleRunCard from 'src/lib/Utility/ScheduleRunCard.svelte'
     import WeekStrip from 'src/lib/Utility/WeekStrip.svelte'
+    import PushDevices from './PushDevices.svelte'
     import ScheduledRunLimits from './ScheduledRunLimits.svelte'
+    import ScheduledRunPlugins from './ScheduledRunPlugins.svelte'
 
     /** The list is derived again at least this often, so a slot that passes while the page is open changes its row. */
     const TICK_MS = 30 * 1000
@@ -471,5 +473,14 @@
                 </ul>
             </div>
         {/each}
+
+        {#if nodeUnpairOpen}
+            <ScheduledRunPlugins />
+        {/if}
+
+        <!-- Every page of the Node server, with or without a runner, so that push can always be turned off. -->
+        {#if onNode}
+            <PushDevices />
+        {/if}
     </section>
 {/if}

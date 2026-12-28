@@ -47,7 +47,7 @@ At every start the server logs the limits in use, for example `[Workspace] Undo 
 
 ## Notifications
 
-Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`.
+Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`. With [push notifications](#push-notifications) on, waiting questions and blocked steps also reach a device while no page is open.
 
 Allow notifications for this address in the browser's site settings. While the browser has not decided yet, Settings > Reminders also offers to allow them.
 
@@ -61,6 +61,28 @@ What notifies:
 
 A click opens the conversation, or the question that is waiting. A click on a finished-reply notification only brings the page forward. A reminder that falls due while no page is open shows as missed.
 
+## Push notifications
+
+Push sends a notification to a device even when no page is open, for two things: a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders and scheduled runs, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
+
+What it needs:
+
+- `https` with a certificate the device trusts, or `localhost`. A self-made certificate works only after you install it on the device. Plain `http` in your home network does not work.
+- On iPhone and iPad, iOS 16.4 or newer and the app added to the Home Screen. Open it from there and sign in; it has its own sign-in.
+- A server that can reach the internet and has the correct time. A proxy set with `HTTPS_PROXY` is not used.
+
+Your browser's notification service (Google, Apple, Mozilla or Microsoft) delivers each push. It sees when it was sent, how large it is, how long it stays valid, how urgent it is and which device it goes to. It can't read the text.
+
+The notification shows the first line of the schedule's message and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
+
+Chrome on Android sometimes covers a notification with its own warning that it may be spam. Expand the warning and choose to show the notification, then choose to always allow this site. Chrome decides this on the device, and the server can't prevent it.
+
+If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to remove every key except the schedule runner's (the `keyHash` in `save/__schedule-runner.json`) and sign in again on every device you keep. Without its key in the list, the runner stops and no scheduled run starts.
+
+A device that was removed, or whose address the notification service no longer knows, says so the next time the app is opened there. Choose "Notify this device" to turn it on again.
+
+The server keeps its push key and the device list in `save/__push.json`. Backups made in the app do not include it. If the server can't read the file, it keeps it and sends no push. A copy of the `save` folder that runs as a second server notifies the same devices.
+
 ## Schedule runner pairing
 
 One browser key can be bound as the schedule runner. These files in `save/` belong to it, and all of them are invisible to the key routes:
@@ -68,7 +90,7 @@ One browser key can be bound as the schedule runner. These files in `save/` belo
 - `__schedule-runner-code.request`: created by the supervisor to ask for a pairing code. The server holding the schedule lock removes it, writes a fresh code to `__schedule-runner-code` and keeps only the code's hash, in memory, for ten minutes. A code does not survive a restart: the server removes a leftover code file at its first pairing check after it takes the lock, and a code from before a restart is refused either way.
 - `__schedule-runner.json`: the binding, `{"v":1,"keyHash":"...","pairedAt":...}`. A file that cannot be parsed, or that has a newer version, is kept, read as "not paired" and logged. A new pairing replaces it. A binding the server cannot open (for example a permission error, or a directory in its place) is not read as "not paired": every runner and viewer route answers 500 `schedule-runner-io` until it is fixed. Reading the outbox and the waiting calls (the `GET` routes) takes any signed-in key without asking the binding, so it still answers.
 - `__known_public_key_hashes.json`: the keys allowed to authenticate. Login, pairing and unpairing share one writer that writes a temp file and renames it; a failed write leaves the list as it was.
-- `__schedule-outbox/`: the runner's finished replies, one file per record, at most 256 records and 64 MiB. They stay out of backups. The runner's key can list and read these records but cannot remove them.
+- `__schedule-outbox/`: the runner's finished replies and the summaries it made of long conversations, one file per record, at most 256 records and 64 MiB. They stay out of backups. The runner's key can list and read these records but cannot remove them. A server older than this version keeps a summary it cannot read; see `unreadable` below.
 
 A logged-in key other than the runner's can unpair with `DELETE /api/schedule/runner`, which removes the binding and its key. To unpair by hand, stop the server, delete `save/__schedule-runner.json` and also remove every occurrence of the bound key's hash from `save/__known_public_key_hashes.json`. A key whose hash stays in that file keeps its viewer rights (the storage routes, the outbox and `DELETE /api/schedule/runner`): neither a later pairing nor a route unpair removes it once the binding no longer names it. A route unpair removes the key only while the binding still names it. A running supervisor then stops (status 4); see item 5 under "Schedule runner supervisor".
 
@@ -81,6 +103,15 @@ What a paired runner changes on this server's pages:
 - The time zone Settings shows follows the runner's browser: `RISU_RUNNER_TZ`, else the system's `TZ`. Until the runner's first check-in after a server start, the server does not know it, and pages use their own device's zone and say so.
 - On pages of this server, the schedule card's checks (a time already past, too soon) and the next-run lines use the zone the runner reports.
 - Settings > Scheduled runs on a page of this server offers Unpair runner. After a confirm it sends the same `DELETE /api/schedule/runner` described above, with that page's own key.
+
+### Plugins on the runner
+
+A schedule whose preset uses a plugin model runs on the server only after you allow that plugin. Press "Allow on the server" on the schedule's card, or in Settings > Scheduled runs under "Plugins on the server", on a page of this server. The warning names the permissions the plugin has in that browser now. The server runner gives the plugin exactly those, without asking again, and runs it unattended for all schedules. A plugin model gets no tools, and database changes a plugin makes on the runner are not saved.
+
+- Allowing covers the plugin's exact script. When the plugin is updated, it is no longer allowed until you allow it again. A restore also ends every allowance. "Remove" ends one; a reply that is being written on the server is finished first. A permission you give the plugin later in your browser reaches the server only after you remove the plugin there and allow it again.
+- A plugin that keeps its key or login in browser storage does not work, because the runner has its own browser storage. Neither does a key written as `${NAME}` from the server's environment. A plugin that renews its login may ask you to log in again.
+- The request goes from the runner's browser, so the provider must allow requests from a browser (CORS), as on your own page.
+- The list is the file `save/636f6e73656e742f72756e6e65722d706c7567696e732e6a736f6e` (its name is the key `consent/runner-plugins.json` in hex). If it cannot be read, no plugin is allowed, and the schedule's card and Settings say so. Stop the server, delete the file and allow the plugins again.
 
 ## Schedule runner supervisor
 

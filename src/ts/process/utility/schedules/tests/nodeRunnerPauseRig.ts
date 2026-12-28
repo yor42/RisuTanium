@@ -24,6 +24,7 @@ import { createRig, type Rig as FolderRig } from '../../../mcp/folder/tests/fold
 import { abortAllUtilityRuns, onUtilityRunStarted } from '../../utilityRuns.svelte'
 import { createConversation, getSavedConversation, newConversationRecord } from '../../conversations/conversationStore'
 import { createNodeIntakeHost, nodeIntakeSeams } from '../nodeIntakeHost'
+import { importSummaries } from '../summaryIntake'
 import { createScheduleIntake } from '../scheduleIntake'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunner, type ScheduledRunSeams } from '../scheduledRun'
 import { createWaitingReplies } from '../waitingReplies'
@@ -159,6 +160,7 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         },
         outboxFull: async () => rig.outboxFull,
         restoreGen: async () => 0,
+        plugins: async () => 'go',
         baselineStamp: () => ({ known: true, stamp: rig.stamp }),
         pauses: async () => {
             const made = await createNodePauseSeams(tickets)
@@ -174,6 +176,7 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         body: outboxBody,
         stamp: () => node.baselineStamp(),
         runIds: () => runIdsOf(DBState.db),
+        saved: getSavedConversation,
         currentTree: async (judge) => ({ current: true, value: judge() }),
         sleep: async () => { },
         now: () => Date.now(),
@@ -398,14 +401,17 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
                 requestSaveNow: () => { marks += 1; committed = marks }, isStopped: () => false, onStopped: () => () => { },
                 setTimer: (callback: () => void) => setTimeout(callback, 0) as unknown as number, clearTimer: (handle: number) => clearTimeout(handle), now: () => Date.now(),
             }
-            const intake = createScheduleIntake({
-                ...nodeIntakeSeams(), host: createNodeIntakeHost(),
+            const host = createNodeIntakeHost()
+            const seams = {
+                ...nodeIntakeSeams(host),
                 commitDeps: () => commit,
-                stamp: () => ({ known: true, stamp: 'stamp-1' }),
-                proveDead: async (judge) => ({ current: true, value: judge() }),
+                stamp: () => ({ known: true as const, stamp: 'stamp-1' }),
+                proveDead: async <T>(judge: () => T) => ({ current: true as const, value: judge() }),
                 emit: () => { },
-            })
-            await intake.start('visible')
+            }
+            await createScheduleIntake(seams).start('visible')
+            // As `startNodeScheduleIntake` does: the summaries of the same listing, after the replies.
+            await importSummaries(host.takeSummaries(), { ...seams, currentTree: seams.proveDead, conversationGone: () => false })
         },
         turns: () => getSavedConversation(CONVERSATION_ID)!.turns,
         /** How many requests to a route of a waiting call (`claim`, `continue`, `finish`) were sent. */

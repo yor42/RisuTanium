@@ -1,28 +1,31 @@
 /**
- * The taps on a stored suggestion card: Apply and Discard. These are the only writers of a suggestion's character, and each
- * runs from a person's tap, or for Apply from their "auto-approve everything" (`autoApplyTurnCards`, MC-17073). Apply classifies the target, rebuilds the card (it applies only a `live` one), applies that same
+ * The taps on a stored suggestion card: Apply, Discard and, on an applied settings, persona or preset card, Undo. These are the
+ * only writers of a suggestion's target, and each runs from a person's tap, or for Apply from their "auto-approve everything" (`autoApplyTurnCards`, MC-17073). Apply classifies the target, rebuilds the card (it applies only a `live` one), applies that same
  * cached object through the sheet's applier, and decides the stored item with the outcome. A decision no person made does
  * not exist: a run that goes live, a peer replacing the item or a wrong character leaves the item pending. Loaded only by
  * dynamic import.
  */
 import { v4 as uuidv4 } from 'uuid'
-import type { JsonObject } from '../storage/blockFrame'
+import type { JsonObject, JsonValue } from '../storage/blockFrame'
 import type { character, loreBook } from '../storage/database.svelte'
 import type { TrashBySlotResult, TrashedBatch, TrashReport } from '../characters'
 import { readOnlyReason } from '../process/utility/conversations/conversationModel'
-import { getSavedConversation, writeIrisCardOutcome } from '../process/utility/conversations/conversationStore'
-import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, readIrisCardShapes, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
+import { getSavedConversation, irisOutcomeFits, writeIrisCardOutcome } from '../process/utility/conversations/conversationStore'
+import { decidedItem, IRIS_CREATE_TOOL, IRIS_LIFECYCLE_TOOLS, IRIS_OWNED_TOOLS, readIrisCardShapes, type DecidedIrisItem, type IrisDecision, type PendingIrisItem } from '../process/utility/conversations/irisCards'
 import { utilityRunLive } from '../process/utility/utilityRuns.svelte'
+import { DBState } from '../stores.svelte'
 import type { IrisApplyDeps, IrisApplyOutcome } from './irisApply'
 import { LIFECYCLE_FP } from './irisCardFacts'
 import { deletableHolderOf, evictIrisCards, holderOf, readIrisCard, storedItemJson } from './irisCardLive'
 import type { IrisLoreValues } from './irisListKind'
 import type { parseCreateArgs, parseDeleteArgs } from './irisLifecycleProposal'
-import type { OwnedOps } from './irisOwnedApply'
+import type { IrisUndoResult, OwnedOps } from './irisOwnedApply'
 
 export type HybridApplyResult =
     | { kind: 'ignored' }
     | { kind: 'not-open' }
+    /** The old values could not be kept and `requireUndo` was set: nothing changed, the card is still pending. */
+    | { kind: 'no-undo-room' }
     | { kind: 'decided', decision: IrisDecision, outcome: IrisApplyOutcome | null }
 
 /** The library operations a lifecycle Apply needs, loaded on use so `characters.ts` and the Studio graph stay out of this module's own load. */
@@ -40,6 +43,8 @@ export type HybridCardDeps = Partial<IrisApplyDeps> & {
     requestSave?: () => void
     /** Set only by `autoApplyTurnCards`: the user's choice stands in for the review of a card that needs one. */
     autoApproved?: true
+    /** Apply a settings, persona or preset card only when its old values can be kept; other cards ignore it. */
+    requireUndo?: true
     now?: () => number
     lifecycle?: { load?: () => Promise<LifecycleOps> }
     owned?: { load?: () => Promise<OwnedOps> }
@@ -81,7 +86,7 @@ function pendingOf(conversationId: string, turnId: string, n: number): PendingIr
 }
 
 /** Writes the decision of one pending item, evicts its cached card and asks for a save. */
-function decide(conversationId: string, turnId: string, pending: PendingIrisItem, decision: IrisDecision, expected: string, deps?: HybridCardDeps, extra?: { created?: string }): boolean {
+function decide(conversationId: string, turnId: string, pending: PendingIrisItem, decision: IrisDecision, expected: string, deps?: HybridCardDeps, extra?: { created?: string, undo?: JsonValue }): boolean {
     const written = writeIrisCardOutcome(conversationId, turnId, pending.n, decidedItem(pending, decision, (deps?.now ?? Date.now)(), extra), expected)
     if (written.ok) {
         evictIrisCards(conversationId, turnId, pending.n)
@@ -200,13 +205,15 @@ async function applyOwned(conversationId: string, turnId: string, pending: Pendi
         if (read.kind !== 'live-owned') {
             return { kind: 'ignored' }
         }
-        const { applyOwnedCard } = await import('./irisOwnedApply')
+        const [{ applyOwnedCard }, { readUtilityLimits }] = await Promise.all([import('./irisOwnedApply'), import('../process/utility/conversations/conversationLimits')])
         if (deps?.autoApproved === true) {
             (await import('./irisReview.svelte')).approveReview(read.proposal)
         }
         return await applyOwnedCard(read.proposal, {
             isLive,
-            decide: (decision) => decide(conversationId, turnId, pending, decision, expected, deps),
+            decide: (decision, undo) => decide(conversationId, turnId, pending, decision, expected, deps, { undo }),
+            hasRoom: (undo) => irisOutcomeFits(conversationId, turnId, pending.n, decidedItem(pending, 'applied', (deps?.now ?? Date.now)(), { undo }), readUtilityLimits(DBState.db)),
+            requireUndo: deps?.requireUndo,
             load: deps?.owned?.load,
             loadService: deps?.loadService,
         })
@@ -338,4 +345,36 @@ export async function discardHybridCard(conversationId: string, turnId: string, 
         return { kind: 'ignored' }
     }
     return decide(conversationId, turnId, pending, decision, expected, deps) ? { kind: 'decided', decision, outcome: null } : { kind: 'ignored' }
+}
+
+/** Item `n` of a stored turn when it is decided as applied. */
+function appliedOf(conversationId: string, turnId: string, n: number): DecidedIrisItem | null {
+    const turn = getSavedConversation(conversationId)?.turns.find((candidate) => candidate.id === turnId && candidate.role === 'assistant')
+    const read = turn === undefined ? null : readIrisCardShapes(turn)
+    const shape = read !== null && read.kind === 'items' ? read.items.find((candidate) => candidate.n === n) : undefined
+    return shape !== undefined && shape.kind === 'decided' && shape.item.outcome === 'applied' ? shape.item : null
+}
+
+/**
+ * The person's Undo of the applied card `n`: puts back the values it replaced while every one of them is still the applied
+ * value. A live run does not block it, as it writes no conversation; a read-only conversation does.
+ */
+export async function undoHybridCard(conversationId: string, turnId: string, n: number, deps?: HybridCardDeps): Promise<IrisUndoResult> {
+    const item = conversationReadOnly(conversationId) ? null : appliedOf(conversationId, turnId, n)
+    const expected = storedItemJson(conversationId, turnId, n)
+    if (item === null || expected === null) {
+        return 'ignored'
+    }
+    try {
+        const { undoOwnedCard } = await import('./irisOwnedApply')
+        return await undoOwnedCard(item, {
+            isLive: () => !conversationReadOnly(conversationId) && storedItemJson(conversationId, turnId, n) === expected,
+            requestSave: deps?.requestSave ?? requestSaveLater,
+            load: deps?.owned?.load,
+            loadService: deps?.loadService,
+        })
+    } catch (error) {
+        console.error('Iris: A suggestion could not be undone:', error)
+        return 'failed'
+    }
 }

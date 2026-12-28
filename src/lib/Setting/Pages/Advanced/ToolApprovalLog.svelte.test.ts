@@ -102,6 +102,13 @@ describe('ToolApprovalLog', () => {
         expect(all(root, 'tool-audit-target').map((node) => node.textContent)).toEqual(['a.md -> b.md'])
     })
 
+    test('a question nobody answered is shown as No answer in time, with no source', async () => {
+        h.entries = [entry(1, { tool: 'write_file', dec: 'unanswered', src: null })]
+        const root = await open()
+        expect(all(root, 'tool-audit-decision').map((node) => node.textContent)).toEqual([language.utility.toolAudit.decision.unanswered])
+        expect(language.utility.toolAudit.decision.unanswered).toBe('No answer in time')
+    })
+
     test('(NR) W24 an undo is shown as Undone, and its own source is not repeated', async () => {
         h.entries = [entry(1, { tool: 'write_file', dec: 'undone', src: 'undo' })]
         const root = await open()

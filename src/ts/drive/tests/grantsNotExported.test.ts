@@ -178,6 +178,9 @@ const READ_GRANT_BYTES = `{"v":1,"assistants":{"${READ_ASSISTANT_ID}":{"${READ_C
 const PAUSES_FILE = 'consent/tool-pauses.json'
 const PAUSE_PATH = 'canary-pause-path-6a02'
 const PAUSE_BYTES = `{"v":1,"items":{"pause-canary-key":{"state":"waiting","pause":{"ask":{"args":"{\\"path\\":\\"${PAUSE_PATH}\\"}"}}}}}`
+const RUNNER_PLUGINS_FILE = 'consent/runner-plugins.json'
+const RUNNER_PLUGIN_NAME = 'runner-plugin-canary-52e8'
+const RUNNER_PLUGINS_BYTES = `{"v":1,"plugins":{"${SCRIPT_HASH}":{"name":"${RUNNER_PLUGIN_NAME}","at":1700000000000,"permissions":["provider"],"edits":false}}}`
 const SCRIPT_CONFIG = {
     v: 1,
     scripts: {
@@ -193,7 +196,7 @@ const SCRIPT_CONFIG = {
     },
 }
 
-async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean, reads?: boolean, pauses?: boolean } = {}) {
+async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean, reads?: boolean, pauses?: boolean, plugins?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha'])
@@ -248,6 +251,11 @@ async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean,
         expect(await store.has(PAUSES_FILE)).toBe(true)
     }
 
+    if (options.plugins === true) {
+        await store.write(RUNNER_PLUGINS_FILE, new TextEncoder().encode(RUNNER_PLUGINS_BYTES), 'unconditional')
+        expect(await store.has(RUNNER_PLUGINS_FILE)).toBe(true)
+    }
+
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
     resetToolAuditForTests()
     appendAudit({ dec: 'once', src: 'dialog', cap: 'workspace-write', tool: AUDIT_TOOL, url: 'internal:workspace', ws: WORKSPACE_ID })
@@ -282,6 +290,21 @@ async function exportsWithAGrant(options: { folder?: boolean, scripts?: boolean,
 }
 
 describe('the saved tool grants are in neither export format', () => {
+    test('the plugins allowed on the server are in neither export: no entry names their key or holds their name', async () => {
+        const result = await exportsWithAGrant({ plugins: true })
+        const latin1 = new TextDecoder('latin1')
+
+        expect(result.bin.length).toBeGreaterThan(0)
+        for (const marker of ['runner-plugins', RUNNER_PLUGIN_NAME]) {
+            for (const entry of result.bin) {
+                expect(entry.name, marker).not.toContain(marker)
+                expect(latin1.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+            }
+            expect(result.databaseText, marker).not.toContain(marker)
+            expect(latin1.decode(result.rtb), marker).not.toContain(marker)
+        }
+    })
+
     test('the waiting calls of paused runs are in neither export: no entry names their key or holds their path', async () => {
         const result = await exportsWithAGrant({ pauses: true })
         const latin1 = new TextDecoder('latin1')

@@ -1,14 +1,16 @@
 import type { BaselineStamp } from '../../../storage/store2/baselineStamp'
 import type { CurrentTreeAnswer } from '../../../storage/store2/saveLoop'
 import type { TokenUsage } from '../../../usage/usageTypes'
-import type { Conversation, Turn } from '../conversations/conversationModel'
+import type { Compaction, Conversation, Turn } from '../conversations/conversationModel'
 import { addUsage, emptyUsage, usedTokens } from '../conversations/conversationUsage'
 import type { RunnerAnswer } from './nodeRunnerTransport'
 import type { IntakeBlob } from './scheduleIntake'
+import type { SummarySource } from './runSummary'
+import { readSummaryItem, resolveSource, sourceFits, summaryStored, type SummaryBlob } from './summaryRecord'
 
 /**
- * The replies of scheduled runs that wait on the server for a page to import them, as the Node runner's next run sees them. It
- * reads only: it writes nothing to the save and removes no record.
+ * The replies and summaries of scheduled runs that wait on the server for a page to import them, as the Node runner's next run
+ * sees them. It reads only: it writes nothing to the save and removes no record.
  *
  * A page commits an import before it removes the record. So the order is fixed: the whole list, then the bodies, then a proof that
  * this page's tree is current. Whatever was gone from the list or a body was committed before the proof, and is in the tree; what
@@ -17,10 +19,24 @@ import type { IntakeBlob } from './scheduleIntake'
  * A waiting reply is already saved when either of its turn ids is in the conversation at hand. The request and the token count
  * apply that test to the same conversation object, so a reply is in each exactly once: as saved turns and usage, or as a waiting
  * one, since an import writes both in one step.
+ *
+ * A waiting summary is used only while it fits the conversation (`sourceFits`), in the order they were made, so one made on top
+ * of a waiting one applies after it. It is applied to a copy, for a request and its plan, and counts toward the token cap until
+ * the conversation holds it, whether it fits or not: it was paid for.
  */
 
-/** A waiting reply. `pair` is null when its text was left unread: it then only counts toward the token cap. */
-export type WaitingReply = { key: string, slotAt: number, usage: TokenUsage | null, pair: { user: Turn, assistant: Turn } | null }
+/**
+ * A waiting reply or summary. `pair` is null when a reply's text was left unread, which then only counts toward the token cap,
+ * and always for a summary. A summary has `summary`, and its `slotAt` is the time it was made; `source` is null when it does
+ * not fit the conversation read with it.
+ */
+export type WaitingReply = {
+    key: string
+    slotAt: number
+    usage: TokenUsage | null
+    pair: { user: Turn, assistant: Turn } | null
+    summary?: { compaction: Compaction, source: SummarySource | null }
+}
 
 export interface WaitingSeams {
     /** One page of the `deliver` records. Rejects on a transport failure. */
@@ -30,6 +46,8 @@ export interface WaitingSeams {
     stamp: () => BaselineStamp
     /** The ids of the run items the database holds. */
     runIds: () => ReadonlySet<string>
+    /** The conversation as the database holds it. */
+    saved: (conversationId: string) => Conversation | undefined
     currentTree: <T>(judge: () => T) => Promise<CurrentTreeAnswer<T>>
     sleep: (ms: number) => Promise<void>
     now: () => number
@@ -93,6 +111,8 @@ function candidateOf(intake: Intake, raw: unknown, conversationId: string, stamp
     return { key: raw.key, blob, usage: blob.readRule.usage, bytes: header.bodyBytes, asked }
 }
 
+type SummaryCandidate = { key: string, bytes: number, blob: SummaryBlob }
+
 /** The whole listing's items, `'refused'` by a server that does not let the runner read it, or null without a clear answer. */
 async function listRecords(seams: WaitingSeams): Promise<unknown[] | 'refused' | null> {
     const items: unknown[] = []
@@ -146,9 +166,30 @@ async function readBytes(seams: WaitingSeams, key: string): Promise<Uint8Array |
 }
 
 /**
- * The reader of the waiting replies of one conversation, in slot order; null without a clear answer from the server or without a
- * proven tree, and empty from a server that does not let the runner list them. Texts stay in memory by record key, since a record
- * is never rewritten, until the key leaves the list.
+ * The waiting summaries as items, oldest first, each resolved against `saved` with the earlier ones that fit applied to it.
+ */
+async function summaryItems(
+    saved: Conversation | undefined, read: ReadonlyArray<SummaryCandidate & { text: string }>,
+): Promise<WaitingReply[]> {
+    const items: WaitingReply[] = []
+    let base = saved
+    for (const { key, blob, text } of [...read].sort((a, b) => a.blob.createdAt - b.blob.createdAt)) {
+        const compaction: Compaction = { summary: text, through: blob.through, createdAt: blob.createdAt, modelKey: blob.modelKey }
+        const source = base === undefined ? null : await resolveSource(base, blob)
+        const item: WaitingReply = { key, slotAt: blob.createdAt, usage: blob.usage, pair: null, summary: { compaction, source } }
+        items.push(item)
+        if (base !== undefined) {
+            base = withSummaries(base, [item])
+        }
+    }
+    return items
+}
+
+/**
+ * The reader of what waits for one conversation: the summaries, oldest first, then the replies in slot order; null without a
+ * clear answer from the server or without a proven tree, and empty from a server that does not let the runner list them. A
+ * summary is read whether or not its schedule still exists. Texts stay in memory by record key, since a record is never
+ * rewritten, until the key leaves the list.
  */
 export function createWaitingReplies(seams: WaitingSeams): (conversationId: string) => Promise<WaitingReply[] | null> {
     const texts = new Map<string, string>()
@@ -183,6 +224,45 @@ export function createWaitingReplies(seams: WaitingSeams): (conversationId: stri
         }
         const candidates = [...occurrences.values()].sort((a, b) => a.blob.slotAt - b.blob.slotAt)
 
+        /** A record's text, from memory or the server: `'gone'` for one to pass over, or null without a clear answer. */
+        const textOf = async (key: string, size: number): Promise<{ text: string } | 'gone' | null> => {
+            const held = size === 0 ? '' : texts.get(key)
+            if (held !== undefined) {
+                return { text: held }
+            }
+            const got = await readBytes(seams, key)
+            if (got === null) {
+                return null
+            }
+            if (got === 'gone') {
+                return 'gone'
+            }
+            let text: string
+            try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(got)
+            } catch {
+                return 'gone'
+            }
+            texts.set(key, text)
+            return { text }
+        }
+
+        // Every summary's text is read: a later one can only fit on top of an earlier one.
+        const summaries: Array<SummaryCandidate & { text: string }> = []
+        for (const raw of listed) {
+            const found = readSummaryItem(raw)
+            if (found === null || found.blob.conversationId !== conversationId) {
+                continue
+            }
+            const got = await textOf(found.key, found.bodyBytes)
+            if (got === null) {
+                return null
+            }
+            if (got !== 'gone') {
+                summaries.push({ key: found.key, bytes: found.bodyBytes, blob: found.blob, text: got.text })
+            }
+        }
+
         const replies: Array<WaitingReply & { id: string }> = []
         const startedAt = seams.now()
         let bytes = 0
@@ -194,22 +274,14 @@ export function createWaitingReplies(seams: WaitingSeams): (conversationId: stri
             full ||= replies.length > 0 && (bytes + size > TEXT_LIMIT_BYTES || seams.now() - startedAt >= READ_LIMIT_MS)
             let text: string | null = null
             if (!full) {
-                text = size === 0 ? '' : texts.get(key) ?? null
-                if (text === null) {
-                    const got = await readBytes(seams, key)
-                    if (got === null) {
-                        return null
-                    }
-                    if (got === 'gone') {
-                        continue
-                    }
-                    try {
-                        text = new TextDecoder('utf-8', { fatal: true }).decode(got)
-                    } catch {
-                        continue
-                    }
-                    texts.set(key, text)
+                const got = await textOf(key, size)
+                if (got === null) {
+                    return null
                 }
+                if (got === 'gone') {
+                    continue
+                }
+                text = got.text
                 bytes += size
             }
             replies.unshift({
@@ -222,10 +294,14 @@ export function createWaitingReplies(seams: WaitingSeams): (conversationId: stri
             if (attempt > 0) {
                 await seams.sleep(PROOF_RETRY_MS)
             }
-            // The schedules are read from the proven tree too.
-            const proven = await seams.currentTree(seams.runIds)
+            // The schedules and the conversation are read from the proven tree too.
+            const proven = await seams.currentTree(() => ({ runs: seams.runIds(), saved: seams.saved(conversationId) }))
             if (proven.current) {
-                return replies.filter((reply) => proven.value.has(reply.id)).map(({ id: _id, ...reply }) => reply)
+                const { runs, saved } = proven.value
+                return [
+                    ...await summaryItems(saved, summaries),
+                    ...replies.filter((reply) => runs.has(reply.id)).map(({ id: _id, ...reply }) => reply),
+                ]
             }
         }
         return null
@@ -246,17 +322,33 @@ function unsaved(saved: Conversation, waiting: readonly WaitingReply[]): Waiting
     return waiting.filter((reply) => reply.pair !== null && !savedAlready(saved, reply.key))
 }
 
-/** `saved` with the waiting replies it does not hold appended, for a request only; `saved` itself when there is none. */
-export function withWaiting(saved: Conversation, waiting: readonly WaitingReply[]): Conversation {
-    const turns = unsaved(saved, waiting).flatMap((reply) => (reply.pair === null ? [] : [reply.pair.user, reply.pair.assistant]))
-    return turns.length === 0 ? saved : { ...saved, turns: [...saved.turns, ...turns] }
+/** `saved` with each waiting summary that still fits applied in order, in memory only; `saved` itself when none does. */
+export function withSummaries(saved: Conversation, waiting: readonly WaitingReply[]): Conversation {
+    let result = saved
+    for (const { summary } of waiting) {
+        if (summary !== undefined && summary.source !== null && sourceFits(result, summary.source)) {
+            result = { ...result, record: { ...result.record, compaction: summary.compaction } }
+        }
+    }
+    return result
 }
 
-/** The tokens of every waiting reply `saved` does not hold, sent or not, counted as an import adds them. */
+/**
+ * `saved` with the waiting summaries applied and the waiting replies it does not hold appended, for a request only; `saved`
+ * itself when there is nothing to add.
+ */
+export function withWaiting(saved: Conversation, waiting: readonly WaitingReply[]): Conversation {
+    const turns = unsaved(saved, waiting).flatMap((reply) => (reply.pair === null ? [] : [reply.pair.user, reply.pair.assistant]))
+    const summarized = withSummaries(saved, waiting)
+    return turns.length === 0 ? summarized : { ...summarized, turns: [...summarized.turns, ...turns] }
+}
+
+/** The tokens of every waiting reply and summary `saved` does not hold, sent or not, counted as an import adds them. */
 export function waitingTokens(saved: Conversation, waiting: readonly WaitingReply[]): number {
     let usage = emptyUsage()
     for (const reply of waiting) {
-        if (!savedAlready(saved, reply.key)) {
+        const held = reply.summary === undefined ? savedAlready(saved, reply.key) : summaryStored(saved, reply.summary.compaction)
+        if (!held) {
             usage = addUsage(usage, { modelKey: 'waiting', reported: reply.usage, estimated: null })
         }
     }
@@ -264,22 +356,23 @@ export function waitingTokens(saved: Conversation, waiting: readonly WaitingRepl
 }
 
 /**
- * The newest waiting replies with which the request is not too long; the oldest are left out of this request only. A check that
- * throws counts as not too long.
+ * The waiting summaries, then the newest waiting replies with which the request is not too long; the oldest replies are left out
+ * of this request only, and no summary is. A check that throws counts as not too long.
  */
 export async function fitWaiting(
     saved: Conversation, waiting: readonly WaitingReply[], tooLong: (candidate: Conversation) => Promise<boolean>,
 ): Promise<WaitingReply[]> {
+    const summaries = waiting.filter((item) => item.summary !== undefined)
     const all = unsaved(saved, waiting)
     const over = async (replies: readonly WaitingReply[]): Promise<boolean> => {
         try {
-            return await tooLong(withWaiting(saved, replies))
+            return await tooLong(withWaiting(saved, [...summaries, ...replies]))
         } catch {
             return false
         }
     }
     if (all.length === 0 || !await over(all)) {
-        return all
+        return [...summaries, ...all]
     }
     // How many of the oldest to leave out: the fewest that fits, at most all of them.
     let low = 1
@@ -292,5 +385,5 @@ export async function fitWaiting(
             high = middle
         }
     }
-    return all.slice(low)
+    return [...summaries, ...all.slice(low)]
 }

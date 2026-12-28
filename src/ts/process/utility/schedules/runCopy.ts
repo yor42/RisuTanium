@@ -170,6 +170,9 @@ export function outcomeHeadlineFor(state: 'failed' | 'skipped' | 'missed', reaso
     if (state === 'failed' && reason === 'cap-tokens') {
         return language.scheduledRuns.outcomeFailedDayLimit
     }
+    if (state === 'failed' && reason === 'summary') {
+        return language.scheduledRuns.outcomeFailedSummary
+    }
     if (state === 'skipped') {
         switch (reason) {
             case 'runner-plugin-model': return language.scheduledRuns.outcomeSkippedPluginRunner
@@ -199,6 +202,7 @@ export function lastReasonText(entry: Pick<ScheduleRunEntry, 'state' | 'reason'>
             case 'cap-tokens': return language.scheduledRuns.lastReasonDayLimit
             case 'interrupted': return language.scheduledRuns.lastReasonInterrupted
             case 'timeout': return language.scheduledRuns.lastReasonTimeout
+            case 'summary': return language.scheduledRuns.lastReasonSummary
         }
     }
     return null
@@ -215,14 +219,14 @@ export function outcomesNotKeptText(count: number): string {
 }
 
 /** The groups of refusals to prepare a run that a person is told about; the silent ones (`none` below) are the person's own choice or a full day. */
-export type PrepareGroup = 'key' | 'connection' | 'page-only' | 'tools' | 'too-large' | 'conversation' | 'generic'
+export type PrepareGroup = 'key' | 'connection' | 'page-only' | 'tools' | 'extra-tools' | 'too-large' | 'conversation' | 'generic'
 
 /** Every refusal reason in its group. A new reason fails the type check until it is placed here. */
 const PREPARE_GROUP: Readonly<Record<PrepareRefusal, PrepareGroup | 'none'>> = {
     'secret-ref': 'key', 'key-unknown': 'key', 'key-not-wrapped': 'key', 'key-reentry': 'key', 'multi-line-key': 'key',
     'key-mismatch': 'key', 'placement': 'key', 'tripwire': 'key',
     'format': 'connection', 'vertex': 'connection', 'bedrock': 'connection', 'http': 'connection', 'needs-plugin': 'page-only',
-    'needs-tools': 'connection', 'header-control': 'connection', 'tools-marked': 'tools',
+    'needs-tools': 'extra-tools', 'header-control': 'connection', 'tools-marked': 'tools',
     'too-large': 'too-large',
     'conversation': 'conversation',
     'stamp-unknown': 'generic', 'ledger-unreadable': 'generic', 'prepare-threw': 'generic', 'key-pending': 'generic',
@@ -241,6 +245,7 @@ export function prepareRefusedText(group: PrepareGroup): string {
         case 'connection': return language.scheduledRuns.prepareRefusedConnection
         case 'page-only': return language.scheduledRuns.prepareRefusedPageOnly
         case 'tools': return language.scheduledRuns.prepareRefusedTools
+        case 'extra-tools': return language.scheduledRuns.prepareRefusedExtraTools
         case 'too-large': return language.scheduledRuns.prepareRefusedTooLarge
         case 'conversation': return language.scheduledRuns.prepareRefusedConversation
         case 'generic': return language.scheduledRuns.prepareRefusedGeneric

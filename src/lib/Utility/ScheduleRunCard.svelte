@@ -13,9 +13,11 @@
     import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
+    import ScheduleRunPlugin from './ScheduleRunPlugin.svelte'
     import ScheduleRunServices, { isProgramPick, keptPicks } from './ScheduleRunServices.svelte'
     import WeekStrip from './WeekStrip.svelte'
 
@@ -73,6 +75,9 @@
     let busy = $state(false)
     let runsWith = $state('')
     let limits = $state('')
+    let usesMemory = $state(false)
+    let knownWindow = $state(false)
+    const android = isAndroidTransport()
     let count = $derived([...text].length)
 
     // On a Node page the times are the server runner's: read its zone on open, show the line, and move the untouched defaults.
@@ -113,6 +118,7 @@
     let hostKind = $state<'node' | 'desktop' | null>(null)
     /** Whether a plugin answers the preset's model, so a run on it gets no tools. */
     let pluginModel = $state(false)
+    let pluginModelId = $state<string | null>(null)
     /** Whether the chat's or assistant's auto-approve choice lets the run change files without a saved approval. */
     let autoApprove = $state(false)
     let assistantName = $state<string | null>(null)
@@ -193,16 +199,21 @@
                 assistantName = null
                 assistantId = null
                 previewOk = false
+                usesMemory = false
+                knownWindow = false
                 error = failureText(prepared)
                 return
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = limitsText(prepared.caps)
+            usesMemory = prepared.usesMemory
+            knownWindow = prepared.knownWindow === true
             assistantName = prepared.assistantName ?? null
             assistantId = prepared.assistantId ?? null
             autoApprove = prepared.autoApprove === true
             goesOn = prepared.goesOn === true
             pluginModel = prepared.pluginModel === true
+            pluginModelId = prepared.pluginModelId ?? null
             previewOk = true
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
@@ -444,11 +455,33 @@
             <span>{limits}</span>
         </div>
     {/if}
+    {#if hostKind === 'node' && pluginModelId !== null}
+        <ScheduleRunPlugin modelId={pluginModelId} />
+    {/if}
+    {#if knownWindow && (hostKind !== null || android)}
+        <div class="flex flex-col gap-1">
+            <span class="text-textcolor2" data-testid="schedule-run-summary">{language.scheduledRuns.cardSummaryNote}</span>
+            {#if android}
+                <span class="text-textcolor2" data-testid="schedule-run-summary-android">{language.scheduledRuns.cardSummaryNoteAndroid}</span>
+            {/if}
+        </div>
+    {/if}
+    {#if usesMemory}
+        <div class="flex flex-col gap-1">
+            <span class="text-textcolor2" data-testid="schedule-run-memory">{assistantName === null ? language.scheduledRuns.cardMemoryNoteCasual : language.scheduledRuns.cardMemoryNote}</span>
+            {#if android}
+                <span class="text-textcolor2" data-testid="schedule-run-memory-android">{language.scheduledRuns.cardMemoryNoteAndroid}</span>
+            {/if}
+            {#if tools && servicesInput().length > 0}
+                <p class="text-sm text-draculared" data-testid="schedule-run-memory-online">{language.scheduledRuns.cardMemoryOnlineWarning}</p>
+            {/if}
+        </div>
+    {/if}
     {#if fullControls}
         <div class="flex flex-col gap-1" data-testid="schedule-run-tools">
             <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsLabel} />
             <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{hostKind === 'desktop' ? language.scheduledRuns.cardToolsNoteDesktop : language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
-            {#if hostKind === 'desktop' && tools && pluginModel}
+            {#if tools && pluginModel}
                 <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-plugin">{language.scheduledRuns.cardToolsPluginModel}</span>
             {/if}
         </div>

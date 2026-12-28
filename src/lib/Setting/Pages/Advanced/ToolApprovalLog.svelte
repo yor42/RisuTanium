@@ -59,6 +59,7 @@
             case "restore": return text.decision.restore;
             case "restore-stopped": return text.decision.restoreStopped;
             case "undone": return text.decision.undone;
+            case "unanswered": return text.decision.unanswered;
             default: return "";
         }
     }

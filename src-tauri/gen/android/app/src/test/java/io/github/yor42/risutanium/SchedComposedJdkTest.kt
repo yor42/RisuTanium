@@ -2,6 +2,7 @@ package io.github.yor42.risutanium
 
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,4 +92,45 @@ class SchedComposedJdkTest {
     assertEquals(20_000L, k.sleeps.sum())
     assertEquals(1, k.notice.posts.size)
   }
+
+  // A reply that used the provider's own web search, served in pieces that cut characters apart, is stored as it came.
+  private fun recordsAsSent(name: String) {
+    val body = javaClass.getResourceAsStream("/sched/search-replies/$name")!!.use { it.readBytes() }
+    val piece = 7
+    assertTrue("no piece of $name starts inside a character", (piece until body.size step piece).any { body[it].toInt() and 0xC0 == 0x80 })
+    val (server, _) = serve { s, _ ->
+      val out = s.getOutputStream()
+      out.write(LoopServer.head("200 OK", "Content-Type: text/event-stream", "Transfer-Encoding: chunked"))
+      for (from in body.indices step piece) {
+        val length = minOf(piece, body.size - from)
+        out.write((Integer.toHexString(length) + "\r\n").toByteArray(Charsets.ISO_8859_1))
+        out.write(body, from, length)
+        out.write("\r\n".toByteArray(Charsets.ISO_8859_1))
+        out.flush()
+      }
+      out.write("0\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+    }
+    val out = senderOver(server).send(k.context())
+    assertEquals(SCHED_STATE_DONE, out.state)
+    assertEquals(1, server.accepts.get())
+    assertEquals("V1", SchedVerdict.of(k.listing(1), null).row)
+    val range = k.ob.outbox.readRange(k.key(1), 0, OUTBOX_RANGE_MAX) as OutboxRange.Bytes
+    assertArrayEquals(body, range.bytes)
+    assertEquals(1, k.notice.posts.size)
+  }
+
+  @Test
+  fun c3AClaudeSearchReplyIsStoredAsSent() = recordsAsSent("anthropic.txt")
+
+  @Test
+  fun c4APausedClaudeSearchReplyIsStoredAsSent() = recordsAsSent("anthropic-paused.txt")
+
+  @Test
+  fun c5AResponsesSearchReplyIsStoredAsSent() = recordsAsSent("responses.txt")
+
+  @Test
+  fun c6AGeminiSearchReplyIsStoredAsSent() = recordsAsSent("gemini.txt")
+
+  @Test
+  fun c7AChatSearchReplyIsStoredAsSent() = recordsAsSent("openai-chat.txt")
 }

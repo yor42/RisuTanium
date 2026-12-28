@@ -9,22 +9,21 @@ import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { bootBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import { language } from 'src/lang'
 import { bodyIntercepterStore, DBState } from '../../../stores.svelte'
-import type { OpenAIChat } from '../../index.svelte'
 import { geminiReadRuleOf } from '../../request/geminiStreamTransform'
 import { mayEditGuardedRequests } from '../../../plugins/apiV3/pluginRequestEdits.svelte'
 import { openAIParseContextOf } from '../../request/openAI/chatBodyParse'
 import { responsesReadRuleOf } from '../../request/openAI/responsesStreamTransform'
 import type { RequestDataArgumentExtended } from '../../request/request'
-import { readCompaction, readOnlyReason, type Conversation } from '../conversations/conversationModel'
+import { readOnlyReason, type Conversation } from '../conversations/conversationModel'
 import { getSavedConversation, recordPresetOf } from '../conversations/conversationStore'
 import { pinnedEntry } from '../presetConnection'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
-    estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, requestWithPreset, resolvePresetCopy, shownTurnOf, guardsRequests,
-    type PresetCopy, type UtilityMode,
+    estimatePrompt, newToolFreeLoop, requestWithPreset, resolvePresetCopy, guardsRequests,
+    type UtilityMode,
 } from '../utilityConversation.svelte'
-import { assembleUtilityPrompt } from '../utilityPrompt'
 import { runArmHashOf } from './runCommands'
+import { recallRunNotes, runMemoryNow, runPromptMessages, type RunNotes, type RunNotesRequest } from './runNotes'
 import { isArmed } from './scheduleArmHash'
 import { endOfLocalDay, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
@@ -45,7 +44,9 @@ import {
  * reconcile) decides what a refusal means; this module only classifies it as transient or final.
  *
  * The request is captured, not rebuilt: the same request path a page run takes builds a preview of exactly what a run would
- * send (same preset copy, same prompt, streaming, no tools), so the native copy cannot drift from the page's. The key is
+ * send (same preset copy, same prompt, checklist and memory, streaming, no tools of the app's own), so the native copy cannot drift from the
+ * page's. The notes are chosen again only when something they come from changed (`notesFor`), and are checked against the
+ * live data for every entry; the entry keeps them until it is prepared again. The key is
  * never in the entry: the preview's key is replaced by a placeholder in the one place the credential's placement names, and
  * the wrapped envelope travels beside it. Everything about the credential is checked against the stored connection:
  * a key that is not wrapped, not readable, pending, multi-line or not the one the preview placed is refused.
@@ -58,7 +59,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Days past the end of the local day that a prepared entry lists slots for. */
 const SLOT_HORIZON_DAYS = 31
 const DUE_FILE_MAX_BYTES = 8 * 1024 * 1024
-const BODY_TOOL_KEYS = ['tools', 'functions', 'tool_choice', 'toolConfig', 'tool_config']
+/** The members beside `tools` that pick or configure a tool; they stand only with tools. */
+const BODY_CHOICE_KEYS = ['tool_choice', 'toolConfig', 'tool_config']
+const GEMINI_SEARCH_KEYS: readonly string[] = ['googleSearch', 'google_search', 'googleSearchRetrieval', 'google_search_retrieval']
+const CHAT_SEARCH_TYPES: readonly string[] = ['openrouter:web_search', 'web_search', 'browser_search']
 
 type ReadRule =
     | { kind: 'openai-chat-stream', deepSeekThinkingOutput: boolean, extractJson: string | null, jsonSchema: boolean, multiGen: boolean }
@@ -86,19 +90,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function failure(reason: PrepareRefusal): PrepareResult {
     return isTransientRefusal(reason) ? { ok: false, reason, transient: true } : { ok: false, reason }
-}
-
-/**
- * The messages a run on `copy` sends with `extraUserText` as its last user turn: the stored turns after the compaction point
- * (and the summary), the Hybrid persona and the preset's instructions. The runner builds the same list for its own request.
- */
-function promptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string): OpenAIChat[] {
-    const shown = saved.turns.map(shownTurnOf).map(labelledTurn)
-    const ids = saved.turns.map((turn) => turn.id)
-    const compaction = readCompaction(saved)
-    const turns = promptTurnsAfter(shown, ids, compaction === undefined ? null : compaction.through)
-    turns.push({ role: 'user', content: extraUserText })
-    return assembleUtilityPrompt(copy, turns, '', compaction?.summary, copy.persona)
 }
 
 function parsePreview(text: string): Captured | null {
@@ -193,14 +184,53 @@ function refuseUnsupportedFormat(arg: RequestDataArgumentExtended): LLMFormat {
     return format
 }
 
-function bodyCarriesTools(body: Record<string, unknown>): boolean {
-    return BODY_TOOL_KEYS.some((key) => {
-        const value = body[key]
-        if (value === undefined || value === null) {
+function isPresent(value: unknown): boolean {
+    if (value === undefined || value === null) {
+        return false
+    }
+    return Array.isArray(value) ? value.length > 0 : true
+}
+
+/** Whether a `tools` entry is the format's own web search. */
+function isOwnWebSearch(format: LLMFormat, entry: unknown): boolean {
+    if (!isRecord(entry)) {
+        return false
+    }
+    if (format === LLMFormat.GoogleCloud) {
+        const keys = Object.keys(entry)
+        return keys.length > 0 && keys.every((key) => GEMINI_SEARCH_KEYS.includes(key))
+    }
+    const type = entry.type
+    if (typeof type !== 'string') {
+        return false
+    }
+    switch (format) {
+        case LLMFormat.Anthropic:
+            return /^web_search_\d{8}$/.test(type)
+        case LLMFormat.OpenAIResponseAPI:
+            return /^web_search(_preview)?(_\d{4}_\d{2}_\d{2})?$/.test(type)
+        case LLMFormat.OpenAICompatible:
+            return CHAT_SEARCH_TYPES.includes(type)
+        default:
             return false
-        }
-        return Array.isArray(value) ? value.length > 0 : true
-    })
+    }
+}
+
+/**
+ * Whether the body asks for a tool other than the format's own web search. The search runs at the provider. No other
+ * entry is let through: a tool the app must answer cannot run in the background, and the provider's other tools are not supported there.
+ */
+function carriesOtherTools(format: LLMFormat, body: Record<string, unknown>): boolean {
+    if (isPresent(body.functions)) {
+        return true
+    }
+    const tools = body.tools
+    if (!isPresent(tools)) {
+        return BODY_CHOICE_KEYS.some((key) => isPresent(body[key]))
+    }
+    // Gemini also takes one tool object instead of a list.
+    const entries: unknown[] | null = Array.isArray(tools) ? tools : format === LLMFormat.GoogleCloud ? [tools] : null
+    return entries === null || !entries.every((entry) => isOwnWebSearch(format, entry))
 }
 
 function placementCandidates(captured: Captured): PlacementCandidate[] {
@@ -247,6 +277,48 @@ function placeholdered(captured: Captured, candidate: PlacementCandidate): { url
     const headers = { ...captured.headers }
     headers[candidate.name] = candidate.kind === 'bearer' ? `Bearer ${SCHED_KEY_PLACEHOLDER}` : SCHED_KEY_PLACEHOLDER
     return { url: captured.url, headers }
+}
+
+/**
+ * The lists a choice of notes reads, by identity. A change replaces the list, except a workspace's own settings: a workspace
+ * whose chats were just let in is missed until the next change, and one that was shut out is dropped by the check of every entry.
+ */
+function noteSources(): readonly unknown[] {
+    const db = DBState.db
+    return [db.utilityConversations, db.utilityMemory, db.utilityAssistants, db.utilityWorkspaces]
+}
+
+/** The last choice of notes of each schedule, and what it was made from. */
+const keptNotes = new Map<string, { from: readonly unknown[], notes: RunNotes | null }>()
+
+export function resetKeptNotesForTests(): void {
+    keptNotes.clear()
+}
+
+/**
+ * The notes of one schedule's request, recalled again only when its sources or what was asked for changed: a preparation
+ * follows every saved change and a recall is slow in a long history. `sources` is read before the recall, so a change made
+ * during it makes the next preparation choose again. The caller still passes the result through `runMemoryNow` for every
+ * entry, so what was deleted, changed or switched off is left out although the choice is reused.
+ */
+async function notesFor(id: string, sources: readonly unknown[], input: RunNotesRequest): Promise<RunNotes | null> {
+    const list = readSchedules(DBState.db.utilitySchedules)
+    if (list.kind === 'list') {
+        const stored = new Set(list.items.map((view) => (view.status === 'unreadable' ? null : view.envelope.id)))
+        for (const keptId of keptNotes.keys()) {
+            if (!stored.has(keptId)) {
+                keptNotes.delete(keptId)
+            }
+        }
+    }
+    const from = [...sources, input.conversationId, input.assistantId, input.scheduleText, input.copy.model, input.copy.connectionPin !== null]
+    const kept = keptNotes.get(id)
+    if (kept !== undefined && kept.from.every((value, index) => value === from[index])) {
+        return kept.notes
+    }
+    const notes = await recallRunNotes(input)
+    keptNotes.set(id, { from, notes })
+    return notes
 }
 
 /** The runs of today still open to the conversation under the daily limit, or null when the limit is off. The host counts all runs itself. */
@@ -310,6 +382,8 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     if (conversationId === null || presetId === null || text === undefined || trigger === null) {
         return refuse('unarmed')
     }
+    // Read with `saved` and before any recall: see `notesFor`.
+    const sources = noteSources()
     const saved = getSavedConversation(conversationId)
     if (saved === undefined || readOnlyReason(saved) !== null || typeof saved.record.workspaceId === 'string') {
         return refuse('conversation')
@@ -347,11 +421,16 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     if (isPluginModel(copy.model)) {
         return refuse('needs-plugin')
     }
-    const formated = promptMessages(copy, saved, text)
+    const estimate = ctx.estimate ?? estimatePrompt
+    const notes = await notesFor(id, sources, {
+        copy, assistantId: assistant?.id ?? null, conversationId, saved, scheduleText: text, extraUserText: text, own: null, estimate,
+    })
     const maxTokens = cappedReplyTokens(copy.maxTokens, snapshot.caps.replyTokens)
     const controller = new AbortController()
     const toolLoop = newToolFreeLoop(controller.signal)
     applyTurnScope(toolLoop, buildTurnScope({ mode, workspace: null, readOnly: true }))
+    // The notes are checked here, with no await before the preview request.
+    const formated = runPromptMessages(copy, saved, text, runMemoryNow(notes, conversationId).block)
     const seen: { arg: RequestDataArgumentExtended | null } = { arg: null }
     const response = await requestWithPreset(
         copy,
@@ -446,7 +525,7 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     if (bodyIntercepterStore.some(({ scriptHash }) => !guarded || mayEditGuardedRequests(scriptHash))) {
         return refuse('needs-plugin')
     }
-    if (bodyCarriesTools(captured.body)) {
+    if (carriesOtherTools(format, captured.body)) {
         return refuse('needs-tools')
     }
 
@@ -483,7 +562,6 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     }
 
     // 8. The entry.
-    const estimate = ctx.estimate ?? estimatePrompt
     const promptTokensEstimate = await estimate(formated, copy.connectionPin !== null)
     const title = typeof saved.record.title === 'string' && saved.record.title !== '' ? saved.record.title : language.replyNoticePublicTitle
     const recordPreset = recordPresetOf(copy)

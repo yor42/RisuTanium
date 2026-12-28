@@ -245,6 +245,7 @@ async function start(options: Options = {}): Promise<Started> {
         },
         outboxFull: async () => false,
         restoreGen: async () => options.restoreGen ?? 0,
+        plugins: async () => 'go',
         baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
         ...(options.pauses === false ? {} : { pauses: () => createNodePauseSeams(new Map()) }),
     }

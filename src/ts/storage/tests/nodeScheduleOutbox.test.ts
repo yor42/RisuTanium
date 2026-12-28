@@ -15,6 +15,7 @@ import {
     cleanupTempDirs,
     createClock,
     createOutboxRig,
+    createStateRig,
     foreignLockText,
     makeTempDir,
     outboxModule,
@@ -984,5 +985,33 @@ describe('T3-24 records a newer producer wrote', () => {
         rig.rec.clearLog()
         rig.outbox.list()
         expect(writes(rig)).toEqual([])
+    })
+})
+
+describe('who hears of a stored record (the push hook)', () => {
+    function hooked(onStored: (header: unknown) => void) {
+        const rig = createStateRig()
+        expect(rig.state.put(change(0, { a: 1 })).status).toBe(200)
+        const outbox = outboxModule.createScheduleOutbox({ fs: rig.rec.fs, saveDir: rig.dir, lease: rig.lease, state: rig.state, onStored })
+        return { rig, outbox }
+    }
+
+    test('a stored record is told of once with its parsed header; a repeat and a refusal are not', () => {
+        const heard: unknown[] = []
+        const { outbox } = hooked((header) => heard.push(header))
+        const request = requestOf(keyOf(1))
+        ok(outbox.append(request))
+        expect(heard).toEqual([JSON.parse(request.header)])
+
+        expect(ok(outbox.append(request))).toMatchObject({ exists: true })
+        expect(outbox.append(requestOf(keyOf(1), 'other')).status).toBe(409)
+        expect(outbox.append(requestOf(keyOf(2), 'x', { restoreGen: 7 })).status).toBe(409)
+        expect(heard).toHaveLength(1)
+    })
+
+    test('a hook that throws changes nothing of the answer or the record', () => {
+        const { rig, outbox } = hooked(() => { throw new Error('the hook failed') })
+        expect(outbox.append(requestOf(keyOf(1)))).toEqual({ status: 200, body: { stored: true, flushed: expect.any(Boolean) } })
+        expect(recNames(rig.dir)).toEqual([`${keyOf(1)}.rec`])
     })
 })

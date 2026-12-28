@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
     lastZone: vi.fn(),
     stopRun: vi.fn(),
     unpair: vi.fn(),
+    listPushDevices: vi.fn(),
 }))
 
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertToast: mocks.alertToast }))
@@ -66,6 +67,12 @@ vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({
     stopRun: mocks.stopRun,
 }))
 vi.mock('../../../ts/process/utility/schedules/nodeRunnerTransport', () => ({ runnerUnpair: mocks.unpair }))
+// The push part has its own suite; here its client is a stub, so only its place in the section is checked.
+vi.mock('../../../ts/push/pushClient', () => ({
+    checkPush: async () => 'off', listPushDevices: mocks.listPushDevices, pushBlocker: () => null,
+    removePushDevice: async () => 'ok', renamePushDevice: async () => 'ok', testPushDevice: async () => 'sent',
+    turnPushOff: async () => {}, turnPushOn: async () => ({ ok: true }),
+}))
 // The runner status read is a stub: its answer is what the section shows on a Node page, and no store or transport loads.
 vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
     readNodeRunnerNote: mocks.readNote, lastNodeRunnerNote: mocks.lastNote, lastNodeRunnerZone: mocks.lastZone,
@@ -187,6 +194,7 @@ beforeEach(() => {
     mocks.lastZone.mockReturnValue(null)
     mocks.stopRun.mockResolvedValue({ ok: true })
     mocks.unpair.mockResolvedValue('removed')
+    mocks.listPushDevices.mockResolvedValue({ state: 'ok', devices: [] })
     mocks.setScheduleSwitch.mockResolvedValue({ ok: true })
     mocks.alertConfirm.mockResolvedValue(true)
     mocks.setRunPaused.mockReturnValue({ ok: true })
@@ -1125,5 +1133,27 @@ describe('T23 the waiting questions of a schedule', () => {
         showPausedQuestions([])
         await settle()
         expect(linesOf(itemsOf(root)[0])).toEqual([])
+    })
+})
+
+describe('the push part', () => {
+    const offApp = (): RunStateRead => ({ ok: false, reason: 'unsupported' })
+
+    test.each([
+        ['a paired runner', { kind: 'paired' }, okState()],
+        ['no runner', { kind: 'no-runner' }, offApp()],
+    ] as const)('shows on a Node page with %s', async (_name, answered, state) => {
+        mocks.readNote.mockResolvedValue({ zone: null, ...answered } as unknown as NodeRunnerNote)
+        const root = await render(listing([], state))
+        expect(byId(root, 'push-devices')).not.toBeNull()
+    })
+
+    test.each([
+        ['the desktop app', okState()],
+        ['a plain web page', offApp()],
+    ] as const)('is not shown on %s', async (_name, state) => {
+        const root = await render(listing([], state))
+        expect(byId(root, 'push-devices')).toBeNull()
+        expect(mocks.listPushDevices).not.toHaveBeenCalled()
     })
 })

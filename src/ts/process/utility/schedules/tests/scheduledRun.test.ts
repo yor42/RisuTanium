@@ -176,6 +176,7 @@ describe('T10-T13: static preconditions, grace and waits', () => {
             append: async () => ({ status: 200, code: null }),
             outboxFull: async () => false,
             restoreGen: async () => 0,
+            plugins: async () => 'go',
             baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
         }
         const runner = createScheduledRunner({ ...h.seams, nodeRunner: node, storeKind: async () => 'node' })

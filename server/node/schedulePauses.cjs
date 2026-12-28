@@ -21,6 +21,9 @@
 // hold: the grants file's revision and the folder-switch epoch of the assistant.
 // An `answered` entry whose approval no longer matches reads as `waiting` with
 // the next question number. Nothing is written when the permissions change.
+//
+// `onStored` hears of each question after it is on disk. It runs in the turn of
+// the request and its failure changes nothing about the answer.
 'use strict';
 
 const path = require('path');
@@ -208,7 +211,7 @@ function validEntry(value) {
 // `transaction` runs a synchronous function in the server's revision queue, so
 // that what is read there is never a revision that is taken back later.
 // `grantsRevision` and `epochOf(assistant)` are the values of now.
-function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, grantsRevision, epochOf, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = PAUSE_LIMITS }) {
+function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, grantsRevision, epochOf, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = PAUSE_LIMITS, onStored = () => {} }) {
     const dir = path.join(saveDir, PAUSE_DIR);
     let warnedNoDirSync = false;
     let sweptAcquisition = -1;
@@ -482,6 +485,18 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         return written.answer ?? { status: 200, body: { stored: true, flushed: written.flushed } };
     }
 
+    // Tells `onStored` of the question `entry` when `answer` says it was stored.
+    function announce(answer, key, entry) {
+        if (answer.status === 200 && answer.body.stored === true) {
+            try {
+                onStored({ key, firstQuestion: entry.firstQuestion ?? 1, expires: entry.expires, blob: entry.pause.blob });
+            } catch (error) {
+                log(`Could not announce a stored waiting call: ${describeError(error)}`);
+            }
+        }
+        return answer;
+    }
+
     // A repeat of a change already made: the first try may have failed at the
     // directory sync, so it syncs again before it answers 200.
     function existing() {
@@ -576,7 +591,8 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
                 return failure(409, 'schedule-pause-full', 'Too many calls are waiting.');
             }
             const now = wallNow();
-            return stored(key, { v: 1, epoch: view.epoch, restoreGen: view.g, storedAt: now, expires: deadline(now, hours), state: 'waiting', question: 1, pause });
+            const entry = { v: 1, epoch: view.epoch, restoreGen: view.g, storedAt: now, expires: deadline(now, hours), state: 'waiting', question: 1, pause };
+            return announce(stored(key, entry), key, entry);
         });
     }
 
@@ -785,7 +801,8 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             }
             const { answer: spent, claim: used, ...rest } = entry;
             const question = entry.question + 1;
-            return stored(key, { ...rest, state: 'waiting', question, firstQuestion: question, expires: deadline(wallNow(), hours), pause });
+            const next = { ...rest, state: 'waiting', question, firstQuestion: question, expires: deadline(wallNow(), hours), pause };
+            return announce(stored(key, next), key, next);
         }));
     }
 

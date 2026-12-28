@@ -14,19 +14,20 @@ import type { OpenAIChat } from '../../index.svelte'
 import type { requestDataResponse } from '../../request/request'
 import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
-import { shouldAutoCompact } from '../conversations/compaction'
+import { checkSummary, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
-import { boundAssistantTurn, readCompaction, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
+import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'
 import { addUsage, capLimit, capReached, emptyUsage, readCap, readUsage, usedTokens } from '../conversations/conversationUsage'
-import { assembleUtilityPrompt } from '../utilityPrompt'
+import { USED_MEMORY_KEY, type UsedMemoryMember } from '../conversations/usedMemory'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
-    addUsageTo, createPageRunKeepAlive, estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
-    guardsRequests, shownTurnOf, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
+    addUsageTo, createPageRunKeepAlive, estimatePrompt, newToolFreeLoop, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
+    guardsRequests, requestSummary, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type SummaryReply, type UtilityMode,
 } from '../utilityConversation.svelte'
+import { looseToolsTicked, refreshLooseTools } from '../library/looseTools.svelte'
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
 import { scheduleArmHashInput } from './scheduleArmHash'
@@ -37,10 +38,14 @@ import {
 import type { ContinuedLoopRun, RecordingRunLoop } from './unattendedRun'
 import { exceptionReportHeader, fitHeader, mergeToolsMembers, pageMessageId, pageReplyId, recordNeeds, schedRunId, toolsMember, type ToolsMember, type ToolsReport } from './schedTools'
 import { fitExternalHeader, fitExternalMember, mergeExternalMembers, type ExternalMember } from './schedExternal'
-import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './waitingReplies'
+import { fitWaiting, waitingTokens, withSummaries, withWaiting, type WaitingReply } from './waitingReplies'
+import { DELIVERY_RETRY_MS, deliveryEnd, postRecord, utf8ToBase64 } from './nodeDelivery'
+import { basisOf, summaryHeader, type SummaryBlob } from './summaryRecord'
 import { addSteps, fitTurnSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
 import { noticeName } from './runCopy'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
+import { recallRunNotes, runMemoryNow, runPromptMessages } from './runNotes'
+import { planRunSummary, storeRunSummary, summarySourceOf, type SummarySource } from './runSummary'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import { cappedReplyTokens, capMinutesMs, type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleRunEntry, type ScheduleRunState } from './scheduleLedger'
@@ -53,7 +58,7 @@ import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './sc
 import { createRunServices, type RunServices } from './runServices'
 import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
-import { PAUSE_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
+import { PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, RUN_ASKED_MAX, triedRead,
     type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
@@ -75,17 +80,35 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * run at a time page-wide.
  *
  * Every write decision is made by the claim port; this module reaches the state file through that port only, apart from the
- * synchronous seal read. Order of one slot: static preconditions (`skipped`, once, whatever the lateness), the grace (`missed`),
+ * synchronous seal read. Order of one slot: static preconditions (`skipped`, once, whatever the lateness), the Node runner's
+ * allowed plugins (skipped likewise, or left for a later pass), the grace (`missed`),
  * the waits (the conversation is busy, a restore is under way, saving is parked), the claim, then one synchronous stretch that
- * re-checks everything the claim could not and starts the run and appends the turn. The reply is stored, its commit confirmed
+ * re-checks everything the claim could not and starts the run and appends the turn (after the summary, where one is due,
+ * below). The reply is stored, its commit confirmed
  * by the save loop and only then is the ledger written `done`, so a `done` entry never precedes a committed reply.
+ *
+ * A conversation that reached 80% of the model's window is summarized first, when that helps (`runSummary.ts`): after the
+ * claim and before the run's message is stored, so the summary never covers it. The run is live from the start of the summary.
+ * A summary that fails ends the run `failed: summary` and sends nothing more. Its tokens are counted in the day like an
+ * attempt's. On the page every end before the message leaves the conversation as it was or with one complete new summary. No
+ * step of this awaits a save commit: a commit can wait for a live run.
+ *
+ * The Node runner writes no summary to the conversation: it posts it as an outbox record of its own (`summaryRecord.ts`),
+ * before it counts its tokens in the day and before it asks for the reply, which it asks for only once the server kept the
+ * summary. A page stores it later; until then it is read with the waiting replies. Its summary covers saved turns only, never a
+ * waiting reply and never a last user turn without a reply, and the test of the window counts the waiting replies.
+ *
+ * A run reads what a typed send of the conversation would (`runNotes.ts`): the checklist, read-only, and where memory is on
+ * the notes and past chats that match the schedule's text, chosen once per part and checked again for every request. A reply
+ * the page stores itself names what its request quoted; a record, a waiting call and a landing do not.
  *
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
  * with neither `loopFor` nor the Node runner seams. A tool-free run offers no tool, its loop is exhausted before the first round
  * so a tool request ends the reply, and the reply streams; a Hybrid run limits plugin body interceptors like an attended one.
  * A tool run takes its loop from `loopFor` (`unattendedRun.ts`): the reply is requested whole and a call that was dispatched is
- * never retried. The Node runner refuses plugin providers; the desktop runs them tool-free and opens no server.
+ * never retried. A plugin model gets no tool loop and no server is opened, on either host; the Node runner runs one only with a
+ * plugin the user allowed on the server (`NodeRunnerSeams.plugins`).
  *
  * On the Node runner the record carries what the run did (`tools`) and what went to the picked servers (`external`), and a run
  * that ends without a reply reports, in an `exception-report` record, best effort, the calls it refused under a `deny` or
@@ -111,9 +134,9 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * no change made, and the claim alone says so. A run that went on is never started twice: an entry met `continuing` at the
  * start of a step lands as cut off.
  *
- * No turn of a delivered reply is stored until a page imports it, so before a claim the Node runner reads the replies of the
- * conversation that still wait on the server (`waitingReplies.ts`) and adds them to the request and to the token count. Without
- * a clear answer nothing is claimed and the slot, or the answered call, is left for a later pass.
+ * No turn of a delivered reply is stored until a page imports it, so before a claim the Node runner reads the replies and
+ * summaries of the conversation that still wait on the server (`waitingReplies.ts`) and adds them to the request and to the
+ * token count. Without a clear answer nothing is claimed and the slot, or the answered call, is left for a later pass.
  */
 
 export { SCHEDULE_GRACE_MS }
@@ -184,7 +207,7 @@ export type LoopRun = {
     conversationId: string
     /** The bound assistant's id; null when the conversation is unbound. */
     assistantId: string | null
-    /** The day's tokens left at the claim; null when the claim could not say. */
+    /** What is left of the day's tokens: read at the claim, lowered by every counted try; null when the claim could not say. */
     tokensLeft: number | null
     policy: ScheduleOnException
     signal: AbortSignal
@@ -233,7 +256,7 @@ export interface PauseRunnerSeams {
     baselineStamp: () => BaselineStamp
     /** The host's waiting calls, asked for once per run of an entry that says `pause`; null when it holds none. */
     pauses?: () => Promise<NodePauseSeams | null>
-    /** The replies of a conversation that wait for a page to import them; null without a clear answer. */
+    /** The replies and summaries of a conversation that wait for a page to import them; null without a clear answer. */
     waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
     /**
      * Removes a paused run's own unanswered message; false when it could not, and then no step of that call is taken. Only the
@@ -243,8 +266,8 @@ export interface PauseRunnerSeams {
 }
 
 /**
- * What the Node runner page supplies in place of the conversation writes: nothing it does touches store2. The reply goes to the
- * server's outbox and `done` is written only after the server kept it.
+ * What the Node runner page supplies in place of the conversation writes: nothing it does touches store2. The reply, and a
+ * summary made for it, go to the server's outbox and `done` is written only after the server kept the reply.
  */
 export interface NodeRunnerSeams {
     /** Posts one outbox record: the header line exactly as built and the body in base64. Rejects on a transport failure. */
@@ -260,20 +283,15 @@ export interface NodeRunnerSeams {
      */
     pauses?: () => Promise<NodePauseSeams | null>
     /**
-     * The replies of a conversation that wait for a page to import them; null without a clear answer. Without this member there
-     * are none.
+     * The replies and summaries of a conversation that wait for a page to import them; null without a clear answer. Without this
+     * member there are none.
      */
     waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
-}
-
-/** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
-const DELIVERY_WINDOW_MS = 240_000
-const DELIVERY_RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 15_000]
-
-/** When a delivery stops being tried again: after its window, or earlier at the end of the run's own time limit. */
-function deliveryEnd(now: number, startedAt: number, minutes: number): number {
-    const limit = capMinutesMs(minutes)
-    return Math.min(now + DELIVERY_WINDOW_MS, limit === null ? Number.POSITIVE_INFINITY : startedAt + limit)
+    /**
+     * Asked before a due slot is claimed, with the model id of a plugin model and null for any other. `refused`: no plugin
+     * allowed on the server answers the model. `later`: it cannot be told yet, so nothing is claimed.
+     */
+    plugins: (modelId: string | null) => Promise<'go' | 'refused' | 'later'>
 }
 
 /** The usage a Node reply carries in its record: what the provider reported, summed over every attempt; null when nothing was reported. */
@@ -290,14 +308,6 @@ function sumReported(entries: readonly Pick<UsageSinkEntry, 'reported'>[]): Toke
         }
     }
     return any ? sum : null
-}
-
-function utf8ToBase64(bytes: Uint8Array): string {
-    let binary = ''
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    }
-    return btoa(binary)
 }
 
 export interface ScheduledRunner {
@@ -345,7 +355,7 @@ type RunContext = {
     armHash: string | null
     /** When that arm was made; null for an item with no arm. */
     armAt: number | null
-    /** The day's tokens left at the claim; null when the claim could not say. */
+    /** What is left of the day's tokens: read at the claim, lowered by every counted try; null when the claim could not say. */
     tokensLeft: number | null
     /** The attempt the run is on (the final one when it ends); its record key names the `exception-report`. */
     attempt: number
@@ -367,7 +377,7 @@ type RunContext = {
     loop: RecordingRunLoop | null
     /** What the provider reported so far, over the earlier parts and this one. */
     usage: (() => TokenUsage | null) | null
-    /** The waiting replies read before the claim. */
+    /** The waiting replies and summaries read before the claim, and the summary the run posted. */
     waiting: WaitingReply[]
 }
 
@@ -447,6 +457,37 @@ const NO_REPLY_REASONS: readonly NoReply[] = [
 function noReplyOf(reason: string | undefined): NoReply {
     const token = reason?.replaceAll(' ', '-')
     return NO_REPLY_REASONS.find((known) => known === token) ?? 'request-failed'
+}
+
+/** Why a live run that was ended has no reply, or null while nothing ended it. */
+function endReason(ctx: RunContext, run: UtilityRun): 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | 'paused' | 'not-delivered' | null {
+    if (ctx.cause === 'timeout') {
+        return 'timeout'
+    }
+    if (ctx.cause === 'restore' || scheduleStateSealed()) {
+        return 'interrupted'
+    }
+    if (ctx.cause === 'paused') {
+        return 'paused'
+    }
+    // The create got no clear answer, so the run can neither wait for the call nor go on as if it was refused.
+    if (ctx.cause === 'pause-unclear') {
+        return 'not-delivered'
+    }
+    // The day's token limit ended the run itself; it keeps what it did and is no Stop.
+    if (ctx.cause === 'day-tokens') {
+        return 'cap-tokens'
+    }
+    return ctx.cause === 'cancelled' || run.signal.aborted ? 'stopped' : null
+}
+
+/** A refused count of a summary's tokens as the run's end. Only a `cap-tokens` refusal wrote them; the others leave them for the settle. */
+function refusedSummaryNote(note: Extract<NoteAttemptResult, { ok: false }>, tokens: number): Verdict {
+    if (note.reason === 'cap-tokens') {
+        return { state: 'failed', reason: 'cap-tokens', tokens: 0 }
+    }
+    const stopped = note.reason === 'cancelled' && note.cause !== 'restore'
+    return { state: 'failed', reason: stopped ? 'stopped' : 'interrupted', tokens }
 }
 
 /** Why a part that was ended before its request has no reply, or null while nothing ended it. */
@@ -543,18 +584,6 @@ function readItem(db: Database, view: ScheduleView): Item | null {
         tools: runToolsOf(raw),
         policy: runOnExceptionOf(raw),
     }
-}
-
-/** The messages a run on `copy` sends: the stored turns after the compaction point (and the summary), the Hybrid persona and the preset's instructions. */
-function promptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null): OpenAIChat[] {
-    const shown = saved.turns.map(shownTurnOf).map(labelledTurn)
-    const ids = saved.turns.map((turn) => turn.id)
-    const compaction = readCompaction(saved)
-    const turns = promptTurnsAfter(shown, ids, compaction === undefined ? null : compaction.through)
-    if (extraUserText !== null) {
-        turns.push({ role: 'user', content: extraUserText })
-    }
-    return assembleUtilityPrompt(copy, turns, '', compaction?.summary, copy.persona)
 }
 
 function attemptTokens(entries: readonly UsageSinkEntry[]): number {
@@ -770,6 +799,24 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /**
+     * The approval log's entry of one question: the person's Deny, or no answer in time. Called once per question, after the
+     * claim or the end of it was taken. Best effort: nothing here changes the run.
+     */
+    async function logAnswer(live: LivePause, ask: PauseAsk, dec: 'deny' | 'unanswered'): Promise<void> {
+        try {
+            const [{ appendAudit }, { classifyCapability }] = await Promise.all([import('../../mcp/toolAudit'), import('../../mcp/toolCapability')])
+            const args: unknown = JSON.parse(ask.args)
+            const mode: UtilityMode = getSavedConversation(live.conversationId)?.record.mode === 'hybrid' ? 'hybrid' : 'utility'
+            appendAudit({
+                dec, src: dec === 'deny' ? 'dialog' : null, cap: classifyCapability(ask.url, ask.tool, args), tool: ask.tool, url: ask.url, args,
+                mode, conv: `${mode}:${live.conversationId}`, run: schedRunId(live.id, live.slot, live.slotAt),
+            })
+        } catch (error) {
+            console.error('Schedules: The answer to a waiting call was not logged:', error)
+        }
+    }
+
+    /**
      * Ends an entry this step does not claim. Nothing is kept: a later pass decides again from what the server holds. `ran` is
      * only of a run that was cut off after its change was made, which the record then counts as dispatched.
      */
@@ -789,7 +836,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             key: waiting.key, restoreGen: full.restoreGen, at: seams.now(), stamp: stamp.stamp, entry, outcome,
             ...(reason === undefined ? {} : { reason }), ...(noReply === undefined ? {} : { noReply }),
         })
-        await pauses.finish(waiting.key, waiting.claim, header).catch(() => { })
+        const answer = await pauses.finish(waiting.key, waiting.claim, header).catch(() => null)
+        // A Deny that was claimed (`noReply`) was logged at its claim, unless the claim's answer was lost.
+        if (answer?.status === 200 && outcome === 'denied' && (noReply === undefined || openClaims.get(waiting.key) === waiting.claim)) {
+            await logAnswer(waiting.live, full.pause.ask, reason === 'expired' ? 'unanswered' : 'deny')
+        }
     }
 
     /** Delivers a kept landing record for at most the delivery window, at least once. */
@@ -1306,7 +1357,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (replies === null || busyOn(live.conversationId)) {
             return false
         }
-        return await underClaim(pauses, waiting, restoreGen, replies, (claim, ctx) => runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
+        return await underClaim(pauses, waiting, restoreGen, replies, async (claim, ctx) => {
+            await logAnswer(live, pause.ask, 'deny')
+            await runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps)
+        })
     }
 
     /**
@@ -1446,8 +1500,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
     }
 
-    const busyOn = (conversationId: string): boolean => utilityRunLive(conversationId)
-        || (utilityConversation.conversationId === conversationId && (utilityConversation.preparing || utilityConversation.runId !== null))
+    /** Whether a send of the screen is being prepared or written on the conversation. */
+    const sendBusyOn = (conversationId: string): boolean => utilityConversation.conversationId === conversationId
+        && (utilityConversation.preparing || utilityConversation.runId !== null)
+    const busyOn = (conversationId: string): boolean => utilityRunLive(conversationId) || sendBusyOn(conversationId)
 
     /**
      * Whether the conversation, as it is now, has reached its token cap or its size bound. The cap counts the waiting replies
@@ -1474,40 +1530,42 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         return await node.waitingReplies(conversationId).catch(() => null)
     }
 
-    /** Why this slot must be skipped whatever the lateness, or null. */
-    async function staticReason(item: Item, armed: boolean): Promise<string | null> {
+    /** Why this slot must be skipped whatever the lateness, or whether its run summarizes the conversation first. */
+    async function staticReason(item: Item, armed: boolean): Promise<{ skip: string } | { summarize: boolean }> {
         const { saved, copy } = item
         if (item.paused) {
-            return 'paused'
+            return { skip: 'paused' }
         }
         if (saved === undefined || readOnlyReason(saved) !== null || typeof saved.record.workspaceId === 'string') {
-            return 'conversation'
+            return { skip: 'conversation' }
         }
         if (item.assistantRefused) {
-            return 'assistant'
+            return { skip: 'assistant' }
         }
         if (copy === null || item.input === null) {
-            return 'preset'
+            return { skip: 'preset' }
         }
         // A page with no tool runner never runs a tools-marked item, armed or not: the remedy is the same after confirming.
         if (item.tools && seams.loopFor === undefined && seams.nodeRunner === undefined) {
-            return 'tools-marked'
+            return { skip: 'tools-marked' }
         }
         if (!armed) {
-            return 'needs-confirmation'
+            return { skip: 'needs-confirmation' }
         }
         if (utilityCannotSave() === 'stopped') {
-            return 'saving-stopped'
+            return { skip: 'saving-stopped' }
         }
         const full = fullReason(saved)
         if (full !== null) {
-            return full
+            return { skip: full }
+        }
+        // The Node runner judges the length before the claim, over what waits on the server too.
+        if (seams.nodeRunner !== undefined) {
+            return { summarize: false }
         }
         const window = getModelContextLimit(getModelInfo(copy.model), DBState.db)
-        if (window !== undefined && shouldAutoCompact(await seams.estimate(promptMessages(copy, saved, item.text), copy.connectionPin !== null), window)) {
-            return 'prompt-too-long'
-        }
-        return null
+        const plan = await planRunSummary(copy, saved, item.text, window, seams.estimate)
+        return plan === 'too-long' ? { skip: 'prompt-too-long' } : { summarize: plan === 'summarize' }
     }
 
     /** The item as it reads now, or null when it is gone, unreadable or not a `run` item. */
@@ -1556,7 +1614,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         try {
             response = await seams.request(
                 copy,
-                { ...scheduledRequestRest({ formated: promptMessages(copy, saved, item.text), maxTokens: cappedReplyTokens(copy.maxTokens, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
+                { ...scheduledRequestRest({ formated: runPromptMessages(copy, saved, item.text), maxTokens: cappedReplyTokens(copy.maxTokens, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
                 controller.signal,
             )
         } catch {
@@ -1572,17 +1630,24 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     async function handleDue(item: Item, snapshot: Extract<ScheduleSnapshotRead, { ok: true }>, due: Extract<DueResult, { kind: 'due' }>, armHash: string | null, armAt: number | null, staleBefore: boolean): Promise<boolean> {
         const armed = armAt !== null
         const key = waitKey(item.id, due.slotAt)
-        const reason = await staticReason(item, armed)
-        if (reason !== null) {
-            await record(item, due, 'skipped', reason)
+        const decided = await staticReason(item, armed)
+        if ('skip' in decided) {
+            await record(item, due, 'skipped', decided.skip)
             return false
         }
         const nodeRunner = seams.nodeRunner
-        // A static precondition of the server runner, so it holds whatever the lateness: a plugin model needs a consent the
-        // runner page cannot hold. Nothing is claimed or sent; every other page still runs a plugin model.
-        if (nodeRunner !== undefined && item.copy !== null && isPluginModel(item.copy.model)) {
-            await record(item, due, 'skipped', 'runner-plugin-model')
-            return false
+        // On the server runner a plugin model needs a plugin the user allowed there, and a changed list of allowed plugins
+        // waits for the page's reload. A refusal holds whatever the lateness; a slot left for later is missed past the grace.
+        // Nothing is claimed or sent for either.
+        if (nodeRunner !== undefined && item.copy !== null) {
+            const plugins = await nodeRunner.plugins(isPluginModel(item.copy.model) ? item.copy.model : null)
+            if (plugins === 'refused') {
+                await record(item, due, 'skipped', 'runner-plugin-model')
+                return false
+            }
+            if (plugins === 'later' && seams.now() <= due.slotAt + SCHEDULE_GRACE_MS) {
+                return false
+            }
         }
         if (seams.now() > due.slotAt + SCHEDULE_GRACE_MS) {
             await record(item, due, 'missed', waits.get(key) ?? 'late')
@@ -1595,6 +1660,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         let restoreGen = 0
         let replies: WaitingReply[] = []
+        let summarize = decided.summarize
         if (nodeRunner !== undefined) {
             const skip = await nodePreClaimSkip(item, nodeRunner, snapshot.caps.replyTokens)
             if (skip !== null) {
@@ -1619,6 +1685,19 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (full !== null) {
                 await record(item, due, 'skipped', full)
                 return false
+            }
+            if (saved !== undefined && item.copy !== null) {
+                const window = getModelContextLimit(getModelInfo(item.copy.model), DBState.db)
+                // The summary is judged over the saved turns; only the test of the window counts the waiting replies.
+                const base = withSummaries(saved, replies)
+                const plan = await planRunSummary(
+                    item.copy, base, item.text, window, seams.estimate, withWaiting(base, replies), { keepUnanswered: true },
+                )
+                if (plan === 'too-long') {
+                    await record(item, due, 'skipped', 'prompt-too-long')
+                    return false
+                }
+                summarize = plan === 'summarize'
             }
         }
         // The caller obligation of the claim: the item, read just now, is still present, unpaused and what the arm confirmed.
@@ -1667,12 +1746,17 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         ctx.tokensLeft = claim.tokensLeft ?? null
-        await runClaimed(item, due, claim.ticket, snapshot.caps, ctx)
+        await runClaimed(item, due, claim.ticket, snapshot.caps, ctx, summarize)
         return true
     }
 
-    /** Everything after a granted claim. The first stretch up to `startUtilityRun` and the append has no await. */
-    async function runClaimed(item: Item, due: { slot: string, slotAt: number }, ticket: ScheduleClaimTicket, caps: ScheduleCaps, ctx: RunContext): Promise<void> {
+    /**
+     * Everything after a granted claim. The first stretch up to `startUtilityRun` and the append has no await. With
+     * `summarize` that stretch stores no message: `summarizeFirst` does, after the summary.
+     */
+    async function runClaimed(
+        item: Item, due: { slot: string, slotAt: number }, ticket: ScheduleClaimTicket, caps: ScheduleCaps, ctx: RunContext, summarize: boolean,
+    ): Promise<void> {
         const settle = async (verdict: Verdict): Promise<void> => {
             await tellPage(item, due, ctx, verdict)
             const settleOnce = (): ReturnType<typeof port.settle> => port.settle(ticket, ({ sealed, owned }) => (sealed || !owned ? null : verdict))
@@ -1692,12 +1776,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
         }
         const db = DBState.db
-        // Set in the stretch once the turn is appended; released in the `finally` that ends the run, so every exit frees the mirror.
+        const skip = (reason: string): Verdict => ({ state: 'skipped', reason, tokens: 0 })
+        const miss = (reason: string): Verdict => ({ state: 'missed', reason, tokens: 0 })
+        // Set in the stretch once the run is shown; released in the `finally` that ends the run, so every exit frees the mirror.
         const pageRun: { release: (() => void) | null } = { release: null }
-        // The synchronous stretch: nothing here awaits, so no other code runs between the re-checks and the append.
-        const stretch = ((): Verdict | { run: UtilityRun, copy: PresetCopy } => {
-            const skip = (reason: string): Verdict => ({ state: 'skipped', reason, tokens: 0 })
-            const miss = (reason: string): Verdict => ({ state: 'missed', reason, tokens: 0 })
+        /**
+         * What the claim could not check, read again with no await. `own` says the run is already live: then it would find
+         * itself among the live runs, and a run that started goes on when the page is hidden. Everything else is checked.
+         */
+        const recheck = (own: boolean): Verdict | { copy: PresetCopy } => {
             if (ctx.cause !== null) {
                 return { state: 'failed', reason: ctx.cause === 'cancelled' ? 'stopped' : 'interrupted', tokens: 0 }
             }
@@ -1732,12 +1819,34 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (restoreInProgress()) {
                 return miss('restore')
             }
-            if (!seams.isVisible()) {
+            if (!own && !seams.isVisible()) {
                 return miss('hidden')
             }
-            if (busyOn(item.conversationId)) {
+            if (own ? sendBusyOn(item.conversationId) : busyOn(item.conversationId)) {
                 return miss('busy')
             }
+            return { copy }
+        }
+        /** Stores the run's message; answers why it could not. */
+        const appendMessage = (copy: PresetCopy): Verdict | null => {
+            // A run that can pause finds this message again from its waiting call.
+            const canPause = seams.pagePause?.pauses !== undefined && item.tools && runPauseOf(item.raw) !== null
+            const id = canPause ? pageMessageId(item.id, due.slot, due.slotAt) : randomUuid()
+            const turn: Turn = { id, role: 'user', content: item.text, at: seams.now(), sched: { id: item.id, slot: due.slot } }
+            const appended = appendUserTurn(item.conversationId, turn, recordPresetOf(copy))
+            if (appended.ok === false) {
+                return skip(appended.reason === 'absent' ? 'conversation' : 'conversation-full')
+            }
+            reloadOpenConversation(item.conversationId)
+            return null
+        }
+        // The synchronous stretch: nothing here awaits, so no other code runs between the re-checks and the append.
+        const stretch = ((): Verdict | { run: UtilityRun, copy: PresetCopy } => {
+            const checked = recheck(false)
+            if (!('copy' in checked)) {
+                return checked
+            }
+            const { copy } = checked
             if (seams.nodeRunner !== undefined) {
                 // The runner page appends no turn and reloads nothing: the reply goes to the outbox and the attended page imports it.
                 const nodeRun = startUtilityRun(item.conversationId)
@@ -1748,16 +1857,13 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (run === null) {
                 return miss('busy')
             }
-            // A run that can pause finds this message again from its waiting call.
-            const canPause = seams.pagePause?.pauses !== undefined && item.tools && runPauseOf(item.raw) !== null
-            const id = canPause ? pageMessageId(item.id, due.slot, due.slotAt) : randomUuid()
-            const turn: Turn = { id, role: 'user', content: item.text, at: seams.now(), sched: { id: item.id, slot: due.slot } }
-            const appended = appendUserTurn(item.conversationId, turn, recordPresetOf(copy))
-            if (appended.ok === false) {
-                run.end()
-                return skip(appended.reason === 'absent' ? 'conversation' : 'conversation-full')
+            if (!summarize) {
+                const failed = appendMessage(copy)
+                if (failed !== null) {
+                    run.end()
+                    return failed
+                }
             }
-            reloadOpenConversation(item.conversationId)
             pageRun.release = notePageRun(item.conversationId, item.id)
             return { run, copy }
         })()
@@ -1765,15 +1871,149 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             await settle(stretch)
             return
         }
-        const { run, copy } = stretch
+        const { run } = stretch
+        let { copy } = stretch
         ctx.run = run
         const keepAlive = createPageRunKeepAlive()
         keepAlive.start()
         const clearMinutes = startMinutes(ctx, run, caps)
+        // Both delivery windows of the run, the summary's and the reply's, measure the run's minutes from here.
+        const runStart = seams.now()
         const nodeRunner = seams.nodeRunner
+        /** The attempts the ledger holds: every count made by the run, the summary's included, is the next one. */
+        let noted = 1
+        const note = async (tokens: number): Promise<NoteAttemptResult> => {
+            const result = await port.noteAttempt(ticket, noted + 1, tokens)
+            if (result.ok) {
+                noted += 1
+                // The tool loop is built after the summary and gets what every counted try left of the day.
+                if (ctx.tokensLeft !== null) {
+                    ctx.tokensLeft -= tokens
+                }
+            }
+            return result
+        }
+        /**
+         * The summary of a run that planned one, then its message; on the Node runner the summary is posted and no message is
+         * stored. Answers how the run ends, or null where it goes on to the reply. Nothing here awaits a save commit.
+         */
+        const summarizeFirst = async (): Promise<Verdict | null> => {
+            const guarded = guardsRequests(item.mode, null, item.assistantId)
+            let limited = guarded
+            if (!guarded) {
+                await refreshLooseTools()
+                limited = looseToolsTicked()
+            }
+            const before = endReason(ctx, run)
+            if (before !== null) {
+                return { state: 'failed', reason: before, tokens: 0 }
+            }
+            const saved = getSavedConversation(item.conversationId)
+            const source = saved === undefined ? null
+                : nodeRunner === undefined ? summarySourceOf(saved) : summarySourceOf(withSummaries(saved, ctx.waiting), { keepUnanswered: true })
+            if (source !== null) {
+                // What every try of the summary reported, for the Node record.
+                const summaryEntries: UsageSinkEntry[] = []
+                const summaryBytes = effectiveSummaryBytes(readUtilityLimits(db))
+                let reply: SummaryReply
+                let tokens: number
+                for (let attempt = 1; ; attempt++) {
+                    // A signal of its own: the reply of an unbound Utility chat is not limited, its summary can be.
+                    const controller = new AbortController()
+                    const abort = (): void => controller.abort()
+                    if (run.signal.aborted) {
+                        controller.abort()
+                    } else {
+                        run.signal.addEventListener('abort', abort, { once: true })
+                    }
+                    if (limited) {
+                        limitInterceptorsFor(controller.signal)
+                    }
+                    const entries: UsageSinkEntry[] = []
+                    try {
+                        reply = await requestSummary({
+                            preset: copy, mode: item.mode, maxTokens: summaryMaxTokens(copy.maxTokens, summaryBytes), signal: controller.signal,
+                            input: { previousSummary: source.previous === null ? null : source.previous.summary, turns: source.turns },
+                            usageSink: (entry) => {
+                                entries.push(entry)
+                                summaryEntries.push(entry)
+                                // The Node runner writes no usage: the record carries it to the page that stores the summary.
+                                if (nodeRunner === undefined) {
+                                    addUsageTo(item.conversationId, entry)
+                                }
+                            },
+                            request: seams.request,
+                        })
+                    } finally {
+                        run.signal.removeEventListener('abort', abort)
+                    }
+                    tokens = attemptTokens(entries)
+                    const ended = endReason(ctx, run)
+                    if (ended !== null) {
+                        return { state: 'failed', reason: ended, tokens }
+                    }
+                    if (reply.kind !== 'failed' || !reply.transient || attempt >= MAX_ATTEMPTS) {
+                        break
+                    }
+                    await seams.sleep(RETRY_DELAYS_MS[attempt - 1], run.signal)
+                    const woke = endReason(ctx, run)
+                    if (woke !== null) {
+                        return { state: 'failed', reason: woke, tokens }
+                    }
+                    const counted = await note(tokens)
+                    if (counted.ok === false) {
+                        return refusedSummaryNote(counted, tokens)
+                    }
+                    const stopped = endReason(ctx, run)
+                    if (stopped !== null) {
+                        return { state: 'failed', reason: stopped, tokens: 0 }
+                    }
+                }
+                const checked = reply.kind === 'text' && !reply.cut ? checkSummary(reply.text, summaryBytes) : null
+                if (checked === null || !checked.ok) {
+                    return { state: 'failed', reason: 'summary', tokens }
+                }
+                if (nodeRunner === undefined) {
+                    // A refused store is no end of its own: the prompt is measured below as the conversation is now.
+                    storeRunSummary(item.conversationId, source, { summary: checked.summary, through: source.through, createdAt: seams.now(), modelKey: copy.model })
+                } else {
+                    // Posted before the day's count, so an end by a limit keeps the summary that was paid for.
+                    const failed = await postSummary(
+                        nodeRunner, item, due, ctx, caps, runStart, source, checked.summary, copy.model, sumReported(summaryEntries), tokens,
+                    )
+                    if (failed !== null) {
+                        return failed
+                    }
+                }
+                const counted = await note(tokens)
+                if (counted.ok === false) {
+                    return refusedSummaryNote(counted, tokens)
+                }
+            }
+            const held = getSavedConversation(item.conversationId)
+            // On the Node runner the waiting summaries are applied to what is measured; a page has none waiting.
+            const now = held === undefined ? undefined : withSummaries(held, ctx.waiting)
+            const window = getModelContextLimit(getModelInfo(copy.model), db)
+            const tooLong = now !== undefined && window !== undefined
+                && overWindow(await seams.estimate(runPromptMessages(copy, now, item.text), copy.connectionPin !== null), window)
+            // The stretch before the message: nothing from here to the append awaits.
+            const ended = endReason(ctx, run)
+            if (ended !== null) {
+                return { state: 'failed', reason: ended, tokens: 0 }
+            }
+            if (tooLong) {
+                return skip('prompt-too-long')
+            }
+            const checked = recheck(true)
+            if (!('copy' in checked)) {
+                return checked
+            }
+            copy = checked.copy
+            return nodeRunner === undefined ? appendMessage(copy) : null
+        }
         const part: RunPart = {
             userText: item.text,
-            note: (n, tokens) => port.noteAttempt(ticket, n, tokens),
+            note: (_n, tokens) => note(tokens),
             deliver: nodeRunner === undefined
                 ? null
                 : (reply) => deliverNode(nodeRunner, item, due, ctx, caps, copy, reply.text, reply.attempt, reply.tokens, reply.usage, reply.startedAt),
@@ -1796,7 +2036,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             usage: null,
         }
         try {
-            let verdict = await produce(item, due, part, caps, ctx, run, copy, keepAlive, clearMinutes)
+            const early = summarize ? await summarizeFirst() : null
+            let verdict = early ?? await produce(item, due, part, caps, ctx, run, copy, keepAlive, clearMinutes, runStart)
             if (ctx.pauseWork !== null) {
                 // The claim stays held until the create has ended, and a restore that met it wins over the request's own end.
                 await ctx.pauseWork
@@ -1827,11 +2068,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     /** The request, its narrow retries and the settle stretch; answers what the ledger should read. */
     async function produce(
         item: Item, due: { slot: string, slotAt: number }, part: RunPart, caps: ScheduleCaps, ctx: RunContext, run: UtilityRun, copy: PresetCopy,
-        keepAlive: RunKeepAlive, clearMinutes: () => void,
+        keepAlive: RunKeepAlive, clearMinutes: () => void, runStart?: number,
     ): Promise<Verdict> {
         const db = DBState.db
         const node = seams.nodeRunner
-        const startedAt = seams.now()
+        const startedAt = runStart ?? seams.now()
         // What the provider reported over every attempt, carried in a waiting call's and a record's read rule. The Node record is
         // all that counts it; the desktop also adds it to the conversation as it arrives, so its landing adds none.
         const reportedEntries: UsageSinkEntry[] = []
@@ -1855,27 +2096,6 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             const sched = last?.sched
             return last !== undefined && last.role === 'user' && isObject(sched) && sched.id === item.id && sched.slot === due.slot
         }
-        const interruptedCause = (): 'timeout' | 'interrupted' | 'cap-tokens' | 'stopped' | 'paused' | 'not-delivered' | null => {
-            if (ctx.cause === 'timeout') {
-                return 'timeout'
-            }
-            if (ctx.cause === 'restore' || scheduleStateSealed()) {
-                return 'interrupted'
-            }
-            if (ctx.cause === 'paused') {
-                return 'paused'
-            }
-            // The create got no clear answer, so the run can neither wait for the call nor go on as if it was refused.
-            if (ctx.cause === 'pause-unclear') {
-                return 'not-delivered'
-            }
-            // The day's token limit ended the run itself; it keeps what it did and is no Stop.
-            if (ctx.cause === 'day-tokens') {
-                return 'cap-tokens'
-            }
-            return ctx.cause === 'cancelled' || run.signal.aborted ? 'stopped' : null
-        }
-
         // The loop is built once and reused by every attempt. A tool loop is asked of an item marked `tools` only; no answer is the
         // tool-free loop, exhausted before the first round so a tool request ends the reply at once and sets `capped`.
         let runLoop: RecordingRunLoop | null = null
@@ -1932,8 +2152,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
                     } : {}),
                 }
-                // A plugin model takes the tool-free loop on the page: no server is opened, and the report says it was not tried.
-                runLoop = node === undefined && isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
+                // A plugin model takes the tool-free loop: no server is opened, and the report says it was not tried.
+                runLoop = isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
                 // Known to the run from here on, so whatever the loop holds open is let go on every end.
                 ctx.loop = runLoop
                 if (runLoop !== null && part.seed !== null) {
@@ -1944,7 +2164,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             } catch (error) {
                 console.error('Schedules: The tool loop of a run could not be built:', error)
                 // Settled at once with the reason an early failure already has; falling back to the tool-free loop could only end `tools requested`.
-                return { state: 'failed', reason: interruptedCause() ?? 'request failed', tokens: 0 }
+                return { state: 'failed', reason: endReason(ctx, run) ?? 'request failed', tokens: 0 }
             }
         }
         if (runLoop === null) {
@@ -1957,6 +2177,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.steps = runLoop.steps ?? null
         ctx.loop = runLoop
 
+        let usedMemory: UsedMemoryMember | null = null
+
         const attemptOnce = async (): Promise<Attempt> => {
             inFlight = null
             const entries: UsageSinkEntry[] = []
@@ -1966,9 +2188,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return { kind: 'failed', reason: 'conversation changed', transient: false, tokens: 0 }
             }
             const maxTokens = cappedReplyTokens(copy.maxTokens, caps.replyTokens)
+            // Checked here, with no await before the request: the last attempt's member is what the reply's request quoted.
+            const memory = runMemoryNow(notes, item.conversationId)
+            usedMemory = memory.member
             const rest = scheduledRequestRest({
                 // Where no stored turn holds the schedule's message, the request adds it.
-                formated: promptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText),
+                formated: runPromptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText, memory.block),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
@@ -2060,14 +2285,27 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return done({ kind: 'text', text })
         }
 
-        // The waiting replies the request carries, chosen once with this part's own text and reused by every attempt. The run
-        // holds the conversation from here on, so no import changes the saved turns under the choice.
+        // The waiting summaries and replies the request carries, chosen once with this part's own text and reused by every
+        // attempt. The run holds the conversation from here on, so no import changes the saved turns under the choice.
         let sent: WaitingReply[] = []
-        const held = ctx.waiting.some((reply) => reply.pair !== null) ? getSavedConversation(item.conversationId) : undefined
+        const held = ctx.waiting.length > 0 ? getSavedConversation(item.conversationId) : undefined
         if (held !== undefined) {
             const window = getModelContextLimit(getModelInfo(copy.model), db)
             sent = await fitWaiting(held, ctx.waiting, async (candidate) => window !== undefined
-                && shouldAutoCompact(await seams.estimate(promptMessages(copy, candidate, part.userText), copy.connectionPin !== null), window))
+                && shouldAutoCompact(await seams.estimate(runPromptMessages(copy, candidate, part.userText), copy.connectionPin !== null), window))
+        }
+
+        // The notes are chosen once per part, for the conversation with the waiting replies the request carries.
+        const asked = getSavedConversation(item.conversationId)
+        const notes = asked === undefined ? null : await recallRunNotes({
+            copy, assistantId: item.assistantId, conversationId: item.conversationId, saved: withWaiting(asked, sent),
+            scheduleText: item.text, extraUserText: part.deliver === null ? null : part.userText,
+            own: { id: item.id, slot: due.slot }, estimate: seams.estimate,
+        })
+        // A run ended while its notes were read sends nothing.
+        const ended = endReason(ctx, run)
+        if (ended !== null) {
+            return { state: 'failed', reason: ended, tokens: 0 }
         }
 
         // The attempts: at most MAX_ATTEMPTS, the claim, the turn and the run reused by every one.
@@ -2078,7 +2316,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         let refused: Verdict | null = null
         while (last.kind === 'failed' && last.transient && n < MAX_ATTEMPTS && refused === null && !toolRun.executedTool()) {
             await seams.sleep(RETRY_DELAYS_MS[n - 1], run.signal)
-            if (interruptedCause() !== null) {
+            if (endReason(ctx, run) !== null) {
                 last = { kind: 'aborted', tokens: last.tokens }
                 break
             }
@@ -2096,7 +2334,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 break
             }
             // The note carried this attempt's tokens: nothing of it is left for the settle.
-            if (interruptedCause() !== null) {
+            if (endReason(ctx, run) !== null) {
                 last = { kind: 'aborted', tokens: 0 }
                 tokens = 0
                 break
@@ -2115,7 +2353,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
 
         // The stretch after the request ends: nothing here awaits until the reply is stored.
-        const interrupted = interruptedCause()
+        const interrupted = endReason(ctx, run)
         if (interrupted !== null) {
             return { state: 'failed', reason: interrupted, tokens }
         }
@@ -2153,6 +2391,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 ...(steps.rows.length === 0 ? {} : { steps: steps.rows }),
                 ...(steps.omitted === 0 ? {} : { stepsOmitted: steps.omitted }),
             }, limits.turnBytes)
+        }
+        if (usedMemory !== null) {
+            // Put on after the steps are fitted: the store fits this member into what room is left.
+            reply = { ...reply, [USED_MEMORY_KEY]: usedMemory }
         }
         const stored = settleAssistantTurn(item.conversationId, reply, limits.turnBytes)
         if (!stored.ok) {
@@ -2210,38 +2452,42 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const body64 = utf8ToBase64(body)
         const windowEnd = deliveryEnd(seams.now(), startedAt, caps.minutes)
         ctx.windowEnd = windowEnd
-        for (let step = 0; ; step++) {
-            if (ctx.cause === 'restore' || scheduleStateSealed()) {
-                return { state: 'failed', reason: 'interrupted', tokens }
-            }
-            let answer: NodeAppendAnswer | null
-            try {
-                answer = await node.append(headerLine, body64)
-            } catch {
-                answer = null
-            }
-            if (answer !== null) {
-                if (answer.status === 200) {
-                    return { state: 'done', tokens }
-                }
-                if (answer.status === 409 && answer.code === 'schedule-outbox-stale') {
-                    return { state: 'failed', reason: 'interrupted', tokens }
-                }
-                const again = answer.status === 423 || answer.status >= 500 || (answer.status === 409 && answer.code === 'schedule-rev')
-                if (!again) {
-                    return { state: 'failed', reason: 'not-delivered', tokens }
-                }
-            }
-            if (seams.now() >= windowEnd) {
-                break
-            }
-            // Never aborted: a Stop or a minutes end after the reply is complete must not cut the wait short.
-            await seams.sleep(DELIVERY_RETRY_MS[Math.min(step, DELIVERY_RETRY_MS.length - 1)], new AbortController().signal)
-            if (seams.now() >= windowEnd) {
-                break
-            }
+        const outcome = await postRecord(postSeams(node), headerLine, body64, windowEnd, () => ctx.cause === 'restore' || scheduleStateSealed())
+        if (outcome === 'stored') {
+            return { state: 'done', tokens }
         }
-        return { state: 'failed', reason: 'not-delivered', tokens }
+        return { state: 'failed', reason: outcome === 'stale' ? 'interrupted' : 'not-delivered', tokens }
+    }
+
+    /** The waits of a post are never aborted: a Stop or a minutes end after the text is complete must not cut them short. */
+    function postSeams(node: NodeRunnerSeams): Parameters<typeof postRecord>[0] {
+        return { append: node.append, now: seams.now, sleep: (ms) => seams.sleep(ms, new AbortController().signal) }
+    }
+
+    /**
+     * Posts the summary the Node runner made as a record of its own and, once the server kept it, adds it to what waits for the
+     * run. Answers how the run ends where the server did not confirm it, and null where it did.
+     */
+    async function postSummary(
+        node: NodeRunnerSeams, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, caps: ScheduleCaps, startedAt: number,
+        source: SummarySource, summary: string, modelKey: string, usage: TokenUsage | null, tokens: number,
+    ): Promise<Verdict | null> {
+        const key = schedRecordKey(item.id, due.slot, due.slotAt, SUMMARY_ATTEMPT)
+        const body = new TextEncoder().encode(summary)
+        const basis = await basisOf(source)
+        const createdAt = seams.now()
+        const blob: SummaryBlob = { conversationId: item.conversationId, through: source.through, basis, createdAt, modelKey, usage }
+        const header = summaryHeader({ key, restoreGen: ctx.restoreGen, at: createdAt, bodyBytes: body.length, blob })
+        const outcome = await postRecord(
+            postSeams(node), header, utf8ToBase64(body), deliveryEnd(createdAt, startedAt, caps.minutes),
+            () => ctx.cause === 'restore' || scheduleStateSealed(),
+        )
+        if (outcome !== 'stored') {
+            return { state: 'failed', reason: outcome === 'stale' ? 'interrupted' : 'summary', tokens }
+        }
+        const compaction = { summary, through: source.through, createdAt, modelKey }
+        ctx.waiting = [...ctx.waiting, { key, slotAt: createdAt, usage, pair: null, summary: { compaction, source } }]
+        return null
     }
 
     /** The page's report of a claimed run of a tools item; does nothing where `pageReport` is not supplied. */

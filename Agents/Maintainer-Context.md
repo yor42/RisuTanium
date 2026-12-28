@@ -65436,3 +65436,166 @@ Kind: product ruling
 
 - Ruling ("No new switch", recommended option): "In chats, 'Allow sub-tasks' covers it. In schedules, 'File operations' covers it. The help texts will say so. If you already have these on, your helpers can use the assistant's folders after the update."
 - Not chosen: a separate switch (with one on each schedule's card); chats only.
+
+### MC-17380 — #2610 is done: a scheduled run asks only about file changes, 2026-12-28
+
+Kind: product ruling
+
+- Question: any browser signed in to the server, phones included, can answer a run that waits for permission to change a file (#2601, #2602). Everything else a run isn't allowed to do is refused and reported. Is #2610 done with that?
+- Ruling: "Done (Recommended)": "No more building for #2610. The other blocked steps, such as deleting files, get their own switch on the schedule in #3058. Lane A would then ask you about closing the issue."
+- Effect: ends the deferred part of MC-14692. Narrows MC-14218 (a page answers a tool approval of a run it did not start) and MC-14855 ("asks about tools exactly as an attended run does") to file changes; that any signed-in page may answer stands. The waiting time of MC-14856 (the run's own minutes) does not apply to these questions; they wait 1 hour to 7 days (MC-16786).
+- Correction to the question as asked: it did not say that a run waits only when its schedule is set to "Pause and ask me". The starting setting refuses the change and reports it. Lane A says so when it asks about closing #2610.
+- Rejected: "Ask for more kinds, later"; "Not needed at all".
+
+### MC-17381 — #2459: notices reach a device by browser push, not through an ntfy address, 2026-12-28
+
+Kind: product ruling
+
+- Question: it stated that push works only over https with a certificate the device trusts, on an iPhone only from the Home Screen, and not over plain http in the home network.
+- Ruling: "Browser push (Recommended)": "You press "Notify this device" once per browser. Google, Apple or Mozilla deliver the message but can't read it; they see only when and how large."
+- Rejected: "Send to an ntfy address" (smaller, works without https, readable for whoever runs that service); "Not now".
+- Related: MC-14858, whose deferred part this settles.
+
+### MC-17382 — #2986: a reminder appears on every device with push on, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "All devices with push on (Recommended)": "A reminder confirmed on one device counts for the whole server and appears on every device where you turned push on. Browsers without push keep today's behavior. Existing reminders join when the browser that holds them is next opened with push on."
+- Correction to the question as asked: it put the size at about 500 to 700 lines. After the independent check the estimate is 900 to 1,300, so the start of #2986 is asked again with that number.
+- Rejected: "Only where confirmed"; "Leave reminders out".
+- Related: MC-16672, MC-13294.
+
+### MC-17383 — #2459, #2986: a push shows the same text as today's notices, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Same as today (Recommended)": ""A scheduled run is waiting for your answer" with the schedule's name, and the reminder's own text. Never a file name or chat content."
+- Rejected: "General text only"; "A setting per device".
+- Related: MC-16785.
+
+### MC-17384 — #2459: blocked steps of a schedule set to "notify" are pushed too; finished replies are not, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Blocked steps only (Recommended)": "A schedule set to "notify" already posts a notice when a step was blocked, but only on an open page. It would also be pushed."
+- Rejected: "Blocked steps and finished replies" (with a switch on each schedule); "None for now, build later".
+- Related: MC-14281, MC-14696.
+
+### MC-17385 — #2986: a reminder the server could not send in time is sent late, up to 24 hours, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Send it late, up to 24 hours (Recommended)": "The notice says when it was due. Older ones are shown as missed in the reminder list, as today."
+- Rejected: "Always send it late"; "Never late".
+
+### MC-17386 — #2986: the assistant offers reminders on every page of the server once any device has push on, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "When any device has push on (Recommended)": "Then it works on every page of the server, phones and plain http pages included, because the reminder reaches at least one device. The reminder list says which devices will be notified."
+- Effect: once #2986 is built, replaces for the Node server the rule of the MC-13294 amendment that the tool is offered only on a page that can notify by itself. Without any device with push on, that rule stays.
+- Rejected: "Only on a device with push on".
+
+### MC-17390 — #2461: a schedule applies its changes right away, also to a character that isn't open, 2026-12-28
+
+Kind: product ruling
+
+- Question: it said that this is a switch on each schedule, off by default; that the schedule's tools must be on and the assistant must be allowed to read app data and to always read that character; that chat messages can't be changed; and that Android is left out, because schedules have no tools there.
+- Ruling: "Apply right away (Recommended)": "The change is made when the reply is finished, also for a character that isn't open. If you edited the same part meanwhile, it isn't overwritten and stays a card. Every reply lists what changed."
+- Fills in MC-15073. MC-13890 Q17 and MC-13892 Q5 stand until the switch ships, and afterwards for schedules without it.
+- Rejected: "Only suggest" (cards that wait for a press); "Not wanted".
+
+### MC-17391 — #2461: the switch covers everything that suggestion cards can change, 2026-12-28
+
+Kind: product ruling
+
+- Question: it said that the one warning names hidden instructions in a web page or file that could make the schedule change or delete these unseen, and that the build adds an Undo for personas and settings, which have none today.
+- Ruling: "Everything cards can (Recommended)": "The same as "Auto-approve everything" in a chat: texts, lorebooks, scripts, new characters, moving a character to the trash, personas, modules, presets and settings."
+- Rejected: "Everything except deleting"; "Texts and lorebooks only".
+- Related: MC-17073.
+
+### MC-17392 — #2461 on the server: changes are made on the next visit, 2026-12-28
+
+Kind: product ruling
+
+- Question: the server's hidden browser may not save characters or settings, so a schedule there can only prepare changes. A page makes them as it fetches the reply. A part edited in the meantime, or a character that was changed and should be deleted, stays a card.
+- Ruling: "Yes, on the next visit (Recommended)": "Built after the desktop part. For you it looks as if the changes had been made overnight, but a backup or another program reading the server's data before your visit doesn't have them."
+- Rejected: "Desktop only for now, build later"; "Desktop only, not wanted on the server".
+
+### MC-17393 — #2458: only Deny and timeouts are added to the approval log, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Only log Deny and timeouts (Recommended)": "About 40 to 80 lines, added to the next PR that changes these files. No tidying and no browser names. After that #2458 is done."
+- Effect: the run list is not pruned, and the log doesn't say which browser answered. Both are not wanted, not postponed.
+- Rejected: "Drop all of it"; "Also log which browser answered".
+- Related: MC-7194.
+
+### MC-17394 — #2715: a plugin is allowed once for the server, for all schedules there, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Allow per plugin (Recommended)": "You allow a plugin once for the server, with one warning; it then has the permissions you gave it in your browser, for all schedules there. After a plugin update you confirm again. Such replies have no tools. Doesn't work for plugins that keep their key in the browser's storage; one that renews its login may have to log in again."
+- Effect: ends the deferral of MC-14956 when it ships. It also makes plugins that edit requests work for scheduled replies on the server; the question named that they have no effect there today.
+- Rejected: "Not in this round, build later"; "Not wanted".
+- Related: MC-14640, MC-14641.
+
+### MC-17395 — Order: plugin models with the log fix, then characters on the desktop, then on the server, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Plugin models first (Recommended)": "#2715 with the small #2458 log fix (about 400 to 700 lines), then #2461 for the desktop app, then #2461 for the server if you want it."
+- The question said that they come one at a time after part 1 of #3058, and that lane A places them among push notices (#2459) and parts 2 and 3 of #3058.
+- Rejected: "Characters first".
+
+### MC-17410 — #3058: scheduled Utility replies use notes and the checklist too, 2026-12-28
+
+Kind: product ruling
+
+- Question: a message the person sends in a Utility chat uses remembered notes and the checklist too, where memory is on. Should scheduled Utility replies do the same as scheduled Hybrid replies?
+- Ruling ("Yes, both", recommended option): "A scheduled reply then always knows what a reply to your own message would know. Notes and matching past chats go to the provider while you are away, only where memory is switched on." Widens L47 in MC-17085, which named Hybrid.
+- Not chosen: Hybrid only.
+
+### MC-17411 — #3058: a scheduled reply reads the checklist; changing it comes later, 2026-12-28
+
+Kind: scope cut
+
+- Question: should schedules that use tools also be able to change the chat's checklist, as the model can in a normal chat?
+- Ruling ("Read now, change later", recommended option): "This update only lets the reply read the checklist. Changing it stays on the list in #3058, because on a server the change needs a new way to reach the saved chat."
+- Deferred part: the tool `update_checklist` in schedules that use tools. Follow-up: #3058 itself, which stays open.
+- Not chosen: changing it in the desktop app now; only ever reading it.
+
+### MC-17412 — #3058: schedules turned on before the update use notes right away, 2026-12-28
+
+Kind: product ruling
+
+- Question: it stated that hidden instructions in what an online server or a local program sends back could make a run pass remembered notes on to them, and asked whether schedules turned on before this update use notes right away.
+- Ruling ("Yes, right away", recommended option): "Nothing to do after the update. The schedule's card and the release note say that notes are now used. Notes are only used where memory is on."
+- Not chosen: only after turning each schedule on again; a switch on each schedule.
+
+### MC-17400 — #2459: an open tab keeps showing its own notice while push is on, 2026-12-28
+
+Kind: product ruling
+
+- Question: a computer has push on and the app open in a tab. Should the tab still show its own notice for a waiting question or a blocked step, in case the push can't be delivered?
+- Ruling: "Yes, tab and push (Recommended)": "You never get less than today. Both use the same label, so the later one should replace the earlier one instead of adding a second. A notice you already dismissed can come back once, within about a minute."
+- Effect: replaces "No double notices" in section 3 of `Agents/stages/2610/SIZING.md` (the page stops posting when push is on), which was a design choice, not a ruling.
+- Correction to the question as asked: "within about a minute" fits a waiting question in a hidden tab. For a blocked step, a dismissed notice can come back when a page of the app is next looked at, which can be much later.
+- Rejected: "No, push only"; "Push only, with a warning".
+
+### MC-17401 — #2459: the push for a blocked step shows the schedule's name, without the reasons, 2026-12-28
+
+Kind: product ruling
+
+- Ruling: "Name only (Recommended)": ""A scheduled run was blocked from using some tools" with the schedule's name. You read the reasons after opening it. No extra code, and less text on the lock screen."
+- Effect: today's notice on an open page also lists up to three reasons; the push does not. The question said that the "name" is the first line of the schedule's message.
+- Rejected: "Name and reasons"; "Name now, reasons later".
+- Related: MC-17383, MC-17384, MC-16785.
+
+### MC-17420 — #3058: the limit "Reply length" does not hold the summary of a scheduled run, 2026-12-28
+
+Kind: product ruling
+
+- Question: scheduled runs will summarise a chat that is too long before they reply. Should "Reply length (tokens)", 1,000 at the start, also apply to the summary?
+- Ruling ("No, only the reply", recommended option): "The summary can be as long as in a normal chat: the preset's own length, at most 8,192 tokens. It costs more per summary, but still counts in your tokens per day, time per run and the chat's token cap. The limits card says that a summary can be longer."
+- Not chosen: the limit holds for the summary too.

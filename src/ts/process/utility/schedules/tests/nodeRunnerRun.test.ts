@@ -2,7 +2,7 @@
 
 /**
  * The Node runner's run path (D-5, D-11, D-12): the run takes the delivery seam instead of writing the conversation, the reply
- * goes to the outbox before `done`, and the pre-claim skips (plugin model, key reference, stamp, full outbox) claim nothing.
+ * goes to the outbox before `done`, and the pre-claim skips (a plugin model no allowed plugin answers, key reference, stamp, full outbox) claim nothing.
  * REAL: the runner, the claim port over the state chain, the conversation writer. FAKE: the model request (a seam), the outbox
  * (a recording `append`), the clock and the sleeps.
  */
@@ -113,7 +113,7 @@ async function nodeRig(options: SetupOptions = {}, config: {
     text?: string, previewHeaders?: Record<string, string>, stamp?: boolean, full?: boolean | null, restoreGen?: number | null, loopFor?: ScheduledRunSeams['loopFor'],
     failFirst?: number, settleFailures?: number, onRequest?: () => void, onAppend?: (call: number) => void,
     noteAttemptFails?: boolean, armUnreadableAfterClaim?: boolean,
-    waiting?: NodeRunnerSeams['waitingReplies'], estimate?: ScheduledRunSeams['estimate'], onClaim?: () => void, restoreGenNow?: () => number,
+    plugins?: NodeRunnerSeams['plugins'], waiting?: NodeRunnerSeams['waitingReplies'], estimate?: ScheduledRunSeams['estimate'], onClaim?: () => void, restoreGenNow?: () => number,
 } = {}): Promise<Rig> {
     h = await setup(options)
     const appends: Rig['appends'] = []
@@ -145,6 +145,7 @@ async function nodeRig(options: SetupOptions = {}, config: {
         },
         outboxFull: async () => (config.full === undefined ? false : config.full),
         restoreGen: async () => config.restoreGenNow?.() ?? (config.restoreGen === undefined ? 0 : config.restoreGen),
+        plugins: config.plugins ?? (async () => 'go'),
         ...(config.waiting === undefined ? {} : { waitingReplies: config.waiting }),
         baselineStamp: () => (config.stamp === false ? { known: false } : { known: true, stamp: 'stamp-1' }),
     }
@@ -326,9 +327,11 @@ describe('T3-8: pre-claim skips on the Node runner', () => {
         expect(r.appends).toHaveLength(0)
     })
 
-    test('a plugin model (pluginmodel:::) is skipped runner-plugin-model once: no claim, no request, no append', async () => {
-        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } })
+    test('a plugin model no allowed plugin answers is skipped runner-plugin-model once: no claim, no request, no append', async () => {
+        const plugins = vi.fn<NodeRunnerSeams['plugins']>(async () => 'refused')
+        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } }, { plugins })
         await r.runner.trigger()
+        expect(plugins).toHaveBeenCalledWith('pluginmodel:::fake')
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'runner-plugin-model' })
         expect(h.reports()).toMatchObject([{ state: 'skipped', reason: 'runner-plugin-model' }])
         expect(r.claims).not.toHaveBeenCalled()
@@ -336,20 +339,68 @@ describe('T3-8: pre-claim skips on the Node runner', () => {
         expect(r.appends).toHaveLength(0)
     })
 
-    test('a Plugin-format model is skipped the same way', async () => {
-        const r = await nodeRig({ presetExtra: { model: 'custom' } })
+    test('a Plugin-format model is asked about by its model id', async () => {
+        const plugins = vi.fn<NodeRunnerSeams['plugins']>(async () => 'refused')
+        const r = await nodeRig({ presetExtra: { model: 'custom' } }, { plugins })
         await r.runner.trigger()
+        expect(plugins).toHaveBeenCalledWith('custom')
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'runner-plugin-model' })
         expect(r.claims).not.toHaveBeenCalled()
-        expect(r.request).not.toHaveBeenCalled()
     })
 
-    test('a plugin-model slot past the grace is still skipped with this reason, not missed', async () => {
+    test('an ordinary model is asked about as none and runs', async () => {
+        const plugins = vi.fn<NodeRunnerSeams['plugins']>(async () => 'go')
+        const r = await nodeRig({}, { plugins })
+        await r.runner.trigger()
+        expect(plugins).toHaveBeenCalledWith(null)
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+
+    test('a plugin model an allowed plugin answers runs', async () => {
         const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(runRequests(r)).toBe(1)
+        expect(r.appends).toHaveLength(1)
+    })
+
+    test('a refused plugin model past the grace is still skipped with this reason, not missed', async () => {
+        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } }, { plugins: async () => 'refused' })
         h.clock.now = SLOT_AT + SCHEDULE_GRACE_MS + 60_000
         await r.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'runner-plugin-model' })
         expect(r.claims).not.toHaveBeenCalled()
+    })
+
+    test('a slot left for later is not claimed or recorded, and a later pass runs it', async () => {
+        let answer: 'go' | 'later' = 'later'
+        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } }, { plugins: async () => answer })
+        await r.runner.trigger()
+        expect(h.ledger()).toBeUndefined()
+        expect(r.claims).not.toHaveBeenCalled()
+        expect(r.request).not.toHaveBeenCalled()
+        answer = 'go'
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+
+    test('a slot still left for later past the grace is missed, with no claim', async () => {
+        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' } }, { plugins: async () => 'later' })
+        h.clock.now = SLOT_AT + SCHEDULE_GRACE_MS + 60_000
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'missed', reason: 'late' })
+        expect(r.claims).not.toHaveBeenCalled()
+        expect(r.request).not.toHaveBeenCalled()
+    })
+
+    test('a plugin model with tools on gets no tool loop, and its picked server reads not tried', async () => {
+        const loop = fakeToolLoop()
+        const r = await nodeRig({ ...TOOL_ITEM, presetExtra: { model: 'pluginmodel:::fake' } }, { loopFor: loop.loopFor })
+        pickServer('s1', 'Search')
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        expect(loop.runs).toEqual([])
+        expect(headerAt(r, 0).blob.external).toEqual({ v: 1, servers: [{ name: 'Search', calls: 0, failed: 0, bytes: 0, why: 'not-tried' }] })
     })
 
     test('an unknown baseline stamp is skipped stamp-unknown; a full outbox is skipped outbox-full; neither claims', async () => {
@@ -1255,6 +1306,7 @@ function waitingServer(records: Waiting[] = []) {
         },
         stamp: () => ({ known: true, stamp: 'stamp-1' }),
         runIds: () => new Set([ITEM_ID]),
+        saved: getSavedConversation,
         currentTree: async (judge) => {
             count.proofs += 1
             faults.onProof?.()
@@ -1342,12 +1394,13 @@ describe('T21 waiting replies too long for the model together', () => {
         expect(h.ledger()).toMatchObject({ state: 'done' })
     })
 
-    test('saved turns that are too long by themselves skip the slot before any list read', async () => {
+    test('saved turns that are too long by themselves skip the slot before any claim', async () => {
         const server = waitingServer([waitingRecord(1, 0)])
         const r = await nodeRig({}, { waiting: server.read, estimate: async () => 10_000_000 })
         await r.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'prompt-too-long' })
-        expect(server.count.lists).toBe(0)
+        expect(server.count.lists).toBe(1)
+        expect(r.claims).not.toHaveBeenCalled()
     })
 })
 

@@ -20,9 +20,9 @@ Path keys: S = `src/ts/process/utility/schedules`, K = `src-tauri/gen/android/ap
 
 - **A new limit or setting of this kind** needs all of: `CAP_RANGES`, `capsKey` and the snapshot on the page, `SchedCaps` and its reader in Kotlin, `capsJson` in K/SchedBridge.kt (without it the page silently uses the starting value for that limit), the shared vectors, the Limits card.
 - **L49 (how late a missed run may start).** The 15 minutes are in three places: S/scheduleGrace.ts, and `SCHED_GRACE_MS` in K/SchedClaims.kt, used by the claim there and by K/SchedRearm.kt. With a longer time several missed runs of one schedule can still be in time: the page takes the latest one, `SchedTarget.pick` on Android the earliest. Both must choose the same one, or a schedule catches up on every missed run on Android and on one on the page. Also check `CLOCK_SKEW_MS`, the guard in `slotsWithin` and the 8-day search in S/scheduleDue.ts against a long time. The setting needs a stored value that 0.1.4 to 0.1.6 ignore without losing it; that part is a Tier 2 question.
-- **L45 (provider's own web search on Android).** The refusal `needs-tools` now comes only from `bodyCarriesTools` in S/schedulePrepare.ts, which also refuses the provider's own search. Tools of the app must stay refused there: the background sender cannot run them. The phone check named in the issue comes first.
+- **L45 (provider's own web search on Android).** Done in part 4 below.
 - **L46 (new repeat types).** Not looked at in detail. The list of schedules and reminders has a size limit of 96 KiB (`SCHEDULE_LIST_MAX_BYTES` in S/scheduleList.ts), and an entry lists its slots for 31 days, so a schedule every few hours makes entries larger. All entries share one file of 8 MiB (`entryShare` in S/schedulePrepare.ts).
-- **L47, L48, L50.** Not looked at. With the minutes limit off, a local program that hangs in a call ends only by Stop or Quit, and other runs wait and are missed after 15 minutes; the Limits card says so. With L49 that text (`capMinutesOff`) must name the set time. L50 brings such programs to servers.
+- **L47** is built, see "Part 2" below. **L48** has its findings there. **L50.** Not looked at. With the minutes limit off, a local program that hangs in a call ends only by Stop or Quit, and other runs wait and are missed after 15 minutes; the Limits card says so. With L49 that text (`capMinutesOff`) must name the set time. L50 brings such programs to servers.
 
 ## Tests
 
@@ -31,3 +31,138 @@ Targeted page tests ran locally; the full suite, the type check and the Kotlin t
 ## Unresolved
 
 None in part 1. The known limitations are in the PR body.
+
+# Part 2: notes and the checklist in scheduled replies (L47)
+
+Date 2026-12-28. Session schedctx, branch `claude/schedctx`, base d495346ee. Plan: `PLAN-notes.md`. Rulings: MC-17410 to MC-17412 (`Agents/mc/schedctx.md`).
+
+Path keys as above, and U = `src/ts/process/utility`.
+
+## Decisions in the code
+
+- **One builder.** `runPromptMessages` in S/runNotes.ts builds the messages for the page, the Node runner and the prepared Android entry. A new part of the prompt goes in there, never in one of the callers.
+- **Notes are read late and checked again.** The recall runs once per part of a run, after the length check. Every try checks the items against the live data in the same step as the request.
+- **The checklist is only read** (MC-17411). Its introduction in a run names no tool.
+- **No new saved member.** A reply that the page stores carries `usedMemory`, as a normal reply does. Records of the Node outbox, paused calls and Android replies do not.
+
+## Review and tests
+
+Gate 2 (opus-reviewer) read e6885d05a and rejected it for two type errors in runNotesPrepare.test.ts; the behavior held. Fixed, with a corrected sentence about the token count and three tests for the key of the kept notes. No production code changed after the review. All six unit shards passed on e6885d05a. No device or real provider check was made.
+
+Left as it is, in the PR body: on Android each schedule builds its own search index, and notes can push a prepared request that is nearly at the size limit over it.
+
+## For the next parts
+
+- **L48** is built: the page in "Part 3" below, the server in "Part 5".
+- **Changing the checklist from a schedule (MC-17411).** `unattendedGate` in `src/ts/process/mcp/unattended.ts` refuses the tool as `class`, and `checklistAllowed: false` in S/unattendedRun.ts keeps it off the list. The desktop needs a sink (`registerChecklistSink`); Node needs a way for the change to reach the saved chat. The introduction must then name the tool again.
+
+# Part 3: a chat that is too long is summarized first (L48, page)
+
+Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9caa49 with e7ae66ded merged. Plan: `PLAN-summary.md`; `CHECKLIST-summary.md` wins over it. Gate 1: `g1-summary.md`. Ruling: MC-17420 (`Agents/mc/schedsum.md`).
+
+## Decisions in the code
+
+- **Summary before the message.** `summarizeFirst` in S/scheduledRun.ts runs after the claim, while no message of the run is stored. The checks of the first stretch (`recheck`) are made again right before the message is stored. No step of it may wait for a save: a save can wait for a live run.
+- **One request, two stores.** `requestSummary` in U/utilityConversation.svelte.ts is shared with the normal send. `storeRunSummary` in S/runSummary.ts stores only when the earlier summary and the covered turns are the ones the request read. It never decides by which summary is newer: another time, end or text than the one it read refuses the store.
+- **When.** `planRunSummary`: at 80% of the window, when a summary frees at least 20% of it and its own request fits.
+- **One counter.** Every count of a run's tokens goes through `note` in `runClaimed`, which numbers the ledger's attempts and lowers `ctx.tokensLeft`. Never call `port.noteAttempt` beside it.
+- **Reasons.** `failed` / `summary` is new. Older versions show it as a failed run.
+
+## For the next parts
+
+- **L48 on the server.** Built, see "Part 5". It needed:
+  - a record for the summary in `server/node/scheduleOutbox.cjs`, with a new `needs` token, so that older servers and pages keep it unread; it is sent before the record of the reply;
+  - its import in S/scheduleIntake.ts through `storeRunSummary`, so it carries the identity of the earlier summary and of the covered turns;
+  - runs that read a summary still waiting on the server (S/waitingReplies.ts), or every run pays again;
+  - a rule for waiting replies: part of the covered turns, or left out of them;
+  - the tokens of the summary in the record, because the server's runner does not write the chat's usage;
+  - `staticReason`, which keeps the old skip where `nodeRunner` is set, and the card's note, which a server page does not show.
+- **L46, L49, L50 and the checklist:** what parts 1 and 2 say still holds. For L49: a summary takes part of a run's minutes, so other runs wait longer behind a long chat.
+
+## Tests
+
+S/tests/runSummary*.test.ts. No device and no real provider was used.
+
+## Known limits
+
+They are in the PR body.
+
+# Part 4: the provider's own web search in background runs (L45)
+
+PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-search.md`.
+
+## Completed
+
+- A schedule whose preset turns on the provider's own web search through Additional Parameters is prepared for the background sender. Before, it was refused as `needs-tools`.
+- The refusal of any other tool names Additional Parameters as the cause (`prepareRefusedExtraTools`, 8 languages).
+- A reply the provider ended before it was finished is stored as `stopped` with its text. Without text the run is a failure.
+
+## Decisions in the code
+
+- `carriesOtherTools` in S/schedulePrepare.ts lists the allowed search types per format. Anything not on the list is refused: tools of the app, mixed lists, `functions`, a tool choice without tools, and the provider's other tools (page fetch, code execution).
+- The preset's own "Search" switch does not reach a scheduled request (`plainReply`), so only Additional Parameters turn the search on.
+- The Android sender never reads a reply. It stores the bytes, and `replayScheduledBody` in S/scheduleIntake.ts reads them with the readers of an open-app run. `UNFINISHED_STOP_REASONS` there decides what counts as unfinished.
+- Prepared entry and stored turn keep their shapes. Released versions already read `stopped`.
+
+## Tests
+
+- Made-up replies in `src-tauri/gen/android/app/src/test/resources/sched/search-replies/`, used by `SchedComposedJdkTest.kt` (stored byte for byte) and `scheduleSearchReplies.test.ts` (read correctly). They are LF through `.gitattributes`.
+- Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of e119997a8 with a scratch patch that sends every background request to a fake provider on the PC. App hidden, one request per run. Claude, Responses, Gemini and chat replies arrived with their exact text. A paused Claude reply was kept and shown with "(stopped)". A function tool was refused with the new sentence and no request was sent.
+- Not tested: a real provider.
+
+## Known limits
+
+- A run with the app open (S/scheduledRun.ts) never reads a stop reason, so a paused Claude reply is stored as done there. Its text is kept.
+- Sources and result lists are not shown, the same as with the app open.
+- A provider's page-fetch tool would suit a news digest as well. It is not built.
+- Additional Parameters and the Custom API settings are global, not part of a task preset. The refusal is a notice: the schedule is still saved, as with every other refusal.
+- The Utility screen shows a Claude reply's thoughts as plain text with their `<Thoughts>` marks. This part does not change that screen.
+- A run whose reply was paused still reads "Last: done" on its schedule row; the "(stopped)" mark is on the reply.
+
+# Part 5: a run on the server summarizes a chat that is too long (L48, server)
+
+Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6cc with 616501422 merged. Plan: `PLAN-summary-server.md`; `CHECKLIST-summary-server.md` wins over it. Gate 1: `g1-summary-server.md`. Gate 2: `g2-summary-server.md`. No new ruling; MC-17460 to 17469 are unused. N = `server/node`.
+
+## Decisions in the code
+
+- **A record of its own.** The server's runner posts the summary as an outbox record of kind `summary` (S/summaryRecord.ts), before it counts the tokens in the day and before it asks for the reply. Its blob has no `id`, `slot` or `slotAt`, on purpose: pages of 0.1.4 to 0.1.6 would otherwise take it for a second record of the reply and remove it. Its key uses attempt 9, which no page derives.
+- **Saved turns only.** A summary on the server never covers a waiting reply, a last pair that offers Continue, or a last user turn without a reply (`keepUnanswered`): the runner cannot see that a page is still answering. Both `planRunSummary` and `summarySourceOf` need that option there; the page passes neither.
+- **What it read** is one SHA-256 (`basis`) over the earlier summary and every covered turn. A new member of a turn that a summary reads must go into `sourceFits` and into `basisOf`.
+- **A waiting summary is an item of the waiting replies** (`WaitingReply.summary`). Every reader that builds or measures the request on the runner goes through `withWaiting` or `withSummaries`; reading the saved chat directly pays for a second summary.
+- **The import** (S/summaryIntake.ts) runs after the replies and outside the intake core, which never sees these records. A record leaves only after a confirmed save, or when a proven current tree shows that it cannot fit. A record that stays holds the later ones of its chat.
+- **The length on the server is judged after the list is read**, in `handleDue`, no longer in `staticReason`.
+
+## For the next parts
+
+- What part 3 says for L49 holds here too: a summary takes part of a run's minutes.
+- Any new kind of record: pages before it must read it as a stray (see the first point), and `nodeOutboxDrain.ts` needs to know whether a dropped one is worth a notice.
+
+## Tests
+
+S/tests/nodeRunSummary.test.ts, nodeSummaryIntake.test.ts, summaryRecord.test.ts, waitingReplies.test.ts, nodeRunnerWaiting.test.ts and `src/ts/storage/tests/nodeOutboxSummary.test.ts`. No real browser runner and no real provider was used.
+
+S/tests/desktopPauseWatch.test.ts boots the app for real, so each of its tests must end the runner that boot made. One left alive works on the next test's store with the real clock.
+
+## Known limits
+
+They are in the PR body.
+
+# Sizing of the open rows L46 and L50, and the rest of L47 (documents only)
+
+Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-L50.md) has the evidence per claim. Rulings: MC-17490 to MC-17494. Nothing is built.
+
+| Order | PR | Starts when |
+|---|---|---|
+| 1 | L46: every few hours, monthly | #3123 (L49) is merged |
+| 2 | L50: delete switch, desktop and server | #2461's schedule switch is merged |
+| 3 | L50: ticked programs on a server | 2 is merged |
+| 4 | Checklist, desktop | 2 is merged |
+| 5 | Checklist, server | 4 is merged |
+
+## Traps for the building sessions
+
+- **L46:** `slotsAround` looks only 8 days each way; monthly needs 32. `dueSlot` and `slotsWithin` must keep the same key when two times fall on one instant. `dueSlot` reports a clock that was set back after an ordinary edit; fix it in this PR.
+- **Deletes:** a refused delete must not reach the approver of "Pause and ask me". Deny rules of a workspace don't apply to schedules, so don't promise them. The Undo numbers differ on a server.
+- **Programs:** the yes stays in the programs' own list, never in the schedule's confirmation, because the hidden browser's key can write that file. A run needs its own process, or it can end a module's program. `programListed` reads the desktop's list.
+- **Checklist on a server:** two runs before a visit are normal. The second starts from the first one's list, and the record names the list it started from.
+- **Card texts:** keep "files" (this part) and "characters" (#2461) apart.

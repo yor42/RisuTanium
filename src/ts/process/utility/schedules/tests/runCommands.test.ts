@@ -24,6 +24,8 @@ const hook = vi.hoisted(() => ({
     editThrows: false,
     /** When set, the host refuses every revoke with this code. */
     revokeRefusal: null as null | string,
+    /** The known context size of each model id; a model not listed has none. */
+    windows: {} as Record<string, number>,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -34,6 +36,10 @@ vi.mock('src/ts/storage/store/appStore', () => {
         getAppStoreKind: async () => rig.kind,
     }
 })
+vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../model/modelData/modelDataService.svelte')>()),
+    getModelContextLimit: (info: { id: string }) => hook.windows[info.id],
+}))
 vi.mock('../../../request/request', () => ({ requestChatDataMain: rig.request, requestChatData: rig.outer }))
 vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
@@ -131,6 +137,7 @@ beforeEach(() => {
     hook.armAnswer = null
     hook.editThrows = false
     hook.revokeRefusal = null
+    hook.windows = {}
     setPageStorageMode({ kind: 'store2' })
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -1067,10 +1074,11 @@ describe('the listing (A1, A14, A15, E1)', () => {
     test('prepareRun says a plugin answers the preset only when one does', async () => {
         const preset = (world.db as unknown as { taskPresets: { model: string }[] }).taskPresets[0]
         expect(await prepareRun('c1')).not.toHaveProperty('pluginModel')
+        expect(await prepareRun('c1')).not.toHaveProperty('pluginModelId')
 
         preset.model = 'custom'
 
-        expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true })
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true, pluginModelId: 'custom' })
     })
 
     test('prepareRun says when the chat\'s or the assistant\'s auto-approve choice holds for its runs (#2679)', async () => {
@@ -1089,6 +1097,28 @@ describe('the listing (A1, A14, A15, E1)', () => {
         } finally {
             resetAutoApproveForTests()
         }
+    })
+
+    test('prepareRun says whether the context size of the run\'s model is known', async () => {
+        hook.windows = { gpt4o: 128_000, gpt4_turbo: 0 }
+
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, knownWindow: true })
+        expect(await prepareRun('c3')).not.toHaveProperty('knownWindow')
+        hook.windows = {}
+        expect(await prepareRun('c1')).not.toHaveProperty('knownWindow')
+    })
+
+    test('prepareRun says whether a run sends remembered notes or past messages', async () => {
+        const db = DBState.db as unknown as { utilityAssistants: Array<{ memory?: boolean }>, utilityMemory?: unknown }
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: false })
+        expect(await prepareRun('c3')).toMatchObject({ ok: true, usesMemory: false })
+
+        db.utilityAssistants[0].memory = true
+        expect(await prepareRun('c3')).toMatchObject({ ok: true, usesMemory: true })
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: false })
+
+        db.utilityMemory = { v: 1, casualChats: { v: 1, on: true, at: 1 } }
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: true })
     })
 
     test('prepareRun names the preset and the limits a run would use; a refusal names its reason; it writes nothing', async () => {

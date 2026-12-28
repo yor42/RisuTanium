@@ -1,23 +1,37 @@
-# Stage handoff: #2461, #2458, #2715 (sizing, documents only)
+# Stage handoff: #2461, schedules change characters and settings
 
-- **Done:** sizing of the three issues. No application code, nothing run.
-- **Decisions:** MC-17390 to MC-17395 in `Agents/mc/schedsize.md`. 17396 to 17399 are unused.
-- **Files:** `SIZING.md` (start here), `check1.md` (the independent check of the draft).
+Date 2026-12-28. Sizing (`SIZING.md`, `check1.md`) is done; where the plans below differ from it, the plans win. Rulings: MC-17390 to MC-17392, MC-17395, MC-17470 to MC-17473 (`Agents/mc/irisauto.md`).
 
-## Next: #2715 with the #2458 log fix
+Path keys: S = `src/ts/process/utility/schedules`, I = `src/ts/iris`, U = `src/ts/process/utility/conversations`.
 
-Start from a main that has #3058 part 1 (PR #3112, merged as d495346ee), after the maintainer was asked (MC-3622). Tier 1, one plan, Gate 2 by `opus-reviewer`.
+| Part | State |
+|---|---|
+| 1. Undo on applied persona, settings and preset cards | built, PR #3126 |
+| 2. The switch on a schedule, desktop | plan accepted at Gate 1, not built |
+| 3. Paused runs keep and apply their cards (MC-17472) | sketch in `PLAN-schedule.md` |
+| 4. Server: applied when a page fetches the reply (MC-17392) | not planned |
 
-1. Read `SIZING.md` sections 2 and 3, then `requestPluginPermission` in `src/ts/plugins/apiV3/v3.svelte.ts`, `src/ts/process/mcp/autoApprove.svelte.ts` (the model for the file and its clearing) and the `runner-plugin-model` skip in `src/ts/process/utility/schedules/scheduledRun.ts`.
-2. First try a made-up plugin with a fake provider in the real runner. If its answer doesn't arrive there, stop and tell lane A: the size is then wrong.
-3. Keep these: only a press by the user allows a plugin; the permission is bound to the script's hash and never exceeds what the plugin has in that browser; the runner reads it before `loadPlugins()`; other pages ask as today; an unreadable file allows nothing and is kept.
-4. Log fix: one entry for a Deny and one for a timeout, on the server and the desktop. The log screens of 0.1.3 to 0.1.6 show a new value as an empty text, so only the new version needs a text for it.
-5. The PR closes #2715 and #2458 (MC-17393: "After that #2458 is done").
+## Part 1: decisions in the code
 
-## Then: #2461, desktop, then server
+Plan: `PLAN-undo.md`; `CHECKLIST-undo.md` wins over it. Reviews: `g1-undo.md`, `g2-undo.md`.
 
-Tier 2, `SIZING.md` section 1. Three things that are easy to miss: closed characters are placeholders by default, delete cards have no fingerprint, and undecided cards block new ones at 3.
+- **The old value** is the member `undo` of a decided card with outcome `applied` (I/irisUndoRecord.ts). `kept: false` means that it didn't fit. `state` stays `applied`, because older versions know only a closed set.
+- **No "undone" mark.** `undoStateOf` (I/irisUndoState.ts) compares the live values with the stored ones each time. Undo writes only the values, never the chat.
+- **Reading back** goes through `readUndo`, which allows only what the same card's tool can change. A new settings key, persona or preset field must be known there, else its card has no Undo.
+- **Room:** `irisOutcomeFits` (U/conversationStore.ts). No turn may pass `turnBudget`: one unit that is too large would stop saving.
+- **For part 2:** `requireUndo` in the deps of `applyHybridCard` answers `no-undo-room` before anything is changed, and the card stays pending.
+- `irisCardNote` reaches Studio code through `irisUndoState`, so it is loaded only when needed. `irisUndoState` must not import `irisSettingsProposal`.
 
-## Open
+## Part 2: what to do next
 
-- Not traced: two pages and the sync folder with an applied change; whether 0.1.3 keeps a reply's cards.
+Start from a main that has PR #3126. Build `PLAN-schedule.md` in its stages; `CHECKLIST-schedule.md` wins over it. S/scheduledRun.ts needs one added line; compare its place again, because #3123 and #3124 changed the file. Gate 2 by `opus-reviewer`: commit order, the permission gate of unattended runs, the delete stamp.
+
+## Facts from tracing that the sizing left open
+
+- **Two pages, the sync folder:** an applied card is an ordinary edit. On the Node server, a record changed on both sides is asked about; the sync folder asks for the whole store. The desktop app has one window.
+- **0.1.3** keeps the cards of a reply and members it doesn't know. 0.1.4 to 0.1.6 keep them, too. Read in the code, not run.
+- **Presets** had Undo only in memory, not in the browser's store as the sizing said.
+
+## Not tested
+
+Part 1 in the running app, on a phone, with a screen reader, or with its data opened in an older version.

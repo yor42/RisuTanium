@@ -251,6 +251,7 @@ describe('the reader against the real producer', () => {
             append: async (headerLine) => { sent.push(headerLine); return { status: 200, code: null } },
             outboxFull: async () => false,
             restoreGen: async () => 0,
+            plugins: async () => 'go',
             baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
         }
         const seams: ScheduledRunSeams = {
@@ -360,5 +361,73 @@ describe('T33 the report of a run without a reply holds its servers', () => {
         expect(heldServices.runs.map((held) => held.run)).toEqual(['second'])
         expect(posted.tasks).toHaveLength(2)
         expect(posted.tasks[1]).toMatchObject({ title: language.scheduledRuns.servicesNotice(1) })
+    })
+})
+
+describe('the notification while push is on', () => {
+    const shows: Array<{ title: string, options: Record<string, unknown> }> = []
+    let mode: 'ok' | 'fails' | 'hangs' = 'ok'
+    let hasRegistration = true
+    const getRegistration = vi.fn(async () => hasRegistration ? {
+        showNotification: async (title: string, options: Record<string, unknown>) => {
+            if (mode === 'fails') {
+                throw new Error('refused')
+            }
+            if (mode === 'hangs') {
+                await new Promise<void>(() => { })
+            }
+            shows.push({ title, options })
+        },
+    } : undefined)
+    const notified = () => member('notify', [row('a', 'class')])
+
+    beforeEach(() => {
+        shows.length = 0
+        mode = 'ok'
+        hasRegistration = true
+        getRegistration.mockClear()
+        Object.defineProperty(navigator, 'serviceWorker', { value: { getRegistration }, configurable: true })
+        localStorage.setItem('risu-push', JSON.stringify({ v: 1, id: 'a', key: 'b' }))
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+    })
+
+    afterEach(() => {
+        localStorage.clear()
+        Reflect.deleteProperty(navigator, 'serviceWorker')
+    })
+
+    test('goes through the registration once, with the push\'s tag and target, and the toast as before', async () => {
+        await reportRecord('rec', blobOf(notified()))
+        await vi.waitFor(() => expect(shows).toHaveLength(1))
+
+        expect(shows[0].title).toBe(language.scheduledRuns.toolsBlocked)
+        expect(shows[0].options).toMatchObject({ body: `water the plants: ${toolReasonText('class')}`, tag: 'risu-tools-rec', data: { open: 'blocked:c1' } })
+        expect(notifier.made).toEqual([])
+        expect(posted.toasts).toHaveLength(1)
+    })
+
+    test.each([
+        ['no registration', () => { hasRegistration = false }],
+        ['a refused notice', () => { mode = 'fails' }],
+    ])('with %s it is posted as without push', async (_name, arrange) => {
+        arrange()
+        await reportRecord('rec', blobOf(notified()))
+        await vi.waitFor(() => expect(notifier.made).toHaveLength(1))
+        expect(shows).toEqual([])
+    })
+
+    test('a notification that never ends does not hold the record', async () => {
+        mode = 'hangs'
+        await expect(reportRecord('rec', blobOf(notified()))).resolves.toBeUndefined()
+    })
+
+    test('guard: without a mark it is posted by new Notification without a tag and no service worker is asked', async () => {
+        localStorage.clear()
+        const made: Array<Record<string, unknown>> = []
+        vi.stubGlobal('Notification', class { constructor(_title: string, options: Record<string, unknown>) { made.push(options) } })
+        await reportRecord('rec', blobOf(notified()))
+        expect(made).toHaveLength(1)
+        expect(made[0]).not.toHaveProperty('tag')
+        expect(getRegistration).not.toHaveBeenCalled()
     })
 })

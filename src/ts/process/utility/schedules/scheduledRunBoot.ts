@@ -1,6 +1,7 @@
 import {
     nativeSyncState, onNativeSyncState, registerPageInstance, schedIncarnation, setSchedProbeEventSink, type NativeSyncAnswer,
 } from 'src/ts/android/schedHost'
+import { pushOnHere } from 'src/ts/push/pushMark'
 import { createNativeClaimPort } from './nativeClaimPort'
 import { createStateFileClaimPort, resolveByYouInStateFile, snapshotInStateFile, type ScheduleClaimPort } from './scheduleClaimPort'
 import { nodeRunnerGateOpen } from './nodeRunnerGate'
@@ -42,7 +43,9 @@ import type { PauseRunnerSeams, ScheduledRunner, ScheduledRunSeams } from './sch
  * tool item through `unattendedRun`, reports on the page through `scheduleToolReport` and holds paused calls through
  * `desktopPauses`. Android gets none of them, whatever its host answers.
  *
- * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
+ * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. That boot also
+ * takes a press on a push notice (a worker's message, or the address it opened) and, with push on, checks this device; it
+ * registers no worker. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
  * takes a state-file claim port and starts the runner, which builds the tool loop of a tool item through `unattendedRun`.
  *
@@ -225,12 +228,39 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
 }
 
 /**
+ * A press on a notice reaches an open page as the worker's message. Any tab of the app can be the one the worker chooses, also
+ * one opened before push was turned on, so this does not depend on the mark. It registers nothing.
+ */
+function listenForNoticePresses(): void {
+    const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker
+    if (typeof container?.addEventListener !== 'function') {
+        return
+    }
+    const onMessage = (event: MessageEvent): void => {
+        const data: unknown = event.data
+        if (typeof data !== 'object' || data === null || !('type' in data) || data.type !== 'risu-push-open'
+            || !('open' in data) || typeof data.open !== 'string') {
+            return
+        }
+        const { open } = data
+        void import('src/ts/push/pushNotices')
+            .then((notices) => notices.openTarget(open))
+            .catch((error: unknown) => { console.error(error) })
+    }
+    container.addEventListener('message', onMessage)
+    // Messages to a page wait until it takes them, which adding a listener alone does not always do.
+    container.startMessages?.()
+    stopNodeTriggers.push(() => container.removeEventListener('message', onMessage))
+}
+
+/**
  * A Node page is a viewer: the server owns the state and nothing runs on the page, so there is no claim port, no boot pass over
  * claims and no runner. The drain shows the stored outcomes and the server's notices, and the poll asks for it when the doc
  * moved. A server without the schedule state leaves the page as it was.
  */
 async function bootNodeViewer(): Promise<void> {
     setStatus('no-host')
+    listenForNoticePresses()
     markIntakePending()
     const { openNodeBackend } = await import('./scheduleStateNode')
     if (await openNodeBackend('run') === 'unsupported') {
@@ -284,11 +314,24 @@ async function bootNodeViewer(): Promise<void> {
             console.error('Schedules: The watcher of waiting questions did not start:', error)
         }
     }
+    if (pushOnHere()) {
+        void import('src/ts/push/pushClient')
+            .then((push) => push.checkPush())
+            .catch((error: unknown) => { console.error(error) })
+    }
+    // Read after the watcher runs, which is what opens a question's window.
+    if (location.hash.startsWith('#risu-notice=')) {
+        void import('src/ts/push/pushNotices')
+            .then((notices) => notices.openNoticeLink())
+            .catch((error: unknown) => { console.error(error) })
+    }
 }
 
 const RUNNER_HEARTBEAT_MS = 30_000
 /** The longest one folder or capabilities request of the runner page may take (MC-16418). */
 const RUNNER_REQUEST_LIMIT_MS = 30_000
+/** How long after the runner page's boot a provider no plugin has registered yet is still waited for. */
+const PROVIDER_REGISTRATION_MS = 2 * 60_000
 
 function randomHex(): string {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -346,6 +389,7 @@ async function stopNodeRunner(): Promise<void> {
  * from ending, and with it every other schedule.
  */
 async function bootNodeRunner(): Promise<void> {
+    const bootedAt = Date.now()
     setStatus('no-host')
     const page = await import('./runnerPage')
     if (page.runnerState() === 'blocked') {
@@ -423,7 +467,9 @@ async function bootNodeRunner(): Promise<void> {
     const state = await import('./scheduleState')
     const { createNodePauseSeams } = await import('./nodePauses')
     const { createWaitingReplies } = await import('./waitingReplies')
+    const { getSavedConversation } = await import('../conversations/conversationStore')
     const { DBState } = await import('../../../stores.svelte')
+    const plugins = await import('../../../plugins/apiV3/runnerPluginConsent.svelte')
     runnerSeams = {
         isVisible: () => true,
         notify: await state.createNodeNoticeNotifier(),
@@ -465,13 +511,51 @@ async function bootNodeRunner(): Promise<void> {
                 body: transport.outboxBody,
                 stamp: stamps.bootBaselineStamp,
                 runIds: () => runIdsOf(DBState.db),
+                saved: getSavedConversation,
                 currentTree: (judge) => loop.withCurrentTree(judge),
                 sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
                 now: Date.now,
             }),
+            plugins: async (modelId) => {
+                // A plugin model that cannot be judged waits; any other model is not held back by a failure here.
+                const unknown = modelId === null ? 'go' : 'later'
+                try {
+                    const changed = await plugins.runnerPluginsChanged()
+                    if (changed === true) {
+                        // Every model waits: a plugin removed from the list may also edit requests.
+                        if (!runnerStopped && page.runnerState() !== 'blocked') {
+                            page.requestRunnerReload('idle')
+                        }
+                        return 'later'
+                    }
+                    if (changed === null) {
+                        return unknown
+                    }
+                    if (modelId === null) {
+                        return 'go'
+                    }
+                    const owner = (await import('../../../plugins/apiV3/v3.svelte')).pluginOfModel(modelId)
+                    if (owner === null) {
+                        // A plugin registers its provider some time after the plugins were loaded.
+                        return Date.now() - bootedAt < PROVIDER_REGISTRATION_MS ? 'later' : 'refused'
+                    }
+                    const { sha256Hex } = await import('src/ts/assetHash')
+                    const hash = await sha256Hex(new TextEncoder().encode(owner.script))
+                    return plugins.runnerPluginHas(hash, 'provider') ? 'go' : 'refused'
+                } catch (error) {
+                    console.error('Schedules: The plugin of a scheduled run could not be checked:', error)
+                    return unknown
+                }
+            },
         },
     }
     const zone = runnerZone()
+    // The loaded plugin permissions are fixed for this page life, so a changed file asks for the page's reload.
+    const watchPlugins = async (): Promise<void> => {
+        if (await plugins.runnerPluginsChanged() === true && !runnerStopped && page.runnerState() !== 'blocked') {
+            page.requestRunnerReload('idle')
+        }
+    }
     const beat = async (): Promise<void> => {
         if (await transport.runnerHeartbeat(zone) === 'replaced') {
             if (!runnerStopped) {
@@ -480,6 +564,7 @@ async function bootNodeRunner(): Promise<void> {
             }
             return
         }
+        void watchPlugins()
         // A runner booted with the switch off starts on the first heartbeat after the switch turns on, and only once the boot's
         // own start finished. Never after `stopNodeRunner`, and never on a page the save observer blocked (it blocks without
         // stopping the runner). All of it is read after the heartbeat's await.
