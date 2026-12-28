@@ -1904,7 +1904,9 @@ app.post('/api/mcp-oauth/forget', authenticatedRouteLimiter, noStore, authBefore
     res.status(answer.status).send(answer.body);
 }));
 // Local MCP programs (see mcpPrograms.cjs). Only the exact value `1` turns them
-// on. Every route is for a signed-in page: the schedule runner's key is refused.
+// on. Every route is for a signed-in page and refuses the schedule runner's key,
+// except `start`, `send`, `follow` and `stop`: the runner's key uses those for
+// the programs of its own scheduled runs alone, on the yes a page stored.
 const MCP_PROGRAMS_ENABLED = process.env.RISU_MCP_PROGRAMS === '1'
 const mcpPrograms = createMcpPrograms({
     enabled: MCP_PROGRAMS_ENABLED,
@@ -1930,7 +1932,7 @@ mcpPrograms.load();
 // Signals and an uncaught exception end in this event too.
 process.on('exit', () => mcpPrograms.stopAll());
 if (MCP_PROGRAMS_ENABLED) {
-    console.log("[MCP programs] On: signed-in pages may start node, npm, npx, uvx, docker and the programs added in Settings with this server's rights. Programs of modules work on every page; programs of the Utility server library work in Utility and Hybrid.");
+    console.log("[MCP programs] On: signed-in pages may start node, npm, npx, uvx, docker and the programs added in Settings with this server's rights. Programs of modules work on every page; programs of the Utility server library work in Utility and Hybrid, and in a scheduled run that they are ticked for.");
 } else if ((process.env.RISU_MCP_PROGRAMS ?? '') !== '') {
     console.log('[MCP programs] RISU_MCP_PROGRAMS is not 1, so MCP programs stay off.');
 }
@@ -1951,10 +1953,12 @@ function refuseMcpProgramsBody(error, req, res, next) {
     const tooLarge = error.status === 413;
     res.status(tooLarge ? 413 : 400).send({ ok: false, code: tooLarge ? 'too-large' : 'bad-request' });
 }
-function mcpProgramsRoute(name, handler, limit = 2 * 1024 * 1024) {
-    app.post(`/api/mcp-programs/${name}`, mcpProgramsRouteLimiter, noStore, authBeforeBody(checkViewerKey), express.json({ limit }), refuseMcpProgramsBody, asyncRoute(async (req, res) => {
+// `check` refuses before the body is read. `runner` comes from the key it
+// verified, never from the body.
+function mcpProgramsRoute(name, handler, check = checkViewerKey, limit = 2 * 1024 * 1024) {
+    app.post(`/api/mcp-programs/${name}`, mcpProgramsRouteLimiter, noStore, authBeforeBody(check), express.json({ limit }), refuseMcpProgramsBody, asyncRoute(async (req, res) => {
         try {
-            const answer = await handler(req.body);
+            const answer = await handler(req.body, { runner: req.scheduleRunner === true });
             res.status(answer.status).send(answer.body);
         } catch (error) {
             console.error(`[MCP programs] ${name} failed (${typeof error?.code === 'string' ? error.code : 'unknown'}).`);
@@ -1964,10 +1968,11 @@ function mcpProgramsRoute(name, handler, limit = 2 * 1024 * 1024) {
 }
 mcpProgramsRoute('approved', mcpPrograms.approved);
 mcpProgramsRoute('approve', mcpPrograms.approve);
-mcpProgramsRoute('start', mcpPrograms.start);
-mcpProgramsRoute('send', mcpPrograms.send, 16 * 1024 * 1024);
-mcpProgramsRoute('follow', mcpPrograms.follow);
-mcpProgramsRoute('stop', mcpPrograms.stop);
+mcpProgramsRoute('run-approvals', mcpPrograms.setRun);
+mcpProgramsRoute('start', mcpPrograms.start, checkKnownKey);
+mcpProgramsRoute('send', mcpPrograms.send, checkKnownKey, 16 * 1024 * 1024);
+mcpProgramsRoute('follow', mcpPrograms.follow, checkKnownKey);
+mcpProgramsRoute('stop', mcpPrograms.stop, checkKnownKey);
 mcpProgramsRoute('list', mcpPrograms.list);
 mcpProgramsRoute('revoke', mcpPrograms.revoke);
 mcpProgramsRoute('restore-clear', mcpPrograms.restoreClear);
@@ -2717,6 +2722,24 @@ async function checkViewerKey(req, res) {
         return false;
     }
     req.viewerKeyHash = keyHash;
+    return true;
+}
+// Any known key, the schedule runner's too; `req.scheduleRunner` says which it
+// is. A binding that cannot be inspected is refused rather than taken as a page.
+async function checkKnownKey(req, res) {
+    const keyHash = await authKeyHash(req, res);
+    if(keyHash === null){
+        return false;
+    }
+    try {
+        req.scheduleRunner = runnerBinding.isRunnerKey(keyHash);
+    } catch (error) {
+        if(!(error instanceof BindingIoError)){
+            throw error;
+        }
+        answerRunnerIoError(res);
+        return false;
+    }
     return true;
 }
 // The heartbeat verifies the signature of a key that may already be replaced,

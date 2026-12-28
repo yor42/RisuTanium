@@ -2,8 +2,8 @@
  * The MCP servers picked for one scheduled run, online ones and local programs: their clients, their state and their
  * counters. Every listing, call, revoke and report of them goes through this object, which lives from before the run's tool
  * loop is built until the run ends. The static imports hold no platform module (the runner page loads this); transport,
- * program, client and key code load on connect. A program is started only on the desktop app, lives no longer than this
- * object and is never a workspace's: nothing here can ask.
+ * program, client and key code load on connect. A program is started on the desktop app, or by the server for the schedule
+ * runner's page, lives no longer than this object and is never a workspace's: nothing here can ask.
  *
  * Authority is the pick in the run's arm: each arm read is handed to `sync`, which closes the connection of every server no
  * longer picked. A server is `waiting`, `open` or `out`; the first reason it goes out with stands, and it never comes back.
@@ -16,10 +16,11 @@ import { defHash } from '../../mcp/library/mcpServerHash'
 import { oauthBoundShape, readServerList, type McpServerRecord } from '../../mcp/library/mcpServerRecord'
 import type { BearerOutcome, BearerSource, LibraryTransport, TransportFailure, TransportSeams, TransportSlot } from '../../mcp/libraryTransport'
 import type { MCPClient, RPCRequestResult, RPCToolCallContent } from '../../mcp/mcplib'
+import type { NodeProgramRefusal } from '../../mcp/nodePrograms'
 import { noteProgramStarted, programStartMs, readMcpLimits } from '../../mcp/mcpLimits'
 import { admitTools } from '../../mcp/serverToolText'
 import type { WorkspaceStdioSpec, commandEnvOf as CommandEnvOf } from '../../mcp/stdioSpec'
-import type { spawnStdioClient as SpawnStdioClient } from '../../mcp/stdioSpawn'
+import type { ShellModule, spawnStdioClient as SpawnStdioClient } from '../../mcp/stdioSpawn'
 import { buildWorkspaceServerUrl, type WorkspaceServerKind } from '../../mcp/workspaceServerUrl'
 import type { UnattendedServiceResult, UnattendedServices } from '../../request/toolLoop'
 import type { AdvertisedTool } from '../advertisedFor'
@@ -93,6 +94,12 @@ type Sent = { sent: false } | { sent: true, response: RPCRequestResult }
 const ACCESS_WHY: Readonly<Record<Exclude<HttpAccessCode, 'stopped'>, ExternalWhy>> = {
     changed: 'changed', invalid: 'bad-address', 'needs-lan': 'private-address', 'needs-consent': 'bad-address', 'public-http': 'bad-address',
     'needs-secret': 'key-missing', 'secret-unavailable': 'key-missing',
+}
+
+/** Why the server would not start a program, by its refusal code; any other code reads as a program that didn't start. */
+const REFUSAL_WHY: Readonly<Record<string, ExternalWhy>> = {
+    'approval-needed': 'program-save-again', 'not-installed': 'program-not-installed', 'too-many': 'program-limit',
+    'not-allowed': 'program-not-listed', 'off': 'program',
 }
 
 /** The live record of `id` when exactly one readable entry holds it. */
@@ -281,7 +288,8 @@ function answer(text: string, outcome: 'refused' | 'error' | 'stopped', notSent?
     return notSent === true ? { content, outcome, notSent } : { content, outcome }
 }
 
-export function createRunServices(signal: AbortSignal, seams: RunServicesSeams = {}): RunServices {
+/** `scheduleId` names the schedule of the run, whose yeses the server holds; without it the runner's page starts no program. */
+export function createRunServices(signal: AbortSignal, seams: RunServicesSeams = {}, scheduleId?: string): RunServices {
     /** Null until an arm has been read. */
     let rows: Row[] | null = null
     let closed = false
@@ -365,7 +373,8 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
      */
     async function startProgram(
         row: Row, url: string, spec: WorkspaceStdioSpec, startMs: number, readAuth: ReadAuth,
-        program: { spawnStdioClient: typeof SpawnStdioClient, commandEnvOf: typeof CommandEnvOf },
+        program: { spawnStdioClient: typeof SpawnStdioClient, commandEnvOf: typeof CommandEnvOf, NodeProgramRefusal: typeof NodeProgramRefusal },
+        loadShell: (() => Promise<ShellModule>) | undefined,
     ): Promise<void> {
         const life = new AbortController()
         const standIn: RowTransport = {
@@ -385,6 +394,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                     signal: life.signal,
                     killTree: true,
                     quiet: true,
+                    ...(loadShell === undefined ? {} : { loadShell }),
                     beforeCreate: async () => {
                         const read = await freshArm(readAuth)
                         // No await from here to `Command.create`.
@@ -419,7 +429,10 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
             listing = raced.settled ? raced.value : null
         } catch (error) {
             if (row.state === 'waiting' && !stopped()) {
-                out(row, error instanceof Error && error.message === 'MCP did not respond' ? 'timed-out' : 'program-stopped')
+                const refused = error instanceof program.NodeProgramRefusal
+                    ? Object.hasOwn(REFUSAL_WHY, error.code) ? REFUSAL_WHY[error.code] : 'program-stopped'
+                    : null
+                out(row, refused ?? (error instanceof Error && error.message === 'MCP did not respond' ? 'timed-out' : 'program-stopped'))
             }
         } finally {
             clearTimeout(timer)
@@ -457,11 +470,16 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         const caps = await nodeLibraryCaps()
         const limits = await readMcpLimits()
         const program = waiting().some((row) => row.kind === 'stdio')
-            ? await Promise.all([import('../../mcp/stdioSpawn'), import('../../mcp/stdioSpec'), import('../../mcp/ownPrograms')])
-                .then(([spawn, stdio, own]) => ({ ...spawn, ...stdio, ...own }))
+            ? await Promise.all([
+                import('../../mcp/stdioSpawn'), import('../../mcp/stdioSpec'), import('../../mcp/ownPrograms'),
+                import('../../mcp/nodePrograms'), import('./runnerPage'),
+            ]).then(([spawn, stdio, own, node, runner]) => ({ ...spawn, ...stdio, ...own, ...node, ...runner }))
             : null
+        // The runner's page has the server start programs: it keeps the list of own programs and the schedule's yes.
+        let onServer = false
         if (program !== null) {
-            startsPrograms = program.stdioSpawnRefusal() === null
+            onServer = scheduleId !== undefined && program.isNodeProgramsPage() && program.isRunnerPage()
+            startsPrograms = onServer || program.stdioSpawnRefusal() === null
         }
         if (stopped()) {
             return []
@@ -512,7 +530,7 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
                     }
                     continue
                 }
-                const listed = await program.programListed(access.spec.command)
+                const listed = onServer || await program.programListed(access.spec.command)
                 if (stopped()) {
                     return []
                 }
@@ -569,7 +587,10 @@ export function createRunServices(signal: AbortSignal, seams: RunServicesSeams =
         const timer = setTimeout(() => budget.abort(), seams.listingBudgetMs ?? limits.startSeconds * 1000)
         // A program's start has its own limit, from the user's setting.
         const starting = program === null ? [] : programs.filter((entry) => entry.row.state === 'waiting')
-            .map((entry) => startProgram(entry.row, entry.url, entry.spec, programStartMs(entry.url, limits), readAuth, program))
+            .map((entry) => startProgram(
+                entry.row, entry.url, entry.spec, programStartMs(entry.url, limits), readAuth, program,
+                onServer ? program.createNodeProgramLink({ owners: [`run:${scheduleId}`], endForAll: () => true }).loadShell : undefined,
+            ))
         try {
             await Promise.all([...starting, ...prepared.filter((entry) => entry.row.state === 'waiting').map(async (entry) => {
                 const { row } = entry

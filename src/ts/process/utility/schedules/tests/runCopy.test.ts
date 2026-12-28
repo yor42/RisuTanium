@@ -20,7 +20,7 @@ const REASONS: Record<RunFailureReason, true> = {
     'empty-text': true, 'text-too-long': true, 'invalid-time': true, 'invalid-days': true, 'past': true, 'too-soon': true,
     'conversation-gone': true, 'no-preset': true, 'assistant': true, 'preset-refused': true, 'no-model': true, 'max-schedules': true,
     'state-unreadable': true, 'sealed': true, 'unsupported': true, 'arm-failed': true, 'list-refused': true, 'absent': true,
-    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true, 'unpaired': true,
+    'not-editable': true, 'edit-failed': true, 'caps-invalid': true, 'caps-unreadable': true, 'store-refused': true, 'native-refused': true, 'unpaired': true, 'programs-refused': true,
 }
 const ALL = Object.keys(REASONS) as RunFailureReason[]
 

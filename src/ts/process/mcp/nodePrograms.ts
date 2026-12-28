@@ -148,6 +148,18 @@ export async function nodeApprove(owner: string, hash: string, choice: NodeAppro
     }
 }
 
+/**
+ * Replaces a schedule's yeses on the server: its rows of `hashes` stay, its others go, and `add` also stores the missing
+ * ones. A 404 (the programs are off, or the server is too old to have the route) is done too: no run can start anything
+ * there. Any other failure rejects.
+ */
+export async function nodeSetRunPrograms(owner: string, hashes: readonly string[], add: boolean): Promise<void> {
+    const answer = await post('run-approvals', { owner, hashes, add }, NODE_APPROVAL_LIMIT_MS);
+    if (answer.status !== 200 && answer.status !== 404) {
+        throw failureOf('run-approvals', answer);
+    }
+}
+
 export type NodeApprovalRow = { owner: string, hash: string, at: number };
 
 function isApprovalRow(row: unknown): row is NodeApprovalRow {

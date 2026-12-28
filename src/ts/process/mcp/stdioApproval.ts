@@ -5,7 +5,7 @@ import { isTauri } from "src/ts/platform";
 import { detach, raceAbort } from "../abortRace";
 import type { ToolLoopState } from "../request/toolLoop";
 import type { KeptSealedClear, KeptSealedOptions } from "./toolGrants";
-import { isNodeProgramsPage, nodeApprove, nodeApproved, nodeListApprovals, nodeRestoreClear, nodeRevoke, type NodeApprovalChoice } from "./nodePrograms";
+import { isNodeProgramsPage, nodeApprove, nodeApproved, nodeListApprovals, nodeRestoreClear, nodeRevoke, nodeSetRunPrograms, type NodeApprovalChoice } from "./nodePrograms";
 import { auditSpawnDecision, auditSpawnRevoked } from "./toolAudit";
 import { formatStdioConsent, formatWorkspaceStdioConsent, stdioSpecHash, type StdioSpec, type WorkspaceStdioConsentView } from "./stdioSpec";
 
@@ -249,6 +249,35 @@ async function sendNodeApproval(ownerKey: string, hash: string, choice: NodeAppr
             return true;
         } catch (error) {
             console.error('MCP: Failed to send a stdio approval:', error);
+            return false;
+        }
+    });
+    writeChain = step.then(() => undefined);
+    return await step;
+}
+
+/** A schedule's own owner on a Node server. */
+const RUN_OWNER_PREFIX = 'run:';
+
+/**
+ * Stores or takes back what the runs of a schedule may start on a Node server, which keeps the yes of `hashes` for this
+ * schedule and drops its others; `add` also stores the missing ones. False when the server did not take it; true with no
+ * request on a page that has no such server. A step on the write chain, so a restore's clear is sent after it; while the
+ * restore seal is set nothing is added.
+ */
+export async function setRunPrograms(scheduleId: string, hashes: readonly string[], add: boolean): Promise<boolean> {
+    if (!isNodeProgramsPage()) {
+        return true;
+    }
+    if (add && workspaceSealed) {
+        return false;
+    }
+    const step = writeChain.then(async (): Promise<boolean> => {
+        try {
+            await nodeSetRunPrograms(`${RUN_OWNER_PREFIX}${scheduleId}`, hashes, add);
+            return true;
+        } catch (error) {
+            console.error('MCP: Failed to set the programs of a schedule:', error);
             return false;
         }
     });
