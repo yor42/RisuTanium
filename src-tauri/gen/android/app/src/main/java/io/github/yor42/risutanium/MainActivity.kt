@@ -94,7 +94,7 @@ class MainActivity : TauriActivity() {
 
   private fun requestBarColor(color: Int) = barGate.request(color)
 
-  // The window flag that keeps the screen on, set by the page for the length of a restore. Main thread only.
+  // The window flag that keeps the screen on, set by the page for the length of a restore or a Sync. Main thread only.
   private fun applyKeepScreenOn(on: Boolean) {
     if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -369,7 +369,7 @@ class MainActivity : TauriActivity() {
     webView.settings.allowContentAccess = true
     // A new page life ends any update attempt of the old page.
     AppUpdateService.shared.newPage()
-    // A new page life holds no restore, so a flag the old page left set is cleared.
+    // A new page life holds no restore or Sync, so a flag the old page left set is cleared.
     applyKeepScreenOn(false)
     // A new page life forgets the old page's pick arm and any link it captured.
     ImportPick.capture.newPage()

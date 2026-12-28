@@ -28,6 +28,12 @@ import { cleanResultLines, forgetPrompt, type Formats } from '../texts'
 
 vi.setConfig({ testTimeout: 60_000 })
 
+const platform = vi.hoisted(() => ({ android: false }))
+vi.mock(import('../../storage/tauriByteTransport'), async (importOriginal) => ({
+    ...await importOriginal(),
+    isAndroidTransport: () => platform.android,
+}))
+
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => { throw new Error('no page store in this test') } }))
@@ -176,10 +182,57 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    platform.android = false
     resetHostStateForTests()
     resetTaskHostForTests()
     clearLandedPageForTests()
     vi.restoreAllMocks()
+})
+
+// ---------------------------------------------------------------- the line under the card
+
+const KEEP_OPEN = "Don't lock the screen or switch to another app until this finishes."
+const BOTH = `${KEEP_OPEN} Other pages of this app are fine.`
+
+describe('T8: the line under the card on a phone', () => {
+    test.each([[true, BOTH], [false, undefined]] as const)('a Check, also while it repairs (phone %s)', async (android, line) => {
+        platform.android = android
+        const checking = gate()
+        const repairing = gate()
+        const held = rig(null, {
+            check: async (input: SyncCheckInput) => {
+                checking.arrive()
+                await checking.wait
+                input.onProgress!({ bytes: 4, totalBytes: 4, done: true })
+                repairing.arrive()
+                await repairing.wait
+                return report
+            },
+        })
+        const run = flowOf(held).check()
+        await checking.reached
+        expect([taskHostView()!.background, taskHostView()!.subtitle]).toEqual([true, line])
+        checking.go()
+        await repairing.reached
+        expect([taskHostView()!.stepIndex, taskHostView()!.background, taskHostView()!.subtitle]).toEqual([2, true, line])
+        repairing.go()
+        await close()
+        await run
+    })
+
+    test.each([true, false])('a password change has none (phone %s)', async android => {
+        platform.android = android
+        const changing = gate()
+        const held = rig(null, { rewrap: async () => { changing.arrive(); await changing.wait; return { kind: 'ok', slotId: 'x', created: 1n, prune: 'kept' } satisfies RewrapResult } })
+        const run = flowOf(held).changePassword()
+        const form = await screen('change-password')
+        press(form, { kind: 'change-password', current: PASSWORD, next: NEW_PASSWORD })
+        await changing.reached
+        expect([taskHostView()!.title, taskHostView()!.subtitle]).toEqual([texts.tools.changePassword, undefined])
+        changing.go()
+        await close()
+        await run
+    })
 })
 
 // ---------------------------------------------------------------- clean-up

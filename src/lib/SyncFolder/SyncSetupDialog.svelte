@@ -8,6 +8,7 @@
     import { backupPasswordProblem, encryptionIsSlow, type BackupPasswordProblem } from '../../ts/setting/backupPassword'
     import { hostState, type HostScreen, type ScreenAnswer } from '../../ts/syncFolder/hostState.svelte'
     import { cleanPcName } from '../../ts/syncFolder/setup'
+    import { isAndroidTransport } from '../../ts/storage/tauriByteTransport'
     import PatternDialog from '../Nexus/pattern/PatternDialog.svelte'
 
     /**
@@ -36,6 +37,8 @@
 
     const mode = held.kind === 'setup' ? held.mode : null
     const nameOnly = mode === 'name' || mode === 'rename'
+    // A folder that the sync app has not filled yet looks new, so a phone says so on the form that would set it up.
+    const maybeSyncing = mode === 'new' && isAndroidTransport()
     let first = $state('')
     let second = $state('')
     let shown = $state(false)
@@ -134,6 +137,9 @@
                 {/if}
                 {#if mode === 'join'}
                     <p>{texts.setup.joinHint}</p>
+                {/if}
+                {#if maybeSyncing}
+                    <p>{texts.phone.alreadySyncing}</p>
                 {/if}
             </div>
 

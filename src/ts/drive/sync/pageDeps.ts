@@ -46,7 +46,7 @@ async function phoneUploadOf(handlers: PageSyncOwn['phone']): Promise<PhoneUploa
 export async function syncPageDeps(own: PageSyncOwn): Promise<PullDeps> {
     const { getAppStore, getAppStoreKind } = await import('../../storage/store/appStore')
     if (await getAppStoreKind() !== 'tauri') {
-        throw new Error('A sync folder runs on the desktop app only.')
+        throw new Error('A sync folder runs in the app only.')
     }
     const store = await getAppStore()
     if (!hasWriter(store)) {

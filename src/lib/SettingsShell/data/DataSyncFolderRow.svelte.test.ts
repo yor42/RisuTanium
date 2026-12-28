@@ -184,24 +184,27 @@ describe('T1-PLATFORM: off desktop', () => {
 describe('the row on a phone', () => {
     afterEach(() => { vi.unstubAllEnvs() })
 
-    async function onPhone(flag: boolean): Promise<void> {
+    async function onPhone(): Promise<void> {
         page.desktop = false
         page.android = true
-        if (flag) vi.stubEnv('VITE_RISU_MEASURE', '1')
+        // A build without the measurement flag, as every release build is.
+        vi.stubEnv('VITE_RISU_MEASURE', '')
         mounted.push(mount(DataSyncFolderRow, { target: document.body, props: {} }))
-        if (flag) await until(() => expect(more()).not.toBeNull())
-        else await settle()
+        await settle()
     }
 
-    test('T23 without the measurement flag it is disabled with its reason and reads nothing', async () => {
-        await onPhone(false)
-        expect(main().getAttribute('aria-disabled')).toBe('true')
-        expect(document.querySelector('[data-sync-reason]')!.textContent).toBe(texts.folder.desktopOnly)
-        expect(page.statusReads).toBe(0)
+    test('T1 it is enabled, reads the status and a press starts the flow', async () => {
+        await onPhone()
+        expect(main().getAttribute('aria-disabled')).toBeNull()
+        await until(() => expect(page.statusReads).toBeGreaterThan(0))
+        expect(document.querySelector('[data-sync-reason]')).toBeNull()
+        main().click()
+        await until(() => expect(page.order).toEqual(['host', 'press']))
     })
 
-    test('T24 with the flag it works, offers to forget, and has no clean-up and no list of deletes', async () => {
-        await onPhone(true)
+    test('T24 it offers to forget, and has no clean-up and no list of deletes', async () => {
+        await onPhone()
+        await until(() => expect(more()).not.toBeNull())
         expect(main().getAttribute('aria-disabled')).toBeNull()
         expect(document.querySelector('[data-sync-reason]')).toBeNull()
         more()!.click()

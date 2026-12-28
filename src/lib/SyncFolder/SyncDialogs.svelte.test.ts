@@ -14,6 +14,12 @@ vi.mock(import('../../ts/stores.svelte'), () => ({
     alertStore: writable({ type: 'none', msg: '' }),
 }) as unknown as typeof import('../../ts/stores.svelte'))
 
+const platform = vi.hoisted(() => ({ android: false }))
+vi.mock(import('../../ts/storage/tauriByteTransport'), async (importOriginal) => ({
+    ...await importOriginal(),
+    isAndroidTransport: () => platform.android,
+}))
+
 import { language } from '../../lang'
 import { tickFake } from '../../ts/tests/svelteTick.test-helpers'
 import { dispatchBack, resetBackHandlersForTests } from '../../ts/backHandlers'
@@ -31,6 +37,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+    platform.android = false
     for (const app of mounted.splice(0)) await unmount(app)
     document.body.replaceChildren()
     resetHostStateForTests()
@@ -293,6 +300,31 @@ describe('T1-SETUP (component): the set-up form', () => {
         await settle()
         expect(field('password').type).toBe('text')
         expect(field('password-again').type).toBe('text')
+    })
+
+    const ALREADY = 'Already syncing on another device? Cancel and let your sync app finish first.'
+
+    const description = (): string => {
+        const dialog = byPart('pattern-dialog')!
+        return document.getElementById(dialog.getAttribute('aria-describedby')!)!.textContent ?? ''
+    }
+
+    test('T17 on a phone the form for a new folder says it in its description, and "Set up" still answers', async () => {
+        platform.android = true
+        const { answer } = await show(form('new'), {}, 'Office')
+        expect(description()).toContain(ALREADY)
+        type(field('password'), 'correct horse')
+        type(field('password-again'), 'correct horse')
+        byPart<HTMLButtonElement>('sync-folder-submit')!.click()
+        expect(await answer).toEqual({ kind: 'setup', name: 'Office', password: 'correct horse' })
+    })
+
+    test.each([
+        ['join', true], ['name', true], ['rename', true], ['new', false], ['join', false], ['name', false], ['rename', false],
+    ] as const)('T17 the form "%s" does not say it (phone %s)', async (mode, android) => {
+        platform.android = android
+        await show({ kind: 'setup', mode, folderLabel: 'sync', problem: null })
+        expect(document.body.textContent).not.toContain(ALREADY)
     })
 
     test('a join has one password entry, and only the name form has none', async () => {

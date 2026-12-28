@@ -40,11 +40,11 @@ const FORMATS: Formats = { time: ms => `<${ms}>`, size: bytes => `${bytes} B` }
 const DESKTOP: TextContext = { thisName: 'Desktop', formats: FORMATS }
 const NOBODY: TextContext = { thisName: null, formats: FORMATS }
 
-const BACKUP = 'Replaced data can\'t be restored from the sync folder. To keep a copy of this PC\'s data, cancel and make a backup on this PC first. To keep another PC\'s data, make a backup on that PC before its next Sync.'
+const BACKUP = 'Replaced data can\'t be restored from the sync folder. To keep a copy of this device\'s data, cancel and make a backup on this device first. To keep another device\'s data, make a backup on that device before its next Sync.'
 const WAIT = 'If your sync app is still working, cancel, wait, and sync again.'
 const CHOOSE = 'Choose whose data to keep. The two can\'t be merged.'
-const OWN_GONE = 'The sync this PC last had is no longer in the folder.'
-const sameName = (name: string): string => `"${name}" is also the name of this PC. That sync was made here, or on another PC with the same name.`
+const OWN_GONE = 'The sync this device last had is no longer in the folder.'
+const sameName = (name: string): string => `"${name}" is also the name of this device. That sync was made here, or on another device with the same name.`
 
 // ---------------------------------------------------------------- T1-TABLES
 
@@ -162,11 +162,11 @@ async function dialogOf(name: string, context: TextContext = DESKTOP) {
 }
 
 const CANCEL = ['Cancel', null, '']
-const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this PC.`
-const lossAll = (device: string): string => `This PC loses everything that isn't in ${device}'s sync, even what it had already synced.`
+const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this device.`
+const lossAll = (device: string): string => `This device loses everything that isn't in ${device}'s sync, even what it had already synced.`
 const keepMine = (list: string, plural = false): string =>
-    `This PC's data replaces ${list} in the folder. Other PCs take it at their next Sync. What only ${plural ? 'those syncs contain' : 'that sync contains'} is lost.`
-const MINE_NEW = 'This PC\'s data is uploaded as a new, complete sync. Other PCs take it at their next Sync.'
+    `This device's data replaces ${list} in the folder. Other devices take it at their next Sync. What only ${plural ? 'those syncs contain' : 'that sync contains'} is lost.`
+const MINE_NEW = 'This device\'s data is uploaded as a new, complete sync. Other devices take it at their next Sync.'
 
 describe('T1-COPY: the whole dialog of every case on a real ask', () => {
     test('join', async () => {
@@ -175,8 +175,8 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
             lines: [CHOOSE],
             choices: [
                 CANCEL,
-                ['Use Test PC\'s data', 'Synced <1000>', `${replaces('Test PC')} This PC loses everything that isn't in Test PC's sync.`],
-                ['Keep this PC\'s data', null, keepMine('Test PC (<1000>)')],
+                ['Use Test PC\'s data', 'Synced <1000>', `${replaces('Test PC')} This device loses everything that isn't in Test PC's sync.`],
+                ['Keep this device\'s data', null, keepMine('Test PC (<1000>)')],
             ],
             note: BACKUP,
         })
@@ -185,23 +185,23 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
     test('join with no sync that can be read', async () => {
         expect(await dialogOf('join whose only sync is damaged')).toEqual({
             title: 'This folder already has data.',
-            lines: ['None of its syncs can be read on this PC.', WAIT, '1 file in the folder can\'t be read yet.'],
-            choices: [CANCEL, ['Keep this PC\'s data', null, MINE_NEW]],
+            lines: ['None of its syncs can be read on this device.', WAIT, '1 file in the folder can\'t be read yet.'],
+            choices: [CANCEL, ['Keep this device\'s data', null, MINE_NEW]],
             note: null,
         })
     })
 
     test('diverged: what changed here, and what is no longer in the other sync, is lost', async () => {
         expect(await dialogOf('diverged')).toEqual({
-            title: 'This PC and Test PC both changed.',
+            title: 'This device and Test PC both changed.',
             lines: [CHOOSE],
             choices: [
                 CANCEL,
                 [
                     'Use Test PC\'s data', 'Synced <1002>',
-                    `${replaces('Test PC')} This PC loses everything it changed since its last sync, and everything that is no longer in Test PC\'s sync.`,
+                    `${replaces('Test PC')} This device loses everything it changed since its last sync, and everything that is no longer in Test PC\'s sync.`,
                 ],
-                ['Keep this PC\'s data', null, keepMine('Test PC (<1002>)')],
+                ['Keep this device\'s data', null, keepMine('Test PC (<1002>)')],
             ],
             note: BACKUP,
         })
@@ -209,12 +209,12 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
 
     test('superseded: everything that is not in the sync is lost (mutant M46)', async () => {
         expect(await dialogOf('the base replaced')).toEqual({
-            title: 'Other data was chosen over the sync this PC last had. The folder now has Office\'s sync.',
-            lines: ['This PC has changes since then.'],
+            title: 'Other data was chosen over the sync this device last had. The folder now has Office\'s sync.',
+            lines: ['This device has changes since then.'],
             choices: [
                 CANCEL,
                 ['Use Office\'s data', 'Synced <1000>', `${replaces('Office')} ${lossAll('Office')}`],
-                ['Keep this PC\'s data', null, keepMine('Office (<1000>)')],
+                ['Keep this device\'s data', null, keepMine('Office (<1000>)')],
             ],
             note: BACKUP,
         })
@@ -222,12 +222,12 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
 
     test('unlinked', async () => {
         expect(await dialogOf('unlinked')).toEqual({
-            title: 'Test PC\'s sync doesn\'t continue from the one this PC last had.',
+            title: 'Test PC\'s sync doesn\'t continue from the one this device last had.',
             lines: ['The folder may have been changed or restored outside the app.'],
             choices: [
                 CANCEL,
                 ['Use Test PC\'s data', 'Synced <1000>', `${replaces('Test PC')} ${lossAll('Test PC')}`],
-                ['Keep this PC\'s data', null, keepMine('Test PC (<1000>)')],
+                ['Keep this device\'s data', null, keepMine('Test PC (<1000>)')],
             ],
             note: BACKUP,
         })
@@ -236,18 +236,18 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
     test('competing with the base as a tip, pulled: the base names Laptop and is never called this PC\'s own (M47, M50)', async () => {
         expect(await dialogOf('competing with the base as a tip, pulled')).toEqual({
             title: 'Choose which data to keep.',
-            lines: ['The data in the folder and on this PC can\'t be merged.', 'The folder has 2 syncs that don\'t build on each other.'],
+            lines: ['The data in the folder and on this device can\'t be merged.', 'The folder has 2 syncs that don\'t build on each other.'],
             choices: [
                 CANCEL,
                 [
-                    'Use the sync this PC last had', 'Made by Laptop, synced <1002>',
-                    'This PC goes back to this sync. Everything that changed on this PC since it last had this sync is lost. The other sync in the folder is replaced too: Office (<1000>).',
+                    'Use the sync this device last had', 'Made by Laptop, synced <1002>',
+                    'This device goes back to this sync. Everything that changed on this device since it last had this sync is lost. The other sync in the folder is replaced too: Office (<1000>).',
                 ],
                 [
                     'Use Office\'s data', 'Synced <1000>',
-                    `${replaces('Office')} ${lossAll('Office')} The other sync in the folder is replaced too: the sync this PC last had (Laptop, <1002>).`,
+                    `${replaces('Office')} ${lossAll('Office')} The other sync in the folder is replaced too: the sync this device last had (Laptop, <1002>).`,
                 ],
-                ['Keep this PC\'s data', null, keepMine('Office (<1000>)')],
+                ['Keep this device\'s data', null, keepMine('Office (<1000>)')],
             ],
             note: BACKUP,
         })
@@ -256,11 +256,11 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
     test('competing with the base as a tip, made here: the same texts name Desktop', async () => {
         const dialog = await dialogOf('competing with the base as a tip, made here')
         expect(dialog.choices[1]).toEqual([
-            'Use the sync this PC last had', 'Made by Desktop, synced <1000>',
-            'This PC goes back to this sync. Everything that changed on this PC since it last had this sync is lost. The other sync in the folder is replaced too: Office (<1000>).',
+            'Use the sync this device last had', 'Made by Desktop, synced <1000>',
+            'This device goes back to this sync. Everything that changed on this device since it last had this sync is lost. The other sync in the folder is replaced too: Office (<1000>).',
         ])
         expect(dialog.choices[2][2]).toBe(
-            `${replaces('Office')} ${lossAll('Office')} The other sync in the folder is replaced too: the sync this PC last had (Desktop, <1000>).`,
+            `${replaces('Office')} ${lossAll('Office')} The other sync in the folder is replaced too: the sync this device last had (Desktop, <1000>).`,
         )
         expect(dialog.choices[3][2]).toBe(keepMine('Office (<1000>)'))
     })
@@ -269,20 +269,20 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
         expect(await dialogOf('competing with a single tip')).toEqual({
             title: 'Choose which data to keep.',
             lines: [
-                'The data in the folder and on this PC can\'t be merged.', 'The sync this PC last had can\'t be read.',
+                'The data in the folder and on this device can\'t be merged.', 'The sync this device last had can\'t be read.',
                 `1 file in the folder can't be read yet. ${WAIT}`,
             ],
             choices: [
                 CANCEL,
                 ['Use Office\'s data', 'Synced <1000>', `${replaces('Office')} ${lossAll('Office')}`],
-                ['Keep this PC\'s data', null, keepMine('Office (<1000>)')],
+                ['Keep this device\'s data', null, keepMine('Office (<1000>)')],
             ],
             note: BACKUP,
         })
     })
 
     test('rolled-back: the folder went back, and every sync there is replaced too (M25)', async () => {
-        const tail = 'This older sync replaces the characters, chats and settings on this PC. This PC loses everything that isn\'t in it, even what it had already synced.'
+        const tail = 'This older sync replaces the characters, chats and settings on this device. This device loses everything that isn\'t in it, even what it had already synced.'
         expect(await dialogOf('rolled-back', NOBODY)).toEqual({
             title: 'The folder went back to older syncs.',
             lines: [OWN_GONE, WAIT],
@@ -290,7 +290,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
                 CANCEL,
                 ['Use the sync from <1002>', 'Made by Test PC', `${tail} The other sync in the folder is replaced too: Test PC (<1000>).`],
                 ['Use the sync from <1000>', 'Made by Test PC', `${tail} The other sync in the folder is replaced too: Test PC (<1002>).`],
-                ['Keep this PC\'s data', null, keepMine('Test PC (<1002>) and Test PC (<1000>)', true)],
+                ['Keep this device\'s data', null, keepMine('Test PC (<1002>) and Test PC (<1000>)', true)],
             ],
             note: BACKUP,
         })
@@ -300,30 +300,30 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
         expect(await dialogOf('rollback', NOBODY)).toEqual({
             title: 'The folder went back to an older sync.',
             lines: [OWN_GONE, 'The newest one there was made by Test PC (<1000>).', WAIT],
-            choices: [CANCEL, ['Keep this PC\'s data', null, keepMine('Test PC (<1000>)')]],
+            choices: [CANCEL, ['Keep this device\'s data', null, keepMine('Test PC (<1000>)')]],
             note: null,
         })
     })
 
     test('publish after a restore: the sync that is only in the folder is named with its device and time (E13)', async () => {
         expect(await dialogOf('publish with a change over the base')).toEqual({
-            title: 'Upload this PC\'s data?',
-            lines: ['This PC\'s data was replaced since its last sync, by a restored backup, a restore point or an interrupted sync.'],
+            title: 'Upload this device\'s data?',
+            lines: ['This device\'s data was replaced since its last sync, by a restored backup, a restore point or an interrupted sync.'],
             choices: [
                 CANCEL,
-                ['Upload this PC\'s data', null, 'Other PCs take this data at their next Sync. What is only in Test PC\'s sync from <1000> is lost.'],
+                ['Upload this device\'s data', null, 'Other devices take this data at their next Sync. What is only in Test PC\'s sync from <1000> is lost.'],
             ],
             note: null,
         })
         const empty = await dialogOf('publish over an empty folder')
-        expect(empty.choices[1][2]).toBe('Other PCs take this data at their next Sync.')
+        expect(empty.choices[1][2]).toBe('Other devices take this data at their next Sync.')
     })
 
     test('own-unreadable', async () => {
         expect(await dialogOf('own-unreadable')).toEqual({
-            title: 'The sync this PC last had can\'t be read.',
+            title: 'The sync this device last had can\'t be read.',
             lines: [WAIT, '1 file in the folder can\'t be read yet.'],
-            choices: [CANCEL, ['Keep this PC\'s data', null, MINE_NEW]],
+            choices: [CANCEL, ['Keep this device\'s data', null, MINE_NEW]],
             note: null,
         })
     })
@@ -334,7 +334,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
             lines: ['If your sync app is still working, wait and sync again. Otherwise press Sync on Test PC; it uploads the missing files it still has.'],
             choices: [
                 CANCEL,
-                ['Keep this PC\'s data', null, `${keepMine('Test PC (<1002>)')} A PC that already has Test PC's data takes this PC's data at its next Sync.`],
+                ['Keep this device\'s data', null, `${keepMine('Test PC (<1002>)')} A device that already has Test PC's data takes this device's data at its next Sync.`],
             ],
             note: null,
         })
@@ -342,15 +342,15 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
 
     test('restored-pull that can finish', async () => {
         expect(await dialogOf('restored-pull that can finish', NOBODY)).toEqual({
-            title: 'A sync was interrupted, and this PC\'s data was restored since.',
+            title: 'A sync was interrupted, and this device\'s data was restored since.',
             lines: ['The interrupted sync was Test PC\'s (<1004>).'],
             choices: [
                 CANCEL,
                 [
                     'Finish that sync', 'Synced <1004>',
-                    'Test PC\'s data replaces the characters, chats and settings on this PC, also what was restored. This PC loses everything that isn\'t in Test PC\'s sync, even what it had already synced.',
+                    'Test PC\'s data replaces the characters, chats and settings on this device, also what was restored. This device loses everything that isn\'t in Test PC\'s sync, even what it had already synced.',
                 ],
-                ['Keep this PC\'s data', null, keepMine('the interrupted sync from Test PC (<1004>)')],
+                ['Keep this device\'s data', null, keepMine('the interrupted sync from Test PC (<1004>)')],
             ],
             note: BACKUP,
         })
@@ -361,12 +361,12 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
             title: 'A sync was interrupted.',
             lines: [
                 'The app can\'t tell whether Test PC\'s data was already in place.',
-                'This PC\'s data may have been restored from a backup, or changed by an interrupted sync.',
+                'This device\'s data may have been restored from a backup, or changed by an interrupted sync.',
             ],
             choices: [
                 CANCEL,
                 ['Finish that sync', 'Synced <1004>', `${replaces('Test PC')} ${lossAll('Test PC')}`],
-                ['Keep this PC\'s data', null, keepMine('the interrupted sync from Test PC (<1004>)')],
+                ['Keep this device\'s data', null, keepMine('the interrupted sync from Test PC (<1004>)')],
             ],
             note: BACKUP,
         })
@@ -379,7 +379,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
             choices: [
                 CANCEL,
                 ['Use the synced versions', null, 'The item above is replaced by Test PC\'s version. Your changes to it are lost. Your other changes stay.'],
-                ['Keep this PC\'s versions', null, keepMine('the interrupted sync from Test PC (<1004>)')],
+                ['Keep this device\'s versions', null, keepMine('the interrupted sync from Test PC (<1004>)')],
             ],
             note: BACKUP,
         })
@@ -387,13 +387,13 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
 
     test('worn', async () => {
         expect(await dialogOf('worn', NOBODY)).toEqual({
-            title: 'These items can\'t be replaced on this PC:',
+            title: 'These items can\'t be replaced on this device:',
             lines: ['Image or file: custom-one', 'The app tried twice.'],
             choices: [
                 CANCEL,
                 [
-                    'Keep this PC\'s data', null,
-                    `The rest of Test PC's data is already here. This PC's versions of these items are uploaded. ${keepMine('the interrupted sync from Test PC (<1004>)')}`,
+                    'Keep this device\'s data', null,
+                    `The rest of Test PC's data is already here. This device's versions of these items are uploaded. ${keepMine('the interrupted sync from Test PC (<1004>)')}`,
                 ],
             ],
             note: null,
@@ -402,18 +402,18 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
 
     test('empty-publish', async () => {
         expect(await dialogOf('empty-publish', NOBODY)).toEqual({
-            title: 'No characters were found on this PC.',
-            lines: ['The folder has 2 characters and 4 chats from Test PC (<1000>).', 'If you go on, other PCs lose their characters, chats and settings at their next Sync.'],
+            title: 'No characters were found on this device.',
+            lines: ['The folder has 2 characters and 4 chats from Test PC (<1000>).', 'If you go on, other devices lose their characters, chats and settings at their next Sync.'],
             choices: [CANCEL, ['Upload the empty data', null, '', 'DANGER']],
             note: null,
         })
     })
 
     test('held-store, with and without the synced copy', async () => {
-        const mine = 'This PC\'s copy: replaces the synced one at the next upload.'
-        const synced = 'Synced copy: replaces this PC\'s, which is lost.'
+        const mine = 'This device\'s copy: replaces the synced one at the next upload.'
+        const synced = 'Synced copy: replaces this device\'s, which is lost.'
         expect(await dialogOf('held-store')).toEqual({
-            title: "This PC's copy of Iris conversations differs from the synced copy and may be older or incomplete.",
+            title: "This device's copy of Iris conversations differs from the synced copy and may be older or incomplete.",
             lines: [],
             stores: [['Iris conversations', [mine, synced], null]],
             choices: [CANCEL, ['Continue', null, '']],
@@ -427,7 +427,7 @@ describe('T1-COPY: the whole dialog of every case on a real ask', () => {
         const dialog = askDialog((await asked('diverged beside a half-written store')).ask, NOBODY)
         expect(dialog.stores.map(store => [store.legend, store.picks.map(pick => pick.text), store.initial])).toEqual([[
             'Iris conversations',
-            ['Decide later', 'This PC\'s copy: replaces the synced one at the next upload.', 'Synced copy: replaces this PC\'s, which is lost.'],
+            ['Decide later', 'This device\'s copy: replaces the synced one at the next upload.', 'Synced copy: replaces this device\'s, which is lost.'],
             'later',
         ]])
     })
@@ -458,7 +458,7 @@ describe('T1-COPY: shapes the scenes do not make', () => {
         const dialog = askDialog(ask, NOBODY)
         expect(dialog.choices.at(-1)?.consequence).toBe(keepMine('Laptop (<1>) and Office (<2>)', true))
         expect(dialog.choices[1].consequence).toContain(
-            'The other syncs in the folder are replaced too: Office (<2>) and the sync this PC last had (Tablet, <3>).',
+            'The other syncs in the folder are replaced too: Office (<2>) and the sync this device last had (Tablet, <3>).',
         )
     })
 
@@ -472,16 +472,16 @@ describe('T1-COPY: shapes the scenes do not make', () => {
     test.each(['yes', 'possible'] as const)('after a restore (%s) the sync this PC last had is replaced too, and listed last (E13)', async restored => {
         const ask = await handmade(held => ({ tips: THREE, warnings: { ...held.warnings, restored } }))
         expect(askDialog(ask, NOBODY).choices.at(-1)?.consequence)
-            .toBe(keepMine('Laptop (<1>), Office (<2>), and the sync this PC last had (Tablet, <3>)', true))
+            .toBe(keepMine('Laptop (<1>), Office (<2>), and the sync this device last had (Tablet, <3>)', true))
     })
 
     test('a sync without a device name or without a time', async () => {
         const nameless = [tip('a', '', 5), tip('b', 'Office', 0)]
         const ask = await handmade(() => ({ tips: nameless, options: { use: nameless, finish: null, mine: true }, diff: null }))
         const dialog = askDialog(ask, NOBODY)
-        expect(dialog.choices[1]).toMatchObject({ label: 'Use the other PC\'s data', sub: 'Synced <5>' })
+        expect(dialog.choices[1]).toMatchObject({ label: 'Use the other device\'s data', sub: 'Synced <5>' })
         expect(dialog.choices[1].consequence).toBe(
-            'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything that isn\'t in that sync, even what it had already synced. The other sync in the folder is replaced too: Office.',
+            'The other device\'s data replaces the characters, chats and settings on this device. This device loses everything that isn\'t in that sync, even what it had already synced. The other sync in the folder is replaced too: Office.',
         )
         expect(dialog.choices[2].sub).toBeNull()
         expect(dialog.choices[3].consequence).toBe(keepMine('a sync from <5> and Office', true))
@@ -491,28 +491,28 @@ describe('T1-COPY: shapes the scenes do not make', () => {
         const nameless = [tip('a', '', 5, 'newer')]
         const ask = await handmade(() => ({ tips: nameless, options: { use: nameless, finish: null, mine: true } }))
         const titleOf = (kind: SyncAsk['case']) => askDialog({ ...ask, case: kind }, NOBODY).title
-        expect(titleOf('diverged')).toBe('This PC and another PC both changed.')
-        expect(titleOf('superseded')).toBe('Other data was chosen over the sync this PC last had.')
-        expect(titleOf('unlinked')).toBe('That sync doesn\'t continue from the one this PC last had.')
+        expect(titleOf('diverged')).toBe('This device and another device both changed.')
+        expect(titleOf('superseded')).toBe('Other data was chosen over the sync this device last had.')
+        expect(titleOf('unlinked')).toBe('That sync doesn\'t continue from the one this device last had.')
         expect(askDialog({ ...ask, case: 'rollback' }, NOBODY).lines).toContain('The newest one there is from <5>.')
         const neutral = { ...ask, case: 'neutral' as const, target: { snapId: 'a', device: null, createdAt: null, settles: [] }, options: { use: nameless, finish: null, mine: true } }
-        expect(askDialog(neutral, NOBODY).lines).toContain('The app can\'t tell whether another PC\'s data was already in place.')
+        expect(askDialog(neutral, NOBODY).lines).toContain('The app can\'t tell whether another device\'s data was already in place.')
     })
 
     test('the broken texts carry the number of files (M48)', async () => {
         const broken = { snapId: 'a', code: 'record-full' as const, device: 'Laptop', createdAt: 1, count: 7 }
         const ask = await handmade(() => ({ case: 'broken-sync', broken, tips: [tip('a', 'Laptop', 1)], options: { use: [], finish: null, mine: true } }))
-        expect(askDialog(ask, NOBODY).title).toBe('Laptop\'s latest sync replaces 7 files at once. That is too many for this PC.')
-        expect(askDialog(ask, NOBODY).lines).toContain('Nothing on this PC was replaced.')
+        expect(askDialog(ask, NOBODY).title).toBe('Laptop\'s latest sync replaces 7 files at once. That is too many for this device.')
+        expect(askDialog(ask, NOBODY).lines).toContain('Nothing on this device was replaced.')
         const note = askDialog(await handmade(() => ({
             broken: { ...broken, count: 7 }, tips: [{ ...tip('a', 'Laptop', 1), broken: 'record-full' }],
             options: { use: [{ ...tip('a', 'Laptop', 1), broken: 'record-full' }], finish: null, mine: true },
         })), NOBODY).choices[1].note
-        expect(note).toBe('This sync replaces 7 files at once, too many for this PC.')
+        expect(note).toBe('This sync replaces 7 files at once, too many for this device.')
         expect(stopText({ code: 'record-full', device: 'Laptop', count: 2 } as SyncStop, { landed: false, afterQuestion: false }).text)
-            .toBe('Laptop\'s sync replaces 2 files at once. That is too many for this PC.')
+            .toBe('Laptop\'s sync replaces 2 files at once. That is too many for this device.')
         expect(stopText({ code: 'record-full' } as SyncStop, { landed: false, afterQuestion: false }).text)
-            .toBe('The latest sync replaces too many files at once for this PC.')
+            .toBe('The latest sync replaces too many files at once for this device.')
     })
 
     test('a broken choice says why, and a damaged broken sync says what to do', async () => {
@@ -540,14 +540,14 @@ describe('T1-COPY: shapes the scenes do not make', () => {
         }))
         const lines = askDialog(ask, NOBODY).lines
         expect(lines).toEqual(expect.arrayContaining([
-            'This PC\'s sync history is damaged, so the app can\'t tell what changed here.',
-            'The sync this PC last had can\'t be read.',
+            'This device\'s sync history is damaged, so the app can\'t tell what changed here.',
+            'The sync this device last had can\'t be read.',
             OWN_GONE,
             'An earlier sync was interrupted before it changed anything.',
             `2 files in the folder can't be read yet. ${WAIT}`,
             '2 syncs in the folder can\'t be read.',
         ]))
-        expect(lines.filter(line => line.startsWith('This PC\'s sync history'))).toHaveLength(1)
+        expect(lines.filter(line => line.startsWith('This device\'s sync history'))).toHaveLength(1)
         expect(lines.filter(line => /settles|replaced too/.test(line))).toEqual([])
     })
 
@@ -573,15 +573,15 @@ describe('T1-COPY: shapes the scenes do not make', () => {
         expect(mixed.choices[2].consequence).toBe(`${keepMine('the interrupted sync from Laptop (<1>)')} ${half}`)
         const worn = askDialog({ ...ask, case: 'worn' }, NOBODY)
         expect(worn.choices[1].consequence).toBe(
-            `The rest of Laptop's data is already here. This PC's versions of these items are uploaded. ${half} ${keepMine('the interrupted sync from Laptop (<1>)')}`,
+            `The rest of Laptop's data is already here. This device's versions of these items are uploaded. ${half} ${keepMine('the interrupted sync from Laptop (<1>)')}`,
         )
     })
 
     test('empty-publish: unknown counts, no counts and a singular', async () => {
         const { ask } = await asked('empty-publish')
         const lineOf = (counts: SyncAsk['counts'], tips = ask.tips) => askDialog({ ...ask, counts, tips }, NOBODY).lines[0]
-        expect(lineOf([])).toBe('The folder has syncs that this PC can\'t read.')
-        expect(lineOf(null)).toBe('The folder has syncs that this PC can\'t read.')
+        expect(lineOf([])).toBe('The folder has syncs that this device can\'t read.')
+        expect(lineOf(null)).toBe('The folder has syncs that this device can\'t read.')
         expect(lineOf([{ snapId: 'a', characters: null, chats: null }, { snapId: 'b', characters: 1, chats: 1 }], [tip('a', 'Laptop', 1), tip('b', 'Office', 2)]))
             .toBe('The folder has an unknown number of characters from Laptop (<1>) and 1 character and 1 chat from Office (<2>).')
         expect(lineOf([{ snapId: 'a', characters: 3, chats: 5 }], [tip('a', 'Laptop', 1)]))
@@ -604,7 +604,9 @@ describe('T1-COPY: shapes the scenes do not make', () => {
         // A moved file can be put back within 7 days, so only the two sentences about a move may say it.
         expect(all.filter(text => /can be restored|can be recovered|brought back|get (it|them) back|undo|for \d+ days|keeps (it|them)\b/i.test(text)))
             .toEqual([language.syncFolder.clean.undoMove, language.syncFolder.clean.movedBack])
-        expect(all.filter(text => /dropbox|onedrive|google drive|icloud|syncthing|nextcloud|\bmega\b|resilio|pcloud/i.test(text))).toEqual([])
+        // The one sync app that was tested on a phone is named, in one text only.
+        expect(all.filter(text => /dropbox|onedrive|google drive|icloud|syncthing|nextcloud|\bmega\b|resilio|pcloud/i.test(text)))
+            .toEqual([language.syncFolder.phone.tested])
     })
 })
 
@@ -624,29 +626,29 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
         const world = (await SCENES.diverged.make()).world
         const ask = askOfResult(await world.sync())
         const pulled = didOf(await world.sync({ act: 'use', snapId: ask.tips[0].snapId, fingerprint: ask.fingerprint }))
-        expect(linesOf(pulled, { landed: true })[0]).toBe('This PC now has Test PC\'s data from <1002>.')
-        expect(linesOf({ ...pulled, pulled: null })[0]).toBe('This PC now has the folder\'s data.')
+        expect(linesOf(pulled, { landed: true })[0]).toBe('This device now has Test PC\'s data from <1002>.')
+        expect(linesOf({ ...pulled, pulled: null })[0]).toBe('This device now has the folder\'s data.')
         clearLandedPageForTests()
         await editPreset(world.a.backend, 'next')
-        expect(linesOf(didOf(await world.sync()))[0]).toBe('This PC\'s data was uploaded.')
+        expect(linesOf(didOf(await world.sync()))[0]).toBe('This device\'s data was uploaded.')
         expect(linesOf(didOf(await world.sync()))).toEqual(['Up to date.'])
     })
 
     test('resumed, resolved and the notices', async () => {
         const did = await realDid()
-        expect(linesOf({ ...did, action: 'resolved', resumed: true })).toEqual(['This PC\'s data was uploaded.', 'An interrupted sync was finished.'])
+        expect(linesOf({ ...did, action: 'resolved', resumed: true })).toEqual(['This device\'s data was uploaded.', 'An interrupted sync was finished.'])
         expect(linesOf({ ...did, notice: { kind: 'superseded', device: 'Laptop' } }).slice(1)).toEqual([
-            'Other data was chosen over the sync this PC last had. The folder now has Laptop\'s sync.',
-            'What only the earlier sync had is no longer on this PC.',
+            'Other data was chosen over the sync this device last had. The folder now has Laptop\'s sync.',
+            'What only the earlier sync had is no longer on this device.',
         ])
         expect(linesOf({ ...did, notice: { kind: 'superseded', device: null } }).slice(1)).toEqual([
-            'Other data was chosen over the sync this PC last had.', 'What only the earlier sync had is no longer on this PC.',
+            'Other data was chosen over the sync this device last had.', 'What only the earlier sync had is no longer on this device.',
         ])
         expect(linesOf({ ...did, notice: { kind: 'unlinked', device: 'Laptop' } }).slice(1)).toEqual([
-            'Laptop\'s sync doesn\'t continue from the one this PC last had.', 'What only the earlier sync had is no longer on this PC.',
+            'Laptop\'s sync doesn\'t continue from the one this device last had.', 'What only the earlier sync had is no longer on this device.',
         ])
         expect(linesOf({ ...did, notice: { kind: 'unlinked', device: null } }).slice(1)).toEqual([
-            'That sync doesn\'t continue from the one this PC last had.', 'What only the earlier sync had is no longer on this PC.',
+            'That sync doesn\'t continue from the one this device last had.', 'What only the earlier sync had is no longer on this device.',
         ])
         // Finishing the step left by a "Use" says nothing about an upload.
         expect(linesOf({ ...did, action: 'resolved', resumed: true, superseding: 'published' })).toEqual(['An interrupted sync was finished.'])
@@ -668,11 +670,11 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
             ],
         })
         expect(lines.slice(1)).toEqual([
-            'Not uploaded: 2 files and 1 chat media file. They stay on this PC.',
+            'Not uploaded: 2 files and 1 chat media file. They stay on this device.',
             '3 items changed during the upload. The next Sync sends them.',
         ])
         expect(linesOf({ ...did, omitted: [{ kind: 'side', reason: 'unreadable', count: 1 }] })[1])
-            .toBe('Not uploaded: 1 kind of other app data. It stays on this PC.')
+            .toBe('Not uploaded: 1 kind of other app data. It stays on this device.')
         expect(linesOf({ ...did, omitted: [{ kind: 'unit', reason: 'changed', count: 1 }] })[1])
             .toBe('1 item changed during the upload. The next Sync sends it.')
     })
@@ -685,17 +687,17 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
         }
         const from = { device: 'Laptop', createdAt: 9 }
         expect(linesOf({ ...did, pulled: from }).slice(1)).toEqual([
-            'Laptop\'s sync didn\'t include 2 files. If this PC had its own copies, it kept them. Otherwise they are missing here.',
+            'Laptop\'s sync didn\'t include 2 files. If this device had its own copies, it kept them. Otherwise they are missing here.',
             '2 task presets, alternative replies or saved conversations couldn\'t be read on Laptop. They are missing here now.',
         ])
         expect(linesOf({ ...did, pulled: from, omittedUnits: null }).at(-1))
             .toBe('Some parts were left out of Laptop\'s sync. The list can\'t be read.')
         expect(linesOf({ ...did, omittedUnits: [did.omittedUnits![0]], omitted: [] }).slice(1))
-            .toEqual(['1 task preset, alternative reply or saved conversation couldn\'t be read on the other PC. It is missing here now.'])
+            .toEqual(['1 task preset, alternative reply or saved conversation couldn\'t be read on the other device. It is missing here now.'])
         expect(linesOf({ ...did, pulled: from, omitted: [{ kind: 'asset', reason: 'unreadable', count: 1 }], omittedUnits: [] }).slice(1))
-            .toEqual(['Laptop\'s sync didn\'t include 1 file. If this PC had its own copy, it kept it. Otherwise it is missing here.'])
+            .toEqual(['Laptop\'s sync didn\'t include 1 file. If this device had its own copy, it kept it. Otherwise it is missing here.'])
         expect(linesOf({ ...did, omitted: [{ kind: 'asset', reason: 'unreadable', count: 2 }], omittedUnits: [] }).slice(1))
-            .toEqual(['That sync didn\'t include 2 files. If this PC had its own copies, it kept them. Otherwise they are missing here.'])
+            .toEqual(['That sync didn\'t include 2 files. If this device had its own copies, it kept them. Otherwise they are missing here.'])
     })
 
     test('held stores and repairs', async () => {
@@ -705,11 +707,11 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
             held: [{ id: 'side.plugin-safe', state: 'restored' }, { id: 'side.iris', state: 'changed' }, { id: 'side.plugin-safe-ls', state: 'broken' }],
             repair: { repaired: 1, gone: 2, rotted: [] },
         }).slice(1)).toEqual([
-            'The synced copy of plugin data replaced this PC\'s copy.',
+            'The synced copy of plugin data replaced this device\'s copy.',
             'You still have to choose which copy of Iris conversations to keep. Sync again.',
-            'Plugin settings is still incomplete on this PC. Sync again.',
+            'Plugin settings is still incomplete on this device. Sync again.',
             '1 missing file was uploaded again.',
-            '2 files are gone from the folder, and this PC doesn\'t have them. Sync on the PCs that may still have them.',
+            '2 files are gone from the folder, and this device doesn\'t have them. Sync on the devices that may still have them.',
         ])
     })
 
@@ -728,7 +730,7 @@ describe('T1-RESULT: every fact of a finished Sync has its line', () => {
         }
         expect(sweepOf({ stop: 'io', retention: { stop: 'newer', deleted: 0, failed: 0 } })).toBe('Old files stay until this PC\'s app is updated.')
         expect(sweepOf({ stop: 'set-up-twice' }))
-            .toBe('This folder was set up more than once, probably on two PCs at the same time. Old files stay. Set up a new, empty folder on one PC, then choose it on the others.')
+            .toBe('This folder was set up more than once, probably on two devices at the same time. Old files stay. Set up a new, empty folder on one device, then choose it on the others.')
         expect(sweepOf({ stop: 'clock', by: { snapId: 's', device: 'Laptop', createdAt: 8 } }))
             .toBe('Laptop\'s sync is dated <8>, which is in the future. Old files stay until the clocks agree.')
         const gaps = [{ snapId: 's', device: 'Laptop', createdAt: 8, count: 1 }]
@@ -766,7 +768,7 @@ describe('T1-DIFF: the list of differences', () => {
             unlisted: null,
             groups: [
                 { title: 'Changed on both', lines: ['Unnamed'] },
-                { title: 'Changed on this PC', lines: ['Playground (3 chats)'] },
+                { title: 'Changed on this device', lines: ['Playground (3 chats)'] },
                 { title: 'Changed in Laptop\'s sync', lines: ['Ann (1 chat)'] },
             ],
             other: ['Settings or character order', 'Iris conversations', 'Images and files'],
@@ -784,13 +786,13 @@ describe('T1-DIFF: the list of differences', () => {
 describe('the set-up, low space and unsaved changes texts', () => {
     test('set-up names no sync app', () => {
         const { setup } = language.syncFolder
-        expect(setup.forgetPassword).toBe('If you forget this password, the sync folder can\'t be opened. Nobody can recover it. The data on your PCs stays.')
+        expect(setup.forgetPassword).toBe('If you forget this password, the sync folder can\'t be opened. Nobody can recover it. The data on your devices stays.')
         expect(setup.keepOffline).toBe('Keep this folder available offline in your sync app.')
     })
 
     test('low space', () => {
         expect(lowSpacePrompt(2_500_000_000, 900_000, FORMATS, 'pull')).toEqual({
-            title: 'Not enough free space.', lines: ['This sync needs about 2500000000 B on this PC. 900000 B is free.'],
+            title: 'Not enough free space.', lines: ['This sync needs about 2500000000 B on this device. 900000 B is free.'],
             cancel: 'Cancel', confirm: 'Continue', danger: false,
         })
         expect(lowSpacePrompt(10, 5, FORMATS, 'upload').lines)
@@ -799,7 +801,7 @@ describe('the set-up, low space and unsaved changes texts', () => {
 
     test('unsaved changes', () => {
         expect(unsavedPrompt()).toEqual({
-            title: 'Some changes on this PC aren\'t saved yet.',
+            title: 'Some changes on this device aren\'t saved yet.',
             lines: ['They couldn\'t be saved before the sync. If you continue, the synced data replaces them, and they can\'t be restored. If you cancel, nothing is replaced, and the next Sync starts over.'],
             cancel: 'Cancel', confirm: 'Discard changes', danger: true,
         })
@@ -808,13 +810,13 @@ describe('the set-up, low space and unsaved changes texts', () => {
 
 // ---------------------------------------------------------------- the sentences of every code, written out
 
-const UNSURE = 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this PC.'
+const UNSURE = 'The app couldn\'t confirm that all of the new data was saved. Restart the app and sync again. If this happens again, check the free disk space on this device.'
 const ERROR = 'Sync stopped because of an error. Sync again.'
 const STORAGE = 'Couldn\'t read or write the sync folder. Check that it is available and has free space, then sync again.'
-const DISK = 'Couldn\'t save on this PC. Check the free disk space, then sync again.'
+const DISK = 'Couldn\'t save on this device. Check the free disk space, then sync again.'
 const CHANGED = 'Your data changed during the sync. Sync again.'
-const NEWER = 'The sync folder was written by a newer version of the app. Update the app on this PC, then sync again.'
-const TWICE = 'This folder was set up more than once, probably on two PCs at the same time. Nothing was synced. Set up a new, empty folder on one PC, then choose it on the others.'
+const NEWER = 'The sync folder was written by a newer version of the app. Update the app on this device, then sync again.'
+const TWICE = 'This folder was set up more than once, probably on two devices at the same time. Nothing was synced. Set up a new, empty folder on one device, then choose it on the others.'
 const IDENTITY = 'The file that identifies the sync folder is missing or damaged. If your sync app is still working, wait, then sync again.'
 
 /** The sentence and the button of each stop, on a page that holds no landed pull and with nothing but the code known. */
@@ -823,19 +825,19 @@ const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, StopAction]>> =
     'needs-choice': [ERROR, 'ok'], 'pull-pending': [ERROR, 'ok'], 'base-damaged': [ERROR, 'ok'],
     io: [STORAGE, 'ok'],
     'flush-failed': [DISK, 'ok'], unconfirmed: [DISK, 'ok'], refused: [DISK, 'ok'],
-    'store-damaged': ['Part of this PC\'s saved data can\'t be read, so nothing was uploaded. Restart the app and sync again.', 'ok'],
+    'store-damaged': ['Part of this device\'s saved data can\'t be read, so nothing was uploaded. Restart the app and sync again.', 'ok'],
     saved: [CHANGED, 'ok'], changed: [CHANGED, 'ok'], moved: [CHANGED, 'ok'], unstable: [CHANGED, 'ok'],
     busy: ['Something else is still running, such as an import or a reply. Wait for it, then sync again.', 'ok'],
     newer: [NEWER, 'ok'],
     'set-up-twice': [TWICE, 'ok'],
-    'folder-changed': ['This isn\'t the sync folder this PC used before. Another folder may have been chosen, or this one was set up again. To use it, choose "Forget this folder", then choose it again.', 'forget'],
-    'not-bound': ['This PC has no sync folder. Choose one.', 'choose-folder'],
+    'folder-changed': ['This isn\'t the sync folder this device used before. Another folder may have been chosen, or this one was set up again. To use it, choose "Forget this folder", then choose it again.', 'forget'],
+    'not-bound': ['This device has no sync folder. Choose one.', 'choose-folder'],
     'marker-not-ok': [IDENTITY, 'ok'],
     'verify-failed': ['The upload couldn\'t be verified. Sync again to send the missing parts.', 'ok'],
     missing: ['The latest sync isn\'t complete in this folder yet. If your sync app is still working, wait, then sync again.', 'ok'],
-    damaged: ['Part of the latest sync is damaged. On the PC that made it, open Sync folder and choose "Check and repair".', 'ok'],
-    'record-full': ['The latest sync replaces too many files at once for this PC.', 'ok'],
-    'guard-declined': ['Sync canceled. Nothing was replaced on this PC this time.', 'ok'],
+    damaged: ['Part of the latest sync is damaged. On the device that made it, open Sync folder and choose "Check and repair".', 'ok'],
+    'record-full': ['The latest sync replaces too many files at once for this device.', 'ok'],
+    'guard-declined': ['Sync canceled. Nothing was replaced on this device this time.', 'ok'],
     'replace-failed': ['Some files couldn\'t be replaced. Sync again to finish.', 'ok'],
     restart: ['Restart the app, then sync again.', 'restart'],
     canceled: ['Upload canceled. The parts already uploaded are kept for the next Sync.', 'ok'],
@@ -862,10 +864,10 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
             .toBe('Laptop\'s sync isn\'t complete in this folder yet. If your sync app is still working, wait, then sync again.')
         expect(at('damaged', { device: 'Laptop', detail: 'invalid' }).text)
             .toBe('Part of Laptop\'s sync is damaged. On Laptop, open Sync folder and choose "Check and repair".')
-        expect(at('damaged', { device: 'Laptop', detail: 'key' }).text).toBe('This PC can\'t store some file names in Laptop\'s sync.')
-        expect(at('damaged', { detail: 'key' }).text).toBe('This PC can\'t store some file names in the latest sync.')
-        expect(at('record-full', { count: 3 }).text).toBe('The latest sync replaces 3 files at once. That is too many for this PC.')
-        expect(at('record-full', { device: 'Laptop' }).text).toBe('Laptop\'s sync replaces too many files at once for this PC.')
+        expect(at('damaged', { device: 'Laptop', detail: 'key' }).text).toBe('This device can\'t store some file names in Laptop\'s sync.')
+        expect(at('damaged', { detail: 'key' }).text).toBe('This device can\'t store some file names in the latest sync.')
+        expect(at('record-full', { count: 3 }).text).toBe('The latest sync replaces 3 files at once. That is too many for this device.')
+        expect(at('record-full', { device: 'Laptop' }).text).toBe('Laptop\'s sync replaces too many files at once for this device.')
         expect(at('replace-failed', { count: 1 }).text).toBe('1 file couldn\'t be replaced. Sync again to finish.')
         expect(at('replace-failed', { count: 2 }, true).text).toBe('2 files couldn\'t be replaced. Restart the app and sync again to finish.')
     })
@@ -880,7 +882,7 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
         const unusable = 'This folder can\'t be used. Choose another folder.'
         const saveFailed = 'Couldn\'t save the folder choice. Try again.'
         expect(Object.fromEntries(Object.entries(FOLDER_TEXTS).map(([code, text]) => [code, text()]))).toEqual({
-            'folder-unsupported': 'Sync folder works in the desktop app only.', busy: STOP_ROWS.busy[0], 'app-data': appData,
+            'folder-unsupported': 'Sync folder works only in the desktop and Android apps.', busy: STOP_ROWS.busy[0], 'app-data': appData,
             'profile-root': appData, 'root-missing': unusable, unusable, io: saveFailed, 'not-honoured': saveFailed,
         })
         expect(Object.fromEntries(Object.entries(PICK_WARNINGS).map(([flag, text]) => [flag, text()]))).toEqual({
@@ -888,11 +890,11 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
             overlap: 'The app also uses this folder for a workspace. Tools there can read and change the sync files.',
             pageReach: 'The app saves downloads in or above this folder. A separate folder is better.',
         })
-        expect(STATUS_TEXTS.unreadable?.()).toBe('This PC\'s sync settings can\'t be read. Forget the folder, then choose it again.')
-        expect(STATUS_TEXTS.newer?.()).toBe('This PC\'s sync settings were written by a newer version of the app. Update the app.')
+        expect(STATUS_TEXTS.unreadable?.()).toBe('This device\'s sync settings can\'t be read. Forget the folder, then choose it again.')
+        expect(STATUS_TEXTS.newer?.()).toBe('This device\'s sync settings were written by a newer version of the app. Update the app.')
         expect(Object.fromEntries(Object.entries(INIT_TEXTS).flatMap(([state, text]) => (text === null ? [] : [[state, text()]])))).toEqual({
             leftoverData: 'This folder has sync files but not the file that identifies it. If your sync app is still working, wait and try again. Otherwise choose an empty folder.',
-            markerNewer: 'The sync folder was written by a newer version of the app. Update the app on this PC, then try again.',
+            markerNewer: 'The sync folder was written by a newer version of the app. Update the app on this device, then try again.',
             markerDamaged: 'The file that identifies the sync folder is missing or damaged. If your sync app is still working, wait, then try again.',
             verify: 'Couldn\'t set up the folder. Nothing was written. Try again.',
         })
@@ -905,7 +907,7 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
         expect(unlockOf({ kind: 'marker', state: 'newer', copies: false })).toBe(NEWER)
         expect(unlockOf({ kind: 'marker', state: 'damaged', copies: false })).toBe(IDENTITY)
         expect(unlockOf({ kind: 'newer' })).toBe(NEWER)
-        expect(unlockOf({ kind: 'slotsDamaged' })).toBe('The key files in the sync folder are damaged, so no password opens it. Another PC may still have good copies: let its sync app finish. Otherwise set up a new, empty folder.')
+        expect(unlockOf({ kind: 'slotsDamaged' })).toBe('The key files in the sync folder are damaged, so no password opens it. Another device may still have good copies: let its sync app finish. Otherwise set up a new, empty folder.')
         expect(unlockOf({ kind: 'slotsArriving' })).toBe('The key files haven\'t arrived yet. Let your sync app finish, then try again.')
     })
 })
@@ -916,7 +918,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
     const target = (settles: readonly string[], device: string | null = 'Laptop') =>
         ({ snapId: 'a', device, createdAt: 1, settles })
     const items = [{ kind: 'asset' as const, ref: 'assets/x' }, { kind: 'inlay' as const, ref: 'in-1' }]
-    const tablet = 'the sync this PC last had (Tablet, <3>)'
+    const tablet = 'the sync this device last had (Tablet, <3>)'
     const replaced = `The other syncs in the folder are replaced too: Office (<2>) and ${tablet}.`
     const mineList = keepMine(`Office (<2>), the interrupted sync from Laptop (<1>), and ${tablet}`, true)
 
@@ -932,7 +934,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         expect(mixed.choices[2].consequence).toBe(mineList)
         const worn = askDialog({ ...ask, case: 'worn' }, NOBODY)
         expect(worn.choices[1].consequence)
-            .toBe(`The rest of Laptop's data is already here. This PC's versions of these items are uploaded. ${mineList}`)
+            .toBe(`The rest of Laptop's data is already here. This device's versions of these items are uploaded. ${mineList}`)
         const neutral = askDialog({ ...ask, case: 'neutral', items: [], options: { use: [], finish: 'a', mine: true } }, NOBODY)
         expect(neutral.choices[1].consequence).toBe(`${replaces('Laptop')} ${lossAll('Laptop')} ${replaced}`)
         expect(neutral.choices[2].consequence).toBe(mineList)
@@ -946,25 +948,25 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
             case: 'restored-pull', tips: THREE, target: target(['b']), options: { use: [], finish: 'a', mine: true },
         }))
         expect(askDialog(ask, NOBODY).choices[1].consequence).toBe(
-            `Laptop's data replaces the characters, chats and settings on this PC, also what was restored. This PC loses everything that isn't in Laptop's sync, even what it had already synced. The other sync in the folder is replaced too: Office (<2>).`,
+            `Laptop's data replaces the characters, chats and settings on this device, also what was restored. This device loses everything that isn't in Laptop's sync, even what it had already synced. The other sync in the folder is replaced too: Office (<2>).`,
         )
         const nameless = askDialog({ ...ask, target: target([], null) }, NOBODY)
         expect(nameless.choices[1].consequence).toBe(
-            'The other PC\'s data replaces the characters, chats and settings on this PC, also what was restored. This PC loses everything that isn\'t in that sync, even what it had already synced.',
+            'The other device\'s data replaces the characters, chats and settings on this device, also what was restored. This device loses everything that isn\'t in that sync, even what it had already synced.',
         )
         const gone = askDialog({ ...ask, target: { snapId: 'x', device: null, createdAt: 4, settles: [] }, tips: [tip('x', '', 4)] }, NOBODY)
         expect(gone.choices.at(-1)?.consequence).toBe(keepMine('the interrupted sync from <4>'))
     })
 
     test('the line under the store choices, only beside a "Use" or "Finish that sync"', async () => {
-        const note = 'This choice counts only if you keep this PC\'s data. If you use a sync instead, it can replace this PC\'s copy too.'
+        const note = 'This choice counts only if you keep this device\'s data. If you use a sync instead, it can replace this device\'s copy too.'
         const beside = (await asked('diverged beside a half-written store')).ask
         expect(askDialog(beside, NOBODY).storesNote).toBe(note)
         const stores = beside.stores
         const mixed = await handmade(() => ({
             case: 'mixed', items, tips: THREE, target: target([]), namedUse: 'a', stores, options: { use: [], finish: null, mine: true },
         }))
-        expect(askDialog(mixed, NOBODY).storesNote).toBe('This choice counts only if you keep this PC\'s versions.')
+        expect(askDialog(mixed, NOBODY).storesNote).toBe('This choice counts only if you keep this device\'s versions.')
         expect(askDialog({ ...mixed, case: 'neutral', options: { use: [], finish: 'a', mine: true } }, NOBODY).storesNote).toBe(note)
         expect(askDialog({ ...mixed, case: 'worn' }, NOBODY).storesNote).toBeNull()
         expect(askDialog((await asked('held-store')).ask, NOBODY).storesNote).toBeNull()
@@ -985,7 +987,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         const dialog = askDialog(none, NOBODY)
         expect([dialog.title, dialog.lines]).toEqual([
             'The folder has no syncs.',
-            ['This PC\'s sync history is damaged, so the app can\'t tell what changed here.', WAIT],
+            ['This device\'s sync history is damaged, so the app can\'t tell what changed here.', WAIT],
         ])
         const gone = askDialog({ ...none, case: 'own-unreadable', own: 'absent' }, NOBODY)
         expect(gone.title).toBe(OWN_GONE)
@@ -997,11 +999,11 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         const ask = await handmade(() => ({ case: 'broken-sync', broken, tips: [held], options: { use: [], finish: null, mine: true } }))
         const dialog = askDialog(ask, NOBODY)
         expect([dialog.title, dialog.lines.filter(line => line.includes('repair'))])
-            .toEqual(['This PC can\'t store some file names in Laptop\'s sync.', []])
+            .toEqual(['This device can\'t store some file names in Laptop\'s sync.', []])
         expect(askDialog({ ...ask, case: 'competing', options: { use: [held], finish: null, mine: true } }, NOBODY).choices[1].note)
-            .toBe('This PC can\'t store some file names in this sync.')
+            .toBe('This device can\'t store some file names in this sync.')
         expect(askDialog({ ...ask, broken: { ...broken, device: null } }, NOBODY).title)
-            .toBe('This PC can\'t store some file names in the latest sync.')
+            .toBe('This device can\'t store some file names in the latest sync.')
     })
 
     test('a publish over more than one sync names what it replaces, not what is lost', async () => {
@@ -1009,7 +1011,7 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         const ask = await handmade(() => ({ case: 'publish', tips: two, options: { use: [], finish: null, mine: true } }))
         expect(askDialog(ask, NOBODY).choices[1].consequence).toBe(keepMine('Laptop (<1>) and Office (<2>)', true))
         const one = askDialog({ ...ask, tips: [tip('a', '', 1)] }, NOBODY)
-        expect(one.choices[1].consequence).toBe('Other PCs take this data at their next Sync. What is only in the sync from <1> is lost.')
+        expect(one.choices[1].consequence).toBe('Other devices take this data at their next Sync. What is only in the sync from <1> is lost.')
     })
 
     test('the rest of the forms without a name', async () => {
@@ -1017,10 +1019,10 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         const ask = await handmade(() => ({ tips: nameless, options: { use: nameless, finish: null, mine: true }, diff: null }))
         const of = (more: Partial<SyncAsk>) => askDialog({ ...ask, ...more }, NOBODY)
         expect(of({ case: 'join' }).choices[1].consequence).toBe(
-            'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything that isn\'t in that sync.',
+            'The other device\'s data replaces the characters, chats and settings on this device. This device loses everything that isn\'t in that sync.',
         )
         expect(of({ case: 'diverged' }).choices[1].consequence).toBe(
-            'The other PC\'s data replaces the characters, chats and settings on this PC. This PC loses everything it changed since its last sync, and everything that is no longer in the other PC\'s sync.',
+            'The other device\'s data replaces the characters, chats and settings on this device. This device loses everything it changed since its last sync, and everything that is no longer in the other device\'s sync.',
         )
         const rolled = [tip('a', '', 0, 'older')]
         expect(of({ case: 'rolled-back', tips: rolled, options: { use: rolled, finish: null, mine: true } }).choices[1].label)
@@ -1028,18 +1030,18 @@ describe('T1-COPY: the forms without a name, and what each choice replaces', () 
         const at = target([], null)
         const mixed = of({ case: 'mixed', items, target: at, namedUse: 'a', tips: [], options: { use: [], finish: null, mine: true } })
         expect(mixed.choices[1].consequence).toBe(
-            'The 2 items above are replaced by the other PC\'s versions. Your changes to them are lost. Your other changes stay.',
+            'The 2 items above are replaced by the other device\'s versions. Your changes to them are lost. Your other changes stay.',
         )
         expect(of({ case: 'worn', items, target: at }).choices[1].consequence)
-            .toMatch(/^The rest of the other PC's data is already here\. This PC's versions of these items are uploaded\. /)
+            .toMatch(/^The rest of the other device's data is already here\. This device's versions of these items are uploaded\. /)
         const stores = (await asked('held-store')).ask.stores
         expect(of({ case: 'held-store', stores: [...stores, ...stores.map(store => ({ ...store, id: 'side.plugin-safe' }))] }).title)
-            .toBe("This PC's copies of some data differ from the synced copies and may be older or incomplete.")
+            .toBe("This device's copies of some data differ from the synced copies and may be older or incomplete.")
         const broken = (code: 'missing' | 'record-full' | 'damaged') =>
             of({ case: 'broken-sync', broken: { snapId: 'a', code, device: null, createdAt: 1, count: 2 } }).title
         expect([broken('missing'), broken('record-full'), broken('damaged')]).toEqual([
             'The latest sync is missing 2 files.',
-            'The latest sync replaces 2 files at once. That is too many for this PC.',
+            'The latest sync replaces 2 files at once. That is too many for this device.',
             'Part of the latest sync is damaged.',
         ])
     })
@@ -1059,18 +1061,18 @@ test('T1-RESULT: after a pull of a sync that left files out, the next Sync says 
     const pulled = didOf(await world.sync())
     expect(pulled.action).toBe('pulled')
     expect(linesOf({ ...pulled, pulled: { device: 'Laptop', createdAt: 9 } }))
-        .toContain('Laptop\'s sync didn\'t include 1 file. If this PC had its own copy, it kept it. Otherwise it is missing here.')
+        .toContain('Laptop\'s sync didn\'t include 1 file. If this device had its own copy, it kept it. Otherwise it is missing here.')
     clearLandedPageForTests()
     const again = didOf(await world.sync())
     expect(again.action).toBe('unchanged')
     const lines = linesOf(again)
     expect(lines).toEqual([
-        'Up to date.', 'The sync this PC last had doesn\'t include 1 file. If that sync was made here, it is still on this PC. Otherwise it may be only on the PC that made it.',
+        'Up to date.', 'The sync this device last had doesn\'t include 1 file. If that sync was made here, it is still on this device. Otherwise it may be only on the device that made it.',
     ])
     expect(linesOf({ ...again, omitted: [{ kind: 'asset', reason: 'unreadable', count: 2 }] }).at(-1))
-        .toBe('The sync this PC last had doesn\'t include 2 files. If that sync was made here, they are still on this PC. Otherwise they may be only on the PC that made it.')
+        .toBe('The sync this device last had doesn\'t include 2 files. If that sync was made here, they are still on this device. Otherwise they may be only on the device that made it.')
     expect(linesOf({ ...again, action: 'resolved', superseding: 'published' }).at(-1)).toBe(lines.at(-1))
-    expect(lines.join(' ')).not.toMatch(/Not uploaded|stays? on this PC/)
+    expect(lines.join(' ')).not.toMatch(/Not uploaded|stays? on this device/)
 })
 
 // ---------------------------------------------------------------- T1-TABLES and T1-COPY: clean-up, Check, password, forget
@@ -1114,7 +1116,7 @@ describe('T1-TABLES: clean-up, Check, password change, forget and the saved list
         const at = (code: SyncStopCode) => retryStopText({ code } as SyncStop)
         expect(at('folder-changed')).toEqual(stopText({ code: 'folder-changed' } as SyncStop, { landed: false, afterQuestion: false }))
         expect(at('folder-changed').action).toBe('forget')
-        expect(at('not-bound')).toEqual({ text: 'This PC has no sync folder. Choose one.', action: 'choose-folder' })
+        expect(at('not-bound')).toEqual({ text: 'This device has no sync folder. Choose one.', action: 'choose-folder' })
         expect(at('restart')).toEqual({ text: 'Restart the app, then try again.', action: 'restart' })
         expect(at('internal')).toEqual({ text: 'Couldn\'t finish because of an error. Try again.', action: 'ok' })
         expect(at('busy').text).toBe('Something else is still running, such as an import or a reply. Wait for it, then try again.')
@@ -1134,9 +1136,9 @@ describe('T1-COPY: the clean-up', () => {
     test('nothing to clean up, nothing yet, and a stop without items and beside them', () => {
         expect(cleanListLine(listed(), FORMATS)).toBe('Nothing to clean up.')
         expect(cleanListLine(listed({ waiting: { count: 1, bytes: 5 } }), FORMATS))
-            .toBe('Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another PC still needs it.')
+            .toBe('Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another device still needs it.')
         expect(cleanListLine(listed({ waiting: { count: 3, bytes: 9 } }), FORMATS))
-            .toBe('Nothing to clean up yet. 3 files (9 B) aren\'t in use, but are kept for a while in case another PC still needs them.')
+            .toBe('Nothing to clean up yet. 3 files (9 B) aren\'t in use, but are kept for a while in case another device still needs them.')
         expect(cleanListLine(listed({ stop: 'absence', waiting: null }), FORMATS))
             .toBe('This PC hasn\'t synced for over a week. Sync first, then come back in a day.')
         expect(cleanListLine(listed({ items: [item('root', 1, 'bytes')] }), FORMATS)).toBeNull()
@@ -1156,16 +1158,16 @@ describe('T1-COPY: the clean-up', () => {
         expect([both.cancel, both.confirm, both.danger]).toEqual(['Cancel', 'Clean up', true])
         expect(both.lines).toEqual([
             '2 unused files (15 B) will be deleted.',
-            '1 file this PC can\'t read (3 B) will be moved to the folder "risutanium-set-aside". This PC cannot read this file. Another PC might. Let your sync app finish first.',
+            '1 file this PC can\'t read (3 B) will be moved to the folder "risutanium-set-aside". This PC cannot read this file. Another device might. Let your sync app finish first.',
             '1 sync was written by another version of the app. Update this PC first.',
-            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list. Deleted files can\'t be restored.',
+            'This changes the folder for every device. You can undo a move for 7 days: put the file back in the folder shown in the list. Deleted files can\'t be restored.',
         ])
-        expect(cleanConfirm(items, [items[0]], FORMATS).lines.at(-1)).toBe('This changes the folder for every PC. Deleted files can\'t be restored.')
+        expect(cleanConfirm(items, [items[0]], FORMATS).lines.at(-1)).toBe('This changes the folder for every device. Deleted files can\'t be restored.')
         expect(cleanConfirm(items, [items[0]], FORMATS).lines[0]).toBe('1 unused file (10 B) will be deleted.')
         expect(cleanConfirm(items, [items[2], items[3]], FORMATS).lines).toEqual([
-            '2 files this PC can\'t read (7 B) will be moved to the folder "risutanium-set-aside". This PC cannot read these files. Another PC might. Let your sync app finish first.',
+            '2 files this PC can\'t read (7 B) will be moved to the folder "risutanium-set-aside". This PC cannot read these files. Another device might. Let your sync app finish first.',
             '1 sync was written by another version of the app. Update this PC first.',
-            'This changes the folder for every PC. You can undo a move for 7 days: put the file back in the folder shown in the list.',
+            'This changes the folder for every device. You can undo a move for 7 days: put the file back in the folder shown in the list.',
         ])
         expect(cleanConfirm([item('root', 4, 'body'), item('root', 4, 'body')], [], FORMATS).lines)
             .toEqual(['2 syncs were written by another version of the app. Update this PC first.'])
@@ -1181,7 +1183,7 @@ describe('T1-COPY: the clean-up', () => {
 
     test('files that still wait are named beside a stop', () => {
         expect(cleanListLine(listed({ items: [], stop: 'damaged-root', waiting: { count: 1, bytes: 5 } }), FORMATS))
-            .toBe('The folder has files this PC can\'t read, so old files stay. Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another PC still needs it.')
+            .toBe('The folder has files this PC can\'t read, so old files stay. Nothing to clean up yet. 1 file (5 B) isn\'t in use, but is kept for a while in case another device still needs it.')
     })
 
     test('what an apply did', () => {
@@ -1222,13 +1224,13 @@ describe('T1-COPY: Check and repair, the password, forget and the saved list', (
         const elsewhere = [{ snapId: 's', device: 'Laptop', createdAt: 8, count: 2 }]
         expect(checkLines(report({ repaired: 1, elsewhere, unrepaired: 2, unchecked: 1, incomplete: true }), FORMATS)).toEqual([
             '1 damaged or missing file was repaired.',
-            'Laptop\'s sync from <8> has 2 missing or damaged files that this PC doesn\'t have. Run "Check and repair" on Laptop. If you no longer have Laptop, sync here and, if asked, choose "Keep this PC\'s data". Files that only Laptop had are lost.',
+            'Laptop\'s sync from <8> has 2 missing or damaged files that this device doesn\'t have. Run "Check and repair" on Laptop. If you no longer have Laptop, sync here and, if asked, choose "Keep this device\'s data". Files that only Laptop had are lost.',
             '2 damaged files couldn\'t be repaired. Run "Check and repair" again.',
             '1 file couldn\'t be read now. Let your sync app finish, then check again.',
             'Some files in use couldn\'t be identified, so this check may have missed something.',
         ])
         expect(checkLines(report({ elsewhere: [{ snapId: 's', device: '', createdAt: 8, count: 1 }] }), FORMATS)).toEqual([
-            'The sync from <8> has 1 missing or damaged file that this PC doesn\'t have. Run "Check and repair" on the PC that made it. If you no longer have that PC, sync here and, if asked, choose "Keep this PC\'s data". Files that only that PC had are lost.',
+            'The sync from <8> has 1 missing or damaged file that this device doesn\'t have. Run "Check and repair" on the device that made it. If you no longer have that device, sync here and, if asked, choose "Keep this device\'s data". Files that only that device had are lost.',
         ])
     })
 
@@ -1240,7 +1242,7 @@ describe('T1-COPY: Check and repair, the password, forget and the saved list', (
 
     test('a password change: every end, and only a wrong or old current password asks again', () => {
         const ok = (prune: 'done' | 'skipped' | 'failed') => rewrapText({ kind: 'ok', slotId: 's', created: 1n, prune })
-        expect(ok('done')).toEqual({ text: 'Password changed. Use the new password on every PC.', retry: false })
+        expect(ok('done')).toEqual({ text: 'Password changed. Use the new password on every device.', retry: false })
         const old = 'Password changed. The old password may still open the folder until the next change.'
         expect([ok('skipped').text, ok('failed').text]).toEqual([old, old])
         expect(rewrapText({ kind: 'newer' }))
@@ -1256,19 +1258,19 @@ describe('T1-COPY: Check and repair, the password, forget and the saved list', (
     test('forget, the name hint, and the saved list', () => {
         expect(forgetPrompt()).toEqual({
             title: 'Forget this sync folder?',
-            lines: ['This PC stops syncing. Its data and the files in the folder stay. To sync again, choose the folder and type its password.'],
+            lines: ['This device stops syncing. Its data and the files in the folder stay. To sync again, choose the folder and type its password.'],
             cancel: 'Cancel', confirm: 'Forget', danger: true,
         })
         expect(language.syncFolder.rename.hint).toBe('Older syncs keep the old name.')
         expect([SAVED_LIST_TEXTS.saved?.(), SAVED_LIST_TEXTS.empty?.()]).toEqual(['Saved.', 'Nothing has been deleted yet.'])
         expect(savedListErrorText('app-data')).toBe('That place is inside the app\'s own data. Choose another place.')
-        expect(savedListErrorText('folder-unsupported')).toBe('Sync folder works in the desktop app only.')
+        expect(savedListErrorText('folder-unsupported')).toBe('Sync folder works only in the desktop and Android apps.')
         expect([savedListErrorText('io'), savedListErrorText('not-honoured')]).toEqual(['Couldn\'t save the list.', 'Couldn\'t save the list.'])
     })
 
     test('the controls carry the names that the texts of a Sync use', () => {
         const { tools } = language.syncFolder
         expect([tools.checkRepair, tools.cleanUp, tools.forgetFolder, tools.changePassword, tools.changeName, tools.saveDeletes, tools.more])
-            .toEqual(['Check and repair', 'Clean up', 'Forget this folder', 'Change password', 'Change this PC\'s name', 'Save the list of deletes', 'More'])
+            .toEqual(['Check and repair', 'Clean up', 'Forget this folder', 'Change password', 'Change this device\'s name', 'Save the list of deletes', 'More'])
     })
 })

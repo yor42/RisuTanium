@@ -20,7 +20,7 @@ export type ScreenBody =
     | { readonly kind: 'confirm-empty', readonly ask: SyncAsk, readonly dialog: DialogText }
     /**
      * `behind` is the screen the question is asked on top of. `low-space` draws the prompt of any question about an upload:
-     * the room it needs, and the two questions of a phone.
+     * the room it needs, and the two questions of a phone. It also draws the warning of a phone before it chooses a folder.
      */
     | { readonly kind: 'low-space', readonly prompt: PromptText, readonly behind: 'pulling' | null }
     | { readonly kind: 'unsaved', readonly prompt: PromptText, readonly behind: 'pulling' | null }

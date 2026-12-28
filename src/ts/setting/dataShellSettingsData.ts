@@ -54,7 +54,7 @@ export const DATA_ACTION_ITEMS: readonly SettingItem[] = [
         id: 'data.syncFolder',
         type: 'button',
         labelKey: 'settingsShellDataSyncFolder',
-        keywords: ['sync', 'folder', 'computer', 'pc'],
+        keywords: ['sync', 'folder', 'computer', 'pc', 'phone', 'device', 'android'],
     },
     {
         id: 'data.dataset',
