@@ -378,6 +378,7 @@ describe('what the turn is told', () => {
 
     test.each<[string, (request: Request) => Answer]>([
         ['a success', () => ({ type: 'success', result: 'finished' })],
+        ['a success cut short by the round limit', (request) => { request.toolLoop!.windDown = true; return { type: 'success', result: 'finished' } }],
         ['a failed request', () => ({ type: 'fail', result: 'the service is down' })],
         ['the round limit', (request) => { request.toolLoop!.childCapped = true; return { type: 'fail', result: 'cap' } }],
         ['the end of the turn', (request) => { request.toolLoop!.parent!.capped = true; return { type: 'fail', result: 'cap' } }],
@@ -393,8 +394,8 @@ describe('what the turn is told', () => {
         const lines = result.split('\n')
         const at = lines.indexOf(SUB_TASK_CHANGES_HEAD)
         expect(lines.slice(at, at + 2)).toEqual(LINES)
-        const own = lines.findIndex((line) => line === SUB_TASK_RESULT_FRAME || line.startsWith('Reason: '))
-        expect(own === -1 || own === at + 2).toBe(true)
+        const own = { 'a failed request': 'Reason: the service is down', 'the end of the turn': undefined }
+        expect(lines[at + 2]).toBe(label in own ? own[label as keyof typeof own] : SUB_TASK_RESULT_FRAME)
         expect(result).not.toContain('b.txt')
         // The loop counts a failed sub-task by the start of its text.
         expect(result.startsWith('Error')).toBe(label === 'a failed request')

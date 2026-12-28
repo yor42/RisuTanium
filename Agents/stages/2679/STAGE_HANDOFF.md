@@ -34,7 +34,7 @@ Schedules in the desktop app can work with the folders you let an assistant reme
 
 # Second half: sub-tasks use the assistant's folders
 
-PR 3109, branch `claude/helperfold`. Plan: `PLAN-helpers.md`. Review: `GATE2-helpers.md` (f556f5c22). Decisions: MC-17350, MC-17351.
+PR 3109, branch `claude/helperfold`. Plan: `PLAN-helpers.md`. Reviews: `GATE2-helpers.md` (f556f5c22), `GATE2-helpers-fix.md` (16164b21a; its test gap E1 is closed). Decisions: MC-17350, MC-17351.
 
 ## Decisions in the code
 
