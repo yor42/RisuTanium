@@ -14,6 +14,7 @@
  */
 import { normalizeWorkspacePath } from '../utility/workspace/paths';
 import { utf8ByteLength } from '../utility/workspace/textGuard';
+import { pictureTypeOf } from '../utility/workspace/workspacePictures';
 
 export const RENDER_VERSION = 'j1.1';
 export const FIELD_CAP_BYTES = 32 * 1024;
@@ -169,7 +170,11 @@ function callLine(call: JudgeCall, record: Record<string, unknown>): string {
 }
 
 function assemble(call: JudgeCall, spec: AllowEntry, record: Record<string, unknown>, task: string, hex: string): string {
-    const body = spec.shown.map(key => `${key}: ${JSON.stringify(record[key])}`);
+    // A field that holds a picture is named, never written out: its coded text is not for the model to read.
+    const body = spec.shown.map(key => {
+        const value = record[key];
+        return `${key}: ${typeof value === 'string' && pictureTypeOf(value) !== null ? '(a picture, not shown)' : JSON.stringify(value)}`;
+    });
     const state = [
         `USER REQUEST: ${JSON.stringify(task)}`,
         WORKSPACE_LINE,

@@ -47,6 +47,11 @@ export function sniffPicture(bytes: Uint8Array): PictureType | null {
     return null
 }
 
+/** Where `%PDF-` starts within the first 1024 bytes, or -1. The bytes say what a file is, never its name. */
+export function pdfHeaderAt(bytes: Uint8Array): number {
+    return new TextDecoder('latin1').decode(bytes.subarray(0, 1028)).indexOf('%PDF-')
+}
+
 export interface PictureSize { width: number, height: number }
 
 function jpegSize(bytes: Uint8Array): PictureSize | null {

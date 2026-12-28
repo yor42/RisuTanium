@@ -1,6 +1,7 @@
 import type { RunSkill } from '../library/runSkills'
 import { utf8ByteLength } from './textGuard'
 import { listFiles, readText } from './workspaceModel.svelte'
+import { pictureTypeOf } from './workspacePictures'
 import { denyPathMatches, getWorkspacePolicyView } from './workspacePolicy'
 
 /** The most UTF-8 bytes of workspace instructions one request carries, truncation note included (MC-3376). */
@@ -123,7 +124,8 @@ export function librarySkillIndex(skills: readonly RunSkill[], place: 'workspace
  * cannot be read carries `denyAllPaths`, so it skips every workspace instruction file. The result is plain text: it
  * cannot change the tools a run advertises or any grant, because the caller fixes those before calling this. A toggle
  * that is off skips its source entirely (the files are neither read, listed nor named). The enabled library skills are
- * listed by label and description only; their text is read later with `read_skill`.
+ * listed by label and description only; their text is read later with `read_skill`. An instruction file that holds a picture
+ * counts as not there, so its coded text never reaches the prompt.
  */
 export async function buildWorkspaceInstructions(
     workspaceId: string,
@@ -146,7 +148,7 @@ export async function buildWorkspaceInstructions(
         if (read.state === 'damaged') {
             damaged.push(path)
         }
-        else if (read.state === 'ok') {
+        else if (read.state === 'ok' && pictureTypeOf(read.text) === null) {
             agentsPaths.push(path)
             blocks.push(`AGENTS.md (${path}):\n${read.text}`)
         }
@@ -162,7 +164,7 @@ export async function buildWorkspaceInstructions(
         if (read.state === 'damaged') {
             damaged.push(path)
         }
-        else if (read.state === 'ok') {
+        else if (read.state === 'ok' && pictureTypeOf(read.text) === null) {
             skills.push(await readSkill(path, read.text))
         }
     }

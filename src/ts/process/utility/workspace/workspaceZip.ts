@@ -1,6 +1,10 @@
 import { Inflate, zipSync } from 'fflate'
 import { normalizeWorkspacePath, workspacePathKey } from './paths'
-import { decodeWorkspaceBytes } from './textGuard'
+import { utf8ByteLength } from './textGuard'
+import {
+    FILE_HEAD_BYTES, PDF_SOURCE_LIMIT, importContent, isPdfFile, pdfContent, readPdfImport, tooLargeReason, type PdfImport,
+} from './workspaceImport'
+import { pictureOf } from './workspacePictures'
 import {
     commitWorkspaceChange, hasWorkspace, listFiles, readWorkspaceFiles, WORKSPACE_LIMITS,
     type WorkspaceChangeError, type WorkspaceEnv, type WorkspaceLimits, type WorkspaceOp,
@@ -50,6 +54,13 @@ export type ZipEntryRefusal =
     | 'duplicate'
     | 'case-collision'
     | 'collides-with-existing'
+    | 'picture-too-large'
+    | 'pdf-no-text'
+    | 'pdf-locked'
+    | 'pdf-broken'
+    | 'pdf-timeout'
+    | 'pdf-cut'
+    | 'pdf-too-large'
 
 export interface ZipRefusedEntry {
     /** The entry name as the archive wrote it (decoded when possible, otherwise a placeholder). */
@@ -66,6 +77,18 @@ export interface ZipAcceptedFile {
 
 export type ZipArchiveRefusal = 'not-a-zip' | 'zip64' | 'too-many-entries' | 'unpacked-too-large' | 'damaged'
 
+export interface ZipPdfEntry {
+    /** The position of the entry in the central directory, which names it in `ZipMedia.pdfs`. */
+    index: number
+    content: Uint8Array
+}
+
+/** Given to a plan that also takes pictures and PDFs (a workspace import); without it only text is accepted. */
+export interface ZipMedia {
+    /** The PDFs already read, by entry position. */
+    pdfs: ReadonlyMap<number, PdfImport>
+}
+
 export type ZipImportPlan =
     | {
         ok: true
@@ -74,6 +97,8 @@ export type ZipImportPlan =
         /** Accepted paths that already exist in the workspace under exactly that spelling. */
         collisions: string[]
         unpackedBytes: number
+        /** PDF entries that passed every other rule and are not in `ZipMedia.pdfs` yet; they are not in `accepted`. */
+        unreadPdfs: ZipPdfEntry[]
     }
     | { ok: false, reason: ZipArchiveRefusal, detail: string }
 
@@ -246,6 +271,28 @@ function inflateBounded(data: Uint8Array, budget: UnpackBudget, fileLimit: numbe
     return out
 }
 
+/** The first bytes of an entry, to tell a picture or a PDF before a limit is chosen; empty when they cannot be had. */
+function entryHead(data: Uint8Array, method: number): Uint8Array {
+    if (method === 0) {
+        return data.subarray(0, FILE_HEAD_BYTES)
+    }
+    const head = new Uint8Array(FILE_HEAD_BYTES)
+    let produced = 0
+    const inflater = new Inflate()
+    inflater.ondata = (chunk: Uint8Array) => {
+        head.set(chunk.subarray(0, FILE_HEAD_BYTES - produced), Math.min(produced, FILE_HEAD_BYTES))
+        produced = Math.min(FILE_HEAD_BYTES, produced + chunk.length)
+    }
+    try {
+        for (let at = 0; at < data.length && produced < FILE_HEAD_BYTES; at += INFLATE_SLICE) {
+            inflater.push(data.subarray(at, at + INFLATE_SLICE), at + INFLATE_SLICE >= data.length)
+        }
+    } catch {
+        // A damaged entry is told by the inflate that follows.
+    }
+    return head.subarray(0, produced)
+}
+
 const CRC_TABLE: Uint32Array = (() => {
     const table = new Uint32Array(256)
     for (let n = 0; n < 256; n++) {
@@ -280,9 +327,11 @@ function describeName(entry: CentralEntry): string {
  * a single bad entry is listed by name with its reason and the others stay accepted (MC-3410). `existingPaths` are the
  * workspace's current paths: an equal spelling is a collision to ask about once (MC-3411), a spelling that differs only by
  * case or normalization is refused. `fileLimit` is the most one file may hold, in bytes; a workspace import leaves it at the
- * workspace file cap, the skill library passes its own. `bounds` limits the archive as a whole.
+ * workspace file cap, the skill library passes its own. `bounds` limits the archive as a whole. With `media` (workspace
+ * imports only) a picture is kept coded as text and a PDF as `<path>.txt` with its text; only a PDF may hold more than
+ * `fileLimit`, up to `PDF_SOURCE_LIMIT`.
  */
-export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[], fileLimit: number = WORKSPACE_LIMITS.fileBytes, bounds: ZipBounds = DEFAULT_ZIP_BOUNDS): ZipImportPlan {
+export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[], fileLimit: number = WORKSPACE_LIMITS.fileBytes, bounds: ZipBounds = DEFAULT_ZIP_BOUNDS, media?: ZipMedia): ZipImportPlan {
     const budget = new UnpackBudget(bounds.unpackedBytes)
     const accepted: ZipAcceptedFile[] = []
     const refused: ZipRefusedEntry[] = []
@@ -293,9 +342,10 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
     const existing = new Set(existingPaths)
     const seen = new Map<string, string>()
     const collisions: string[] = []
+    const unreadPdfs: ZipPdfEntry[] = []
     try {
         const entries = readCentralDirectory(bytes, bounds.entries)
-        for (const entry of entries) {
+        for (const [index, entry] of entries.entries()) {
             let name: string
             try {
                 name = new TextDecoder('utf-8', { fatal: true }).decode(entry.nameBytes)
@@ -330,7 +380,15 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
                 refuse('symlink', 'A symbolic link is not a text file.')
                 continue
             }
-            const path = normalized.path
+            const data = locateData(bytes, entry)
+            const head = media === undefined || data === undefined ? new Uint8Array(0) : entryHead(data, entry.method)
+            const isPdf = media !== undefined && isPdfFile(head)
+            const renamed = isPdf ? normalizeWorkspacePath(`${normalized.path}.txt`) : normalized
+            if (renamed.ok === false) {
+                refuse('bad-name', `The path is not allowed (${renamed.reason}).`)
+                continue
+            }
+            const path = renamed.path
             const key = workspacePathKey(path)
             const earlier = seen.get(key)
             if (earlier !== undefined) {
@@ -343,11 +401,12 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
                 refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
                 continue
             }
-            if (entry.declaredSize > fileLimit) {
-                refuse('too-large', `The entry declares ${entry.declaredSize} bytes; a file holds at most ${fileLimit}.`)
+            const limit = isPdf ? PDF_SOURCE_LIMIT : fileLimit
+            const tooLarge: ZipEntryRefusal = isPdf ? 'pdf-too-large' : media === undefined ? 'too-large' : tooLargeReason(head)
+            if (entry.declaredSize > limit) {
+                refuse(tooLarge, `The entry declares ${entry.declaredSize} bytes; a file holds at most ${limit}.`)
                 continue
             }
-            const data = locateData(bytes, entry)
             if (data === undefined) {
                 refuse('damaged', 'The entry data lies outside the archive or its header does not match.')
                 continue
@@ -355,20 +414,20 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
             let content: Uint8Array
             if (entry.method === 0) {
                 budget.add(data.length)
-                if (data.length > fileLimit) {
-                    refuse('too-large', `The entry holds ${data.length} bytes; a file holds at most ${fileLimit}.`)
+                if (data.length > limit) {
+                    refuse(tooLarge, `The entry holds ${data.length} bytes; a file holds at most ${limit}.`)
                     continue
                 }
                 content = data
             } else {
                 try {
-                    content = inflateBounded(data, budget, fileLimit)
+                    content = inflateBounded(data, budget, limit)
                 } catch (error) {
                     if (error instanceof ArchiveRefusal) {
                         throw error
                     }
                     if (error instanceof EntryTooLarge) {
-                        refuse('too-large', `The entry unpacks past ${fileLimit} bytes.`)
+                        refuse(tooLarge, `The entry unpacks past ${limit} bytes.`)
                     } else {
                         refuse('damaged', 'The entry data cannot be inflated.')
                     }
@@ -381,12 +440,22 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
                 refuse('damaged', 'The entry data does not match its checksum.')
                 continue
             }
-            const decoded = decodeWorkspaceBytes(content)
-            if (decoded.ok === false) {
-                refuse('binary', 'Only text files are accepted.')
+            let taken: ReturnType<typeof importContent>
+            if (isPdf) {
+                const read = media.pdfs.get(index)
+                if (read === undefined) {
+                    unreadPdfs.push({ index, content })
+                    continue
+                }
+                taken = pdfContent(read, fileLimit)
+            } else {
+                taken = importContent(content, fileLimit, media !== undefined)
+            }
+            if (taken.ok === false) {
+                refuse(taken.reason, taken.detail)
                 continue
             }
-            accepted.push({ path, text: decoded.text, size: new TextEncoder().encode(decoded.text).length })
+            accepted.push({ path, text: taken.text, size: utf8ByteLength(taken.text) })
             if (existing.has(path)) {
                 collisions.push(path)
             }
@@ -397,7 +466,7 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
         }
         throw error
     }
-    return { ok: true, accepted, refused, collisions, unpackedBytes: budget.used }
+    return { ok: true, accepted, refused, collisions, unpackedBytes: budget.used, unreadPdfs }
 }
 
 export type CollisionChoice = 'replace' | 'keep' | 'cancel'
@@ -434,7 +503,20 @@ export async function importZipIntoWorkspace(
         return { ok: false, reason: 'no-workspace', detail: 'The workspace does not exist.' }
     }
     const bounds = workspaceZipBounds(limits)
-    const plan = planZipImport(bytes, listFiles(workspaceId).map(file => file.path), limits.fileBytes, bounds)
+    const pdfs = new Map<number, PdfImport>()
+    // PDFs are read one after the other and remembered, so planning again never reads one twice.
+    const planAll = async (): Promise<ZipImportPlan> => {
+        for (;;) {
+            const planned = planZipImport(bytes, listFiles(workspaceId).map(file => file.path), limits.fileBytes, bounds, { pdfs })
+            if (planned.ok === false || planned.unreadPdfs.length === 0) {
+                return planned
+            }
+            for (const entry of planned.unreadPdfs) {
+                pdfs.set(entry.index, await readPdfImport(entry.content))
+            }
+        }
+    }
+    const plan = await planAll()
     if (plan.ok === false) {
         return { ok: false, reason: 'archive', archive: plan.reason, detail: plan.detail }
     }
@@ -450,7 +532,7 @@ export async function importZipIntoWorkspace(
         if (!hasWorkspace(workspaceId)) {
             return { ok: false, reason: 'no-workspace', detail: 'The workspace does not exist.' }
         }
-        const replanned = planZipImport(bytes, listFiles(workspaceId).map(file => file.path), limits.fileBytes, bounds)
+        const replanned = await planAll()
         if (replanned.ok === false) {
             return { ok: false, reason: 'archive', archive: replanned.reason, detail: replanned.detail }
         }
@@ -459,6 +541,10 @@ export async function importZipIntoWorkspace(
             return { ok: false, reason: 'changed', detail: 'The workspace changed while the question was open. Nothing was imported.' }
         }
         current = replanned
+    }
+    // Reading PDFs waits, so the workspace can be gone by now.
+    if (!hasWorkspace(workspaceId)) {
+        return { ok: false, reason: 'no-workspace', detail: 'The workspace does not exist.' }
     }
     const colliding = new Set(current.collisions)
     const keptExisting = choice === 'keep' ? current.collisions : []
@@ -478,7 +564,8 @@ export type ZipExportResult =
     | { ok: false, reason: 'no-workspace' | 'damaged', paths: string[] }
 
 /**
- * A zip of the workspace's text files. A file whose text could not be read at boot would leave the archive silently
+ * A zip of the workspace's files; a kept picture is written as the picture itself, so other programs open it and importing
+ * the zip again gives the same text. A file whose text could not be read at boot would leave the archive silently
  * incomplete, so the export refuses naming those paths unless the caller passes `omitDamaged` after telling the user.
  */
 export function exportWorkspaceZip(workspaceId: string, options: { omitDamaged?: boolean } = {}): ZipExportResult {
@@ -490,7 +577,7 @@ export function exportWorkspaceZip(workspaceId: string, options: { omitDamaged?:
     const omitted: string[] = []
     for (const file of readWorkspaceFiles(workspaceId)) {
         if (file.text !== undefined) {
-            entries[file.path] = encoder.encode(file.text)
+            entries[file.path] = pictureOf(file.text)?.bytes ?? encoder.encode(file.text)
         } else {
             omitted.push(file.path)
         }

@@ -4,7 +4,8 @@ import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
 import { DBState } from "src/ts/stores.svelte";
 import { attachResultImages, type ResultImage } from "../request/toolResultImages";
-import { PICTURE_FAILURE_TEXT, pictureMaxPixels, readPicture, sniffPicture, type PictureType } from "../dynamicutils/pictureFile";
+import { pdfHeaderAt, pictureMaxPixels, sniffPicture } from "../dynamicutils/pictureFile";
+import { NO_SIGHT_TEXT, PICTURE_ONCE_NOTE, pictureResult, stoppedRefusal } from "./pictureAnswer";
 import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopGrantEntry, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
@@ -266,11 +267,6 @@ function cutToBytes(text: string, maxBytes: number): string {
     return last >= 0xD800 && last <= 0xDBFF ? cut.slice(0, -1) : cut;
 }
 
-/** Where `%PDF-` starts within the first 1024 bytes, or -1. The bytes say what a file is, never its name. */
-function pdfHeaderAt(bytes: Uint8Array): number {
-    return new TextDecoder('latin1').decode(bytes.subarray(0, 1028)).indexOf('%PDF-')
-}
-
 function byName<T extends { readonly name: string }>(a: T, b: T): number {
     return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
@@ -325,30 +321,6 @@ async function listTool(target: FolderTarget, name: string, args: unknown): Prom
         return shown;
     });
     return asContent({ dir, entries, truncated: result.truncated });
-}
-
-/** Said with every picture: it is not part of what is remembered, so it is true in the reply and in every later one. */
-const PICTURE_ONCE_NOTE = 'Pictures are attached only in the reply that opened them; read the file again to see them.';
-const NO_SIGHT_TEXT = 'This model is not marked as able to see images (hasImageInput).';
-
-function stoppedRefusal(text: string, code: string): RPCToolCallContent[] {
-    return tagStepResult(asContent(fail(text, code)), { outcome: 'stopped' });
-}
-
-/** A picture file: what it is, and the picture itself when the request shows pictures. */
-async function pictureResult(path: string, size: number, bytes: Uint8Array, type: PictureType, showsImages: boolean, signal?: AbortSignal): Promise<RPCToolCallContent[]> {
-    if (!showsImages) {
-        return asContent({ path, type, size, note: `${NO_SIGHT_TEXT} The picture cannot be shown.` });
-    }
-    const { decodePicture } = await import('../dynamicutils/pictureCodec');
-    const read = await readPicture(bytes, type, { maxPixels: pictureMaxPixels(DBState.db?.attachedImageSize), decode: decodePicture, signal });
-    if (read.ok === false) {
-        return read.code === 'image-stopped' ? stoppedRefusal(PICTURE_FAILURE_TEXT[read.code], read.code) : asContent(fail(PICTURE_FAILURE_TEXT[read.code], read.code));
-    }
-    return attachResultImages(
-        asContent({ path, type, size, width: read.width, height: read.height, note: PICTURE_ONCE_NOTE }),
-        [{ label: path, mimeType: read.mimeType, data: read.data }],
-    );
 }
 
 type PdfPageAnswer =
