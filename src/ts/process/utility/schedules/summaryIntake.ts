@@ -9,7 +9,8 @@ import { readSummaryItem, resolveSource, type SummaryBlob } from './summaryRecor
  * written through `storeRunSummary`, so only into a conversation that still holds what its request read. A record is removed
  * only after a confirmed save, or when a proven current tree shows that it cannot fit or that the conversation is gone; in
  * every other case it stays for a later pass. The tokens of a summary reach the conversation's usage once: in the step that
- * stores it, or, for one that no longer fits, by the page whose removal took the record. Nothing is shown for any of this.
+ * stores it, or, for one that no longer fits, by the page whose removal took the record. They are counted twice when a stored
+ * record could not be removed before the chat got another summary. Nothing is shown for any of this.
  */
 
 export interface SummaryIntakeSeams extends Pick<IntakeSeams,

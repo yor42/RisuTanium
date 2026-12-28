@@ -110,6 +110,7 @@ describe('B1 the digest of what a summary read', () => {
         expect(readSummaryItem({ ...item, header: { ...item.header, needs: ['summary', 'x'] } })).toBeNull()
         expect(readSummaryItem({ ...item, header: { ...item.header, bodyBytes: 0 } })).toBeNull()
         expect(readSummaryItem({ ...item, header: { ...item.header, blob: { ...(item.header.blob as object), usage: { input: 1 } } } })).toBeNull()
+        expect(readSummaryItem({ ...item, header: { ...item.header, blob: { ...(item.header.blob as object), usage: undefined } } })).toBeNull()
     })
 })
 

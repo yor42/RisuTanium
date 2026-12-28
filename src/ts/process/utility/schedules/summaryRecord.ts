@@ -72,12 +72,13 @@ export function readSummaryItem(raw: unknown): { key: string, bodyBytes: number,
         return null
     }
     const { conversationId, through, basis, createdAt, modelKey, usage } = blob
+    const reported = isUsage(usage) ? usage : null
     if (typeof conversationId !== 'string' || conversationId === '' || typeof through !== 'string' || through === ''
         || typeof basis !== 'string' || !BASIS_PATTERN.test(basis) || typeof createdAt !== 'number' || !Number.isFinite(createdAt)
-        || typeof modelKey !== 'string' || (usage !== null && !isUsage(usage))) {
+        || typeof modelKey !== 'string' || (usage !== null && reported === null)) {
         return null
     }
-    return { key: raw.key, bodyBytes, blob: { conversationId, through, basis, createdAt, modelKey, usage } }
+    return { key: raw.key, bodyBytes, blob: { conversationId, through, basis, createdAt, modelKey, usage: reported } }
 }
 
 function sameSummary(a: Compaction | null, b: Compaction | null): boolean {
