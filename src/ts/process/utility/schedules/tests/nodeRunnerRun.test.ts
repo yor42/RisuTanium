@@ -393,6 +393,18 @@ describe('T3-8: pre-claim skips on the Node runner', () => {
         expect(r.request).not.toHaveBeenCalled()
     })
 
+    test('a longer late start keeps a slot left for later waiting, and it is missed once that time is over', async () => {
+        const r = await nodeRig({ presetExtra: { model: 'pluginmodel:::fake' }, seed: { caps: { lateMinutes: 60 } } }, { plugins: async () => 'later' })
+        h.clock.now = SLOT_AT + 60 * 60_000
+        await r.runner.trigger()
+        expect(h.ledger()).toBeUndefined()
+        expect(r.request).not.toHaveBeenCalled()
+        h.clock.now += 1
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'missed', reason: 'late' })
+        expect(r.request).not.toHaveBeenCalled()
+    })
+
     test('a plugin model with tools on gets no tool loop, and its picked server reads not tried', async () => {
         const loop = fakeToolLoop()
         const r = await nodeRig({ ...TOOL_ITEM, presetExtra: { model: 'pluginmodel:::fake' } }, { loopFor: loop.loopFor })
