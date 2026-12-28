@@ -146,3 +146,23 @@ S/tests/desktopPauseWatch.test.ts boots the app for real, so each of its tests m
 ## Known limits
 
 They are in the PR body.
+
+# Sizing of the open rows L46 and L50, and the rest of L47 (documents only)
+
+Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-L50.md) has the evidence per claim. Rulings: MC-17490 to MC-17494. Nothing is built.
+
+| Order | PR | Starts when |
+|---|---|---|
+| 1 | L46: every few hours, monthly | #3123 (L49) is merged |
+| 2 | L50: delete switch, desktop and server | #2461's schedule switch is merged |
+| 3 | L50: ticked programs on a server | 2 is merged |
+| 4 | Checklist, desktop | 2 is merged |
+| 5 | Checklist, server | 4 is merged |
+
+## Traps for the building sessions
+
+- **L46:** `slotsAround` looks only 8 days each way; monthly needs 32. `dueSlot` and `slotsWithin` must keep the same key when two times fall on one instant. `dueSlot` reports a clock that was set back after an ordinary edit; fix it in this PR.
+- **Deletes:** a refused delete must not reach the approver of "Pause and ask me". Deny rules of a workspace don't apply to schedules, so don't promise them. The Undo numbers differ on a server.
+- **Programs:** the yes stays in the programs' own list, never in the schedule's confirmation, because the hidden browser's key can write that file. A run needs its own process, or it can end a module's program. `programListed` reads the desktop's list.
+- **Checklist on a server:** two runs before a visit are normal. The second starts from the first one's list, and the record names the list it started from.
+- **Card texts:** keep "files" (this part) and "characters" (#2461) apart.
