@@ -1,16 +1,18 @@
 import type { BaselineStamp } from '../../../storage/store2/baselineStamp'
 import type { CurrentTreeAnswer } from '../../../storage/store2/saveLoop'
 import type { TokenUsage } from '../../../usage/usageTypes'
+import { checklistJson, readChecklist } from '../conversations/checklist'
 import type { Compaction, Conversation, Turn } from '../conversations/conversationModel'
 import { addUsage, emptyUsage, usedTokens } from '../conversations/conversationUsage'
+import { listBasis, listState, readChecklistRecord, replyTurnOf, type ChecklistBlob } from './checklistRecord'
 import type { RunnerAnswer } from './nodeRunnerTransport'
 import type { IntakeBlob } from './scheduleIntake'
 import type { SummarySource } from './runSummary'
 import { readSummaryItem, resolveSource, sourceFits, summaryStored, type SummaryBlob } from './summaryRecord'
 
 /**
- * The replies and summaries of scheduled runs that wait on the server for a page to import them, as the Node runner's next run
- * sees them. It reads only: it writes nothing to the save and removes no record.
+ * The replies, summaries and checklists of scheduled runs that wait on the server for a page to import them, as the Node
+ * runner's next run sees them. It reads only: it writes nothing to the save and removes no record.
  *
  * A page commits an import before it removes the record. So the order is fixed: the whole list, then the bodies, then a proof that
  * this page's tree is current. Whatever was gone from the list or a body was committed before the proof, and is in the tree; what
@@ -23,12 +25,16 @@ import { readSummaryItem, resolveSource, sourceFits, summaryStored, type Summary
  * A waiting summary is used only while it fits the conversation (`sourceFits`), in the order they were made, so one made on top
  * of a waiting one applies after it. It is applied to a copy, for a request and its plan, and counts toward the token cap until
  * the conversation holds it, whether it fits or not: it was paid for.
+ *
+ * A waiting checklist is used only with its reply, while the conversation or the waiting replies hold it and no page has stored
+ * the list. It is applied to a copy, for a request, in the order the lists were made, and only over the list its run started
+ * from. It counts no tokens.
  */
 
 /**
- * A waiting reply or summary. `pair` is null when a reply's text was left unread, which then only counts toward the token cap,
- * and always for a summary. A summary has `summary`, and its `slotAt` is the time it was made; `source` is null when it does
- * not fit the conversation read with it.
+ * A waiting reply, summary or checklist. `pair` is null when a reply's text was left unread, which then only counts toward the
+ * token cap, and always for a summary or a checklist. A summary has `summary`, a checklist has `checklist`, and the `slotAt` of
+ * either is the time it was made; `source` is null when a summary does not fit the conversation read with it.
  */
 export type WaitingReply = {
     key: string
@@ -36,6 +42,7 @@ export type WaitingReply = {
     usage: TokenUsage | null
     pair: { user: Turn, assistant: Turn } | null
     summary?: { compaction: Compaction, source: SummarySource | null }
+    checklist?: ChecklistBlob
 }
 
 export interface WaitingSeams {
@@ -186,9 +193,9 @@ async function summaryItems(
 }
 
 /**
- * The reader of what waits for one conversation: the summaries, oldest first, then the replies in slot order; null without a
- * clear answer from the server or without a proven tree, and empty from a server that does not let the runner list them. A
- * summary is read whether or not its schedule still exists. Texts stay in memory by record key, since a record is never
+ * The reader of what waits for one conversation: the summaries, oldest first, then the checklists, oldest first, then the
+ * replies in slot order; null without a clear answer from the server or without a proven tree, and empty from a server that
+ * does not let the runner list them. A summary is read whether or not its schedule still exists. Texts stay in memory by record key, since a record is never
  * rewritten, until the key leaves the list.
  */
 export function createWaitingReplies(seams: WaitingSeams): (conversationId: string) => Promise<WaitingReply[] | null> {
@@ -263,6 +270,11 @@ export function createWaitingReplies(seams: WaitingSeams): (conversationId: stri
             }
         }
 
+        const lists = listed.flatMap((raw) => {
+            const found = readChecklistRecord(raw)
+            return found !== null && found.blob.conversationId === conversationId ? [found] : []
+        }).sort((a, b) => a.blob.createdAt - b.blob.createdAt)
+
         const replies: Array<WaitingReply & { id: string }> = []
         const startedAt = seams.now()
         let bytes = 0
@@ -298,9 +310,14 @@ export function createWaitingReplies(seams: WaitingSeams): (conversationId: stri
             const proven = await seams.currentTree(() => ({ runs: seams.runIds(), saved: seams.saved(conversationId) }))
             if (proven.current) {
                 const { runs, saved } = proven.value
+                const kept = replies.filter((reply) => runs.has(reply.id)).map(({ id: _id, ...reply }) => reply)
+                const replyKeys = new Set(kept.map((reply) => reply.key))
+                const usable = lists.filter(({ blob }) => (replyKeys.has(blob.reply) || (saved !== undefined && replyTurnOf(saved, blob) !== undefined))
+                    && (saved === undefined || listState(saved, blob) !== 'taken'))
                 return [
                     ...await summaryItems(saved, summaries),
-                    ...replies.filter((reply) => runs.has(reply.id)).map(({ id: _id, ...reply }) => reply),
+                    ...usable.map(({ key, blob }): WaitingReply => ({ key, slotAt: blob.createdAt, usage: null, pair: null, checklist: blob })),
+                    ...kept,
                 ]
             }
         }
@@ -333,13 +350,28 @@ export function withSummaries(saved: Conversation, waiting: readonly WaitingRepl
     return result
 }
 
+/** `saved` with each waiting list that was started from the list at hand applied in order, in memory only. */
+function withChecklists(saved: Conversation, waiting: readonly WaitingReply[]): Conversation {
+    let result = saved
+    for (const { checklist } of waiting) {
+        if (checklist === undefined) {
+            continue
+        }
+        const stored = readChecklist(result.record.checklist)
+        if (stored.unreadable !== true && listBasis(stored.items) === checklist.basis) {
+            result = { ...result, record: { ...result.record, checklist: checklistJson(checklist.items, stored.extra) } }
+        }
+    }
+    return result
+}
+
 /**
- * `saved` with the waiting summaries applied and the waiting replies it does not hold appended, for a request only; `saved`
- * itself when there is nothing to add.
+ * `saved` with the waiting summaries and checklists applied and the waiting replies it does not hold appended, for a request
+ * only; `saved` itself when there is nothing to add.
  */
 export function withWaiting(saved: Conversation, waiting: readonly WaitingReply[]): Conversation {
     const turns = unsaved(saved, waiting).flatMap((reply) => (reply.pair === null ? [] : [reply.pair.user, reply.pair.assistant]))
-    const summarized = withSummaries(saved, waiting)
+    const summarized = withChecklists(withSummaries(saved, waiting), waiting)
     return turns.length === 0 ? summarized : { ...summarized, turns: [...summarized.turns, ...turns] }
 }
 
@@ -356,23 +388,23 @@ export function waitingTokens(saved: Conversation, waiting: readonly WaitingRepl
 }
 
 /**
- * The waiting summaries, then the newest waiting replies with which the request is not too long; the oldest replies are left out
- * of this request only, and no summary is. A check that throws counts as not too long.
+ * The waiting summaries and checklists, then the newest waiting replies with which the request is not too long; the oldest
+ * replies are left out of this request only, and no summary or checklist is. A check that throws counts as not too long.
  */
 export async function fitWaiting(
     saved: Conversation, waiting: readonly WaitingReply[], tooLong: (candidate: Conversation) => Promise<boolean>,
 ): Promise<WaitingReply[]> {
-    const summaries = waiting.filter((item) => item.summary !== undefined)
+    const always = waiting.filter((item) => item.summary !== undefined || item.checklist !== undefined)
     const all = unsaved(saved, waiting)
     const over = async (replies: readonly WaitingReply[]): Promise<boolean> => {
         try {
-            return await tooLong(withWaiting(saved, [...summaries, ...replies]))
+            return await tooLong(withWaiting(saved, [...always, ...replies]))
         } catch {
             return false
         }
     }
     if (all.length === 0 || !await over(all)) {
-        return [...summaries, ...all]
+        return [...always, ...all]
     }
     // How many of the oldest to leave out: the fewest that fits, at most all of them.
     let low = 1
@@ -385,5 +417,5 @@ export async function fitWaiting(
             high = middle
         }
     }
-    return [...summaries, ...all.slice(low)]
+    return [...always, ...all.slice(low)]
 }

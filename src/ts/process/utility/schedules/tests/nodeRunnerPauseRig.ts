@@ -23,8 +23,7 @@ import { settleFolderJournalForTests } from '../../../mcp/folder/folderUndo'
 import { createRig, type Rig as FolderRig } from '../../../mcp/folder/tests/folderUndoRig'
 import { abortAllUtilityRuns, onUtilityRunStarted } from '../../utilityRuns.svelte'
 import { createConversation, getSavedConversation, newConversationRecord } from '../../conversations/conversationStore'
-import { createNodeIntakeHost, nodeIntakeSeams } from '../nodeIntakeHost'
-import { importSummaries } from '../summaryIntake'
+import { createNodeIntakeHost, importSetAside, nodeIntakeSeams } from '../nodeIntakeHost'
 import { createScheduleIntake } from '../scheduleIntake'
 import { createScheduledRunner, type NodeRunnerSeams, type ScheduledRunner, type ScheduledRunSeams } from '../scheduledRun'
 import { createWaitingReplies } from '../waitingReplies'
@@ -410,8 +409,8 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
                 emit: () => { },
             }
             await createScheduleIntake(seams).start('visible')
-            // As `startNodeScheduleIntake` does: the summaries of the same listing, after the replies.
-            await importSummaries(host.takeSummaries(), { ...seams, currentTree: seams.proveDead, conversationGone: () => false })
+            // As `startNodeScheduleIntake` does: the summaries and checklists of the same listing, after the replies.
+            await importSetAside(host.takeSummaries(), { ...seams, currentTree: seams.proveDead, conversationGone: () => false })
         },
         turns: () => getSavedConversation(CONVERSATION_ID)!.turns,
         /** How many requests to a route of a waiting call (`claim`, `continue`, `finish`) were sent. */

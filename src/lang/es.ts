@@ -5173,7 +5173,7 @@ export const languageSpanish = {
             "refused": "una regla de seguridad lo rechazó",
             "services-off": "este servidor no está permitido para esta programación",
             "folder-access": "el asistente no tiene acceso recordado a la carpeta",
-            "checklist-changed": "la lista de tareas cambió durante la ejecución, así que no se guardó la versión de la ejecución",
+            "checklist-changed": "la lista de tareas cambió después de que empezara la ejecución, así que no se guardó la versión de la ejecución",
         },
         "servicesHeading": "Servidores MCP",
         "servicesUnread": "No se pudieron leer los permisos de esta ejecución, así que no se usó ninguna herramienta ni servidor.",

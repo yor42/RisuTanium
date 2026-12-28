@@ -15,6 +15,8 @@ import { readCompaction, type Conversation, type Turn } from '../../conversation
 import { addUsage, emptyUsage, readUsage, usedTokens } from '../../conversations/conversationUsage'
 import { scheduledPairOf, readBlob } from '../scheduleIntake'
 import { sourceBetween } from '../runSummary'
+import { checklistHeader, listBasis } from '../checklistRecord'
+import type { ChecklistItem } from '../../conversations/checklist'
 import { schedRecordKey } from '../scheduleRecordKey'
 import { basisOf, summaryHeader } from '../summaryRecord'
 import { createWaitingReplies, fitWaiting, waitingTokens, withSummaries, withWaiting, type WaitingReply, type WaitingSeams } from '../waitingReplies'
@@ -407,5 +409,94 @@ describe('waiting summaries', () => {
         expect(replies.map((each) => each.slotAt)).toEqual([100, 200])
         expect(replies.every((each) => each.summary?.source !== null)).toBe(true)
         expect(withSummaries(w.local, replies).record.compaction).toEqual(summaryMember('SECOND', last, 200))
+    })
+})
+
+describe('W1 the waiting checklists', () => {
+    const items = (text: string): ChecklistItem[] => [{ text, status: 'todo' }]
+    const stored = (text: string, extra: Record<string, unknown> = {}) => ({ v: 1, items: items(text), ...extra })
+
+    /** A list record that starts from `from`, naming the reply of `reply`. */
+    function listRecord(reply: Stored, from: string, to: string, createdAt: number, key: string): Stored {
+        const header = JSON.parse(checklistHeader({
+            key, restoreGen: 0, at: createdAt,
+            blob: { conversationId: 'c1', reply: reply.key, basis: listBasis(items(from)), createdAt, policy: 'deny', items: items(to) },
+        })) as Header
+        return { key, class: 'deliver', header, body: new Uint8Array(0) }
+    }
+
+    const listOf = (conversation: Conversation): unknown => conversation.record.checklist
+    const withList = (w: ReturnType<typeof world>, value: unknown): void => { (w.local.record as Record<string, unknown>).checklist = value }
+
+    const chain = () => {
+        const first = record(0, 'one', { key: 'aaaaaaaa' })
+        const second = record(1, 'two', { key: 'bbbbbbbb' })
+        // Listed in the other order than they were made.
+        const w = world([first, second, listRecord(second, 'B', 'C', 20, 'cccccccc'), listRecord(first, 'A', 'B', 10, 'dddddddd')])
+        withList(w, stored('A', { later: 1 }))
+        return { w, first, second }
+    }
+
+    test('a chain applies in the order made, keeps unknown members, reads no body for a list and counts no tokens', async () => {
+        const { w } = chain()
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        expect(waiting.map((each) => each.checklist?.createdAt)).toEqual([10, 20, undefined, undefined])
+        expect(listOf(withWaiting(w.local, waiting))).toEqual(stored('C', { later: 1 }))
+        expect(listOf(w.local)).toEqual(stored('A', { later: 1 }))
+        expect(w.calls.filter((call) => call.startsWith('body '))).toEqual(['body bbbbbbbb', 'body aaaaaaaa'])
+        expect(waitingTokens(w.local, waiting)).toBe(0)
+    })
+
+    test('a list the page already stored is taken as it is, and the next one applies on it', async () => {
+        const { w, first } = chain()
+        const held = (await createWaitingReplies(w.seams)('c1'))!
+        w.importBy(first.key)
+        w.takeOver()
+        withList(w, stored('B'))
+        w.local.turns.at(-1)!.steps = [{ name: 'update_checklist', summary: '', outcome: 'ran' }]
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        expect(waiting.map((each) => each.checklist?.createdAt).filter((value) => value !== undefined)).toEqual([20])
+        expect(listOf(withWaiting(w.local, waiting))).toEqual(stored('C'))
+        expect(held).toHaveLength(4)
+    })
+
+    test('a chat whose list changed keeps it', async () => {
+        const { w } = chain()
+        withList(w, stored('X'))
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        const request = withWaiting(w.local, waiting)
+        expect(listOf(request)).toEqual(stored('X'))
+    })
+
+    test('a list is used only with its reply: discarded, or gone while being read', async () => {
+        const { w, first } = chain()
+        w.seams.runIds = () => new Set()
+        const none = (await createWaitingReplies(w.seams)('c1'))!
+        expect(none).toEqual([])
+        w.seams.runIds = () => new Set(['r1'])
+        w.records.delete(first.key)
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        expect(waiting.map((each) => each.checklist?.createdAt).filter((value) => value !== undefined)).toEqual([20])
+        expect(listOf(withWaiting(w.local, waiting))).toEqual(stored('A', { later: 1 }))
+    })
+
+    test('a stored list this build cannot read is left as it is', async () => {
+        const { w } = chain()
+        withList(w, { v: 2, items: [] })
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        expect(listOf(withWaiting(w.local, waiting))).toEqual({ v: 2, items: [] })
+    })
+
+    test('a reply left out for length still counts for its list', async () => {
+        const { w } = chain()
+        const waiting = (await createWaitingReplies(w.seams)('c1'))!
+        const fitted = await fitWaiting(w.local, waiting, async () => true)
+        expect(fitted.filter((each) => each.pair !== null)).toEqual([])
+        expect(listOf(withWaiting(w.local, fitted))).toEqual(stored('C', { later: 1 }))
+    })
+
+    test('the conversation itself is returned when nothing changes', async () => {
+        const w = world()
+        expect(withWaiting(w.local, [])).toBe(w.local)
     })
 })

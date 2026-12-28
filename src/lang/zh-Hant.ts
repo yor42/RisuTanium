@@ -5213,7 +5213,7 @@ export const languageChineseTraditional = {
             "refused": "安全規則拒絕了此操作",
             "services-off": "此排程不允許使用該伺服器",
             "folder-access": "助手對該資料夾沒有已記住的存取權限",
-            "checklist-changed": "執行期間清單已變更，因此未儲存此次執行的版本",
+            "checklist-changed": "執行開始後清單已變更，因此未儲存此次執行的版本",
         },
         "servicesHeading": "MCP 伺服器",
         "servicesUnread": "無法讀取此執行的權限，因此未使用任何工具或伺服器。",

@@ -5166,7 +5166,7 @@ export const languageKorean = {
             "refused": "안전 규칙에 따라 거부됨",
             "services-off": "이 예약에서 허용되지 않은 서버임",
             "folder-access": "어시스턴트에 이 폴더의 기억된 접근 권한이 없음",
-            "checklist-changed": "실행 중에 체크리스트가 변경되어 이 실행의 버전은 저장되지 않음",
+            "checklist-changed": "실행이 시작된 뒤 체크리스트가 변경되어 이 실행의 버전은 저장되지 않음",
         },
         "servicesHeading": "MCP 서버",
         "servicesUnread": "이 실행의 권한을 읽지 못해 도구와 서버를 사용하지 않았습니다.",

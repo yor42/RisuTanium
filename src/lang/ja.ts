@@ -5307,7 +5307,7 @@ export const languageJapanese = {
             "refused": "安全ルールにより拒否されました",
             "services-off": "このスケジュールではこのサーバーは許可されていません",
             "folder-access": "アシスタントにはこのフォルダーへの記憶されたアクセス権がありません",
-            "checklist-changed": "実行中にチェックリストが変更されたため、この実行での変更は保存されませんでした",
+            "checklist-changed": "実行の開始後にチェックリストが変更されたため、この実行での変更は保存されませんでした",
         },
         servicesHeading: "MCP サーバー",
         servicesUnread: "この実行の権限を読み取れなかったため、ツールもサーバーも使用されませんでした。",

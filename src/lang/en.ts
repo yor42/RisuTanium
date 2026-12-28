@@ -5327,7 +5327,7 @@ export const languageEnglish = {
             'refused': 'a safety rule refused it',
             'services-off': "this server isn't allowed for this schedule",
             'folder-access': "the assistant has no remembered access to the folder",
-            'checklist-changed': "the checklist changed during the run, so the run's version wasn't saved",
+            'checklist-changed': "the checklist changed after the run started, so the run's version wasn't saved",
         },
         servicesHeading: 'MCP servers',
         servicesUnread: "Couldn't read this run's permissions, so no tools or servers were used.",

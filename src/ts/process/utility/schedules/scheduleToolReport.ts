@@ -103,7 +103,7 @@ function reasonsOf(member: ToolsMember): string[] {
  * notification when the page may notify for `notify`, nothing for `skip`. A record with no member, an unreadable member or no
  * refused call shows nothing and resolves, so the intake consumes it. A toast that cannot be shown rejects: the record stays.
  */
-export async function reportRecord(key: string, blob: IntakeBlob): Promise<void> {
+export async function reportRecord(key: string, blob: Pick<IntakeBlob, 'tools' | 'text' | 'conversationId'>): Promise<void> {
     const member = readToolsMember(blob.tools)
     if (member === null) {
         return

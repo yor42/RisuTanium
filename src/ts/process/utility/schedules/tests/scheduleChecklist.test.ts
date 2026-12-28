@@ -73,12 +73,10 @@ vi.mock('../../../../model/modelData/modelDataService.svelte', async (importOrig
 
 import { language } from 'src/lang'
 import { callMCPTool } from '../../../mcp/mcp'
-import { unattendedOf, type ToolLoopState } from '../../../request/toolLoop'
+import type { ToolLoopState } from '../../../request/toolLoop'
 import { CHECKLIST_PREFIX, CHECKLIST_READ_ONLY_PREFIX, type ChecklistItem } from '../../conversations/checklist'
 import { getSavedConversation, writeChecklist } from '../../conversations/conversationStore'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
-import type { LoopRun } from '../scheduledRun'
-import { unattendedLoopFor } from '../unattendedRun'
 import { CONVERSATION_ID } from './scheduledRunHarness'
 import { createDesktopRig, write, type DesktopRig } from './desktopPauseRig'
 
@@ -215,23 +213,5 @@ describe('who gets the tool', () => {
 
         expect(has).toEqual([false])
         expect(stored()).toEqual({ v: 2, items: [] })
-    })
-
-    test('(G) the server runner does not, and its gate refuses the call', async () => {
-        const loops: ToolLoopState[] = []
-        const answers: unknown[] = []
-        await desk.start({ seams: { loopFor: async (run: LoopRun) => {
-            const loop = await unattendedLoopFor(run)
-            loops.push(loop!.state)
-            return loop
-        } }, round: async (loop) => { answers.push(await update(loop)) } })
-        writeChecklist(CONVERSATION_ID, OLD)
-
-        await desk.runner.trigger()
-
-        expect(JSON.stringify(answers)).toContain('Not allowed in this scheduled run: update_checklist')
-        expect(offered(loops[0])).toBe(false)
-        expect(await unattendedOf(loops[0])!.snapshot()).not.toHaveProperty('checklist')
-        expect(stored()).toEqual(listOf(OLD))
     })
 })

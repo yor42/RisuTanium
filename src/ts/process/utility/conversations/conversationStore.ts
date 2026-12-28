@@ -433,6 +433,39 @@ export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: numb
 }
 
 /**
+ * The list of a scheduled run that waited on the server, stored over the chat's list in the same assignment as the steps of
+ * its reply turn `turnId` where `steps` is given; a save is the caller's. Refused with nothing assigned, as `absent`, for a
+ * chat or turn that is not there and for a stored list this build cannot read. `updatedAt` stays, so two pages that store one
+ * list write equal records.
+ */
+export function storeRunChecklist(id: string, items: readonly ChecklistItem[], turnId: string, steps: Step[] | undefined): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const stored = readChecklist(held.record.checklist)
+    const at = held.turns.findIndex((turn) => turn.id === turnId)
+    if (at < 0 || stored.unreadable === true) {
+        return { ok: false, reason: 'absent' }
+    }
+    const turns = [...held.turns]
+    if (steps !== undefined) {
+        turns[at] = { ...turns[at], steps }
+    }
+    const next: Conversation = { id: held.id, record: { ...held.record, checklist: checklistJson(items, stored.extra) }, turns }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
+}
+
+/**
  * A reply the host stored while the page was away, imported as one user turn and one assistant turn in a single assignment.
  * Either turn id already present answers `exists` and changes nothing, so an import repeated after a crash adds no second
  * pair. The ids are the caller's (derived from the host's record key), which is what makes the answer an identity check.
