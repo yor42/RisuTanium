@@ -627,8 +627,12 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
     }
-    // A read-only sub-task runs only side-effect-free tools, whatever its advertised set holds.
+    // A read-only loop runs only side-effect-free tools, whatever its advertised set holds.
     if(info.toolLoop?.readOnly === true && !isSideEffectFree(url, name)) {
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    // A sub-task runs only those and the folder tools, which every check below judges as it judges the turn's own call.
+    if(info.toolLoop?.helper === true && !isSideEffectFree(url, name) && url !== 'internal:folder') {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
     }
     // A sub-task whose last round is charged answers without tools: each call is refused, never run and never an error.
@@ -1185,7 +1189,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     }
     // The asking run's label is display-only: a label that throws leaves the request without one and the decision as is.
     try {
-        const run = info.toolLoop?.conversation?.label?.()
+        const run = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).conversation?.label?.()
         if(run !== undefined) {
             request.run = run
         }
@@ -1193,7 +1197,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // The run owner hears of the wait and never changes it: a hook that throws, at its start or its end, leaves the decision as is.
     let endWait: (() => void) | undefined
     try {
-        endWait = info.toolLoop?.onUserWait?.()
+        endWait = info.toolLoop === undefined ? undefined : rootOf(info.toolLoop).onUserWait?.()
     } catch {
         endWait = undefined
     }

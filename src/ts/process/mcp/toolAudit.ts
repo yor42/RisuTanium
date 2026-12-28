@@ -1,6 +1,6 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { StoreVersionConflictError } from 'src/ts/storage/store/errors'
-import type { ToolLoopState } from '../request/toolLoop'
+import { rootOf, type ToolLoopState } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import type { GrantSubject } from './folder/folderGrants'
 import { FOLDER_RIGHTS } from './folder/folderRights'
@@ -136,8 +136,9 @@ export function auditRunId(state: ToolLoopState | undefined): string | null {
  * scheduled run's) shares it with its journal entries. A state that already has an id keeps it.
  */
 export function bindAuditRunId(state: ToolLoopState, id: string): void {
-    if (!runIds.has(state)) {
-        runIds.set(state, id)
+    const root = rootOf(state)
+    if (!runIds.has(root)) {
+        runIds.set(root, id)
     }
 }
 
@@ -145,10 +146,12 @@ function runIdOf(state: ToolLoopState | undefined): string | null {
     if (state === undefined) {
         return null
     }
-    let id = runIds.get(state)
+    // A sub-task's entries and journal records belong to its turn: one reply has one run id.
+    const root = rootOf(state)
+    let id = runIds.get(root)
     if (id === undefined) {
         id = randomHex(3)
-        runIds.set(state, id)
+        runIds.set(root, id)
     }
     return id
 }
@@ -297,6 +300,7 @@ function rightsOf(rights: readonly string[] | null): string | null {
 /** Everything of an entry except its server, from named fields only and synchronously, so the arguments are read before any await. */
 function buildSkeleton(input: AuditInput): Skeleton {
     const loop = input.toolLoop
+    const conversation = loop === undefined ? undefined : rootOf(loop).conversation
     const url = input.url
     const folderGrant = input.folderGrant
     const derivedWs = url === 'internal:folder' ? loop?.folder?.workspaceId : url === 'internal:workspace' ? loop?.workspace?.id : undefined
@@ -308,8 +312,8 @@ function buildSkeleton(input: AuditInput): Skeleton {
         run: runIdOf(loop),
         conv: input.conv !== undefined
             ? (typeof input.conv === 'string' ? cleanText(input.conv, ID_MAX_POINTS) : null)
-            : loop?.conversation ? cleanText(loop.conversation.key, ID_MAX_POINTS) : null,
-        mode: input.mode ?? loop?.conversation?.mode ?? 'rp',
+            : conversation ? cleanText(conversation.key, ID_MAX_POINTS) : null,
+        mode: input.mode ?? conversation?.mode ?? 'rp',
         ws: typeof ws === 'string' ? cleanText(ws, ID_MAX_POINTS) : null,
         cap: typeof input.cap === 'string' && isCapabilityClass(input.cap) ? input.cap : null,
         tool: typeof input.tool === 'string' ? cleanText(input.tool, TOOL_MAX_POINTS) : null,

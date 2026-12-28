@@ -43,8 +43,10 @@ export type ToolLoopState = {
      * its own; `rootOf` follows exactly one link, and a state whose parent has a parent is capped.
      */
     readonly parent?: ToolLoopState
-    /** Set on a sub-task's state by `applyTurnScope`: only side-effect-free tools may run, whatever else is advertised. */
+    /** Set by `applyTurnScope` on a loop that may run only side-effect-free tools, whatever else is advertised. */
     readOnly?: boolean
+    /** Set by `applyTurnScope` on a sub-task's state: only side-effect-free tools and the folder tools may run, whatever else is advertised. */
+    helper?: boolean
     /** Set on a sub-task's state when its round ceiling was passed; the root is not capped by it. */
     childCapped?: boolean
     /** Set on a sub-task's state once its last round is charged: every call is refused and the follow-up answers without tools. */

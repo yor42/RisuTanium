@@ -23,6 +23,12 @@ export const DELEGATE_TOOL: MCPTool = {
     },
 }
 
+/** The same tool as a run that holds folders offers it: the helper can use them too. */
+export const DELEGATE_FOLDER_TOOL: MCPTool = {
+    ...DELEGATE_TOOL,
+    description: 'Hand one self-contained sub-task to a helper and get its final answer back as text. The helper sees only the task and the context you send, not this conversation. It may use the calculator, dice, unit and time tools and the same folder tools as you, under the same permissions, so it can read many files and return only what matters. Name the folders and paths it needs. It spends rounds from this reply\'s own limit. Use it for a contained piece of work; do the rest yourself.',
+}
+
 function points(text: string): number {
     return Array.from(text).length
 }
