@@ -626,3 +626,18 @@ describe('the recovery screens', () => {
         expect(blockedBeforeWrite('install-failed')).toBe(false)
     })
 })
+
+describe('the start question about damaged data', () => {
+    test('has a paragraph, between the body and the list heading, that other devices can also lose these parts after the next sync', () => {
+        const flagged: FlaggedItem[] = [{ kind: 'task-preset', key: 'k', why: 'damaged', position: 1, name: '' }]
+        const question = confirmFlaggedOpenScreen(flagged)
+        const paragraphs = question.model.paragraphs
+        const at = paragraphs.findIndex(paragraph => paragraph.includes('sync folder') && paragraph.includes('other devices can also lose'))
+        expect(at, 'no paragraph about the sync folder').toBeGreaterThan(-1)
+        expect(at).toBeGreaterThan(paragraphs.indexOf(language.store2Boot.flaggedBody))
+        expect(at).toBeLessThan(paragraphs.indexOf(language.store2Boot.flaggedListHeading))
+        expect(keysOf(question)).toEqual(['flaggedDecline', 'flaggedContinue', 'flaggedEarlier'])
+        expect(question.answers).toEqual({ flaggedDecline: 'decline', flaggedContinue: 'continue', flaggedEarlier: 'earlier' })
+        expect(question.model.focus).toBe('flaggedDecline')
+    })
+})

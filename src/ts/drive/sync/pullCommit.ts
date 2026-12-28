@@ -345,7 +345,7 @@ export async function planCommit(session: SyncSession, deps: PullDeps, prepared:
         native: session.native, token: session.token, snapId: prepared.snapId, plainLenOf: oid => prepared.plainLens.get(oid) ?? null,
     }
     const parentOids = new Set(prepared.tree.tree.filter(object => object.role === 'parent').map(object => object.oid))
-    const carriedTails = new Map(prepared.leaves.filter(leaf => leaf.tail !== null).map(leaf => [leaf.oid, leaf.tail as string]))
+    const carriedLeaves = new Map(prepared.leaves.filter(leaf => leaf.tail !== null).map(leaf => [leaf.oid, leaf]))
 
     const baseKey = prepared.base.currentKey
     let baseBytes: Uint8Array | null
@@ -381,12 +381,13 @@ export async function planCommit(session: SyncSession, deps: PullDeps, prepared:
                 continue
             }
             seen.set(target.tail, { type: childType, bytes: target.bytes, crc: target.crc })
-            const tail = carriedTails.get(target.tail)
-            if (tail !== undefined) {
+            const leaf = carriedLeaves.get(target.tail)
+            if (leaf !== undefined) {
                 if (target.bytes === null || target.crc === null) {
                     throw invalidTarget(prepared, target.tail, 'A carried leaf is named without its length and checksum.')
                 }
-                carried.set(target.tail, [tail, target.bytes, target.crc])
+                // A carried Ref names the local unit, so it takes that unit's own length and checksum where they differ from the target's.
+                carried.set(target.tail, leaf.local ?? [leaf.tail as string, target.bytes, target.crc])
                 continue
             }
             const frame = await stagedForPlan(run, target.tail)

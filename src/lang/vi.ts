@@ -6056,6 +6056,7 @@ export const languageVietnamese = {
             error: "Đồng bộ đã dừng vì có lỗi. Hãy đồng bộ lại.",
             storage: "Không thể đọc hoặc ghi thư mục đồng bộ. Hãy kiểm tra rằng thư mục dùng được và còn dung lượng trống, rồi đồng bộ lại.",
             disk: "Không thể lưu trên máy tính này. Hãy kiểm tra dung lượng đĩa còn trống, rồi đồng bộ lại.",
+            keysLocked: "Đã dừng đồng bộ vì hiện chưa thể đọc khóa đã lưu. Hãy thử lại sau giây lát. Nếu việc này lại xảy ra, hãy khởi động lại ứng dụng hoặc nhập lại khóa.",
             store: "Không đọc được một phần dữ liệu đã lưu của máy tính này nên chưa có gì được tải lên. Hãy khởi động lại ứng dụng và đồng bộ lại.",
             changed: "Dữ liệu của bạn đã thay đổi trong lúc đồng bộ. Hãy đồng bộ lại.",
             busy: "Còn việc khác đang chạy, chẳng hạn việc nhập hoặc một phản hồi. Hãy đợi việc đó xong, rồi đồng bộ lại.",
@@ -6296,6 +6297,20 @@ export const languageVietnamese = {
             lowSpaceTitle: "Không đủ dung lượng trống.",
             lowSpacePull: (size: string, free: string) => `Lần đồng bộ này cần khoảng ${size} trên máy tính này. Còn trống ${free}.`,
             lowSpaceUpload: (size: string, free: string) => `Lần đồng bộ này cần khoảng ${size} trên ổ đĩa chứa thư mục đồng bộ. Còn trống ${free}.`,
+            lostKeysTitle: (count: number) => count === 1 ? "Không đọc được một khóa đã lưu trên thiết bị này." : "Không đọc được một số khóa đã lưu trên thiết bị này.",
+            lostKeysNames: (names: string, more: number) => `${names}${more > 0 ? ` và ${more} mục khác` : ''}`,
+            lostKeysEffect: (count: number) => count === 1 ? "Nếu bạn tải lên, khóa này sẽ để trống trong lần đồng bộ mới, và các thiết bị khác nhận lần đồng bộ đó sẽ mất khóa của chính chúng. Để giữ khóa, hãy hủy rồi nhập lại khóa." : "Nếu bạn tải lên, các khóa này sẽ để trống trong lần đồng bộ mới, và các thiết bị khác nhận lần đồng bộ đó sẽ mất khóa của chính chúng. Để giữ các khóa, hãy hủy rồi nhập lại khóa.",
+            uploadAnyway: "Vẫn tải lên",
+            leftOutTitle: (count: number) => count === 1 ? "Một mục sẽ bị bỏ khỏi lần đồng bộ này." : "Một số mục sẽ bị bỏ khỏi lần đồng bộ này.",
+            leftOutHad: (count: number) => count === 1 ? "Lần đồng bộ trước có thể đã có mục này, nhưng hiện không thể tải nó lên." : "Lần đồng bộ trước có thể đã có các mục này, nhưng hiện không thể tải chúng lên.",
+            leftOutUnits: (units: number) => units === 1 ? "Khi nhận lần đồng bộ này, các thiết bị khác sẽ mất bộ cài đặt sẵn cho tác vụ, phản hồi thay thế hoặc cuộc trò chuyện đã lưu này." : "Khi nhận lần đồng bộ này, các thiết bị khác sẽ mất các bộ cài đặt sẵn cho tác vụ, phản hồi thay thế hoặc cuộc trò chuyện đã lưu này.",
+            leftOutOthers: (others: number, units: number) => {
+                if (others === 1) {
+                    return units > 0 ? "Thiết bị chưa có mục còn lại sẽ không nhận được mục đó." : "Thiết bị chưa có mục này sẽ không nhận được nó."
+                }
+                return units > 0 ? "Thiết bị chưa có các mục còn lại sẽ không nhận được các mục đó." : "Thiết bị chưa có các mục này sẽ không nhận được chúng."
+            },
+            uploadWithout: (count: number) => count === 1 ? "Tải lên mà không có mục này" : "Tải lên mà không có các mục này",
             unsavedTitle: "Một số thay đổi trên máy tính này chưa được lưu.",
             unsavedText: "Không thể lưu chúng trước khi đồng bộ. Nếu bạn tiếp tục, dữ liệu đã đồng bộ sẽ thay thế chúng, và không thể khôi phục chúng. Nếu bạn hủy, không có gì bị thay thế, và lần Đồng bộ tiếp theo sẽ làm lại từ đầu.",
             discard: "Bỏ thay đổi",
@@ -6331,6 +6346,7 @@ export const languageVietnamese = {
             error: "Không thể hoàn tất vì có lỗi. Hãy thử lại.",
             storage: "Không thể đọc hoặc ghi thư mục đồng bộ. Hãy kiểm tra rằng thư mục dùng được và còn dung lượng trống, rồi thử lại.",
             disk: "Không thể lưu trên máy tính này. Hãy kiểm tra dung lượng đĩa còn trống, rồi thử lại.",
+            keysLocked: "Hiện chưa thể đọc khóa đã lưu. Hãy thử lại sau giây lát. Nếu việc này lại xảy ra, hãy khởi động lại ứng dụng hoặc nhập lại khóa.",
             store: "Không đọc được một phần dữ liệu đã lưu của máy tính này. Hãy khởi động lại ứng dụng và thử lại.",
             changed: "Dữ liệu của bạn đã thay đổi trong lúc đó. Hãy thử lại.",
             busy: "Còn việc khác đang chạy, chẳng hạn việc nhập hoặc một phản hồi. Hãy đợi việc đó xong, rồi thử lại.",
@@ -8956,6 +8972,7 @@ export const languageVietnamese = {
         incompleteYes: "Vẫn chuyển đổi",
         flaggedTitle: "Một phần dữ liệu đã lưu của bạn bị hỏng hoặc bị thiếu",
         flaggedBody: "RisuTanium chưa mở dữ liệu của bạn. Dừng lại sẽ không thay đổi gì. Nếu bạn vẫn mở, các phần được liệt kê bên dưới sẽ trống, và RisuTanium giữ nguyên trạng thái đó ở lần lưu tiếp theo. Bạn cũng có thể tìm một phiên bản đã lưu trước đó trước.",
+        flaggedSync: "Nếu bạn vẫn mở và dùng thư mục đồng bộ, các thiết bị khác cũng có thể mất các phần này sau lần đồng bộ tiếp theo.",
         flaggedListHeading: "Bị hỏng hoặc bị thiếu",
         flaggedDecline: "Dừng lại, không thay đổi gì",
         flaggedContinue: "Mở với các phần này để trống",

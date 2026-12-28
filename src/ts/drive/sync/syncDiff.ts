@@ -82,7 +82,7 @@ export function localFrames(run: LocalRun, build: PushBuild): Frames {
             if (source === undefined) {
                 return null
             }
-            return source.kind === 'parent' ? source.frame : stored.get(keyOfTail(source.tail)) ?? null
+            return source.kind === 'leaf' ? stored.get(keyOfTail(source.tail)) ?? null : source.frame
         })
     }
 }

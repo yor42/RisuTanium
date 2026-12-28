@@ -6080,6 +6080,7 @@ export const languageGerman = {
             error: "Die Synchronisierung wurde wegen eines Fehlers angehalten. Synchronisieren Sie erneut.",
             storage: "Der Sync-Ordner konnte nicht gelesen oder beschrieben werden. Prüfen Sie, ob er verfügbar ist und freien Speicherplatz hat, und synchronisieren Sie dann erneut.",
             disk: "Auf diesem PC konnte nicht gespeichert werden. Prüfen Sie den freien Speicherplatz und synchronisieren Sie dann erneut.",
+            keysLocked: "Die Synchronisierung wurde abgebrochen, weil gespeicherte Schlüssel gerade nicht gelesen werden können. Versuchen Sie es gleich noch einmal. Wenn das erneut passiert, starten Sie die App neu oder geben Sie die Schlüssel erneut ein.",
             store: "Ein Teil der gespeicherten Daten dieses PCs kann nicht gelesen werden, daher wurde nichts hochgeladen. Starten Sie die App neu und synchronisieren Sie erneut.",
             changed: "Ihre Daten haben sich während der Synchronisierung geändert. Synchronisieren Sie erneut.",
             busy: "Es läuft noch etwas anderes, etwa ein Import oder eine Antwort. Warten Sie, bis es fertig ist, und synchronisieren Sie dann erneut.",
@@ -6320,6 +6321,20 @@ export const languageGerman = {
             lowSpaceTitle: "Nicht genügend freier Speicherplatz.",
             lowSpacePull: (size: string, free: string) => `Diese Synchronisierung benötigt etwa ${size} auf diesem PC. Frei: ${free}.`,
             lowSpaceUpload: (size: string, free: string) => `Diese Synchronisierung benötigt etwa ${size} auf dem Laufwerk des Sync-Ordners. Frei: ${free}.`,
+            lostKeysTitle: (count: number) => count === 1 ? "Ein gespeicherter Schlüssel kann auf diesem Gerät nicht gelesen werden." : "Einige gespeicherte Schlüssel können auf diesem Gerät nicht gelesen werden.",
+            lostKeysNames: (names: string, more: number) => `${names}${more > 0 ? ` und ${more} weitere` : ''}`,
+            lostKeysEffect: (count: number) => count === 1 ? "Wenn Sie hochladen, ist dieser Schlüssel in der neuen Synchronisierung leer, und andere Geräte, die diese übernehmen, verlieren ihren eigenen. Um ihn zu behalten, brechen Sie ab und geben Sie den Schlüssel erneut ein." : "Wenn Sie hochladen, sind diese Schlüssel in der neuen Synchronisierung leer, und andere Geräte, die diese übernehmen, verlieren ihre eigenen. Um sie zu behalten, brechen Sie ab und geben Sie die Schlüssel erneut ein.",
+            uploadAnyway: "Trotzdem hochladen",
+            leftOutTitle: (count: number) => count === 1 ? "Ein Element würde bei dieser Synchronisierung weggelassen." : "Einige Elemente würden bei dieser Synchronisierung weggelassen.",
+            leftOutHad: (count: number) => count === 1 ? "Die letzte Synchronisierung enthielt es möglicherweise, aber es kann jetzt nicht hochgeladen werden." : "Die letzte Synchronisierung enthielt sie möglicherweise, aber sie können jetzt nicht hochgeladen werden.",
+            leftOutUnits: (units: number) => units === 1 ? "Andere Geräte verlieren dieses Aufgaben-Preset, diese alternative Antwort oder diese gespeicherte Unterhaltung, wenn sie diese Synchronisierung übernehmen." : "Andere Geräte verlieren diese Aufgaben-Presets, alternativen Antworten oder gespeicherten Unterhaltungen, wenn sie diese Synchronisierung übernehmen.",
+            leftOutOthers: (others: number, units: number) => {
+                if (others === 1) {
+                    return units > 0 ? "Geräte, die das andere Element noch nicht haben, erhalten es nicht." : "Geräte, die dieses Element noch nicht haben, erhalten es nicht."
+                }
+                return units > 0 ? "Geräte, die die anderen Elemente noch nicht haben, erhalten sie nicht." : "Geräte, die diese Elemente noch nicht haben, erhalten sie nicht."
+            },
+            uploadWithout: (count: number) => count === 1 ? "Ohne dieses Element hochladen" : "Ohne diese Elemente hochladen",
             unsavedTitle: "Einige Änderungen auf diesem PC sind noch nicht gespeichert.",
             unsavedText: "Sie konnten vor der Synchronisierung nicht gespeichert werden. Wenn Sie fortfahren, werden sie durch die synchronisierten Daten ersetzt und können nicht wiederhergestellt werden. Wenn Sie abbrechen, wird nichts ersetzt, und die nächste Synchronisierung beginnt von vorn.",
             discard: "Änderungen verwerfen",
@@ -6355,6 +6370,7 @@ export const languageGerman = {
             error: "Der Vorgang konnte wegen eines Fehlers nicht abgeschlossen werden. Versuchen Sie es erneut.",
             storage: "Der Sync-Ordner konnte nicht gelesen oder beschrieben werden. Prüfen Sie, ob er verfügbar ist und freien Speicherplatz hat, und versuchen Sie es dann erneut.",
             disk: "Auf diesem PC konnte nicht gespeichert werden. Prüfen Sie den freien Speicherplatz und versuchen Sie es dann erneut.",
+            keysLocked: "Gespeicherte Schlüssel können gerade nicht gelesen werden. Versuchen Sie es gleich noch einmal. Wenn das erneut passiert, starten Sie die App neu oder geben Sie die Schlüssel erneut ein.",
             store: "Ein Teil der gespeicherten Daten dieses PCs kann nicht gelesen werden. Starten Sie die App neu und versuchen Sie es erneut.",
             changed: "Ihre Daten haben sich in der Zwischenzeit geändert. Versuchen Sie es erneut.",
             busy: "Es läuft noch etwas anderes, etwa ein Import oder eine Antwort. Warten Sie, bis es fertig ist, und versuchen Sie es dann erneut.",
@@ -8990,6 +9006,7 @@ export const languageGerman = {
         "incompleteYes": "Trotzdem konvertieren",
         "flaggedTitle": "Ein Teil Ihrer gespeicherten Daten ist beschädigt oder fehlt",
         "flaggedBody": "RisuTanium hat Ihre Daten noch nicht geöffnet. Wenn Sie abbrechen, ändert sich nichts. Wenn Sie sie trotzdem öffnen, sind die unten aufgeführten Teile leer, und RisuTanium behält diesen Zustand beim nächsten Speichern bei. Sie können auch zuerst nach einer früheren gespeicherten Version suchen.",
+        "flaggedSync": "Wenn Sie sie trotzdem öffnen und einen Sync-Ordner verwenden, können auch andere Geräte diese Teile nach der nächsten Synchronisierung verlieren.",
         "flaggedListHeading": "Beschädigt oder fehlt",
         "flaggedDecline": "Abbrechen, nichts ändern",
         "flaggedContinue": "Mit leeren Teilen öffnen",

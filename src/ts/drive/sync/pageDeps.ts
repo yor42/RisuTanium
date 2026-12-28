@@ -8,7 +8,7 @@ import type { FilePlatform } from '../../storage/store/keyRules'
 import { beginRestoreRun, type RestoreRun } from '../restoreInProgress'
 import { markLandedPage, pageHoldsLandedPull, pullCommitDepsOf, type PullHold } from './pullCommit'
 import { pageLegacyInlayIds, type PullDeps, type PullStore } from './syncPull'
-import { randomSnapId, type SyncPhase, type SyncWatch } from './syncPush'
+import { randomSnapId, type PhoneUpload, type SyncPhase, type SyncWatch } from './syncPush'
 import { syncRun, type SyncResult, type SyncRunInput } from './syncRun'
 
 /** What a caller of the page's deps decides for itself; the rest is the same for every caller. */
@@ -18,6 +18,8 @@ export interface PageSyncOwn {
     readonly flush: PullDeps['flush']
     readonly onLowSpace: NonNullable<PullDeps['onLowSpace']>
     readonly finishLanded: PullDeps['finishLanded']
+    /** The questions of a phone's upload. A phone refuses deps without them; a desktop takes none of them. */
+    readonly phone?: Pick<PhoneUpload, 'onLostKeys' | 'onLeftOut'>
     readonly watch?: SyncWatch
     /** The question about unsaved edits at the tab hold; the restore's confirm when absent. */
     readonly askUnsaved?: () => Promise<boolean>
@@ -26,6 +28,19 @@ export interface PageSyncOwn {
 }
 
 const hasWriter = (store: ByteStore): store is PullStore => store.openWriter !== undefined
+
+/** The phone part of the deps, only where the platform has a key vault; the unlock step never goes without its questions. */
+async function phoneUploadOf(handlers: PageSyncOwn['phone']): Promise<PhoneUpload | undefined> {
+    const { vaultPlatform } = await import('../../connections/keyVaultStore.svelte')
+    if (vaultPlatform() === 'none') {
+        return undefined
+    }
+    if (handlers === undefined) {
+        throw new Error('A phone needs the questions of its upload.')
+    }
+    const { folderKeys } = await import('./folderKeys')
+    return { keys: folderKeys, onLostKeys: handlers.onLostKeys, onLeftOut: handlers.onLeftOut }
+}
 
 /** The deps of a whole pull and push over this page's stores, built from the page's own modules. */
 export async function syncPageDeps(own: PageSyncOwn): Promise<PullDeps> {
@@ -49,6 +64,7 @@ export async function syncPageDeps(own: PageSyncOwn): Promise<PullDeps> {
     const { noteAndSettleAssetWrite } = await import('../../globalApi.svelte')
     const { livePlatform } = await import('../rtbExportSources')
     const platform: FilePlatform = /Windows/.test(navigator.userAgent) ? 'windows' : 'posix'
+    const phone = await phoneUploadOf(own.phone)
     return {
         backend: session.backend,
         assets: { listSized: () => listAssetsSized() },
@@ -73,6 +89,7 @@ export async function syncPageDeps(own: PageSyncOwn): Promise<PullDeps> {
         finishLanded: own.finishLanded,
         readInlayBody: async id => (await readAppInlayRecord(store, id))?.body ?? null,
         ...(own.watch === undefined ? {} : { watch: own.watch }),
+        ...(phone === undefined ? {} : { phone }),
     }
 }
 

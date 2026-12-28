@@ -15,7 +15,8 @@ import {
 import { inlayOid, inlayPlainOf, KIND_INLAY } from './inlayPlain'
 import { localState, baseState as baseStateOf, type CarriedState, type PermanentOmissions } from './localState'
 import { id32FromText, id32ToText, oidOf } from './objectIds'
-import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type PortableResult } from './portable'
+import { leftOutToName, lostKeysToName } from './phoneUpload'
+import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type FolderKeys, type PortableResult } from './portable'
 import { pageHoldsLandedPull } from './pullCommit'
 import {
     buildMax, buildOmitted, classifyRoot, encodeRoot, KIND_OMITTED_LIST, LINEAGE_CAP, SUPERSEDES_CAP,
@@ -61,10 +62,12 @@ export type PushStopCode =
     | 'restart'
     /** The person canceled the upload. The pending push and every finished pack stay. */
     | 'canceled'
+    /** The vault gives no answer now: the settings cannot be unlocked. */
+    | 'keys-locked'
 
 const STOP_CODES: ReadonlySet<string> = new Set<PushStopCode>([
     'busy', 'session-gone', 'order', 'folder-changed', 'newer', 'not-fast-forward', 'needs-choice', 'store-damaged', 'unstable',
-    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled',
+    'moved', 'base-damaged', 'verify-failed', 'pull-pending', 'io', 'internal', 'restart', 'not-bound', 'marker-not-ok', 'canceled', 'keys-locked',
 ])
 
 /** Why a push stopped: a code, and for the asks and the divergence the case that decides what the person is asked. */
@@ -108,7 +111,19 @@ export interface SyncWatch {
     upload(progress: UploadProgress): 'cancel' | void
 }
 
+/**
+ * What a phone's upload needs beyond a PC's: the unlock step of its settings and the two questions that go with it. They
+ * travel in one object, so no phone path has the unlock step without the questions.
+ */
+export interface PhoneUpload {
+    readonly keys: FolderKeys
+    onLostKeys(names: readonly string[]): Promise<'continue' | 'cancel'>
+    onLeftOut(items: readonly OmittedItem[]): Promise<'continue' | 'cancel'>
+}
+
 export interface PushDeps {
+    /** Set on a phone only. */
+    readonly phone?: PhoneUpload
     readonly watch?: SyncWatch
     readonly backend: Store2Backend
     readonly assets: { listSized(): Promise<readonly SizedAssetKey[]> }
@@ -277,7 +292,7 @@ export type PushedInSession = Unchanged | Published
 export type PushResult =
     | { readonly kind: 'unlock', readonly result: NotOpened }
     | { readonly kind: 'stopped', readonly stop: PushStop }
-    /** The person declined at the low-space question: nothing was written. */
+    /** The person declined at the low-space question, or at a phone's question about lost keys: nothing was written. */
     | { readonly kind: 'declined' }
     | Unchanged
     | Published
@@ -516,7 +531,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
             if (restoreSignal({ table: base === null ? null : table, eligible: build.eligible, hits: build.hits })) {
                 return stopped('needs-choice', 'restore')
             }
-            return await publishBuild(run, common, verifyFailed, { kind: 'plain' })
+            return await publishBuild(run, common, verifyFailed, { kind: 'plain' }, untrusted.size > 0)
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -629,7 +644,7 @@ export async function localOidOf(run: LocalRun, ref: LocalRef): Promise<LocalOid
  */
 export async function buildLocal(run: LocalRun, table: SyncTable | null, untrusted: ReadonlySet<string>, heldStores: HeldInput): Promise<PushBuild> {
     const { deps, kId } = run
-    const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted) })
+    const portable = await buildPortable({ backend: deps.backend, kId, table: trimmed(table, untrusted), keys: deps.phone?.keys })
     const omitted: OmittedItem[] = portable.omitted.map(item => ({ kind: 'unit', ref: item.ref, reason: item.reason }))
     const held = new Map<string, HeldObject>()
     for (const [oidText, source] of portable.sources) {
@@ -637,9 +652,18 @@ export async function buildLocal(run: LocalRun, table: SyncTable | null, untrust
         if (oid === null) {
             throw new PushError('internal', 'A portable object has an id that is not canonical text.')
         }
-        held.set(oidText, source.kind === 'leaf'
-            ? { oid, kind: KIND_LEAF, len: source.bytes, source: { kind: 'leaf', tail: source.tail } }
-            : { oid, kind: KIND_PARENT, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+        switch (source.kind) {
+            case 'leaf':
+                held.set(oidText, { oid, kind: KIND_LEAF, len: source.bytes, source: { kind: 'leaf', tail: source.tail } })
+                break
+            // The length is the unlocked frame's: `source.bytes` is the stored unit's.
+            case 'unlocked':
+                held.set(oidText, { oid, kind: KIND_LEAF, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+                break
+            case 'parent':
+                held.set(oidText, { oid, kind: KIND_PARENT, len: source.frame.length, source: { kind: 'frame', frame: source.frame } })
+                break
+        }
     }
 
     // Assets: a hash-named one has its oid from its name and is never read here; a literal one is hashed by Rust.
@@ -1221,7 +1245,7 @@ export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan,
     let attempt = plan
     for (;;) {
         try {
-            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt)
+            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt, untrusted.size > 0)
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -1243,11 +1267,22 @@ export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan,
     }
 }
 
-async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan): Promise<PushResult> {
+/** `rebuilt` marks the second build of one publish, which does not ask about lost keys again. */
+async function publishBuild(
+    run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan, rebuilt: boolean,
+): Promise<PushResult> {
     const { deps, native, token, kId } = run
     const { build, view, base, session } = common
     const startedAt = deps.now()
     const portable = build.portable
+
+    // Before anything is written, so that cancel leaves the folder and the record as they were.
+    if (deps.phone !== undefined && !rebuilt) {
+        const names = await lostKeysToName(run, view, base, plan.kind === 'choice', portable.lost)
+        if (names.length > 0 && await deps.phone.onLostKeys(names) === 'cancel') {
+            return { kind: 'declined' }
+        }
+    }
 
     // D4.6 dedupe over the objects of the first phase.
     // Presence and space are questions about content: one answer per oid. What each ref ends up naming is the sealer's per-ref outcome.
@@ -1388,6 +1423,14 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
             } else {
                 sides.set(side.id, carried)
             }
+        }
+    }
+
+    // Asked once the list is complete and before the buckets and the tree are sealed; the finished packs stay.
+    if (deps.phone !== undefined) {
+        const items = await leftOutToName(run, view, base, plan.kind === 'choice', omitted)
+        if (items.length > 0 && await deps.phone.onLeftOut(items) === 'cancel') {
+            throw new PushError('canceled', 'The upload was canceled.')
         }
     }
 

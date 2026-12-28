@@ -1,8 +1,9 @@
 import { language } from '../../lang'
 import { formatDecimalSize } from '../../lang/formatByteLimit'
 import { appDateFormat } from '../appIntl.svelte'
+import { shownPromptNames } from '../drive/backupUpstreamSizes'
 import type { SideSectionId } from '../drive/rtb/entryNames'
-import type { OmittedCount, OmittedKind } from '../drive/sync/snapshotRoot'
+import type { OmittedCount, OmittedItem, OmittedKind } from '../drive/sync/snapshotRoot'
 import type { CheckReport } from '../drive/sync/syncCheck'
 import type {
     CharacterDiff, DiffChange, StoreChoice, SyncAsk, SyncCase, SyncDiff, TipChoice,
@@ -50,7 +51,7 @@ const timed = (createdAt: number | null | undefined): number | null => (createdA
 
 export type StopGroup =
     | 'error' | 'storage' | 'disk' | 'store' | 'changed' | 'busy' | 'newer' | 'twice' | 'other' | 'none' | 'identity' | 'verify'
-    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled'
+    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled' | 'keysLocked'
 
 export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     internal: 'error', order: 'error', 'session-gone': 'error', 'not-fast-forward': 'error', 'needs-choice': 'error',
@@ -73,6 +74,7 @@ export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     'replace-failed': 'replace',
     restart: 'restart',
     canceled: 'canceled',
+    'keys-locked': 'keysLocked',
 }
 
 /** `forget`: the way out is to forget this folder, which the message offers. */
@@ -100,6 +102,7 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     storage: () => ok(texts().stop.storage),
     disk: () => ok(texts().stop.disk),
     store: () => ok(texts().stop.store),
+    keysLocked: () => ok(texts().stop.keysLocked),
     changed: () => ok(texts().stop.changed),
     busy: () => ok(texts().stop.busy),
     newer: () => ok(texts().stop.newer),
@@ -170,6 +173,7 @@ const RETRY_GROUP_TEXTS: Readonly<Record<StopGroup, ((stop: SyncStop) => StopTex
     storage: () => ok(texts().retry.storage),
     disk: () => ok(texts().retry.disk),
     store: () => ok(texts().retry.store),
+    keysLocked: () => ok(texts().retry.keysLocked),
     changed: () => ok(texts().retry.changed),
     busy: () => ok(texts().retry.busy),
     newer: () => ok(texts().folder.markerNewer),
@@ -1109,6 +1113,40 @@ export function lowSpacePrompt(needBytes: number, freeBytes: number, formats: Fo
         cancel: language.cancel,
         confirm: texts().continueButton,
         danger: false,
+    }
+}
+
+/** The question of a phone about keys it can no longer read. The names come from the saved data and are plain text. */
+export function lostKeysPrompt(names: readonly string[]): PromptText {
+    const dialog = texts().dialog
+    const shown = shownPromptNames(names)
+    return {
+        title: dialog.lostKeysTitle(names.length),
+        lines: [dialog.lostKeysNames(shown.join(', '), names.length - shown.length), dialog.lostKeysEffect(names.length)],
+        cancel: language.cancel,
+        confirm: dialog.uploadAnyway,
+        danger: true,
+    }
+}
+
+/** The question of a phone about items the syncs it replaces may hold and it cannot upload. */
+export function leftOutPrompt(items: readonly OmittedItem[]): PromptText {
+    const dialog = texts().dialog
+    const counted = leftOutList(items.map(item => ({ kind: item.kind, reason: item.reason, count: 1 })))
+    const units = items.filter(item => item.kind === 'unit').length
+    const others = items.length - units
+    return {
+        title: dialog.leftOutTitle(items.length),
+        lines: [
+            ...(counted === null ? [] : [counted.list]),
+            dialog.leftOutHad(items.length),
+            ...(units > 0 ? [dialog.leftOutUnits(units)] : []),
+            ...(others > 0 ? [dialog.leftOutOthers(others, units)] : []),
+            dialog.wait,
+        ],
+        cancel: language.cancel,
+        confirm: dialog.uploadWithout(items.length),
+        danger: true,
     }
 }
 

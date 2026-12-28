@@ -59,7 +59,8 @@ import { readView, type SyncView } from './syncView'
  * else to do. A pull that broke (`missing`, `damaged`, `record-full`) drops what it began and the tables run again with that
  * sync noted, so the next question is formed from facts read after the last write. A pull the person declined, at the question
  * about unsaved edits or about low space, is dropped too, with its recorded choice, so the next Sync starts over instead of
- * resuming it. A canceled upload, at its low-space question too, loses its recorded choice the same way and keeps its packs.
+ * resuming it. A canceled upload, at its low-space question or at a phone's question too, loses its recorded choice the same
+ * way and keeps its packs.
  */
 
 export type SyncDeps = PullDeps
@@ -123,7 +124,7 @@ export interface SyncDid {
 export type SyncResult =
     | { readonly kind: 'unlock', readonly result: NotOpened }
     | { readonly kind: 'stopped', readonly stop: SyncStop }
-    /** The person declined at the low-space question. */
+    /** The person declined at the low-space question, or at a phone's question about lost keys. */
     | { readonly kind: 'declined' }
     | { readonly kind: 'ask', readonly ask: SyncAsk }
     | { readonly kind: 'done', readonly did: SyncDid }
@@ -141,7 +142,7 @@ const PULL_STOPS: Readonly<Record<PullStopCode, PullStopArm>> = {
     'guard-declined': 'unchanged', refused: 'unchanged', io: 'unchanged', 'store-damaged': 'unchanged',
     unconfirmed: 'unchanged', 'flush-failed': 'unchanged', 'replace-failed': 'unchanged', internal: 'unchanged',
     'session-gone': 'unchanged', order: 'unchanged', restart: 'unchanged', 'base-damaged': 'unchanged',
-    'not-bound': 'unchanged', 'marker-not-ok': 'unchanged',
+    'not-bound': 'unchanged', 'marker-not-ok': 'unchanged', 'keys-locked': 'unchanged',
 }
 
 /**
@@ -155,7 +156,7 @@ const PUSH_STOPS: Readonly<Record<PushStopCode, 'newer' | 'internal' | 'unchange
     'not-bound': 'unchanged', 'marker-not-ok': 'unchanged',
     busy: 'unchanged', 'session-gone': 'unchanged', order: 'unchanged', 'store-damaged': 'unchanged', unstable: 'unchanged',
     moved: 'unchanged', 'base-damaged': 'unchanged', 'verify-failed': 'unchanged', io: 'unchanged', internal: 'unchanged',
-    restart: 'unchanged', canceled: 'unchanged',
+    restart: 'unchanged', canceled: 'unchanged', 'keys-locked': 'unchanged',
 }
 
 function stopped(code: SyncStopCode, extra: Partial<SyncStop> = {}): SyncResult {
@@ -915,9 +916,9 @@ class Run {
     }
 
     /**
-     * A canceled upload, at the low-space question too, takes its choice back, so the next Sync asks again. The push and its
-     * packs stay. With no choice recorded (declined before any begin) nothing is written. A drop that fails ends the run in
-     * its own stop.
+     * A canceled upload, at the low-space question and a phone's own questions too, takes its choice back, so the next Sync
+     * asks again. The push and its packs stay. With no choice recorded (declined before any begin) nothing is written. A drop
+     * that fails ends the run in its own stop.
      */
     private async dropPushChoice(): Promise<void> {
         const read = await this.readRecord()

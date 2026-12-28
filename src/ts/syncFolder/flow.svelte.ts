@@ -29,8 +29,9 @@ import {
 import { screenOf, type Answered, type Outcome, type Screen } from './screens'
 import { cleanPcName, commitMessage, folderContent, pickWarnings } from './setup'
 import {
-    appFormats, checkLines, cleanListLine, cleanResultLines, folderText, forgetPrompt, lowSpacePrompt, retryStopText,
-    retryUnlockText, rewrapText, SAVED_LIST_TEXTS, savedListErrorText, STATUS_TEXTS, thrownText, unsavedPrompt,
+    appFormats, checkLines, cleanListLine, cleanResultLines, folderText, forgetPrompt, leftOutPrompt, lostKeysPrompt,
+    lowSpacePrompt, retryStopText, retryUnlockText, rewrapText, SAVED_LIST_TEXTS, savedListErrorText, STATUS_TEXTS, thrownText,
+    unsavedPrompt,
     type DialogText, type Formats, type LowSpaceSide, type PromptText, type StopAction,
 } from './texts'
 
@@ -349,6 +350,12 @@ class Press {
         return reply.kind === 'prompt' && reply.confirmed
     }
 
+    /** The two questions of a phone's upload, asked on the screen the low-space question uses. */
+    private readonly phoneQuestions: NonNullable<PageSyncOwn['phone']> = {
+        onLostKeys: async names => (await this.askInRun('low-space', lostKeysPrompt(names)) ? 'continue' : 'cancel'),
+        onLeftOut: async items => (await this.askInRun('low-space', leftOutPrompt(items)) ? 'continue' : 'cancel'),
+    }
+
     // ---- set-up and password
 
     private async typePassword(prompt: string): Promise<Uint8Array | null> {
@@ -523,6 +530,7 @@ class Press {
             flush: ports.flush,
             finishLanded: ports.finishLanded,
             quietBusy: true,
+            phone: this.phoneQuestions,
             watch: this.watch,
             onLowSpace: async (needBytes, freeBytes) =>
                 (await this.askInRun('low-space', lowSpacePrompt(needBytes, freeBytes, ports.formats, this.lowSide))
@@ -727,6 +735,7 @@ class Press {
             flush: ports.flush,
             finishLanded: ports.finishLanded,
             quietBusy: true,
+            phone: this.phoneQuestions,
             onLowSpace: async (needBytes, freeBytes) =>
                 (await this.askInRun('low-space', lowSpacePrompt(needBytes, freeBytes, ports.formats, 'upload'))
                     ? 'continue' : 'cancel'),

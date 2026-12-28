@@ -393,7 +393,7 @@ export function confirmFlaggedOpenScreen(items: readonly FlaggedItem[]): BootQue
     return {
         model: {
             title: text.flaggedTitle,
-            paragraphs: [text.flaggedBody, text.flaggedListHeading],
+            paragraphs: [text.flaggedBody, text.flaggedSync, text.flaggedListHeading],
             lists: flaggedLists(items),
             details: null,
             buttons: [

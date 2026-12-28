@@ -832,6 +832,7 @@ const STOP_ROWS: Readonly<Record<SyncStopCode, readonly [string, StopAction]>> =
     'replace-failed': ['Some files couldn\'t be replaced. Sync again to finish.', 'ok'],
     restart: ['Restart the app, then sync again.', 'restart'],
     canceled: ['Upload canceled. The parts already uploaded are kept for the next Sync.', 'ok'],
+    'keys-locked': ["Sync stopped because saved keys can't be read right now. Try again in a moment. If this happens again, restart the app or enter the keys again.", 'ok'],
 }
 
 describe('T1-TABLES: every stop and set-up sentence, written out', () => {

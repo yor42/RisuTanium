@@ -6062,6 +6062,7 @@ export const languageSpanish = {
             error: "La sincronización se detuvo por un error. Vuelve a sincronizar.",
             storage: "No se pudo leer o escribir en la carpeta de sincronización. Comprueba que esté disponible y tenga espacio libre, y vuelve a sincronizar.",
             disk: "No se pudo guardar en este PC. Comprueba el espacio libre en disco y vuelve a sincronizar.",
+            keysLocked: "La sincronización se detuvo porque las claves guardadas no se pueden leer ahora mismo. Inténtalo de nuevo en un momento. Si vuelve a ocurrir, reinicia la aplicación o vuelve a introducir las claves.",
             store: "No se puede leer parte de los datos guardados de este PC, así que no se subió nada. Reinicia la aplicación y vuelve a sincronizar.",
             changed: "Tus datos cambiaron durante la sincronización. Vuelve a sincronizar.",
             busy: "Todavía hay otra cosa en curso, como una importación o una respuesta. Espera a que termine y vuelve a sincronizar.",
@@ -6302,6 +6303,20 @@ export const languageSpanish = {
             lowSpaceTitle: "No hay suficiente espacio libre.",
             lowSpacePull: (size: string, free: string) => `Esta sincronización necesita unos ${size} en este PC. Hay ${free} libres.`,
             lowSpaceUpload: (size: string, free: string) => `Esta sincronización necesita unos ${size} en la unidad de la carpeta de sincronización. Hay ${free} libres.`,
+            lostKeysTitle: (count: number) => count === 1 ? "No se puede leer una clave guardada en este dispositivo." : "No se pueden leer algunas claves guardadas en este dispositivo.",
+            lostKeysNames: (names: string, more: number) => `${names}${more > 0 ? ` y ${more} más` : ''}`,
+            lostKeysEffect: (count: number) => count === 1 ? "Si subes los datos, esta clave quedará vacía en la nueva sincronización, y los otros dispositivos que tomen esa sincronización perderán su propia clave. Para conservarla, cancela y vuelve a introducir la clave." : "Si subes los datos, estas claves quedarán vacías en la nueva sincronización, y los otros dispositivos que tomen esa sincronización perderán sus propias claves. Para conservarlas, cancela y vuelve a introducir las claves.",
+            uploadAnyway: "Subir de todos modos",
+            leftOutTitle: (count: number) => count === 1 ? "Un elemento quedaría fuera de esta sincronización." : "Algunos elementos quedarían fuera de esta sincronización.",
+            leftOutHad: (count: number) => count === 1 ? "Puede que la última sincronización lo tuviera, pero ahora no se puede subir." : "Puede que la última sincronización los tuviera, pero ahora no se pueden subir.",
+            leftOutUnits: (units: number) => units === 1 ? "Los otros dispositivos perderán este preajuste de tareas, respuesta alternativa o conversación guardada cuando tomen esta sincronización." : "Los otros dispositivos perderán estos preajustes de tareas, respuestas alternativas o conversaciones guardadas cuando tomen esta sincronización.",
+            leftOutOthers: (others: number, units: number) => {
+                if (others === 1) {
+                    return units > 0 ? "Los dispositivos que aún no tengan el otro elemento no lo recibirán." : "Los dispositivos que aún no tengan este elemento no lo recibirán."
+                }
+                return units > 0 ? "Los dispositivos que aún no tengan los otros elementos no los recibirán." : "Los dispositivos que aún no tengan estos elementos no los recibirán."
+            },
+            uploadWithout: (count: number) => count === 1 ? "Subir sin él" : "Subir sin ellos",
             unsavedTitle: "Algunos cambios de este PC aún no están guardados.",
             unsavedText: "No se pudieron guardar antes de la sincronización. Si continúas, los datos sincronizados reemplazan esos cambios, y los cambios no se pueden restaurar. Si cancelas, no se reemplaza nada y la próxima sincronización empieza de nuevo.",
             discard: "Descartar cambios",
@@ -6337,6 +6352,7 @@ export const languageSpanish = {
             error: "No se pudo terminar por un error. Vuelve a intentarlo.",
             storage: "No se pudo leer o escribir en la carpeta de sincronización. Comprueba que esté disponible y tenga espacio libre, y vuelve a intentarlo.",
             disk: "No se pudo guardar en este PC. Comprueba el espacio libre en disco y vuelve a intentarlo.",
+            keysLocked: "Las claves guardadas no se pueden leer ahora mismo. Inténtalo de nuevo en un momento. Si vuelve a ocurrir, reinicia la aplicación o vuelve a introducir las claves.",
             store: "No se puede leer parte de los datos guardados de este PC. Reinicia la aplicación y vuelve a intentarlo.",
             changed: "Tus datos cambiaron mientras tanto. Vuelve a intentarlo.",
             busy: "Todavía hay otra cosa en curso, como una importación o una respuesta. Espera a que termine y vuelve a intentarlo.",
@@ -8972,6 +8988,7 @@ export const languageSpanish = {
         incompleteYes: "Convertir de todos modos",
         flaggedTitle: "Parte de tus datos guardados está dañada o falta",
         flaggedBody: "RisuTanium aún no ha abierto tus datos. Detener el proceso no cambia nada. Si los abres de todos modos, las partes que se indican a continuación quedan vacías, y RisuTanium conserva ese estado la próxima vez que guarde. También puedes buscar antes una versión guardada anterior.",
+        flaggedSync: "Si los abres de todos modos y usas una carpeta de sincronización, otros dispositivos también pueden perder estas partes después de la próxima sincronización.",
         flaggedListHeading: "Dañado o faltante",
         flaggedDecline: "Detener, no cambiar nada",
         flaggedContinue: "Abrir con estas partes vacías",

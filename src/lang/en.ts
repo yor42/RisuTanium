@@ -6218,6 +6218,7 @@ export const languageEnglish = {
             error: "Sync stopped because of an error. Sync again.",
             storage: "Couldn't read or write the sync folder. Check that it is available and has free space, then sync again.",
             disk: "Couldn't save on this PC. Check the free disk space, then sync again.",
+            keysLocked: "Sync stopped because saved keys can't be read right now. Try again in a moment. If this happens again, restart the app or enter the keys again.",
             store: "Part of this PC's saved data can't be read, so nothing was uploaded. Restart the app and sync again.",
             changed: "Your data changed during the sync. Sync again.",
             busy: "Something else is still running, such as an import or a reply. Wait for it, then sync again.",
@@ -6458,6 +6459,20 @@ export const languageEnglish = {
             lowSpaceTitle: "Not enough free space.",
             lowSpacePull: (size: string, free: string) => `This sync needs about ${size} on this PC. ${free} is free.`,
             lowSpaceUpload: (size: string, free: string) => `This sync needs about ${size} on the drive of the sync folder. ${free} is free.`,
+            lostKeysTitle: (count: number) => count === 1 ? "A saved key can't be read on this device." : "Some saved keys can't be read on this device.",
+            lostKeysNames: (names: string, more: number) => `${names}${more > 0 ? ` and ${more} more` : ''}`,
+            lostKeysEffect: (count: number) => count === 1 ? "If you upload, this key is empty in the new sync, and other devices that take it lose their own. To keep it, cancel and enter the key again." : "If you upload, these keys are empty in the new sync, and other devices that take it lose their own. To keep them, cancel and enter the keys again.",
+            uploadAnyway: "Upload anyway",
+            leftOutTitle: (count: number) => count === 1 ? "An item would be left out of this sync." : "Some items would be left out of this sync.",
+            leftOutHad: (count: number) => count === 1 ? "The last sync may have had it, but it can't be uploaded now." : "The last sync may have had them, but they can't be uploaded now.",
+            leftOutUnits: (units: number) => units === 1 ? "Other devices lose this task preset, alternative reply or saved conversation when they take this sync." : "Other devices lose these task presets, alternative replies or saved conversations when they take this sync.",
+            leftOutOthers: (others: number, units: number) => {
+                if (others === 1) {
+                    return units > 0 ? "Devices that don't have the other item yet won't get it." : "Devices that don't have this item yet won't get it."
+                }
+                return units > 0 ? "Devices that don't have the other items yet won't get them." : "Devices that don't have these items yet won't get them."
+            },
+            uploadWithout: (count: number) => count === 1 ? "Upload without it" : "Upload without them",
             unsavedTitle: "Some changes on this PC aren't saved yet.",
             unsavedText: "They couldn't be saved before the sync. If you continue, the synced data replaces them, and they can't be restored. If you cancel, nothing is replaced, and the next Sync starts over.",
             discard: "Discard changes",
@@ -6493,6 +6508,7 @@ export const languageEnglish = {
             error: "Couldn't finish because of an error. Try again.",
             storage: "Couldn't read or write the sync folder. Check that it is available and has free space, then try again.",
             disk: "Couldn't save on this PC. Check the free disk space, then try again.",
+            keysLocked: "Saved keys can't be read right now. Try again in a moment. If this happens again, restart the app or enter the keys again.",
             store: "Part of this PC's saved data can't be read. Restart the app and try again.",
             changed: "Your data changed in the meantime. Try again.",
             busy: "Something else is still running, such as an import or a reply. Wait for it, then try again.",
@@ -9141,6 +9157,7 @@ export const languageEnglish = {
         incompleteYes: "Convert anyway",
         flaggedTitle: "Part of your saved data is damaged or missing",
         flaggedBody: "RisuTanium has not opened your data yet. Stopping changes nothing. If you open it anyway, the parts listed below are empty, and RisuTanium keeps that state the next time it saves. You can also look for an earlier saved version first.",
+        flaggedSync: "If you open it anyway and use a sync folder, other devices can also lose these parts after the next sync.",
         flaggedListHeading: "Damaged or missing",
         flaggedDecline: "Stop, change nothing",
         flaggedContinue: "Open with these parts empty",
