@@ -88,6 +88,8 @@ export type RunAuthorityInput = {
     /** How long a paused call waits, with `pause` only. Absent, an edit keeps whatever the item stores. */
     pauseHours?: number
     services?: readonly ScheduleServicePick[]
+    /** Whether the run may change characters and settings. Kept in the arm only, like `files`. */
+    appData?: true
 }
 export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
@@ -443,12 +445,12 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     }
 }
 
-/** The arm authority a save writes: `tools`, `files` and the picked servers only with tools on, otherwise none. */
+/** The arm authority a save writes: `tools`, `files`, the picked servers and `appData` only with tools on, otherwise none. */
 function authorityAuth(authority: RunAuthorityInput | undefined): ScheduleArmAuth | undefined {
     if (authority?.tools !== true) {
         return undefined
     }
-    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }) }
+    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }), ...(authority.appData === true ? { appData: true as const } : {}) }
 }
 
 /** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */

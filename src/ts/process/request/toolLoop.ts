@@ -140,7 +140,7 @@ export type ToolLoopState = {
 export type UnattendedFolderChange = { readonly op: 'create' | 'replace' | 'delete' | 'move', readonly rels: readonly string[] }
 
 /** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
-export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] } | { readonly ok: false }
+export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[], readonly appData?: boolean } | { readonly ok: false }
 
 /** What one call of a picked server came back with. `outcome` overrides how the loop counts it; without it the text decides. */
 export type UnattendedServiceResult = {

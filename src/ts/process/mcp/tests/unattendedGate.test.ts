@@ -150,3 +150,30 @@ describe('T1 / T6 the server picks of a scheduled run at the gate', () => {
         }
     })
 })
+
+describe('unattendedGate and the app-data switch', () => {
+    const urls = ['internal:appdata', 'internal:iris'] as const
+
+    test('without the switch, and with it off, the app-data and suggestion tools are class as before', () => {
+        for (const url of urls) {
+            for (const cap of ['read', 'free'] as const) {
+                expect(unattendedGate(url, cap, ON), `${url} ${cap}`).toBe('class')
+                expect(unattendedGate(url, cap, { ...ON, appData: false }), `${url} ${cap}`).toBe('class')
+            }
+        }
+    })
+
+    test('with it they continue, for reads and for suggestions, and nothing else of theirs does', () => {
+        for (const url of urls) {
+            expect(unattendedGate(url, 'read', { ...ON, appData: true })).toBeNull()
+            expect(unattendedGate(url, 'free', { ...ON, appData: true })).toBeNull()
+            for (const cap of CAPABILITY_CLASSES) {
+                if (cap !== 'read' && cap !== 'free') {
+                    expect(unattendedGate(url, cap, { ...ON, appData: true }), `${url} ${cap}`).toBe('class')
+                }
+            }
+        }
+        expect(unattendedGate('internal:appdata', 'read', { tools: false, files: false, appData: true })).toBe('tools-off')
+        expect(unattendedGate('internal:workspace', 'read', { ...ON, appData: true })).toBe('class')
+    })
+})

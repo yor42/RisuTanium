@@ -12,6 +12,7 @@ export const UNATTENDED_WORDING: readonly (readonly [string, string])[] = [
     ['Nothing has changed; the user applies or discards it and you will see the outcome as a [Note] line.', AFTER_REPLY],
     ['Nothing has changed; the user must read and confirm the code, then apply or discard it, and you will see the outcome as a [Note] line.', AFTER_REPLY],
     [' The card can be applied only while that character is open.', ''],
+    [' It may ask the user first.', ''],
     [' The module is applied only while a character that uses it is open.', ''],
     [' The user reads it in full and confirms it before it applies.', ''],
     ['when the user applies the card', 'when the app applies the card'],

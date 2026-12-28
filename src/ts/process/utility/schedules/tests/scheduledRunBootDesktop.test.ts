@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     created: [] as Array<Record<string, unknown>>,
     loopFor: vi.fn(async (_run: unknown, _open?: unknown) => null),
     report: vi.fn(async (_report: unknown) => { }),
+    apply: vi.fn((_report: unknown) => Promise.resolve()),
     pagePause: { seam: 'desktop' },
 }))
 
@@ -37,6 +38,7 @@ vi.mock('../scheduledRun', () => ({
 vi.mock('../unattendedRun', () => ({ unattendedLoopFor: h.loopFor }))
 vi.mock('../desktopPauses', () => ({ createDesktopPagePause: () => h.pagePause }))
 vi.mock('../scheduleToolReport', () => ({ reportPageRun: h.report }))
+vi.mock('../runCardApply', () => ({ applyRunCards: h.apply }))
 
 import { DBState } from '../../../../stores.svelte'
 import type { Database } from '../../../../storage/database.svelte'
@@ -57,6 +59,7 @@ beforeEach(() => {
     h.created = []
     h.loopFor.mockClear()
     h.report.mockClear()
+    h.apply.mockReset().mockImplementation(() => Promise.resolve())
     resetScheduleStateForTests()
     resetScheduleClaimsForTests()
     resetScheduleRunEventsForTests()
@@ -81,6 +84,24 @@ describe('T3: the desktop boot', () => {
         await seams.pageReport({ run: 'sched-1' })
         expect(h.loopFor).toHaveBeenCalledWith({ id: 'r1' }, openRunFolders)
         expect(h.report).toHaveBeenCalledWith({ run: 'sched-1' })
+    })
+
+    test('the page report starts the cards and does not wait for them; a failing apply is not an unhandled rejection', async () => {
+        h.kind = 'desktop'
+        await scheduledRunsAtBoot()
+        const seams = h.created[0] as { pageReport: (report: unknown) => Promise<void> }
+        let release: () => void = () => { }
+        h.apply.mockImplementation(() => new Promise<void>((resolve) => { release = resolve }))
+
+        await seams.pageReport({ run: 'sched-1', replied: true })
+
+        await vi.waitFor(() => expect(h.apply).toHaveBeenCalledWith({ run: 'sched-1', replied: true }))
+        expect(h.report).toHaveBeenCalledWith({ run: 'sched-1', replied: true })
+        release()
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => { })
+        h.apply.mockImplementation(() => Promise.reject(new Error('boom')))
+        await seams.pageReport({ run: 'sched-2', replied: true })
+        await vi.waitFor(() => expect(logged).toHaveBeenCalled())
     })
 
     test.each(['dormant', 'unavailable'])('Android with a %s host boots the state-file path with no seams', async (sync) => {

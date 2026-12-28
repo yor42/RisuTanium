@@ -5,7 +5,7 @@
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
     import { readOnlyReason } from 'src/ts/process/utility/conversations/conversationModel'
     import { coldStubChatCount } from 'src/ts/process/coldCharacter'
-    import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
+    import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead, type IrisLeftReason } from 'src/ts/process/utility/conversations/irisCards'
     import { lifecycleSubjectState } from 'src/ts/iris/irisLifecycleState'
     import { irisUndoSignal } from 'src/ts/iris/irisUndoSignal.svelte'
     import type { IrisUndoState } from 'src/ts/iris/irisUndoState'
@@ -33,7 +33,7 @@
     type Row =
         | { n: number, kind: 'newer' }
         | { n: number, kind: 'decided', text: string }
-        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string, canOpen: boolean, moduleId: string }
+        | { n: number, kind: 'pending', read: IrisCardRead, chaId: string, selected: boolean, tool: string, canOpen: boolean, moduleId: string, left?: IrisLeftReason }
 
     let rows = $state.raw<Row[]>([])
     let version = $state(0)
@@ -41,6 +41,8 @@
     let notOpenN = $state<Record<number, boolean>>({})
     /** Whether the saved conversation is read-only: the store refuses a card outcome there, so Apply and Discard are not offered. */
     let readOnly = $state(false)
+    /** Whether a limit refused a suggestion of this reply. */
+    let full = $state(false)
     const uid = $props.id()
     /** The decided items that hold old values, whose Undo follows the live values. */
     let undoItems = $state.raw<{ n: number, item: DecidedIrisItem }[]>([])
@@ -85,6 +87,7 @@
         const saved = getSavedConversation(conversationId)
         readOnly = saved !== undefined && readOnlyReason(saved) !== null
         const found = loadStored()
+        full = found.kind === 'items' && found.full === true
         let current = true
         const held = found.kind !== 'items' ? [] : found.items.flatMap((shape) => shape.kind === 'decided' && shape.item.undo !== undefined ? [{ n: shape.n, item: shape.item }] : [])
         undoItems = held
@@ -126,7 +129,7 @@
             const holder = target.k === 'character' && read.kind === 'live' ? live.holderOf(chaId) : null
             const moduleHolder = target.k === 'module' ? live.holderOf(chaId) : null
             const canOpen = moduleHolder !== null && moduleHolder.kind !== 'gone' && !(moduleHolder.kind === 'resident' && moduleHolder.owner.license === 'private')
-            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool, canOpen, moduleId: target.k === 'module' ? target.id : '' }
+            return { n: shape.n, kind: 'pending', read, chaId, selected: read.kind === 'live-delete' ? read.selected : holder !== null && holder.kind !== 'gone' && holder.selected, tool: shape.item.tool, canOpen, moduleId: target.k === 'module' ? target.id : '', left: shape.item.left }
         })).then((next) => {
             if (current) {
                 rows = next
@@ -245,6 +248,19 @@
             console.error('Iris: The module could not be loaded:', error)
         }
         version++
+    }
+
+    /** Why a schedule left this card pending. */
+    function leftText(reason: IrisLeftReason): string {
+        switch (reason) {
+            case 'changed': return language.iris.cardLeftChanged
+            case 'editor': return language.iris.cardLeftEditor
+            case 'busy': return language.iris.cardLeftBusy
+            case 'private': return language.iris.cardLeftPrivate
+            case 'permission': return language.iris.cardLeftPermission
+            case 'undo': return language.iris.cardLeftUndo
+            case 'failed': return language.iris.cardLeftFailed
+        }
     }
 
     function stateText(read: IrisCardRead): string {
@@ -389,6 +405,12 @@
                     {/if}
                 </div>
             {/if}
+            {#if row.kind === 'pending' && row.left !== undefined && row.read.kind !== 'absent'}
+                <p class="text-xs text-textcolor2" data-part="utility-iris-card-left">{leftText(row.left)}</p>
+            {/if}
         {/each}
+        {#if full}
+            <p class="text-xs text-textcolor2" data-part="utility-iris-cards-full">{language.iris.cardsFull}</p>
+        {/if}
     </div>
 {/if}
