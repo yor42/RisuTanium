@@ -7001,7 +7001,7 @@ export const languageEnglish = {
         cardLeftPermission: "Left for you: the permission for this is off, or the schedule was changed",
         cardLeftUndo: "Left for you: this chat has no room for the old values",
         cardLeftFailed: "Left for you: this couldn't be applied",
-        cardsFull: "This reply reached the limit for suggestions, so some changes weren't suggested. You can raise the limits in Settings, under \"Input & accessibility\".",
+        cardsFull: "This reply reached the limit for suggestions, so some changes weren't suggested. When the Iris assistant is on, you can raise the limits in Settings, under \"Input & accessibility\".",
         noteDiscarded: "Discarded the suggestion for {name}: {fields}",
         noteDeleted: "Moved {name} to the trash",
         noteCreated: "Created {name}",
@@ -7722,7 +7722,7 @@ export const languageEnglish = {
             assistantChoosePresetNotice: "Choose a preset for this assistant. It can't start a chat until you do.",
             assistantDefaultLabel: "Default assistant",
             assistantReadsAppData: "Read app data",
-            assistantReadsAppDataHelp: "Lets this assistant read the open character with its attached modules and chat, your presets and personas, a few settings, and the names of all your characters and modules. It asks before reading any other character, unless you allowed it for the conversation or always, and it asks in every reply before reading a private one. It can also suggest changes to the open character, your settings, a persona, a module or a preset, a new character, or moving a character to the trash; you apply each one yourself, unless you turned on auto-approve or let a schedule make changes. What it reads is sent to its model.",
+            assistantReadsAppDataHelp: "Lets this assistant read the open character with its attached modules and chat, your presets and personas, a few settings, and the names of all your characters and modules. It asks before reading any other character, unless you allowed it for the conversation or always, and it asks in every reply before reading a private one. It can also suggest changes to the open character, your settings, a persona, a module or a preset, a new character, or moving a character to the trash; you apply each one yourself, unless you chose \"Auto-approve everything\" or let a schedule make changes. What it reads is sent to its model.",
             readGrants: {
                 heading: "Always allowed characters",
                 empty: "No characters are always allowed.",
