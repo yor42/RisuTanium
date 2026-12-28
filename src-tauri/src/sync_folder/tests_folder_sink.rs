@@ -10,22 +10,33 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+
+use serde_json::json;
+use tauri::ipc::InvokeBody;
+
 use super::base::{BaseFile, BaseState};
 use super::clean::{run_apply, run_list, Chosen, Item};
 use super::folder_sink::{FolderSink, FolderSynced, FolderTemp};
 use super::gc::run_sweep;
 use super::gc::tests_sweep::{World, DAY, HOUR, NOW};
 use super::gc::tests_sweep_age::{folder_one, folder_two};
-use super::push::{run_advance, run_recover_at, run_verify};
+use super::ids::{oid_of, Id32};
+use super::push::{
+    encode_puts, run_advance, run_begin, run_flush_pack, run_obj_close, run_obj_open, run_obj_write, run_put_objects, run_recover_at,
+    run_verify, PutResult, PUT_OK,
+};
 use super::session::{Lease, SessionCode};
 use super::sink::{put_file, Id26, ObjName, OwnDir, SinkCode, SinkError, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
 use super::sink_saf::SafSink;
 use super::slots::{init_begin, init_commit, run_on_bound_sink_using, TestSlot};
+use super::sync_body;
+use super::tests_envelope::plain_of;
 use super::test_util::Scratch;
 use super::tests_pull::{closure_bytes, push_to_root};
 use super::tests_session::{folder, id, raw_keys, Rig};
-use super::view::{run_view, ViewData};
+use super::view::{run_read_objects, run_view, ViewData};
 use crate::durable_write::RealOps;
 use crate::saf_tree::plugin::test_provider::{Fail, FakeProvider, Fold, Injection, AUTH, BASE};
 use crate::saf_tree::plugin::Transport;
@@ -273,6 +284,128 @@ fn recovery_over_saf_removes_own_temps_and_leaves_foreign_ones() {
     let reply = run_recover_at(&mut lease, &RealOps, NOW).expect("recover");
     assert_eq!(reply.temps_removed, 1);
     assert_eq!(provider.names("tmp"), vec![foreign]);
+}
+
+// ---------------------------------------------------------------------------
+// Objects in pieces
+// ---------------------------------------------------------------------------
+
+/// A phone folder that is set up, over the record of `rig`.
+fn set_up_phone(rig: &Rig, provider: &Arc<FakeProvider>) {
+    let slot = TestSlot { folder: folder(), id: id('s'), replaces: None, created: 1 }.bytes();
+    run_on_bound_sink_using(&rig.state, &rig.record_path(), saf_opener(provider), |sink| {
+        assert_eq!(init_begin(sink)?.state, "fresh");
+        init_commit(sink, &slot, &folder(), &id('s'))
+    })
+    .expect("set up");
+}
+
+/// A session over `provider` that has begun a push.
+fn pushing<'a>(rig: &'a Rig, provider: &Arc<FakeProvider>, snap: char) -> Lease<'a> {
+    let mut lease = saf_lease(rig, provider);
+    run_view(&mut lease, &RealOps, 1).expect("a view");
+    run_begin(&mut lease, &RealOps, id(snap).as_str(), None, 1).expect("begin");
+    lease
+}
+
+fn leaf_oid(lease: &Lease<'_>, plain: &[u8]) -> Id32 {
+    oid_of(lease.session().keys().id().expect("live keys"), 1, plain)
+}
+
+/// The body as the page of a phone sends it.
+fn as_text(bytes: &[u8]) -> Vec<u8> {
+    let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+    sync_body(&InvokeBody::Json(json!({ "bodyBase64": text })), true).expect("the text form")
+}
+
+fn open_head(oid: Id32, len: usize) -> Vec<u8> {
+    let mut head = vec![1u8];
+    head.extend_from_slice(oid.as_bytes());
+    head.extend_from_slice(&(len as u64).to_le_bytes());
+    head
+}
+
+fn stored(oid: Id32) -> Vec<u8> {
+    encode_puts(&[PutResult { status: PUT_OK, oid }])
+}
+
+const PIECE: usize = 8 * 1024 * 1024;
+
+/// Sends `plain` in pieces, each as text.
+fn stream(lease: &mut Lease<'_>, plain: &[u8]) -> Id32 {
+    let oid = leaf_oid(lease, plain);
+    assert!(run_obj_open(lease, &RealOps, &as_text(&open_head(oid, plain.len()))).unwrap().is_empty());
+    for piece in plain.chunks(PIECE) {
+        assert!(run_obj_write(lease, &RealOps, &as_text(piece)).unwrap().is_empty());
+    }
+    assert_eq!(run_obj_close(lease, &RealOps).unwrap(), stored(oid));
+    oid
+}
+
+#[test]
+fn a_session_dropped_between_the_open_and_the_close_leaves_a_temp_the_next_one_deletes() {
+    let rig = Rig::new();
+    let provider = FakeProvider::with_real_files(Fold::Exact);
+    set_up_phone(&rig, &provider);
+    let plain = plain_of(PIECE + 1, 3);
+
+    let mut lease = pushing(&rig, &provider, 'a');
+    let oid = leaf_oid(&lease, &plain);
+    run_obj_open(&mut lease, &RealOps, &open_head(oid, plain.len())).unwrap();
+    run_obj_write(&mut lease, &RealOps, &plain[..PIECE]).unwrap();
+    drop(lease);
+    rig.sessions.revoke_on_reload();
+    assert_eq!(provider.names("tmp").len(), 1, "the unfinished file stays");
+
+    let mut lease = saf_lease(&rig, &provider);
+    run_view(&mut lease, &RealOps, 1).expect("a view");
+    assert_eq!(run_recover_at(&mut lease, &RealOps, NOW).expect("recover").temps_removed, 1);
+    assert!(provider.names("tmp").is_empty());
+    run_begin(&mut lease, &RealOps, id('b').as_str(), None, 2).expect("begin");
+    stream(&mut lease, &plain);
+    run_flush_pack(&mut lease, &RealOps).expect("the pack is published");
+    close(&rig, lease);
+    assert!(provider.names("tmp").is_empty());
+}
+
+/// What a PC reads for `oid` from a copy of the folder.
+fn read_on_a_pc(provider: &FakeProvider, oid: Id32) -> Vec<u8> {
+    let desk = Rig::new();
+    export(provider, "", &desk.folder_dir);
+    let token = desk.open().expect("open on the desktop").token;
+    let mut lease = desk.sessions.lease(token).unwrap();
+    run_view(&mut lease, &RealOps, 7).expect("a view from the disk");
+    let read = run_read_objects(&mut lease, &RealOps, oid.as_bytes()).expect("read");
+    close(&desk, lease);
+    read
+}
+
+#[test]
+fn pieces_sent_as_text_give_a_pc_what_one_call_gives() {
+    let plain = plain_of(PIECE + 1024 * 1024 + 11, 5);
+    let mut read = Vec::new();
+    for in_pieces in [true, false] {
+        let rig = Rig::new();
+        let provider = FakeProvider::with_real_files(Fold::Exact);
+        set_up_phone(&rig, &provider);
+        let mut lease = pushing(&rig, &provider, 'a');
+        let oid = if in_pieces {
+            stream(&mut lease, &plain)
+        } else {
+            let oid = leaf_oid(&lease, &plain);
+            let mut frame = open_head(oid, plain.len());
+            frame.extend_from_slice(&plain);
+            assert_eq!(run_put_objects(&mut lease, &RealOps, &frame).unwrap(), stored(oid));
+            oid
+        };
+        run_flush_pack(&mut lease, &RealOps).expect("the pack is published");
+        close(&rig, lease);
+        read.push(read_on_a_pc(&provider, oid));
+    }
+    // status, oid, kind, plain length, plaintext.
+    assert_eq!(read[0].len(), 1 + 32 + 1 + 8 + plain.len());
+    assert!(read[0].ends_with(&plain));
+    assert!(read[0] == read[1], "both ways read the same");
 }
 
 /// Over SAF: the root the record names, the age evidence a desktop session wrote, and the

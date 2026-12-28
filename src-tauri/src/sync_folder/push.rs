@@ -2008,7 +2008,7 @@ fn failed(code: SessionCode) -> String {
 }
 
 fn raw_of(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
-    crate::asset_batch::raw_body(request.body()).map(<[u8]>::to_vec).map_err(|_| failed(SessionCode::BadRequest))
+    super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))
 }
 
 /// Starts the push of the body's snapId; the pending record is durable before it answers.

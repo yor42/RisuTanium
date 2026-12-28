@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { bytesToBase64, isAndroidTransport, WRITE_CHUNK_BYTES } from '../../storage/tauriByteTransport'
 import { tauriAddressableViolation, tauriCreatableViolation, utf8ByteLength, type FilePlatform } from '../../storage/store/keyRules'
 import { isId26 } from './objectIds'
 
@@ -459,7 +460,7 @@ export const PROBE_MAX_KEYS = 65_536
 
 /** The commands of an open key session, token-bound; the page issues them one at a time. */
 export interface SyncSessionNative {
-    /** `kId || kEnc` goes to Rust as one raw body; the page keeps wiping its own arrays. */
+    /** `kId || kEnc` goes to Rust as one byte body; the page wipes its own byte arrays, though not the text a phone sends. */
     sessionOpen(kId: Uint8Array, kEnc: Uint8Array, folderId: string): Promise<{ readonly token: number, readonly newlyBound: boolean }>
     /** `discard` drops the dirty base record: set after a stop only the page can decide (a `newer` stop writes nothing). */
     sessionClose(token: number, discard?: boolean): Promise<void>
@@ -983,14 +984,76 @@ const TOKEN_HEADER = 'x-risu-token'
 const FOLDER_HEADER = 'x-risu-folder'
 const BASE_STATE_HEADER = 'x-risu-base-state'
 
+/**
+ * The body of a command that takes bytes. Android's bridge sends every call as JSON and takes no raw body, so there the bytes
+ * go as base64 text; a PC sends the bytes themselves.
+ */
+function wireBody(bytes: Uint8Array): Uint8Array | { bodyBase64: string } {
+    return isAndroidTransport() ? { bodyBase64: bytesToBase64(bytes) } : bytes
+}
+
 function raw(name: string, token: number, body: Uint8Array, extra: Record<string, string> = {}): Promise<Uint8Array> {
-    return command(async () => new Uint8Array(await invoke<ArrayBuffer>(name, body, { headers: { [TOKEN_HEADER]: String(token), ...extra } })))
+    return command(async () => new Uint8Array(await invoke<ArrayBuffer>(name, wireBody(body), { headers: { [TOKEN_HEADER]: String(token), ...extra } })))
 }
 
 function rawVoid(name: string, token: number, body: Uint8Array): Promise<void> {
     return command(async () => {
-        await invoke<void>(name, body, { headers: { [TOKEN_HEADER]: String(token) } })
+        await invoke<void>(name, wireBody(body), { headers: { [TOKEN_HEADER]: String(token) } })
     })
+}
+
+async function putFrames(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]> {
+    return decodePuts(await raw('sync_folder_put_objects', token, encodeFrames(frames)))
+}
+
+/**
+ * One object above `WRITE_CHUNK_BYTES` as `obj_open`, pieces of at most that size and `obj_close`. An answer to the open or
+ * to a piece that is not empty is already the object's result, and Rust holds nothing open after it, so nothing more is sent.
+ */
+async function putStreamed(token: number, frame: ObjFrame): Promise<PutResult[]> {
+    const opened = await tauriSyncSessionNative.objOpen(token, frame.kind, frame.oid, frame.plain.length)
+    if (opened.length > 0) {
+        return opened
+    }
+    for (let at = 0; at < frame.plain.length; at += WRITE_CHUNK_BYTES) {
+        const answered = await tauriSyncSessionNative.objWrite(token, frame.plain.subarray(at, at + WRITE_CHUNK_BYTES))
+        if (answered.length > 0) {
+            return answered
+        }
+    }
+    return tauriSyncSessionNative.objClose(token)
+}
+
+/**
+ * A phone sends at most `WRITE_CHUNK_BYTES` of object bytes in one call: the objects go in their order, as many to a call as
+ * fit, and one larger than that goes in pieces after what was collected before it. The answers come back as of one call.
+ */
+async function putInPieces(token: number, frames: readonly ObjFrame[]): Promise<PutResult[]> {
+    const out: PutResult[] = []
+    let batch: ObjFrame[] = []
+    let bytes = 0
+    const send = async (): Promise<void> => {
+        if (batch.length === 0) {
+            return
+        }
+        const sending = batch
+        batch = []
+        bytes = 0
+        out.push(...await putFrames(token, sending))
+    }
+    for (const frame of frames) {
+        if (bytes + frame.plain.length > WRITE_CHUNK_BYTES) {
+            await send()
+        }
+        if (frame.plain.length > WRITE_CHUNK_BYTES) {
+            out.push(...await putStreamed(token, frame))
+        } else {
+            batch.push(frame)
+            bytes += frame.plain.length
+        }
+    }
+    await send()
+    return out
 }
 
 interface ViewWire {
@@ -1010,7 +1073,7 @@ export const tauriSyncSessionNative: SyncSessionNative = {
         const body = join([oidChecked(kId), oidChecked(kEnc)])
         return command(async () => {
             try {
-                return await invoke<{ token: number, newlyBound: boolean }>('sync_folder_session_open', body, { headers: { [FOLDER_HEADER]: folderId } })
+                return await invoke<{ token: number, newlyBound: boolean }>('sync_folder_session_open', wireBody(body), { headers: { [FOLDER_HEADER]: folderId } })
             } finally {
                 body.fill(0)
             }
@@ -1031,15 +1094,15 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     checkBegin: token => command(() => invoke<CheckBeginReply>('sync_folder_check_begin', { token })),
     checkStep: token => command(() => invoke<CheckStepReply>('sync_folder_check_step', { token })),
     pushBegin: (token, snapId, choice, over, held, mark) => command(() => invoke<{ carried: number }>(
-        'sync_folder_push_begin', encodePushBegin(snapId, choice, over, held, mark), { headers: { [TOKEN_HEADER]: String(token) } },
+        'sync_folder_push_begin', wireBody(encodePushBegin(snapId, choice, over, held, mark)), { headers: { [TOKEN_HEADER]: String(token) } },
     )),
-    putObjects: async (token, frames) => decodePuts(await raw('sync_folder_put_objects', token, encodeFrames(frames))),
+    putObjects: (token, frames) => isAndroidTransport() ? putInPieces(token, frames) : putFrames(token, frames),
     objOpen: async (token, kind, oid, plainLen) => decodePuts(await raw('sync_folder_obj_open', token, join([Uint8Array.of(kind), oidChecked(oid), u64le(plainLen)]))),
     objWrite: async (token, bytes) => decodePuts(await raw('sync_folder_obj_write', token, bytes)),
     objClose: async token => decodePuts(new Uint8Array(await command(() => invoke<ArrayBuffer>('sync_folder_obj_close', { token })))),
     hashAssets: async (token, reqs) => decodeHashes(await raw('sync_folder_hash_assets', token, encodeAssetReqs(reqs))),
     putAssets: async (token, reqs) => decodeAssetPuts(await raw('sync_folder_put_assets', token, encodeAssetReqs(reqs))),
-    pushPrepare: (token, table, baseState) => command(() => invoke<{ tableGen: number }>('sync_folder_push_prepare', table, {
+    pushPrepare: (token, table, baseState) => command(() => invoke<{ tableGen: number }>('sync_folder_push_prepare', wireBody(table), {
         headers: baseState === null ? { [TOKEN_HEADER]: String(token) } : { [TOKEN_HEADER]: String(token), [BASE_STATE_HEADER]: baseState },
     })),
     pushPublishRoot: (token, body) => rawVoid('sync_folder_push_publish_root', token, body),
@@ -1053,7 +1116,7 @@ export const tauriSyncSessionNative: SyncSessionNative = {
     stageRead: async (token, snapId, oid, chunk, plainLen) => decodeStageRead(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, chunk)), plainLen),
     stageLen: async (token, snapId, oid) => decodeStageLen(await raw('sync_folder_stage_read', token, encodeStageRead(snapId, oid, STAGE_LEN_CHUNK))),
     pullBegin: async (token, body) => {
-        const reply = await command(() => invoke<unknown>('sync_folder_pull_begin', encodePullBegin(body), { headers: { [TOKEN_HEADER]: String(token) } }))
+        const reply = await command(() => invoke<unknown>('sync_folder_pull_begin', wireBody(encodePullBegin(body)), { headers: { [TOKEN_HEADER]: String(token) } }))
         const packs = reply !== null && typeof reply === 'object' ? (reply as { packs?: unknown }).packs : undefined
         return typeof packs === 'number' && Number.isSafeInteger(packs) && packs >= 0 ? { packs } : internal()
     },

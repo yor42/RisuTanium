@@ -776,17 +776,17 @@ fn failed(code: SessionCode) -> String {
     code.as_str().to_owned()
 }
 
-/// Opens the session. The body is the raw 64 bytes `K_id || K_enc`, the folderId rides in
-/// the `x-risu-folder` header. The body is copied into wiped storage at once; a body that
-/// is not raw, or a missing header, is refused before anything else happens.
+/// Opens the session. The body is the 64 bytes `K_id || K_enc` (see `sync_body`), the folderId
+/// rides in the `x-risu-folder` header. The bytes go into wiped storage at once; a body that
+/// gives no bytes, or a missing header, is refused before anything else happens.
 #[tauri::command]
 pub(crate) async fn sync_folder_session_open(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<OpenReply, String> {
     use tauri::Manager;
 
     gate()?;
-    let raw = match crate::asset_batch::raw_body(request.body()) {
-        Ok(bytes) => Zeroizing::new(bytes.to_vec()),
-        Err(_) => return Err(failed(SessionCode::BadKeyBody)),
+    let raw = match super::sync_body(request.body(), super::BODY_TEXT_ALLOWED) {
+        Some(bytes) => Zeroizing::new(bytes),
+        None => return Err(failed(SessionCode::BadKeyBody)),
     };
     let folder = request
         .headers()

@@ -38,6 +38,10 @@
 
 use std::fmt;
 
+use base64::Engine as _;
+use tauri::ipc::InvokeBody;
+
+use crate::folder_fs::commands::WRITE_BODY_FIELD;
 use crate::folder_fs::Code;
 
 pub(crate) mod base;
@@ -118,6 +122,24 @@ mod tests_stage;
 mod tests_vectors;
 #[cfg(test)]
 mod tests_view;
+
+/// Whether this build takes a byte body as text. Android's bridge sends every call as JSON and
+/// takes no raw body, so there the page sends `{ bodyBase64 }`.
+pub(crate) const BODY_TEXT_ALLOWED: bool = cfg!(target_os = "android");
+
+/// The bytes of a command that takes bytes: a raw body or, where `text_allowed`, an object with
+/// exactly the field `bodyBase64` holding one standard base64 string. Anything else is none. There
+/// is no size cap here: each command keeps its own limits on the decoded bytes and answers its own
+/// code.
+pub(crate) fn sync_body(body: &InvokeBody, text_allowed: bool) -> Option<Vec<u8>> {
+    match body {
+        InvokeBody::Json(serde_json::Value::Object(map)) if text_allowed => match (map.len(), map.get(WRITE_BODY_FIELD)) {
+            (1, Some(serde_json::Value::String(text))) => base64::engine::general_purpose::STANDARD.decode(text).ok(),
+            _ => None,
+        },
+        other => crate::asset_batch::raw_body(other).ok().map(<[u8]>::to_vec),
+    }
+}
 
 /// Every refusal a sync-folder command can answer. The strings are the wire codes.
 #[derive(Clone, Copy, PartialEq, Eq)]
