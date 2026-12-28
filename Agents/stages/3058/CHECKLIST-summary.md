@@ -16,3 +16,9 @@ From Gate 1 round 1 (`g1-summary.md`, [EDITORIAL]) and MC-17420. Path keys as in
    - T26 (R): the summary's usage reaches the chat's token cap: `skipped` `conversation-cap`, summary kept, tokens once.
    - T4 and T5 also assert the day's tokens where a failed try reported usage.
    - T6 keeps its assertion of the reason: that is what kills the missing `endReason`.
+
+From Gate 2 round 1 (`g2-summary.md`, [REJECT]):
+
+9. **A reply that offers Continue is never covered (F1).** When the last two stored turns are a user turn and an assistant turn that `canContinueCapped` accepts, the summary ends before that pair, and the pair counts in `kept`. So `continueCapped` never removes the turn a summary ends at.
+10. `tokensLeft` is what is left of the day after every counted try (F2).
+11. `cardSummaryNote` shows only when the context size of the run's model is known (F3); the Android line follows it.

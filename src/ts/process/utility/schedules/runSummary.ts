@@ -1,6 +1,6 @@
 import type { OpenAIChat } from '../../index.svelte'
 import { compactionTarget, overWindow, shouldAutoCompact } from '../conversations/compaction'
-import { readCompaction, readOnlyReason, type Compaction, type Conversation, type Turn } from '../conversations/conversationModel'
+import { canContinueCapped, readCompaction, readOnlyReason, type Compaction, type Conversation, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, writeRecordField } from '../conversations/conversationStore'
 import { carriesSummaryText, labelledTurn, reloadOpenConversation, shownTurnOf, type PresetCopy } from '../utilityConversation.svelte'
 import { assembleCompactionPrompt, type LabelledTurn } from '../utilityPrompt'
@@ -32,14 +32,26 @@ export interface SummarySource {
     turns: LabelledTurn[]
 }
 
+/** Whether the last two turns are the pair `continueCapped` removes. */
+function endsWithContinuePair(turns: readonly Turn[]): boolean {
+    const last = turns[turns.length - 1]
+    return last !== undefined && canContinueCapped(last) && turns[turns.length - 2]?.role === 'user'
+}
+
 /**
  * What a summary made now would read: every stored turn after the current summary point. The run's own message is not stored
- * yet, so a virtual last user turn makes the last stored turn the end of the summary. Null with nothing new to cover.
+ * yet, so a virtual last user turn makes the last stored turn the end of the summary. A last pair Continue would remove stays
+ * out, so the turn a summary ends at is never removed. Null with nothing new to cover.
  */
 export function summarySourceOf(saved: Conversation): SummarySource | null {
     const previous = readCompaction(saved) ?? null
     const roles = saved.turns.map((turn) => (turn.role === 'user' ? 'user' as const : 'assistant' as const))
-    const target = compactionTarget([...saved.turns.map((turn) => turn.id), ''], [...roles, 'user'], previous === null ? null : previous.through)
+    const ids = saved.turns.map((turn) => turn.id)
+    const through = previous === null ? null : previous.through
+    // Without the virtual turn the pair's own user turn is the newest one, so the summary ends before it.
+    const target = endsWithContinuePair(saved.turns)
+        ? compactionTarget(ids, roles, through)
+        : compactionTarget([...ids, ''], [...roles, 'user'], through)
     if (target === null) {
         return null
     }
@@ -71,8 +83,9 @@ export async function planRunSummary(
     const source = summarySourceOf(saved)
     if (source !== null) {
         const previous = source.previous
-        // The prompt with no turn after the current summary: what a new summary cannot take out.
-        const kept = previous === null ? [] : saved.turns.slice(0, saved.turns.findIndex((turn) => turn.id === previous.through) + 1)
+        // What a new summary cannot take out: every turn up to the current one, and a last pair left for Continue.
+        const summarized = previous === null ? [] : saved.turns.slice(0, saved.turns.findIndex((turn) => turn.id === previous.through) + 1)
+        const kept = endsWithContinuePair(saved.turns) ? [...summarized, ...saved.turns.slice(-2)] : summarized
         const gain = size - await sizeOf(runPromptMessages(copy, { ...saved, turns: kept }, text))
         if (gain >= SUMMARY_MIN_GAIN * window
             && !overWindow(await sizeOf(assembleCompactionPrompt(previous === null ? null : previous.summary, source.turns)), window)) {

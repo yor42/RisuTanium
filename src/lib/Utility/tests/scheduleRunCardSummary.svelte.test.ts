@@ -77,7 +77,7 @@ async function open(): Promise<HTMLElement> {
 beforeEach(() => {
     vi.clearAllMocks()
     mocks.android.value = false
-    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: false, usesMemory: false })
+    mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: false, usesMemory: false, knownWindow: true })
     mocks.scheduleToolHost.mockResolvedValue(true)
     mocks.scheduleHostKind.mockResolvedValue('desktop')
     mocks.fileOperationsAvailable.mockResolvedValue(false)
@@ -105,6 +105,16 @@ describe('T24 the card says a long conversation is summarized', () => {
         const root = await open()
         expect(byId(root, 'schedule-run-summary')!.textContent).toBe(text.cardSummaryNote)
         expect(byId(root, 'schedule-run-summary-android')!.textContent).toBe(text.cardSummaryNoteAndroid)
+    })
+
+    test('a model with an unknown context size: neither', async () => {
+        mocks.android.value = true
+        mocks.scheduleHostKind.mockResolvedValue(null)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: false, usesMemory: false })
+        const root = await open()
+        await settle()
+        expect(byId(root, 'schedule-run-summary')).toBeNull()
+        expect(byId(root, 'schedule-run-summary-android')).toBeNull()
     })
 
     test('a Node page: neither', async () => {

@@ -199,7 +199,7 @@ export type LoopRun = {
     conversationId: string
     /** The bound assistant's id; null when the conversation is unbound. */
     assistantId: string | null
-    /** The day's tokens left at the claim; null when the claim could not say. */
+    /** What is left of the day's tokens: read at the claim, lowered by every counted try; null when the claim could not say. */
     tokensLeft: number | null
     policy: ScheduleOnException
     signal: AbortSignal
@@ -360,7 +360,7 @@ type RunContext = {
     armHash: string | null
     /** When that arm was made; null for an item with no arm. */
     armAt: number | null
-    /** The day's tokens left at the claim; null when the claim could not say. */
+    /** What is left of the day's tokens: read at the claim, lowered by every counted try; null when the claim could not say. */
     tokensLeft: number | null
     /** The attempt the run is on (the final one when it ends); its record key names the `exception-report`. */
     attempt: number

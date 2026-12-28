@@ -119,6 +119,33 @@ describe('T13 planRunSummary', () => {
         expect(source.through).toBe('t2')
         expect(source.turns.map((turn) => turn.role)).toEqual(['user', 'assistant'])
     })
+
+    /** `chat` whose last reply failed; with `capped` it offers Continue. */
+    const failedLast = (lengths: number[], capped: boolean, state = 'failed'): Conversation => {
+        const conversation = chat(lengths)
+        Object.assign(conversation.turns[conversation.turns.length - 1], { state, ...(capped ? { capped: 'rounds' } : {}) })
+        return conversation
+    }
+
+    test('the source ends before a last pair Continue would remove', () => {
+        const source = summarySourceOf(failedLast([3, 3, 3, 3], true))!
+        expect(source.through).toBe('t2')
+        expect(source.turns).toHaveLength(2)
+        expect(summarySourceOf(failedLast([3, 3], true))).toBeNull()
+    })
+
+    test.each(['failed', 'stopped'])('a %s last reply without Continue is covered', (state) => {
+        expect(summarySourceOf(failedLast([3, 3, 3, 3], false, state))!.through).toBe('t4')
+    })
+
+    test('a large pair kept for Continue is no gain', async () => {
+        const lengths = [50, 50, 150, 150]
+        const done = chat(lengths)
+        const capped = failedLast(lengths, true)
+        const instructions = await padded(done, 850)
+        expect(await plan(done, instructions)).toBe('summarize')
+        expect(await plan(capped, instructions)).toBe('send')
+    })
 })
 
 describe('T15 storeRunSummary', () => {

@@ -56,7 +56,7 @@ import {
 import { usedTokens, readUsage } from '../../conversations/conversationUsage'
 import { LOOSE_TOOLS_KEY, resetLooseToolsForTests } from '../../library/looseTools.svelte'
 import {
-    deleteSavedConversation, openUtilityConversation, reloadOpenConversation, sendUtility, utilityConversation,
+    continueUtility, deleteSavedConversation, openUtilityConversation, reloadOpenConversation, sendUtility, utilityConversation,
 } from '../../utilityConversation.svelte'
 import { COMPACTION_INSTRUCTIONS, SUMMARY_PREFIX } from '../../utilityPrompt'
 import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
@@ -585,5 +585,131 @@ describe('T18 the plugin limits of the summary', () => {
         await h.runner.trigger()
 
         expect(guards).toEqual([[true, summary], [false, reply]])
+    })
+})
+
+const FIRST = { summary: 'FIRST SUMMARY', through: 't2', createdAt: 1, modelKey: 'gpt4o' }
+
+/** The harness chat with an earlier summary, one long exchange after it and a last reply that offers Continue. */
+async function startCapped(options: SetupOptions = {}): Promise<Harness> {
+    await start(options)
+    writeRecordField(CONVERSATION_ID, { key: 'compaction', value: FIRST })
+    appendUserTurn(CONVERSATION_ID, { id: 't5', role: 'user', content: 'q'.repeat(200), at: NOW - 70_000_000 }, null)
+    settleAssistantTurn(CONVERSATION_ID, { id: 't6', role: 'assistant', content: 'c'.repeat(300), at: NOW - 69_000_000, state: 'failed', error: 'rounds', capped: 'rounds' }, 100_000)
+    return h
+}
+
+describe('a last reply that offers Continue is not summarized', () => {
+    test('Continue after a summary whose run ended before its message sends that summary', async () => {
+        await startCapped({ seed: { caps: { tokensPerDay: 1_000 } } })
+        script([say(SUMMARY, 1_200)])
+
+        await h.runner.trigger()
+
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'cap-tokens' })
+        expect(await openUtilityConversation(CONVERSATION_ID, async () => true)).toBe('opened')
+        rig.request.mockClear()
+        script()
+        // No window: the send makes no summary of its own, so what it sends is what the run left.
+        hoisted.window = undefined
+        await continueUtility('p1')
+
+        expect(summaries()).toHaveLength(0)
+
+        const sent = replies()[0].formated.map((message) => message.content).join('\n')
+        expect(sent).toContain(SUMMARY)
+        expect(sent).not.toContain('u'.repeat(100))
+        expect(sent).not.toContain('a'.repeat(100))
+        expect(sent).toContain('q'.repeat(200))
+        expect(compaction()).toMatchObject({ summary: SUMMARY, through: 't4' })
+        expect(turns().map((turn) => turn.id)).toContain('t4')
+        expect(turns().map((turn) => turn.id)).not.toContain('t6')
+        expect(utilityConversation.compaction).toEqual(compaction())
+        expect(utilityConversation.turnMeta.map((meta) => meta.id)).toEqual(turns().map((turn) => turn.id))
+    })
+
+    test('a run that goes through sends the pair in full beside the summary', async () => {
+        await startCapped()
+        script()
+
+        await h.runner.trigger()
+
+        const transcript = summaries()[0].formated[1].content
+        expect(transcript).not.toContain('q'.repeat(100))
+        const sent = replies()[0].formated.map((message) => message.content)
+        expect(sent.some((content) => content.includes(SUMMARY))).toBe(true)
+        expect(sent).toContain('q'.repeat(200))
+        expect(sent.some((content) => content.includes('c'.repeat(300)))).toBe(true)
+        expect(sent).toContain('good morning')
+        expect(sent.join('')).not.toContain('a'.repeat(100))
+        expect(compaction()).toMatchObject({ through: 't4' })
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+})
+
+describe('the summary request of a run', () => {
+    test('a second summary folds in the first', async () => {
+        await start()
+        writeRecordField(CONVERSATION_ID, { key: 'compaction', value: FIRST })
+        script()
+
+        await h.runner.trigger()
+
+        const request = JSON.stringify(summaries()[0].formated)
+        expect(request).toContain('FIRST SUMMARY')
+        expect(request).not.toContain('earlier question')
+    })
+
+    test('a Stop reaches the pending request', async () => {
+        await start()
+        let aborted = false
+        let release: () => void = () => { }
+        script([async (_arg, signal) => {
+            signal.addEventListener('abort', () => { aborted = true })
+            await new Promise<void>((resolve) => { release = resolve })
+            return { type: 'success', result: SUMMARY }
+        }])
+
+        const passed = h.runner.trigger()
+        await until(() => summaries().length === 1)
+        abortAllUtilityRuns()
+        const reached = aborted
+        release()
+        await passed
+
+        expect(reached).toBe(true)
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'stopped' })
+    })
+
+    test('a Stop while a failed try is counted counts its tokens once and asks no more', async () => {
+        await start()
+        script([serverError(10), say(SUMMARY, 300)])
+        h.seams.port = {
+            ...h.port,
+            noteAttempt: async (ticket, n, tokens) => {
+                abortAllUtilityRuns()
+                return await h.port.noteAttempt(ticket, n, tokens)
+            },
+        }
+
+        await createScheduledRunner(h.seams).trigger()
+
+        expect(summaries()).toHaveLength(1)
+        expect(day()).toBe(10)
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'stopped' })
+    })
+
+    test('a failed usage meter marks the text as cut', async () => {
+        await start()
+        script([async (arg) => {
+            arg.usageMeter = { failed: () => true }
+            arg.usageSink?.(entry(10))
+            return { type: 'success', result: SUMMARY }
+        }])
+
+        await h.runner.trigger()
+
+        expect(compaction()).toBeUndefined()
+        expect(h.ledger()).toMatchObject({ state: 'failed', reason: 'summary' })
     })
 })
