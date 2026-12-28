@@ -44,23 +44,27 @@ class DueEntry(val id: String, val rev: String, val arm: DueArm, val slots: List
 
 data class SchedCaps(val replyTokens: Long, val minutes: Long, val runsPerDay: Long, val tokensPerDay: Long, val maxSchedules: Long)
 
-// Mirrors CAP_RANGES and capsOf in scheduleLedger.ts: an absent, non-numeric or non-finite value reads
-// the fallback, a finite one is floored and clamped.
+// Mirrors CAP_RANGES, capValue and capReached in scheduleLedger.ts: an absent, non-numeric or non-finite
+// value reads the fallback, exactly 0 means no limit, and any other value is floored and at least the
+// smallest one. There is no largest value.
 object SchedCapsReader {
-  private class Range(val fallback: Long, val min: Long, val max: Long)
+  private class Range(val fallback: Long, val min: Long)
 
-  private val replyTokens = Range(1000, 100, 8000)
-  private val minutes = Range(5, 1, 15)
-  private val runsPerDay = Range(10, 1, 50)
-  private val tokensPerDay = Range(100000, 1000, 2000000)
-  private val maxSchedules = Range(20, 1, 50)
+  private val replyTokens = Range(1000, 100)
+  private val minutes = Range(5, 1)
+  private val runsPerDay = Range(10, 1)
+  private val tokensPerDay = Range(100000, 1000)
+  private val maxSchedules = Range(20, 1)
+
+  // Whether `used` has reached the limit; never for a limit that is off.
+  fun reached(used: Double, cap: Long): Boolean = cap != 0L && used >= cap.toDouble()
 
   fun of(raw: JsonValue?): SchedCaps {
     val source = raw as? JsonObj
     fun read(name: String, range: Range): Long {
       val value = (source?.get(name) as? JsonNum)?.toFiniteDoubleOrNull() ?: return range.fallback
-      val floored = Math.floor(value)
-      return Math.min(range.max.toDouble(), Math.max(range.min.toDouble(), floored)).toLong()
+      if (value == 0.0) return 0L
+      return Math.min(SCHED_MAX_AT.toDouble(), Math.max(range.min.toDouble(), Math.floor(value))).toLong()
     }
     return SchedCaps(
       read("replyTokens", replyTokens),

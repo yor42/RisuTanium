@@ -53,13 +53,22 @@ export function failureText(failure: FailureInput): string {
 }
 
 /** The message under a limit field the save refused. */
-export function capInvalidText(min: number, max: number): string {
-    return language.scheduledRuns.capInvalid(min, max)
+export function capInvalidText(min: number): string {
+    return language.scheduledRuns.capInvalid(min)
 }
 
 /** The range hint of a limit field. */
-export function capRangeText(min: number, max: number): string {
-    return language.scheduledRuns.capRange(min, max)
+export function capRangeText(min: number): string {
+    return language.scheduledRuns.capRange(min)
+}
+
+/** The limits line of the card; a limit of 0 is off and is named as such. */
+export function limitsText(caps: Pick<ScheduleCaps, 'replyTokens' | 'minutes'>): string {
+    const { replyTokens, minutes } = caps
+    if (replyTokens === 0) {
+        return minutes === 0 ? language.scheduledRuns.limitsOff : language.scheduledRuns.limitsTimeOnly(minutes)
+    }
+    return minutes === 0 ? language.scheduledRuns.limitsTokensOnly(replyTokens) : language.scheduledRuns.limitsInForce(replyTokens, minutes)
 }
 
 /** The label of a limit field. */

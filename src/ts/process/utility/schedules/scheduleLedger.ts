@@ -33,14 +33,20 @@ export type ScheduleCaps = { replyTokens: number, minutes: number, runsPerDay: n
 export type ScheduleDay = { date: string, runs: number, tokens: number }
 export type ScheduleDayRead = { kind: 'absent' } | { kind: 'day', day: ScheduleDay } | { kind: 'unreadable' }
 
-type CapRange = { fallback: number, min: number, max: number }
+type CapRange = { fallback: number, min: number }
+/**
+ * The starting value and the smallest value of each limit. There is no largest one (MC-17084). A stored 0 means "no limit";
+ * a build up to 0.1.6 reads 0 as its smallest value and a larger number as its own maximum, and keeps what is stored.
+ */
 export const CAP_RANGES: Readonly<Record<keyof ScheduleCaps, CapRange>> = {
-    replyTokens: { fallback: 1000, min: 100, max: 8000 },
-    minutes: { fallback: 5, min: 1, max: 15 },
-    runsPerDay: { fallback: 10, min: 1, max: 50 },
-    tokensPerDay: { fallback: 100000, min: 1000, max: 2000000 },
-    maxSchedules: { fallback: 20, min: 1, max: 50 },
+    replyTokens: { fallback: 1000, min: 100 },
+    minutes: { fallback: 5, min: 1 },
+    runsPerDay: { fallback: 10, min: 1 },
+    tokensPerDay: { fallback: 100000, min: 1000 },
+    maxSchedules: { fallback: 20, min: 1 },
 }
+/** The longest wait one timer takes; a longer one would fire at once. */
+const TIMER_MAX_MS = 2 ** 31 - 1
 const DAY_DATE = /^\d{4}-\d{2}-\d{2}$/
 const RUN_STATES: readonly string[] = ['claimed', 'done', 'failed', 'skipped', 'missed']
 
@@ -147,14 +153,43 @@ export function readRunEntry(value: unknown): ScheduleEntryRead {
     return { kind: 'run', entry }
 }
 
-/** The caps member: an absent or non-finite value reads the default; a finite one is floored and clamped. */
+/** The value in force for a stored finite one: exactly 0 is "no limit", anything else is a whole number from the smallest value up. */
+export function capValue(name: keyof ScheduleCaps, stored: number): number {
+    return stored === 0 ? 0 : Math.min(Number.MAX_SAFE_INTEGER, Math.max(CAP_RANGES[name].min, Math.floor(stored)))
+}
+
+/** Whether `used` has reached the limit `cap`; never for a limit that is off. */
+export function capReached(used: number, cap: number): boolean {
+    return cap !== 0 && used >= cap
+}
+
+/** What is left of the limit `cap`, or null when it is off. */
+export function capLeft(used: number, cap: number): number | null {
+    return cap === 0 ? null : cap - used
+}
+
+/** The stricter of two values of one limit. */
+export function stricterCap(a: number, b: number): number {
+    return a === 0 ? b : b === 0 ? a : Math.min(a, b)
+}
+
+/** The reply length of a request: the preset's own within the limit; undefined (the app's setting) when neither sets one. */
+export function cappedReplyTokens(preset: number | undefined, cap: number): number | undefined {
+    return cap === 0 ? preset : Math.min(preset ?? cap, cap)
+}
+
+/** The time limit of a run as a timer takes it, or null when it is off. */
+export function capMinutesMs(minutes: number): number | null {
+    return minutes === 0 ? null : Math.min(TIMER_MAX_MS, minutes * 60_000)
+}
+
+/** The caps member: an absent or non-finite value reads the default, a finite one as `capValue` says. */
 export function capsOf(raw: unknown): ScheduleCaps {
     const source = isRecord(raw) ? raw : {}
     const out = {} as ScheduleCaps
     for (const name of Object.keys(CAP_RANGES) as (keyof ScheduleCaps)[]) {
-        const range = CAP_RANGES[name]
         const value = Object.hasOwn(source, name) ? source[name] : undefined
-        out[name] = isFiniteNumber(value) ? Math.min(range.max, Math.max(range.min, Math.floor(value))) : range.fallback
+        out[name] = isFiniteNumber(value) ? capValue(name, value) : CAP_RANGES[name].fallback
     }
     return out
 }

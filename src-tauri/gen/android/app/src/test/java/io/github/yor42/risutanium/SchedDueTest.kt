@@ -369,8 +369,8 @@ class SchedDueTest {
     assertEquals(defaults, caps("3"))
     assertEquals(defaults, caps("""{"replyTokens":"900","minutes":null,"runsPerDay":true,"tokensPerDay":[],"maxSchedules":{}}"""))
     assertEquals(defaults, caps("""{"replyTokens":1e400,"minutes":-1e400}"""))
-    assertEquals(SchedCaps(8000, 15, 50, 2000000, 50), caps("""{"replyTokens":9000,"minutes":99,"runsPerDay":51,"tokensPerDay":99999999,"maxSchedules":51}"""))
-    assertEquals(SchedCaps(100, 1, 1, 1000, 1), caps("""{"replyTokens":0,"minutes":-5,"runsPerDay":0.5,"tokensPerDay":999,"maxSchedules":-1}"""))
+    assertEquals(SchedCaps(9000, 99, 51, 99999999, 51), caps("""{"replyTokens":9000,"minutes":99,"runsPerDay":51,"tokensPerDay":99999999,"maxSchedules":51}"""))
+    assertEquals(SchedCaps(0, 1, 1, 1000, 1), caps("""{"replyTokens":0,"minutes":-5,"runsPerDay":0.5,"tokensPerDay":999,"maxSchedules":-1}"""))
     assertEquals(SchedCaps(1234, 7, 12, 5000, 33), caps("""{"replyTokens":1234.9,"minutes":7.99,"runsPerDay":12,"tokensPerDay":5000.5,"maxSchedules":33}"""))
     assertEquals(SchedCaps(100, 15, 1, 2000000, 50), caps("""{"replyTokens":100,"minutes":15,"runsPerDay":1,"tokensPerDay":2000000,"maxSchedules":50}"""))
   }

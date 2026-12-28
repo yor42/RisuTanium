@@ -279,6 +279,17 @@ class SchedClaimsTest {
     assertTrue(kit.claim(slotKey = T_K2, slotAt = T_S2, now = T_S2 + SCHED_GRACE_MS) is ClaimResult.Granted)
   }
 
+  // MC-17084: a limit of 0 refuses nothing, at the claim and at a later attempt.
+  @Test
+  fun limitsOfZeroNeverRefuse() {
+    kit.arm(slots = listOf(T_K1 to T_S1, T_K1B to T_S1B), caps = """{"runsPerDay":0,"tokensPerDay":0}""")
+    val a = kit.grant()
+    kit.clock.t = T_S1 + 2000
+    assertTrue(kit.claims.noteAttempt(a.claimKey, kit.job, 2, 9_000_000_000L).ok)
+    assertTrue(kit.claims.settle(a.claimKey, kit.job, "done", null, 0).ok)
+    assertTrue(kit.claim(slotKey = T_K1B, slotAt = T_S1B, now = T_S1B + 1000) is ClaimResult.Granted)
+  }
+
   // B2-T6: run and token caps, the day roll and a malformed day.
   @Test
   fun capsDayRollAndAMalformedDay() {

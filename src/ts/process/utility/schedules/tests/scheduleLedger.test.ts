@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import {
-    BY_YOU_REASON, RUN_NOW_SKIP_REASONS, capsOf, claimKey, classifyClaim, dayOf, isDoneByYou, isRunNowOutcome, localDayKey, ownersEqual, readOwner,
+    BY_YOU_REASON, RUN_NOW_SKIP_REASONS, capLeft, capMinutesMs, capReached, cappedReplyTokens, capsOf, stricterCap, claimKey, classifyClaim, dayOf, isDoneByYou, isRunNowOutcome, localDayKey, ownersEqual, readOwner,
     readRunEntry, rollDay, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
 } from '../scheduleLedger'
 
@@ -99,17 +99,34 @@ describe('capsOf', () => {
         expect(caps).toEqual(defaults)
     })
 
-    test('a finite value is floored and clamped to its range', () => {
+    test('a finite value is floored and at least the smallest one; there is no largest one, and only exactly 0 is no limit', () => {
         expect(capsOf({ runsPerDay: 12.9 }).runsPerDay).toBe(12)
-        expect(capsOf({ runsPerDay: 0 }).runsPerDay).toBe(1)
+        expect(capsOf({ runsPerDay: 0 }).runsPerDay).toBe(0)
+        expect(capsOf({ runsPerDay: 0.9 }).runsPerDay).toBe(1)
         expect(capsOf({ runsPerDay: -5 }).runsPerDay).toBe(1)
-        expect(capsOf({ runsPerDay: 500 }).runsPerDay).toBe(50)
+        expect(capsOf({ runsPerDay: 500 }).runsPerDay).toBe(500)
         expect(capsOf({ replyTokens: 5 }).replyTokens).toBe(100)
-        expect(capsOf({ replyTokens: 99999 }).replyTokens).toBe(8000)
-        expect(capsOf({ minutes: 99 }).minutes).toBe(15)
+        expect(capsOf({ replyTokens: 99999 }).replyTokens).toBe(99999)
+        expect(capsOf({ minutes: 99 }).minutes).toBe(99)
         expect(capsOf({ tokensPerDay: 10 }).tokensPerDay).toBe(1000)
-        expect(capsOf({ tokensPerDay: 1e12 }).tokensPerDay).toBe(2000000)
-        expect(capsOf({ maxSchedules: 80 }).maxSchedules).toBe(50)
+        expect(capsOf({ tokensPerDay: 1e12 }).tokensPerDay).toBe(1e12)
+        expect(capsOf({ tokensPerDay: 1e300 }).tokensPerDay).toBe(Number.MAX_SAFE_INTEGER)
+        expect(capsOf({ maxSchedules: 80 }).maxSchedules).toBe(80)
+    })
+
+    test('a limit that is off is never reached, leaves no count and never wins over a set one', () => {
+        expect([capReached(1e15, 0), capReached(4, 5), capReached(5, 5)]).toEqual([false, false, true])
+        expect([capLeft(7, 0), capLeft(7, 10)]).toEqual([null, 3])
+        expect([stricterCap(0, 5), stricterCap(5, 0), stricterCap(0, 0), stricterCap(9, 5)]).toEqual([5, 5, 0, 5])
+    })
+
+    test('the reply length is the preset\'s within the limit, and is left open when neither sets one', () => {
+        expect([cappedReplyTokens(300, 1000), cappedReplyTokens(3000, 1000), cappedReplyTokens(undefined, 1000)]).toEqual([300, 1000, 1000])
+        expect([cappedReplyTokens(3000, 0), cappedReplyTokens(undefined, 0)]).toEqual([3000, undefined])
+    })
+
+    test('the time limit never passes what one timer takes: a longer wait would fire at once', () => {
+        expect([capMinutesMs(5), capMinutesMs(0), capMinutesMs(Number.MAX_SAFE_INTEGER)]).toEqual([300_000, null, 2 ** 31 - 1])
     })
 
     test('the prototype never supplies a cap', () => {

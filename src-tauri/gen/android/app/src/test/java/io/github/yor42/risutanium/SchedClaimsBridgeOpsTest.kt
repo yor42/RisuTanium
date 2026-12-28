@@ -584,8 +584,14 @@ class SchedClaimsBridgeOpsTest {
     for (text in listOf("nope", "{}", "[1]", """[{"id":"a|b"}]""", """[{"id":"a","armHash":5}]""", """[{"armHash":"h"}]""")) {
       assertEquals(text, "other", codeOf(ops.call("snapshot", text)))
     }
-    val tooMany = (0..256).joinToString(",", "[", "]") { """{"id":"e$it","armHash":null}""" }
-    assertEquals("other", codeOf(ops.call("snapshot", tooMany)))
+  }
+
+  // MC-17084: the number of schedules has no maximum, so a snapshot names any number of them.
+  @Test
+  fun aSnapshotOfManyItemsAnswersEveryOne() {
+    ops.kit.arm()
+    val many = (0 until 1000).joinToString(",", "[", "]") { """{"id":"e$it","armHash":null}""" }
+    assertEquals(1000, (ops.call("snapshot", many)["views"] as JsonArr).items.size)
   }
 
   // ---- no install: refuse or read nothing and create nothing ----

@@ -3,7 +3,7 @@ import {
     dropGranted, isInFlight, leaveInFlight, recordGrant, ticketKey, type ScheduleClaimTicket,
 } from './scheduleClaimRegistry'
 import {
-    BY_YOU_REASON, capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isDoneByYou, isMarked, isRecord, isReportable,
+    BY_YOU_REASON, capLeft, capReached, capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isDoneByYou, isMarked, isRecord, isReportable,
     isRunNowOutcome, ledgerOf, localDayKey, outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
@@ -31,8 +31,8 @@ export type ScheduleStateRefusal = 'sealed' | 'unsupported' | 'unreadable' | 'fa
 export type ClaimRefusal = ScheduleStateRefusal
     | 'switch-off' | 'unarmed' | 'before-arm' | 'future' | 'resolved' | 'busy' | 'foreign' | 'late' | 'day-unreadable' | 'cap-runs' | 'cap-tokens'
 export type ScheduleClaimResult =
-    /** tokensLeft: the day's tokens left at the claim (the cap less the day's count); memory only, never stored. Absent on a port that cannot say. */
-    | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[], tokensLeft?: number }
+    /** tokensLeft: the day's tokens left at the claim (the cap less the day's count, null with no cap); memory only, never stored. Absent on a port that cannot say. */
+    | { ok: true, ticket: ScheduleClaimTicket, reports: ScheduleOutcomeReport[], tokensLeft?: number | null }
     | { ok: false, reason: ClaimRefusal, reports: ScheduleOutcomeReport[] }
 export type NoteAttemptResult =
     | { ok: true }
@@ -56,7 +56,7 @@ export type HostFailedRun = { id: string, slot: string, slotAt: number, at: numb
 export type HostFailureResult = { ok: true, wrote: boolean, reports: ScheduleOutcomeReport[] } | { ok: false, reason: ScheduleStateRefusal }
 export type ScheduleCapsRead = { ok: true, caps: ScheduleCaps } | { ok: false, reason: ScheduleStateRefusal }
 export type DayChargeResult =
-    | { ok: true, tokensLeft: number }
+    | { ok: true, tokensLeft: number | null }
     | { ok: false, reason: ScheduleStateRefusal | 'day-unreadable' | 'cap-tokens' }
 /** What one requested item looks like in the state file: its arm when it confirms the given hash, and its ledger entry (`'opaque'` when it is not a run entry). */
 export type ScheduleRunView = { arm: { at: number, auth?: ScheduleArmAuth } | null, entry: ScheduleRunEntry | 'opaque' | null }
@@ -283,8 +283,8 @@ export async function chargeScheduleDay(
         const rolled = rollDay(dayRead, localDayKey(now()))
         rolled.tokens += usedOf(tokens)
         setMember(view, 'day', dayRecord(view.day, rolled))
-        const tokensLeft = capsOf(view.caps).tokensPerDay - rolled.tokens
-        return { next: view, result: tokensLeft > 0 ? { ok: true, tokensLeft } : { ok: false, reason: 'cap-tokens' } }
+        const tokensLeft = capLeft(rolled.tokens, capsOf(view.caps).tokensPerDay)
+        return { next: view, result: tokensLeft === null || tokensLeft > 0 ? { ok: true, tokensLeft } : { ok: false, reason: 'cap-tokens' } }
     }, stateRefusals((reason) => ({ ok: false, reason })), (result, sealedAfterWrite) => {
         return result.ok && sealedAfterWrite ? { ok: false, reason: 'sealed' } : result
     })
@@ -380,10 +380,10 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 }
                 const rolled = rollDay(dayRead, localDayKey(at))
                 const caps = capsOf(view.caps)
-                if (rolled.runs >= caps.runsPerDay) {
+                if (capReached(rolled.runs, caps.runsPerDay)) {
                     return refuse('cap-runs')
                 }
-                if (rolled.tokens >= caps.tokensPerDay) {
+                if (capReached(rolled.tokens, caps.tokensPerDay)) {
                     return refuse('cap-tokens')
                 }
                 const reports: ScheduleOutcomeReport[] = []
@@ -393,7 +393,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 if (look.stranded !== null) {
                     dropped.push(look.stranded.key)
                 }
-                return { next: view, result: { ok: true, ticket: { id, slot, slotAt, owner: { ...owner } }, reports, tokensLeft: caps.tokensPerDay - rolled.tokens } }
+                return { next: view, result: { ok: true, ticket: { id, slot, slotAt, owner: { ...owner } }, reports, tokensLeft: capLeft(rolled.tokens, caps.tokensPerDay) } }
             }, stateRefusals((reason) => ({ ok: false, reason, reports: [] })), (result, sealedAfterWrite) => {
                 if (!result.ok) {
                     return result
@@ -424,7 +424,7 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 const rolled = rollDay(dayRead, localDayKey(at))
                 rolled.tokens += usedOf(usedTokens)
                 setMember(view, 'day', dayRecord(view.day, rolled))
-                if (rolled.tokens >= capsOf(view.caps).tokensPerDay) {
+                if (capReached(rolled.tokens, capsOf(view.caps).tokensPerDay)) {
                     return { next: view, result: { ok: false, reason: 'cap-tokens' } }
                 }
                 withLedgerEntry(view, ledgerOf(view) ?? undefined, ticket.id, newEntryAttempts(owned.raw, n))
