@@ -12,10 +12,27 @@ export const PDF_TEXT_LIMIT = 5 * 1024 * 1024
 /** How pdfjs opens an untrusted file: no code evaluation, no fetching by the worker, no font loading, and a page that fails in part still gives its text. */
 const OPEN_OPTIONS = { isEvalSupported: false, useWorkerFetch: false, disableFontFace: true, stopAtErrors: false } as const
 
-export type PdfOpenOptions = typeof OPEN_OPTIONS
+/**
+ * `maxImageSize` is set only to draw pages. Drawing also needs font loading: text whose font is not in the PDF has no outlines,
+ * so without it the page stays empty.
+ */
+export type PdfOpenOptions = Omit<typeof OPEN_OPTIONS, 'disableFontFace'> & { readonly disableFontFace: boolean, readonly maxImageSize?: number }
+
+export interface PdfViewport {
+    width: number
+    height: number
+}
+
+export interface PdfRenderTask {
+    promise: Promise<unknown>
+    cancel(): void
+}
 
 export interface PdfPageSource {
     getTextContent(): Promise<{ items: ReadonlyArray<object> }>
+    /** `getViewport` and `render` are what drawing a page needs; reading its text does not. */
+    getViewport?(params: { scale: number }): PdfViewport
+    render?(params: { canvasContext: CanvasRenderingContext2D, viewport: PdfViewport, intent?: string }): PdfRenderTask
 }
 
 export interface PdfDocumentSource {
@@ -56,19 +73,24 @@ export interface PdfReadOptions {
 }
 
 const loadEngine: PdfEngine = async (onCrash) => {
-    const [pdfjs, workerModule, cMaps] = await Promise.all([
+    const [pdfjs, workerModule, cMaps, { pdfPageDocument }] = await Promise.all([
         import('pdfjs-dist'),
         import('pdfjs-dist/build/pdf.worker?worker'),
         import('./pdfCMaps'),
+        import('./pdfPageDocument'),
     ])
     const worker = new workerModule.default()
     try {
         worker.addEventListener('error', onCrash)
         const pdfWorker = pdfjs.PDFWorker.fromPort({ port: worker })
         const CMapReaderFactory = cMaps.cMapReaderFactory()
+        const page = pdfPageDocument(document)
         return {
-            open: (data, options) => pdfjs.getDocument({ ...options, data, worker: pdfWorker, CMapReaderFactory, cMapPacked: true }).promise,
-            terminate: () => worker.terminate(),
+            open: (data, options) => pdfjs.getDocument({ ...options, data, worker: pdfWorker, CMapReaderFactory, cMapPacked: true, ownerDocument: page.ownerDocument }).promise,
+            terminate: () => {
+                worker.terminate()
+                page.clear()
+            },
         }
     } catch (error) {
         worker.terminate()
@@ -98,13 +120,25 @@ function cutText(text: string, length: number): string {
     return last >= 0xD800 && last <= 0xDBFF ? cut.slice(0, -1) : cut
 }
 
-/** Reads the text of a PDF, page by page with a mark before each page. Never throws. */
-export async function readPdfText(bytes: Uint8Array, options: PdfReadOptions = {}): Promise<PdfRead> {
-    const { signal, engine = loadEngine, timeLimitMs = PDF_TIME_LIMIT_MS, textLimit = PDF_TEXT_LIMIT } = options
+export type PdfOutcome = 'done' | 'locked' | 'broken' | 'timeout' | 'stopped' | 'crashed'
+
+export interface PdfJobOptions {
+    signal?: AbortSignal
+    engine?: PdfEngine
+    timeLimitMs?: number
+    maxImageSize?: number
+}
+
+/**
+ * Opens a PDF in a worker of its own, runs `job` on it and says how that ended. The worker is terminated at the end, at the
+ * time limit, at Stop and on every error. `over` is true once the job's result no longer counts, so it stops its work.
+ * Never throws.
+ */
+export async function runPdfJob(bytes: Uint8Array, options: PdfJobOptions, job: (document: PdfDocumentSource, over: () => boolean) => Promise<void>): Promise<PdfOutcome> {
+    const { signal, engine = loadEngine, timeLimitMs = PDF_TIME_LIMIT_MS, maxImageSize } = options
     if (signal?.aborted) {
-        return { ok: false, code: 'pdf-stopped' }
+        return 'stopped'
     }
-    const read = { parts: [] as string[], length: 0, total: 0, hasText: false, cut: false }
     let session: PdfSession | null = null
     let ended = false
     let interrupt: (reason: 'timeout' | 'stopped' | 'crashed') => void = () => { }
@@ -122,12 +156,35 @@ export async function readPdfText(bytes: Uint8Array, options: PdfReadOptions = {
         }
         session = opened
         // pdfjs takes the buffer it is handed, so it gets a copy.
-        const document = await opened.open(new Uint8Array(bytes), OPEN_OPTIONS)
+        const document = await opened.open(new Uint8Array(bytes), maxImageSize === undefined ? OPEN_OPTIONS : { ...OPEN_OPTIONS, disableFontFace: false, maxImageSize })
+        await job(document, () => ended)
+    }
+
+    try {
+        return await Promise.race([
+            extract().then(() => 'done' as const, (error: unknown) => error instanceof Error && error.name === 'PasswordException' ? 'locked' as const : 'broken' as const),
+            interrupted,
+        ])
+    } finally {
+        ended = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        // `session` is assigned inside `extract`, which the type checker does not follow.
+        const live = session as PdfSession | null
+        live?.terminate()
+    }
+}
+
+/** Reads the text of a PDF, page by page with a mark before each page. Never throws. */
+export async function readPdfText(bytes: Uint8Array, options: PdfReadOptions = {}): Promise<PdfRead> {
+    const { textLimit = PDF_TEXT_LIMIT } = options
+    const read = { parts: [] as string[], length: 0, total: 0, hasText: false, cut: false }
+    const outcome = await runPdfJob(bytes, options, async (document, over) => {
         read.total = document.numPages
-        for (let number = 1; number <= read.total && !ended; number++) {
+        for (let number = 1; number <= read.total && !over(); number++) {
             const page = await document.getPage(number)
             const body = pageBody((await page.getTextContent()).items)
-            if (ended) {
+            if (over()) {
                 return
             }
             const block = `--- Page ${number} of ${read.total} ---\n${body === '' || body.endsWith('\n') ? body : `${body}\n`}`
@@ -143,39 +200,25 @@ export async function readPdfText(bytes: Uint8Array, options: PdfReadOptions = {
             read.length += block.length
             read.hasText ||= body.trim() !== ''
         }
+    })
+    if (outcome === 'stopped') {
+        return { ok: false, code: 'pdf-stopped' }
     }
-
-    try {
-        const outcome = await Promise.race([
-            extract().then(() => 'done' as const, (error: unknown) => error instanceof Error && error.name === 'PasswordException' ? 'locked' as const : 'broken' as const),
-            interrupted,
-        ])
-        if (outcome === 'stopped') {
-            return { ok: false, code: 'pdf-stopped' }
-        }
-        if (outcome === 'locked') {
-            return { ok: false, code: 'pdf-locked' }
-        }
-        if (outcome === 'broken' || outcome === 'crashed') {
-            return { ok: false, code: 'pdf-broken' }
-        }
-        if (outcome === 'timeout') {
-            return read.parts.length === 0
-                ? { ok: false, code: 'pdf-timeout' }
-                : { ok: true, text: read.parts.join(''), pages: read.total, cut: true }
-        }
-        if (!read.hasText && !read.cut) {
-            return { ok: false, code: 'pdf-no-text' }
-        }
-        return { ok: true, text: read.parts.join(''), pages: read.total, cut: read.cut }
-    } finally {
-        ended = true
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', onAbort)
-        // `session` is assigned inside `extract`, which the type checker does not follow.
-        const live = session as PdfSession | null
-        live?.terminate()
+    if (outcome === 'locked') {
+        return { ok: false, code: 'pdf-locked' }
     }
+    if (outcome === 'broken' || outcome === 'crashed') {
+        return { ok: false, code: 'pdf-broken' }
+    }
+    if (outcome === 'timeout') {
+        return read.parts.length === 0
+            ? { ok: false, code: 'pdf-timeout' }
+            : { ok: true, text: read.parts.join(''), pages: read.total, cut: true }
+    }
+    if (!read.hasText && !read.cut) {
+        return { ok: false, code: 'pdf-no-text' }
+    }
+    return { ok: true, text: read.parts.join(''), pages: read.total, cut: read.cut }
 }
 
 /** The last PDF read whole, so reading it page by page does not parse it again. */

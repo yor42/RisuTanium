@@ -36,6 +36,10 @@ vi.mock('../../../alert', () => ({ alertError: vi.fn(), alertInput: vi.fn(async 
 vi.mock('../../../util', () => ({ sleep: async () => {} }))
 vi.mock('../../modules', () => ({ getModuleMcpEntries: () => [], getModuleMcps: () => [] }))
 vi.mock('../mcplib', () => ({ MCPClient: class {} }))
+vi.mock('../../dynamicutils/pictureCodec', () => ({
+    decodePicture: async () => ({ width: 30, height: 20, toJpeg: async () => null, release: () => { } }),
+    makePageSurface: () => null,
+}))
 vi.mock('../toolApproval', () => ({ TOOL_SUMMARY_LIMIT: 800, askToolApproval: vi.fn(async () => 'once') }))
 
 const FOLDER = 'internal:folder'
@@ -116,6 +120,47 @@ describe('the folder client behind the registry', () => {
         expect(body).toMatchObject({ path: 'a.txt', text: 'hello\nworld', totalLines: 2 })
         expect(fw.names()).toEqual(['folder_check_root', 'folder_read_many'])
         expect(fw.callsOf('folder_read_many')[0].args).toMatchObject({ root: CANON, rels: ['a.txt'] })
+    })
+})
+
+describe('a picture behind the registry', () => {
+    async function readPictureThrough(showsImages: boolean, hook: boolean): Promise<{ text: string, pictures: number }> {
+        const { DBState } = await import('../../../stores.svelte')
+        DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'A', createdAt: 1, files: [], config: { v: 1 } }] } as unknown as Database
+        const { bindFolder } = await import('../folder/folderConsent')
+        const { newToolLoop, advertisedToolKey } = await import('../../request/toolLoop')
+        const { resultImagesOf } = await import('../../request/toolResultImages')
+        const { png } = await import('../../dynamicutils/tests/pictureBytes')
+        expect(await bindFolder('ws1', CANON)).toEqual({ ok: true, persisted: true })
+        if (hook) {
+            const { addHookRule } = await import('../../utility/workspace/workspaceConfig')
+            expect(addHookRule('ws1', { label: 'L', on: 'after-tool-call', do: 'context', text: 'T' })).toEqual({ ok: true })
+        }
+        fw.reply = (cmd, args) => cmd === 'folder_read_many'
+            ? readManyFrame((args as { rels: string[] }).rels.map((rel) => ({ rel, bytes: png(30, 20) })))
+            : { ok: true }
+        const loop = newToolLoop(null)
+        loop.workspace = { id: 'ws1' }
+        loop.folder = { workspaceId: 'ws1', canon: CANON }
+        loop.advertised = new Set([advertisedToolKey('folder_read', FOLDER)])
+
+        const result = await mcp.callMCPTool('folder_read', { path: 'a.png' }, { mcpURL: FOLDER, toolLoop: loop, ...(showsImages ? { showsImages } : {}) })
+
+        return { text: result[0].type === 'text' ? result[0].text : '', pictures: resultImagesOf(result).length }
+    }
+
+    test('a model-driven read attaches the picture only when the request says it shows pictures', async () => {
+        expect((await readPictureThrough(true, false)).pictures).toBe(1)
+        const blind = await readPictureThrough(false, false)
+        expect(blind.pictures).toBe(0)
+        expect(blind.text).toContain('not marked as able to see images')
+    })
+
+    test('text added after the call by a workspace rule keeps the picture', async () => {
+        const read = await readPictureThrough(true, true)
+
+        expect(read.text).toContain('[Workspace rule: L] T')
+        expect(read.pictures).toBe(1)
     })
 })
 

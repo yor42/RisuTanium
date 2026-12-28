@@ -74,7 +74,7 @@ One independent review of 221b9ef07 (reject with three small findings and two ed
 - That text was half English, half Korean. One curly quote or emoji makes the page hold a whole file at two bytes per character. 500 MiB of such text, on the second Note 9, restored and started 5 of 5 times, 36 to 43 s until the page answered, with a peak of 2.4 GB.
 - Not tried on a phone: one workspace above 100 MiB, sizes above 500 MiB, and phones with less memory.
 
-# Part 3: PDFs and images (L15), PR 1 of 3
+# Part 3: PDFs and images (L15), PR 1 and 2 of 3
 
 - Review: one independent review of b7dcc64a4, no defect; two wording points and one test row were taken.
 - Deliverable: PR #3101 of branch `claude/limits7`, "Refs #3057". PDF text in real folders. The issue stays open for PR 2 and 3 of L15.
@@ -102,16 +102,37 @@ Debug app with its own identifier and an empty profile, a folder picked in the r
 
 Every worker that was started was also ended. Not tried: a phone, the Node server, a password-protected file (tests only).
 
-## For PR 2 (images and scanned pages in folders)
+## PR 2: images and scanned pages in folders
 
-- Only the Claude builders pass an image in a tool result on. The OpenAI-compatible, Responses and Google builders keep text only, live and when a stored call is replayed. Tell lane A before editing `process/request/**`.
-- A stored tool call is sent again with later messages; keep a short text there instead of the image.
-- A model that cannot see images gets the file name, type and size and is told so (MC-17301).
-- `pdf-no-text` is the place where page pictures come in (MC-17300).
+- Deliverable: PR #3102 of branch `claude/limits7b`, "Refs #3057". Rulings MC-17300, MC-17301, MC-17303.
+- The folder client answers with text only, as before, and attaches the pictures to that result object in memory (`process/request/toolResultImages.ts`, a WeakMap). Each request builder takes them from there for the reply in progress. What is stored and replayed is the text, so the stored form of a tool call did not change. Never put a picture into the result content itself: it would be stored and sent with every later message.
+- A builder passes `showsImages` in the call context only for a model with `hasImageInput`; without it the client attaches nothing and says why.
+- Place in the request: Claude inside that `tool_result`; OpenAI-compatible and Responses one user message after all tool results of the round; Gemini after the function responses.
+- `dynamicutils/pictureFile.ts` knows a picture by its first bytes, checks the size it claims before decoding, and keeps it within the setting for attached images. `pdfPictures.ts` draws up to three pages per call under the worker, time and Stop rules of `pdfText.ts`.
+- Drawing a page needs font loading (`disableFontFace: false`), or text whose font is not in the file is missing from the picture. pdfjs then adds fonts to the app's page and removes them only after its worker answers; `pdfPageDocument.ts` removes them when the read ends. Reading text keeps font loading off.
+- Encode a canvas with `media/canvasEncode.ts`, never `toBlob`: that takes about 4 s per JPEG in the Android WebView, and `canvasToBlobGuard.test.ts` fails on it.
+- Review: one independent review of 0dfe7c508. It found two blockers, a type error and a `toBlob` call; both are fixed.
+- `process/request/tests/toolRoundGoldens.json` holds request bodies recorded before this change; a request without a picture must stay equal to them.
+
+Windows check (2026-12-28, same kit as below, made-up files, network blocked):
+
+| File | Result |
+|---|---|
+| PNG, WebP | the file as it is, 5 to 16 ms |
+| JPEG 4000 x 3000 | made smaller to 1182 x 886, 0.13 s |
+| cut-off PNG; PNG claiming 60000 x 60000 | plain error for each |
+| scan of 7 pages | pages 1 to 3, 4 to 6, 7; page 8 is refused; 0.9 s for three pages, longest pause of the page 32 ms |
+| text pages, English and Korean, fonts not in the file | drawn and readable; no font or element left behind |
+| model without image input | name, type and size, or "no text", and the reason |
+| Stop while reading | ended at once |
+
+Not tried: a real provider, a phone, the Node server.
 
 ## For PR 3 (in-app workspaces)
 
 - Stored as text, no format change (MC-17302): the text of a PDF, and an image coded as text. `readPdfText` can be used as it is.
+- PR 3 is the last open part of #3057, so it gets "Closes #3057". The maintainer is asked before it starts (MC-3621).
+
 
 # Part 3b: skills and servers without a workspace (L16)
 

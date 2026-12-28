@@ -13,6 +13,7 @@ import { getOpenAIJSONSchema } from "../../templates/jsonSchema"
 import { applyChatTemplate } from "../../templates/chatTemplate"
 import { supportsInlayImage } from "../../files/inlays"
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp"
+import { imageCallContext, imageDataUrl, imagesCaption, resultImagesOf, type ResultImage } from '../toolResultImages'
 import { beginToolRound, capError, endStreamForGate, gateResult, joinParts, keepRound, runAborted, toolBlockGate } from '../toolLoop'
 import type { RequestDataArgumentExtended, requestDataResponse, StreamResponseChunk } from '../request'
 import { applyAdditionalParameters, applyParameters, getAdditionalParameters, requestAdditionalParameters } from '../shared'
@@ -55,6 +56,17 @@ function reportChatUsage(arg:RequestDataArgumentExtended, data:{usage?:unknown}|
 function shouldUseOpenAIFlexProcessing(aiModel: string, url: string, provider: LLMProvider): boolean {
     const isCustomEndpoint = aiModel === 'reverse_proxy' || aiModel.startsWith('xcustom:::')
     return provider === LLMProvider.OpenAI || (isCustomEndpoint && isOfficialOpenAIURL(url))
+}
+
+// A tool message holds text only, so the pictures of a round go in one user message after all of its tool messages.
+function imageMessage(images:readonly ResultImage[], detail:string):OpenAIChatExtra{
+    return {
+        role: 'user',
+        content: [
+            { type: 'text', text: imagesCaption(images) },
+            ...images.map((image) => ({ type: 'image_url' as const, image_url: { url: imageDataUrl(image), detail } }))
+        ]
+    }
 }
 
 export async function requestOpenAI(arg:RequestDataArgumentExtended):Promise<requestDataResponse>{
@@ -842,6 +854,7 @@ export async function requestHTTPOpenAI(
                 }
                 
                 const callCodes: string[] = []
+                const callImages: ResultImage[] = []
 
                 for(const toolCall of toolCalls){
                     const blockGate = toolBlockGate(arg)
@@ -864,13 +877,15 @@ export async function requestHTTPOpenAI(
                             }
                             else{
                                 const parsed = functionArgs
-                                const x = (await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter(m => m.type === 'text')
+                                const used = await callTool(tool.name, parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
+                                const x = used.filter(m => m.type === 'text')
                                 if(x.length > 0){
                                     messages.push({
                                         role: 'tool',
                                         content: x[0].text,
                                         tool_call_id: toolCall.id
                                     })
+                                    callImages.push(...resultImagesOf(used))
                                     // A call the Stop overtook is not remembered.
                                     if(arg.rememberToolUsage && !runAborted(arg)){
                                         callCodes.push(await encodeToolCall({
@@ -902,6 +917,10 @@ export async function requestHTTPOpenAI(
                     }
                 }                
                 
+                if(callImages.length > 0){
+                    messages.push(imageMessage(callImages, db.gptVisionQuality))
+                }
+
                 body.messages = messages
 
                 // Send the next request recursively
@@ -1238,6 +1257,7 @@ function wrapToolStream(
 
                     const callCodes: string[] = []
                     const answers: string[] = []
+                    const callImages: ResultImage[] = []
 
                     for(const call of prepared){
                         if(cancelled){
@@ -1258,10 +1278,12 @@ function wrapToolStream(
                                 answer = 'No tool found with name: ' + call.name
                             }
                             else{
-                                const x = (await callTool(tool.name, call.parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter(m => m.type === 'text')
+                                const used = await callTool(tool.name, call.parsed, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
+                                const x = used.filter(m => m.type === 'text')
                                 if(x.length > 0){
                                     answer = x[0].text
                                     response = x
+                                    callImages.push(...resultImagesOf(used))
                                 }
                                 else{
                                     answer = 'Tool call failed with no text response'
@@ -1303,6 +1325,10 @@ function wrapToolStream(
                     }
                     if(cancelled){
                         return
+                    }
+
+                    if(callImages.length > 0){
+                        messages.push(imageMessage(callImages, db.gptVisionQuality))
                     }
 
                     body.messages = messages

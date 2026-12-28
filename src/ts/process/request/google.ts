@@ -7,6 +7,7 @@ import { vertexAccessToken, vertexTokenTicket } from "./vertexToken"
 import { saveInlayedSignature, setInlayAsset, writeInlayImage, type InlaySignature } from "../files/inlays"
 import { extractJSON, getGeneralJSONSchema } from "../templates/jsonSchema"
 import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp"
+import { imageCallContext, resultImagesOf, type ResultImage } from './toolResultImages'
 import { alertError } from "src/ts/alert";
 import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
@@ -58,6 +59,11 @@ interface GeminiChat {
 /** What goes back to the model from a round: its parts as received, or only the calls with "Simplified tool usage". */
 function sentParts(parts: (GeminiPart | GeminiStreamPart)[], simplified: boolean): GeminiPart[] {
     return (simplified ? parts.filter((part) => part.functionCall) : parts) as GeminiPart[]
+}
+
+/** The pictures of a round's results, as parts that follow the function responses in the same turn. */
+function imageParts(images: readonly ResultImage[]): GeminiPart[] {
+    return images.map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))
 }
 
 /** The one answer of one call: `texts` are the tool's text results, or null for a tool the request does not offer. */
@@ -877,6 +883,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         }
         
         const functionParts: GeminiPart[] = []
+        const callImages: ResultImage[] = []
         const callCodes: string[] = []
         const tools = arg?.tools ?? []
         // Read once: a JSON extraction changes `rDatas` in place, so a second call would extract twice.
@@ -894,7 +901,9 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
 
             const tool = tools.find((t) => t.name === functionName)
             if(tool){
-                const result = (await callTool(tool.name, functionArgs, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((r) => {
+                const used = await callTool(tool.name, functionArgs, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
+                callImages.push(...resultImagesOf(used))
+                const result = used.filter((r) => {
                     return r.type === 'text'
                 })
                 // Store the encoded tool call history for later use. A call the Stop overtook is not remembered.
@@ -918,7 +927,7 @@ async function requestGoogle(url:string, body:any, headers:{[key:string]:string}
         
         // Add the user response part to the request content (function responses)
         chat.push({
-            parts: functionParts
+            parts: [...functionParts, ...imageParts(callImages)]
         })
 
         body.contents = chat
@@ -1173,6 +1182,7 @@ function wrapToolStream(
                     chat.pop() 
                 }
                 const answers: GeminiPart[] = []
+                const callImages: ResultImage[] = []
                 const callCodes: string[] = []
                 const tools = arg?.tools ?? []
                 // The round's text as it stands in front of its marks.
@@ -1193,12 +1203,14 @@ function wrapToolStream(
                         answers.push(callAnswer(call, null))
                         continue
                     }
-                    const result = (await callTool(tool.name, call.args, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop})).filter((r) => {
+                    const used = await callTool(tool.name, call.args, {subject: arg.subject, mcpURL: tool.mcpURL, toolLoop: arg.toolLoop, ...imageCallContext(arg.modelInfo)})
+                    const result = used.filter((r) => {
                         return r.type === 'text'
                     })
                     if(cancelled){
                         return
                     }
+                    callImages.push(...resultImagesOf(used))
                     answers.push(callAnswer(call, result.map((r) => r.text)))
                     // Store the encoded tool call history for later use. A call the Stop overtook is not remembered.
                     if(arg.rememberToolUsage && !runAborted(arg)){
@@ -1224,7 +1236,7 @@ function wrapToolStream(
                 }
                 // Add the user response part to the request content (function responses)
                 chat.push({
-                    parts: answers
+                    parts: [...answers, ...imageParts(callImages)]
                 })
 
                 body.contents = chat

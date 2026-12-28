@@ -17,6 +17,7 @@ import { awaitPluginHook } from "../../plugins/pluginReload";
 import type { RunSubject } from "../chatOrigin";
 import { budgetGate, dispatchGateOf, reportToolStep, stepResultTag, toolCallStartOf, unattendedOf, type ToolLoopState, type ToolStepOutcome, type ToolStepVia, type UnattendedRun } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
+import { carryResultImages } from "../request/toolResultImages";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { exceptionCap, noteExecutionRefusal } from "./unattended";
 import { snapshotArgs } from "./approvalSlot";
@@ -47,6 +48,8 @@ export type MCPCallContext = {
     mcpURL?: string;
     /** The calling turn's tool-loop state, which a client that runs a model of its own shares instead of starting a new one. */
     toolLoop?: ToolLoopState;
+    /** The request shows the pictures a client attaches to a result (`toolResultImages`); without it a client attaches none. */
+    showsImages?: boolean;
 };
 
 type MCPClientInstance = MCPClient | MCPClientLike;
@@ -536,13 +539,13 @@ export async function getMCPMeta(additionalMCPs?:string[], subject?:RunSubject, 
 
 /** A client's `callTool`, which takes the subject and the turn's tool-loop state as an optional third argument that most clients ignore. */
 type SubjectAwareClient = {
-    callTool(toolName:string, args:any, ctx?:{ subject?: RunSubject, toolLoop?: ToolLoopState }):Promise<RPCToolCallContent[]>;
+    callTool(toolName:string, args:any, ctx?:{ subject?: RunSubject, toolLoop?: ToolLoopState, showsImages?: boolean }):Promise<RPCToolCallContent[]>;
 };
 
 /** Thrown inside the race's work when the arguments no longer match the snapshot an automatic approval was given for; `callMCPTool` turns it into a refusal. Never exported. */
 class SlotArgsChanged extends Error {}
 
-async function callOnClient(url:string, client:MCPClientInstance, methodName:string, args:any, callCtx:{ subject?: RunSubject, toolLoop?: ToolLoopState }, approvedSnapshot?:string) {
+async function callOnClient(url:string, client:MCPClientInstance, methodName:string, args:any, callCtx:{ subject?: RunSubject, toolLoop?: ToolLoopState, showsImages?: boolean }, approvedSnapshot?:string) {
     const entry = registry.get(url);
     // The count is taken inside the race's work and released by the very promise the race handles: a call that is
     // never started takes no count, a rejecting call leaves no unhandled rejection, and an abandoned call keeps
@@ -607,7 +610,7 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     }
     let result:RPCToolCallContent[];
     try {
-        result = await dispatchToClient(mcpURL, methodName, args, subject, toolLoop, approval?.snapshot);
+        result = await dispatchToClient(mcpURL, methodName, args, subject, toolLoop, approval?.snapshot, ctx?.showsImages === true);
     } catch(error) {
         if(error instanceof SlotArgsChanged) {
             return await refuseSlotCall(methodName, args, approval, toolLoop, mcpURL);
@@ -633,7 +636,7 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
         }
     }
     reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag?.undo !== undefined ? { undo: tag.undo } : undefined);
-    return withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome);
+    return carryResultImages(result, withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome));
 }
 
 /**
@@ -867,7 +870,7 @@ function scriptFailureText(reason:'time-cap' | 'memory-cap' | 'lua-error' | 'bad
     }
 }
 
-async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined, approvedSnapshot?:string):Promise<RPCToolCallContent[]> {
+async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined, approvedSnapshot?:string, showsImages?:boolean):Promise<RPCToolCallContent[]> {
     if(mcpURL === SCRIPT_URL) {
         return await callScriptServer(methodName, args, toolLoop);
     }
@@ -882,7 +885,7 @@ async function dispatchToClient(mcpURL:string | undefined, methodName:string, ar
             return [{ type: 'text', text: stoppedBeforeText(methodName) }]
         }
         if(routed) {
-            return await callOnClient(mcpURL, routed[1], methodName, args, { subject, toolLoop }, approvedSnapshot);
+            return await callOnClient(mcpURL, routed[1], methodName, args, { subject, toolLoop, ...(showsImages ? { showsImages } : {}) }, approvedSnapshot);
         }
     }
     return  [{

@@ -24,8 +24,8 @@ vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selI
 const pdf = vi.hoisted(() => ({
     opened: [] as Array<Record<string, unknown>>,
     terminated: 0,
-    /** `locked` rejects as a password-protected file does; `hang` never answers; `crash` fails the worker itself. */
-    mode: 'read' as 'read' | 'locked' | 'hang' | 'crash',
+    /** `locked` rejects as a password-protected file does; `hang` never answers; `crash` fails the worker itself; `blank` reads but cannot draw. */
+    mode: 'read' as 'read' | 'locked' | 'hang' | 'crash' | 'blank',
     crash: () => { },
 }))
 
@@ -48,7 +48,11 @@ vi.mock('pdfjs-dist', () => ({
         const pages = source.slice(source.indexOf('%PDF-') + '%PDF-1.7\n'.length).split('\f')
         const document = {
             numPages: pages.length,
-            getPage: async (number: number) => ({ getTextContent: async () => ({ items: pages[number - 1].split('\n').map((str) => ({ str, hasEOL: true })) }) }),
+            getPage: async (number: number) => ({
+                getTextContent: async () => ({ items: pages[number - 1].split('\n').map((str) => ({ str, hasEOL: true })) }),
+                getViewport: ({ scale }: { scale: number }) => ({ width: 100 * scale, height: 100 * scale }),
+                render: () => ({ promise: pdf.mode === 'blank' ? Promise.reject(new Error('cannot draw')) : Promise.resolve(), cancel: () => { } }),
+            }),
         }
         const locked = Object.assign(new Error('No password given'), { name: 'PasswordException' })
         if (pdf.mode === 'crash') {
@@ -59,7 +63,21 @@ vi.mock('pdfjs-dist', () => ({
     },
 }))
 
+/** The canvas is faked: a decoded picture takes the size its header claims, and a page or a JPEG is three made-up bytes. */
+vi.mock('../../../dynamicutils/pictureCodec', async () => {
+    const { pictureSize } = await import('../../../dynamicutils/pictureFile')
+    return {
+        decodePicture: async (bytes: Uint8Array, type: 'image/png') => {
+            const size = pictureSize(bytes, type)
+            return size && { ...size, toJpeg: async () => new Uint8Array([1, 2, 3]), release: () => { } }
+        },
+        makePageSurface: () => ({ context: {}, toJpeg: async () => new Uint8Array([4, 5, 6]), release: () => { } }),
+    }
+})
+
 import { DBState } from 'src/ts/stores.svelte'
+import { resultImagesOf } from '../../../request/toolResultImages'
+import { png } from '../../../dynamicutils/tests/pictureBytes'
 
 const CANON = 'C:\\work\\root'
 const enc = (text: string) => new TextEncoder().encode(text)
@@ -514,6 +532,17 @@ describe('reading a PDF', () => {
         expect(pdf.terminated).toBe(1)
     })
 
+    test('pdfjs gets the stand-in for the page, which takes nothing more once the read is over', async () => {
+        serveFiles({ 'a.pdf': made('stand-in') })
+        await call('folder_read', { path: 'a.pdf' })
+        const before = document.body.childElementCount
+
+        const { ownerDocument } = pdf.opened[0] as { ownerDocument: HTMLDocument }
+        ownerDocument.body.append(ownerDocument.createElement('div'))
+
+        expect(document.body.childElementCount).toBe(before)
+    })
+
     test('offset, limit and truncated work on the lines of the PDF text', async () => {
         serveFiles({ 'a.pdf': made('window') })
 
@@ -632,5 +661,112 @@ describe('reading a PDF', () => {
             expect(tools.find((tool) => tool.name === 'folder_search')?.description).toContain('PDFs are not searched.')
         }
         expect(new FolderClient().serverInfo.instructions).toContain('PDFs')
+    })
+})
+
+describe('pictures', () => {
+    const picture = png(30, 20)
+    const show = (name: string, args: unknown, state: ToolLoopState = loop()) => new FolderClient().callTool(name, args, { toolLoop: state, showsImages: true })
+    /** Seven pages without a text. */
+    const scan = (tag: string) => `%PDF-1.7\n${'\f'.repeat(6)}`.padEnd(40 + tag.length, ' ')
+
+    beforeEach(() => {
+        pdf.mode = 'read'
+    })
+
+    test('a picture, also one named like a text file, is described and attached, and its data is not in the text', async () => {
+        serveFiles({ 'a.txt': picture })
+        const data = Buffer.from(picture).toString('base64')
+
+        const result = await show('folder_read', { path: 'a.txt' })
+
+        expect(jsonOf(result)).toEqual({ path: 'a.txt', type: 'image/png', size: picture.length, width: 30, height: 20, note: expect.stringContaining('read the file again') })
+        expect(resultImagesOf(result)).toEqual([{ label: 'a.txt', mimeType: 'image/png', data }])
+        expect(JSON.stringify(result)).not.toContain(data)
+    })
+
+    test('a request that shows no pictures gets the name, type and size, and nothing attached', async () => {
+        serveFiles({ 'a.png': picture })
+
+        const result = await call('folder_read', { path: 'a.png' })
+
+        expect(jsonOf(result)).toEqual({ path: 'a.png', type: 'image/png', size: picture.length, note: 'This model is not marked as able to see images (hasImageInput). The picture cannot be shown.' })
+        expect(resultImagesOf(result)).toEqual([])
+    })
+
+    test('a broken picture and a huge claimed size are plain errors with nothing attached', async () => {
+        serveFiles({ 'broken.png': picture.subarray(0, 12), 'huge.png': png(100000, 100000) })
+
+        for (const [path, code] of [['broken.png', 'image-broken'], ['huge.png', 'image-too-large']]) {
+            const result = await show('folder_read', { path })
+            expect(jsonOf(result), path).toMatchObject({ code })
+            expect(resultImagesOf(result), path).toEqual([])
+        }
+    })
+
+    test('a scan of seven pages is shown three pages at a time, and says how to go on', async () => {
+        serveFiles({ 's.pdf': scan('pages') })
+
+        const first = await show('folder_read', { path: 's.pdf' })
+        const third = await show('folder_read', { path: 's.pdf', page: 7 })
+        const past = await show('folder_read', { path: 's.pdf', page: 8 })
+
+        expect(jsonOf(first)).toMatchObject({ pdfPages: 7, note: expect.stringContaining('Pages 1 to 3 of 7 are shown as pictures. For the next pages, call folder_read with page 4.') })
+        expect(resultImagesOf(first).map((image) => image.label)).toEqual(['s.pdf page 1', 's.pdf page 2', 's.pdf page 3'])
+        expect(jsonOf(third).note).toContain('Page 7 of 7 is shown as a picture.')
+        expect(jsonOf(third).note).not.toContain('next pages')
+        expect(jsonOf(past)).toMatchObject({ code: 'pdf-no-page' })
+        expect(resultImagesOf(past)).toEqual([])
+    })
+
+    test('a scan for a request that shows no pictures says it has no text and that the model is not marked as able to see images', async () => {
+        serveFiles({ 's.pdf': scan('blind') })
+
+        const result = await call('folder_read', { path: 's.pdf' })
+
+        expect(jsonOf(result)).toEqual({ error: 'The PDF has no text. It is probably a scan whose pages are pictures. This model is not marked as able to see images (hasImageInput).', code: 'pdf-no-text' })
+        expect(resultImagesOf(result)).toEqual([])
+    })
+
+    test('page on a PDF with text shows those pages too, and a request that shows none says so', async () => {
+        serveFiles({ 't.pdf': '%PDF-1.7\nshown text\fmore' })
+
+        const shown = await show('folder_read', { path: 't.pdf', page: 2 })
+        const blind = await call('folder_read', { path: 't.pdf', page: 1 })
+        const plain = await show('folder_read', { path: 't.pdf' })
+
+        expect(jsonOf(shown)).toMatchObject({ pdfPages: 2, text: expect.stringContaining('shown text'), note: expect.stringContaining('Page 2 of 2') })
+        expect(resultImagesOf(shown).map((image) => image.label)).toEqual(['t.pdf page 2'])
+        expect(jsonOf(blind).note).toContain('cannot be shown as pictures')
+        expect(resultImagesOf(blind)).toEqual([])
+        expect(resultImagesOf(plain)).toEqual([])
+        expect(jsonOf(plain)).not.toHaveProperty('note')
+    })
+
+    test('a page that cannot be drawn keeps the text of a PDF that has one, and is an error for a scan', async () => {
+        serveFiles({ 't.pdf': '%PDF-1.7\nkept text', 's.pdf': scan('undrawn') })
+        pdf.mode = 'blank'
+
+        const text = await show('folder_read', { path: 't.pdf', page: 1 })
+        const scanned = await show('folder_read', { path: 's.pdf' })
+
+        expect(jsonOf(text)).toMatchObject({ text: expect.stringContaining('kept text'), note: 'The pages could not be shown as pictures.' })
+        expect(jsonOf(scanned)).toMatchObject({ code: 'pdf-broken' })
+        expect(resultImagesOf(scanned)).toEqual([])
+    })
+
+    test('page below 1 is refused before any read', async () => {
+        expect(jsonOf(await show('folder_read', { path: 'a.pdf', page: 0 }))).toEqual({ error: '"page" must be at least 1.' })
+        expect(fw.calls).toEqual([])
+    })
+
+    test('both folder_read tools offer the optional page', () => {
+        for (const tools of [FOLDER_READ_TOOLS, FOLDER_GRANT_TOOLS]) {
+            const read = tools.find((tool) => tool.name === 'folder_read')!
+            const schema = read.inputSchema as { properties: Record<string, unknown>, required: string[] }
+            expect(schema.properties).toHaveProperty('page')
+            expect(schema.required).not.toContain('page')
+            expect(read.description).toContain('picture')
+        }
     })
 })
