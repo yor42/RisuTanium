@@ -53,7 +53,7 @@ Left as it is, in the PR body: on Android each schedule builds its own search in
 
 ## For the next parts
 
-- **L48** is built for the page, see "Part 3" below. The server is still open.
+- **L48** is built: the page in "Part 3" below, the server in "Part 5".
 - **Changing the checklist from a schedule (MC-17411).** `unattendedGate` in `src/ts/process/mcp/unattended.ts` refuses the tool as `class`, and `checklistAllowed: false` in S/unattendedRun.ts keeps it off the list. The desktop needs a sink (`registerChecklistSink`); Node needs a way for the change to reach the saved chat. The introduction must then name the tool again.
 
 # Part 3: a chat that is too long is summarized first (L48, page)
@@ -70,7 +70,7 @@ Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9
 
 ## For the next parts
 
-- **L48 on the server (second PR).** It needs:
+- **L48 on the server.** Built, see "Part 5". It needed:
   - a record for the summary in `server/node/scheduleOutbox.cjs`, with a new `needs` token, so that older servers and pages keep it unread; it is sent before the record of the reply;
   - its import in S/scheduleIntake.ts through `storeRunSummary`, so it carries the identity of the earlier summary and of the covered turns;
   - runs that read a summary still waiting on the server (S/waitingReplies.ts), or every run pays again;
@@ -118,3 +118,51 @@ PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-searc
 - Additional Parameters and the Custom API settings are global, not part of a task preset. The refusal is a notice: the schedule is still saved, as with every other refusal.
 - The Utility screen shows a Claude reply's thoughts as plain text with their `<Thoughts>` marks. This part does not change that screen.
 - A run whose reply was paused still reads "Last: done" on its schedule row; the "(stopped)" mark is on the reply.
+
+# Part 5: a run on the server summarizes a chat that is too long (L48, server)
+
+Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6cc with 616501422 merged. Plan: `PLAN-summary-server.md`; `CHECKLIST-summary-server.md` wins over it. Gate 1: `g1-summary-server.md`. Gate 2: `g2-summary-server.md`. No new ruling; MC-17460 to 17469 are unused. N = `server/node`.
+
+## Decisions in the code
+
+- **A record of its own.** The server's runner posts the summary as an outbox record of kind `summary` (S/summaryRecord.ts), before it counts the tokens in the day and before it asks for the reply. Its blob has no `id`, `slot` or `slotAt`, on purpose: pages of 0.1.4 to 0.1.6 would otherwise take it for a second record of the reply and remove it. Its key uses attempt 9, which no page derives.
+- **Saved turns only.** A summary on the server never covers a waiting reply, a last pair that offers Continue, or a last user turn without a reply (`keepUnanswered`): the runner cannot see that a page is still answering. Both `planRunSummary` and `summarySourceOf` need that option there; the page passes neither.
+- **What it read** is one SHA-256 (`basis`) over the earlier summary and every covered turn. A new member of a turn that a summary reads must go into `sourceFits` and into `basisOf`.
+- **A waiting summary is an item of the waiting replies** (`WaitingReply.summary`). Every reader that builds or measures the request on the runner goes through `withWaiting` or `withSummaries`; reading the saved chat directly pays for a second summary.
+- **The import** (S/summaryIntake.ts) runs after the replies and outside the intake core, which never sees these records. A record leaves only after a confirmed save, or when a proven current tree shows that it cannot fit. A record that stays holds the later ones of its chat.
+- **The length on the server is judged after the list is read**, in `handleDue`, no longer in `staticReason`.
+
+## For the next parts
+
+- What part 3 says for L49 holds here too: a summary takes part of a run's minutes.
+- Any new kind of record: pages before it must read it as a stray (see the first point), and `nodeOutboxDrain.ts` needs to know whether a dropped one is worth a notice.
+
+## Tests
+
+S/tests/nodeRunSummary.test.ts, nodeSummaryIntake.test.ts, summaryRecord.test.ts, waitingReplies.test.ts, nodeRunnerWaiting.test.ts and `src/ts/storage/tests/nodeOutboxSummary.test.ts`. No real browser runner and no real provider was used.
+
+S/tests/desktopPauseWatch.test.ts boots the app for real, so each of its tests must end the runner that boot made. One left alive works on the next test's store with the real clock.
+
+## Known limits
+
+They are in the PR body.
+
+# Sizing of the open rows L46 and L50, and the rest of L47 (documents only)
+
+Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-L50.md) has the evidence per claim. Rulings: MC-17490 to MC-17494. Nothing is built.
+
+| Order | PR | Starts when |
+|---|---|---|
+| 1 | L46: every few hours, monthly | #3123 (L49) is merged |
+| 2 | L50: delete switch, desktop and server | #2461's schedule switch is merged |
+| 3 | L50: ticked programs on a server | 2 is merged |
+| 4 | Checklist, desktop | 2 is merged |
+| 5 | Checklist, server | 4 is merged |
+
+## Traps for the building sessions
+
+- **L46:** `slotsAround` looks only 8 days each way; monthly needs 32. `dueSlot` and `slotsWithin` must keep the same key when two times fall on one instant. `dueSlot` reports a clock that was set back after an ordinary edit; fix it in this PR.
+- **Deletes:** a refused delete must not reach the approver of "Pause and ask me". Deny rules of a workspace don't apply to schedules, so don't promise them. The Undo numbers differ on a server.
+- **Programs:** the yes stays in the programs' own list, never in the schedule's confirmation, because the hidden browser's key can write that file. A run needs its own process, or it can end a module's program. `programListed` reads the desktop's list.
+- **Checklist on a server:** two runs before a visit are normal. The second starts from the first one's list, and the record names the list it started from.
+- **Card texts:** keep "files" (this part) and "characters" (#2461) apart.

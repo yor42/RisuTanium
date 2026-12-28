@@ -277,3 +277,42 @@ describe('E6 owned items in the member', () => {
         expect(canonicalJson(plain(carried) as never)).toBe(canonicalJson(future as never))
     })
 })
+
+describe('an applied owned item with the old values it replaced', () => {
+    const settings = draft(1, { tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 } })
+    const undo = { v: 1, kept: true, changes: [{ k: 'value', key: 'temperature', had: true, old: 80, now: 'a'.repeat(64) }, { k: 'module', id: 'M', old: false }] }
+
+    test('the old values survive the store2 round trip and the outcome write of another card', () => {
+        const first: PendingIrisItem = { ...settings, n: 1, state: 'pending' }
+        const applied = decidedItem(first, 'applied', 5, { undo })
+        const items = [applied, (member(settings, draft(2)) as { items: unknown[] }).items[1]]
+        const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: { v: 1, items } })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read
+        const stored = () => (getSavedConversation('c1')!.turns[1][IRIS_CARDS_KEY] as { items: Array<Record<string, unknown>> }).items
+        expect(plain(stored()[0].undo)).toEqual(undo)
+        const second: PendingIrisItem = { ...draft(2), n: 2, state: 'pending' }
+        expect(writeIrisCardOutcome('c1', 'a1', 2, decidedItem(second, 'discarded', 6), canonicalJson(plain(stored()[1]) as never))).toEqual({ ok: true })
+        expect(plain(stored()[0].undo)).toEqual(undo)
+        const shapes = readIrisCardShapes(getSavedConversation('c1')!.turns[1])
+        expect(shapes.kind === 'items' && shapes.items[0].kind === 'decided' && plain(shapes.items[0].item.undo)).toEqual(undo)
+    })
+
+    test('old values are stored only on an applied item', () => {
+        const pending: PendingIrisItem = { ...settings, n: 1, state: 'pending' }
+        for (const decision of Object.keys(IRIS_DECISIONS) as IrisDecision[]) {
+            expect(Object.hasOwn(decidedItem(pending, decision, 5, { undo }), 'undo'), decision).toBe(decision === 'applied')
+        }
+    })
+
+    test.each<[string, IrisCardDraft['target'], IrisCardDraft['args']]>([
+        ['iris-propose-settings-edit', { k: 'settings' }, { temperature: 1 }],
+        ['iris-propose-persona-edit', { k: 'persona', id: 'p1' }, { name: 'N' }],
+        ['iris-propose-preset-edit', { k: 'preset', id: 'p1' }, { name: 'N' }],
+    ])('an item of %s whose old values were not kept stays within the reserve', (tool, target, args) => {
+        const pending: PendingIrisItem = { ...draft(1, { tool, target, args: { ...args } }), n: 1, state: 'pending' }
+        const grown = turnBytes(turnWith({ [IRIS_CARDS_KEY]: { v: 1, items: [decidedItem(pending, 'applied', Date.now(), { undo: { v: 1, kept: false } })] } }))
+        const before = turnBytes(turnWith({ [IRIS_CARDS_KEY]: member(pending) }))
+        expect(grown - before).toBeLessThanOrEqual(IRIS_CARD_RESERVE_BYTES)
+    })
+})
