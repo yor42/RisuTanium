@@ -4,8 +4,9 @@
 //! device-local: no value of this module is part of a `.bin`, `.rtb` or store
 //! export.
 //!
-//! - `record`: `<app_local_data>/.sync-folder.json`, its decode states and the
-//!   process-wide lock every read-modify-write takes.
+//! - `record`: `.sync-folder.json`, in `<app_local_data>` on a PC and in the no-backup
+//!   folder on Android, its decode states and the process-wide lock every
+//!   read-modify-write takes.
 //! - `pick`: the pick checks, the command bodies and the Tauri layer.
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
