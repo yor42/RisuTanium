@@ -6803,7 +6803,7 @@ export const languageVietnamese = {
         noteApplied: "Đã áp dụng cho {name}: {fields}",
         noteChangedBack: "Đã áp dụng cho {name}, sau đó đổi lại như cũ: {fields}",
         cardUndoMoved: "Đã có thay đổi sau đó nên không thể hoàn tác tại đây",
-        cardUndoNotKept: "Không thể hoàn tác: văn bản cũ quá dài nên không được lưu trong cuộc trò chuyện này",
+        cardUndoNotKept: "Không thể hoàn tác tại đây: cuộc trò chuyện này không còn chỗ để lưu các giá trị cũ",
         cardUndoFailed: "Không thể hoàn tác thay đổi này",
         noteDiscarded: "Đã bỏ qua đề xuất cho {name}: {fields}",
         noteDeleted: "Đã chuyển {name} vào thùng rác",

@@ -49,7 +49,7 @@ A card that adds links shows the sites it adds: "Adds links to outside sites: {h
 
 When you tap **Apply**, each field is written as a step of its own in the Studio history, so you can undo it in **Studio > History** (not verified: the outcome texts of a stale, wrong-character or partly applied card were not re-read after the E8 key removal). Iris then sees the outcome as a note line in the conversation.
 
-A card that changed settings, a persona or a preset also has an **Undo** button once it is applied. It puts the old values back as long as none of them has changed since. The old values are kept in the chat with the card, so this still works after a restart, but not when the old text was too long to keep there.
+A card that changed settings, a persona or a preset also has an **Undo** button once it is applied. It puts the old values back as long as none of them has changed since. The old values are kept in the chat with the card, so this still works after a restart, but not when that chat had no room for them.
 
 <!-- src/ts/process/mcp/irisclient.ts (PROPOSE_TOOL, HYBRID_TOOL_NAMES); src/ts/process/mcp/toolCapability.ts (iris-propose-*); src/ts/iris/irisProposal.ts (IRIS_PROPOSAL_FIELDS, LINK_WARNING_PATHS); src/ts/iris/irisApply.ts (runIrisTransaction, header comment); src/lib/Others/IrisProposalCard.svelte; src/lang/en.ts (iris.proposal*, iris.list*) -->
 

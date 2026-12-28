@@ -456,6 +456,22 @@ describe('room for the old value', () => {
         expect(await undo()).toBe('ignored')
     })
 
+    test('the room for the old text counts the reserve the card holds back from the turn', async () => {
+        const old = 'x'.repeat(20 * KIB)
+        limits({ turnBytes: 0 })
+        await personaCard(old)
+        await apply()
+        const size = turnBytes(assistantTurn())
+        const reserve = irisCardReserve(assistantTurn())
+        expect(reserve).toBeGreaterThan(0)
+        for (const [limit, kept] of [[size + reserve, true], [size + reserve - 1, false]] as const) {
+            limits({ turnBytes: limit })
+            await personaCard(old)
+            expect(await apply()).toMatchObject({ decision: 'applied' })
+            expect(recordOf()).toMatchObject({ kept })
+        }
+    })
+
     test('with the turn limit off an old text near the hard limit is still not kept', async () => {
         limits({ turnBytes: 0 })
         await personaCard('x'.repeat(HARD_TURN_BYTES - 200))

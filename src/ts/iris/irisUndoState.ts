@@ -90,8 +90,11 @@ function matchOf(item: DecidedIrisItem, change: IrisUndoChange): Match {
 /** The state of `item` now, or null when it is not an applied card of the five tools with a readable record. */
 export function undoStateOf(item: DecidedIrisItem): IrisUndoState | null {
     const record = readUndo(item)
-    if (record === null || record === 'not-kept') {
-        return record
+    if (record === null) {
+        return null
+    }
+    if (record === 'not-kept') {
+        return 'not-kept'
     }
     const matches = record.changes.map((change) => matchOf(item, change))
     if (matches.every((match) => match.applied)) {

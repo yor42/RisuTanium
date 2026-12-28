@@ -6979,7 +6979,7 @@ export const languageEnglish = {
         noteApplied: "Applied to {name}: {fields}",
         noteChangedBack: "Applied to {name}, then changed back: {fields}",
         cardUndoMoved: "Changed since, so it can't be undone here",
-        cardUndoNotKept: "Can't be undone: the old text was too long to keep in this chat",
+        cardUndoNotKept: "Can't be undone here: this chat had no room for the old values",
         cardUndoFailed: "Couldn't undo this change",
         noteDiscarded: "Discarded the suggestion for {name}: {fields}",
         noteDeleted: "Moved {name} to the trash",

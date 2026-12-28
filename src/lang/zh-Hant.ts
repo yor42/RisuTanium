@@ -6848,7 +6848,7 @@ export const languageChineseTraditional = {
         "noteApplied": "已套用至 {name}：{fields}",
         "noteChangedBack": "已套用至 {name}，之後又改回：{fields}",
         "cardUndoMoved": "之後內容已變更，無法在此復原",
-        "cardUndoNotKept": "無法復原：舊文字太長，未能保存在此聊天中",
+        "cardUndoNotKept": "無法在此復原：此聊天沒有空間保存舊值",
         "cardUndoFailed": "未能復原此變更",
         "noteDiscarded": "已捨棄對 {name} 的建議：{fields}",
         "noteDeleted": "已將 {name} 移至資源回收筒",

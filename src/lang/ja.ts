@@ -6953,7 +6953,7 @@ export const languageJapanese = {
         noteApplied: "{name}に適用しました：{fields}",
         noteChangedBack: "{name}に適用した後、元に戻されました：{fields}",
         cardUndoMoved: "その後変更されたため、ここでは元に戻せません",
-        cardUndoNotKept: "元に戻せません：以前のテキストが長すぎて、このチャットに保存できませんでした",
+        cardUndoNotKept: "ここでは元に戻せません：このチャットに以前の値を保存する空きがありませんでした",
         cardUndoFailed: "この変更を元に戻せませんでした",
         noteDiscarded: "{name}への提案を破棄しました：{fields}",
         noteDeleted: "{name}をゴミ箱に移動しました",

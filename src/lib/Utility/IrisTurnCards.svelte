@@ -186,11 +186,15 @@
         }
         const line = button.closest<HTMLElement>('[data-part="utility-iris-card-state"]')
         const hadFocus = document.activeElement === button
+        // The list is reused for another turn when the chat changes, so the press keeps the turn it was made on.
+        const pressedConversation = conversationId
+        const pressedTurn = turnId
+        const sameTurn = (): boolean => conversationId === pressedConversation && turnId === pressedTurn
         undoingN = n
         let failed = false
         try {
             const { undoHybridCard } = await import('src/ts/iris/irisCardApply')
-            failed = await undoHybridCard(conversationId, turnId, n) === 'failed'
+            failed = await undoHybridCard(pressedConversation, pressedTurn, n) === 'failed'
         } catch (error) {
             console.error('Iris: A suggestion could not be undone:', error)
             failed = true
@@ -201,6 +205,9 @@
         }
         // The failure is set after the reads this press caused, which would clear it.
         await tick()
+        if (!sameTurn()) {
+            return
+        }
         if (failed) {
             undoFailedN = n
             await tick()

@@ -299,6 +299,26 @@ describe('when the card offers Undo', () => {
         expect(note(root, 'iris-card-undo-moved')).toBe(language.iris.cardUndoMoved)
     })
 
+    test('a switch of the shown turn right after the press undoes the pressed card and leaves the other', async () => {
+        seed('c1', [await draftOf(SETTINGS, { temperature: 90 })])
+        await applyInCard('c1')
+        seed('c2', [await draftOf(PERSONA, { persona: 'p1', description: 'brand new' })])
+        await applyInCard('c2')
+        const target = document.createElement('div')
+        document.body.appendChild(target)
+        const props = $state({ conversationId: 'c1', turnId: 'a1' })
+        mounted.push(mount(IrisTurnCards, { target, props }))
+        flushSync()
+        await waitFor(() => undoButton(target) !== null, 'Undo')
+        undoButton(target)!.click()
+        props.conversationId = 'c2'
+        flushSync()
+        await waitFor(() => db().temperature === 80 || db().personaPrompt === 'tall', 'an Undo')
+        await settle()
+        expect(db().temperature).toBe(80)
+        expect(db().personaPrompt).toBe('brand new')
+    })
+
     test('T22: an Undo in one turn brings up the button of an older card in another mounted turn', async () => {
         seed('c1', [await draftOf(SETTINGS, { temperature: 90 })])
         await applyInCard('c1')

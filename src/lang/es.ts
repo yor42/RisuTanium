@@ -6809,7 +6809,7 @@ export const languageSpanish = {
         noteApplied: "Aplicado a {name}: {fields}",
         noteChangedBack: "Aplicado a {name} y después revertido: {fields}",
         cardUndoMoved: "Ha cambiado desde entonces, así que no se puede deshacer aquí",
-        cardUndoNotKept: "No se puede deshacer: el texto anterior era demasiado largo para guardarlo en este chat",
+        cardUndoNotKept: "No se puede deshacer aquí: en este chat no había espacio para los valores anteriores",
         cardUndoFailed: "No se pudo deshacer este cambio",
         noteDiscarded: "Sugerencia descartada para {name}: {fields}",
         noteDeleted: "{name} se movió a la papelera",

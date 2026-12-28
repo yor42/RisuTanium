@@ -6827,7 +6827,7 @@ export const languageGerman = {
         "noteApplied": "Auf {name} angewendet: {fields}",
         "noteChangedBack": "Auf {name} angewendet, dann zurückgeändert: {fields}",
         "cardUndoMoved": "Seitdem geändert, daher hier nicht rückgängig zu machen",
-        "cardUndoNotKept": "Nicht rückgängig zu machen: Der alte Text war zu lang, um in diesem Chat gespeichert zu werden",
+        "cardUndoNotKept": "Hier nicht rückgängig zu machen: In diesem Chat war kein Platz für die alten Werte",
         "cardUndoFailed": "Diese Änderung konnte nicht rückgängig gemacht werden",
         "noteDiscarded": "Vorschlag für {name} verworfen: {fields}",
         "noteDeleted": "{name} in den Papierkorb verschoben",

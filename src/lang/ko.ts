@@ -6804,7 +6804,7 @@ export const languageKorean = {
         noteApplied: "{name}에 적용했어요: {fields}",
         noteChangedBack: "{name}에 적용한 뒤 원래대로 돌아갔어요: {fields}",
         cardUndoMoved: "그 후에 내용이 바뀌어서 여기서는 실행 취소할 수 없어요",
-        cardUndoNotKept: "실행 취소할 수 없어요: 이전 텍스트가 너무 길어서 이 채팅에 보관하지 못했어요",
+        cardUndoNotKept: "여기서는 실행 취소할 수 없어요: 이 채팅에 이전 값을 담을 공간이 없었어요",
         cardUndoFailed: "이 변경을 실행 취소하지 못했어요",
         noteDiscarded: "{name}의 제안을 버렸어요: {fields}",
         noteDeleted: "{name}을(를) 휴지통으로 이동했어요",
