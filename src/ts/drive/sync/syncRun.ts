@@ -916,9 +916,9 @@ class Run {
     }
 
     /**
-     * A canceled upload, at the low-space question too, takes its choice back, so the next Sync asks again. The push and its
-     * packs stay. With no choice recorded (declined before any begin) nothing is written. A drop that fails ends the run in
-     * its own stop.
+     * A canceled upload, at the low-space question and a phone's own questions too, takes its choice back, so the next Sync
+     * asks again. The push and its packs stay. With no choice recorded (declined before any begin) nothing is written. A drop
+     * that fails ends the run in its own stop.
      */
     private async dropPushChoice(): Promise<void> {
         const read = await this.readRecord()

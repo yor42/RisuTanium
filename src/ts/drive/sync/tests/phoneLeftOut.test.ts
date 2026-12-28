@@ -211,6 +211,49 @@ describe('a phone asks before a sync leaves out what the last one may hold', () 
         expect(phone.left).toEqual([])
     })
 
+    test('a second unit that goes bad asks although the last sync already lists another one', async () => {
+        const store = await rtbWorld({ layout: 1 })
+        const phone = fakePhone()
+        const push = await pushWorld(await store.open(), { phone: phone.phone })
+        const damage = (key: string): void => push.backend.poke(key, damagedFrame(store.store.get(key) as Uint8Array))
+        damage(store.keysOfType(UNIT_TYPE.chatAlt)[0])
+        const first = publishedOf(await push.run())
+        expect(rootOf(push, first.snapId).omitted.counts).toEqual([{ kind: 'unit', reason: 'unreadable', count: 1 }])
+        push.native.restart()
+        const conversation = conversationUnitsOf(store)[0]
+        const bytes = store.store.get(conversation.chunkKeys[0]) as Uint8Array
+        expect(push.native.objects.delete(id32ToText(oidOf(push.kId, KIND_LEAF, bytes)))).toBe(true)
+        damage(conversation.chunkKeys[0])
+        await changeSide(push)
+        publishedOf(await push.run())
+        expect(itemsAsked(phone)).toEqual([{ kind: 'unit', ref: conversation.id }])
+    })
+
+    test('a choice publish asks about an item only the last sync of this phone holds', async () => {
+        const { world, phone } = await phoneSynced()
+        await world.pushOnB(async b => {
+            b.native.assets.delete(LITERAL_KEY)
+            await editPreset(b.backend, 'from the PC')
+        })
+        listUnreadable(world.a, LITERAL_KEY)
+        await editPreset(world.a.backend, 'from the phone')
+        const ask = askOfResult(await runPhone(world, phone))
+        expect(ask.case).toBe('diverged')
+        expect(await syncPhone(world, phone, mineAnswer(ask))).toBe('done:pushed')
+        expect(itemsAsked(phone)).toEqual([{ kind: 'asset', ref: LITERAL_KEY }])
+    })
+
+    test('a last sync that is gone from the folder counts as not known and asks', async () => {
+        const { world, phone } = await phoneSynced()
+        world.a.inlayStore.failRead = key => key.startsWith('inlays/b-') ? new Error('unreadable') : null
+        await editPreset(world.a.backend, 'from the phone')
+        expect(world.native.roots.delete(world.native.record?.base?.snapId as string)).toBe(true)
+        const ask = askOfResult(await runPhone(world, phone))
+        expect(phone.left).toEqual([])
+        expect(await syncPhone(world, phone, mineAnswer(ask))).toBe('done:pushed')
+        expect(itemsAsked(phone)).toEqual([{ kind: 'inlay', ref: PULL_INLAY_ID }])
+    })
+
     test('a choice publish asks about an item only another tip holds', async () => {
         const world = await runWorld({ targetInlay: null })
         expect((await world.pull()).kind).toBe('pulled')

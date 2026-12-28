@@ -163,6 +163,13 @@ describe('a phone asks before an upload empties keys', () => {
         expect(phone.calls).toEqual([`keys:${NAME_2}`])
     })
 
+    test('a dead key of a connection the last sync does not have is named', async () => {
+        const { world, phone } = await phoneSynced()
+        await editConfig(world.a.backend, f => { f.connections!.push(connectionOf('conn-7', '', { keyWrapped: 'ENVELOPE-dead' })) })
+        expect(await syncPhone(world, phone)).toBe('done:pushed')
+        expect(phone.calls).toEqual(['keys:Name of conn-7'])
+    })
+
     test('it is asked once although a leaf that does not seal rebuilds the tree', async () => {
         const { world, phone } = await phoneSynced()
         await editPreset(world.a.backend, 'uploaded once, so that the table holds it')

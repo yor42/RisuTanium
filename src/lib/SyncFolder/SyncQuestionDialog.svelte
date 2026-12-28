@@ -10,9 +10,9 @@
     import { armDelayMs } from '../Nexus/pattern/patternWarning'
 
     /**
-     * Every question of a Sync: the sixteen cases, the confirmation of an empty upload, low space and unsaved changes. Cancel
-     * comes first, takes the focus and is what Escape and Back press; every other button ignores input for the arm delay. The
-     * store picks live in `hostState`, so they survive the screen stepping aside.
+     * Every question of a Sync: the sixteen cases, the confirmation of an empty upload, low space, a phone's lost keys and
+     * left-out items, and unsaved changes. Cancel comes first, takes the focus and is what Escape and Back press; every other
+     * button ignores input for the arm delay. The store picks live in `hostState`, so they survive the screen stepping aside.
      */
     interface Props {
         screen: Extract<HostScreen, { kind: 'question' | 'confirm-empty' | 'low-space' | 'unsaved' }>
