@@ -156,6 +156,9 @@ function transport(): NodeRunnerTransport {
     }
 }
 
+/** The one request of this transport, for the other Node routes of the page. */
+export { call as nodeRequest }
+
 async function call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<RunnerAnswer> {
     const t = transport()
     const clears: (() => void)[] = []

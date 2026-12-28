@@ -13,6 +13,15 @@ const runner = vi.hoisted(() => ({
     triggered: vi.fn(async () => { }),
 }))
 
+const push = vi.hoisted(() => ({ events: [] as string[] }))
+vi.mock('src/ts/push/pushNotices', () => ({
+    openTarget: async (open: string) => { push.events.push(`target ${open}`) },
+    openNoticeLink: async () => { push.events.push('link') },
+}))
+vi.mock('src/ts/push/pushClient', () => ({ checkPush: async () => { push.events.push('check') } }))
+vi.mock('../pauseWatch', () => ({ startPauseWatch: () => { push.events.push('watch'); return () => { } } }))
+vi.mock('../scheduleNoticeViewer', () => ({ startNoticeViewer: () => () => { }, drainNotices: async () => { } }))
+
 vi.mock('src/ts/storage/store/appStore', () => {
     class AppStoreUnavailableError extends Error { }
     return {
@@ -39,6 +48,7 @@ import { currentRunnerStatus, onRunnerStatus } from '../scheduleRunnerStatus'
 import { resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot, startScheduledRunsIfOn } from '../scheduledRunBoot'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
+import { setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 
 let store: MemoryByteStore
 const nodeRequests: string[] = []
@@ -217,5 +227,79 @@ describe('scheduledRunsAtBoot', () => {
         put({ v: 1, runs: { on: true } })
         expect(await startScheduledRunsIfOn()).toBe(false)
         expect(runner.created).not.toHaveBeenCalled()
+    })
+})
+
+/** A press on a push notice and the start check of a Node page, on the viewer boot. */
+describe('push on a Node page', () => {
+    const container = new EventTarget() as EventTarget & { register: ReturnType<typeof vi.fn>, startMessages: () => void }
+    const message = (data: unknown) => container.dispatchEvent(new MessageEvent('message', { data }))
+    const serve = async (url: string) => new Response(JSON.stringify(url === '/api/caps' ? { scheduleState: 1, schedulePause: 1 } : {}), { status: 200 })
+
+    beforeEach(() => {
+        push.events.length = 0
+        localStorage.clear()
+        history.replaceState(null, '', '/')
+        container.register = vi.fn()
+        container.startMessages = () => { }
+        Object.defineProperty(navigator, 'serviceWorker', { value: container, configurable: true })
+        rig.kind = 'node'
+        setNodeScheduleTransportForTests({ fetch: serve, authHeader: async () => 'auth' })
+        setNodeRunnerTransportForTests({ fetch: serve, authHeader: async () => 'auth' })
+    })
+
+    afterEach(() => {
+        resetScheduledRunBootForTests()
+        setNodeRunnerTransportForTests(null)
+        Reflect.deleteProperty(navigator, 'serviceWorker')
+        history.replaceState(null, '', '/')
+    })
+
+    const settle = async () => {
+        for (let round = 0; round < 5; round++) {
+            await new Promise((done) => setTimeout(done, 0))
+        }
+    }
+
+    test('without a mark the page takes a press, checks nothing and registers nothing', async () => {
+        await scheduledRunsAtBoot()
+        message({ type: 'risu-push-open', open: 'pause:x' })
+        await settle()
+
+        expect(push.events).toEqual(['watch', 'target pause:x'])
+        expect(container.register).not.toHaveBeenCalled()
+    })
+
+    test.each([null, 'risu-push-open', { type: 'other', open: 'pause:x' }, { type: 'risu-push-open' }, { type: 'risu-push-open', open: 3 }])(
+        'a message of another shape (%j) does nothing', async (data) => {
+            await scheduledRunsAtBoot()
+            message(data)
+            await settle()
+            expect(push.events).toEqual(['watch'])
+        })
+
+    test('with a mark the start check runs', async () => {
+        localStorage.setItem('risu-push', JSON.stringify({ v: 1, id: 'a', key: 'b' }))
+        await scheduledRunsAtBoot()
+        await settle()
+
+        expect(push.events).toContain('check')
+        expect(container.register).not.toHaveBeenCalled()
+    })
+
+    test('the address of a press is opened after the watcher runs', async () => {
+        history.replaceState(null, '', '/#risu-notice=pause%3Ax')
+        await scheduledRunsAtBoot()
+        await settle()
+
+        expect(push.events).toEqual(['watch', 'link'])
+    })
+
+    test('a reset page takes no further press', async () => {
+        await scheduledRunsAtBoot()
+        resetScheduledRunBootForTests()
+        message({ type: 'risu-push-open', open: 'pause:x' })
+        await settle()
+        expect(push.events).toEqual(['watch'])
     })
 })
