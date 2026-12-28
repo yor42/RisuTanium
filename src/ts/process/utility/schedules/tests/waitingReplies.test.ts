@@ -11,11 +11,13 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
-import type { Conversation, Turn } from '../../conversations/conversationModel'
+import { readCompaction, type Conversation, type Turn } from '../../conversations/conversationModel'
 import { addUsage, emptyUsage, readUsage, usedTokens } from '../../conversations/conversationUsage'
 import { scheduledPairOf, readBlob } from '../scheduleIntake'
+import { sourceBetween } from '../runSummary'
 import { schedRecordKey } from '../scheduleRecordKey'
-import { createWaitingReplies, fitWaiting, waitingTokens, withWaiting, type WaitingReply, type WaitingSeams } from '../waitingReplies'
+import { basisOf, summaryHeader } from '../summaryRecord'
+import { createWaitingReplies, fitWaiting, waitingTokens, withSummaries, withWaiting, type WaitingReply, type WaitingSeams } from '../waitingReplies'
 
 /** The line the real `deliverNode` posts for the harness run (`nodeRunnerRun.test.ts` pins it). */
 const DELIVERED = '{"v":1,"kind":"reply","key":"75ba2ecf-5f91-59b5-98ee-85d38b0236c5","restoreGen":0,"at":1797681600000,"bodyBytes":13,"blob":{"kind":"sched","v":1,"id":"r1","slot":"2026-12-19T11:55","slotAt":1797681300000,"conversationId":"c1","stamp":"stamp-1","text":"good morning","preset":{"id":"p1","name":"Fixer"},"format":"gpt4o","readRule":{"kind":"node-text","v":1,"usage":null}}}'
@@ -81,6 +83,7 @@ function world(initial: Stored[] = []) {
         },
         stamp: () => ({ known: true, stamp: 'stamp-1' }),
         runIds: () => new Set(['r1']),
+        saved: () => local,
         currentTree: async (judge) => {
             calls.push('proof')
             hooks.proof?.()
@@ -320,5 +323,89 @@ describe('the replies that fit a request', () => {
 
     test('a conversation with no waiting reply is the request\'s own', () => {
         expect(withWaiting(saved, [])).toBe(saved)
+    })
+})
+
+/** A summary record that covers `saved` through `through` on top of the summary `saved` holds, as the runner builds it. */
+async function summaryRecord(
+    saved: Conversation, through: string, createdAt: number, text: string, usage: number, key = schedRecordKey('r1', `s${createdAt}`, createdAt, 9 as 1),
+): Promise<Stored> {
+    const previous = readCompaction(saved) ?? null
+    const from = previous === null ? 0 : saved.turns.findIndex((turn) => turn.id === previous.through) + 1
+    const source = sourceBetween(saved, previous, from, saved.turns.findIndex((turn) => turn.id === through))
+    const body = bytesOf(text)
+    const blob = {
+        conversationId: 'c1', through, basis: await basisOf(source), createdAt, modelKey: 'm',
+        usage: { input: usage, output: 0, cacheRead: 0, cacheWrite: 0 },
+    }
+    const header = JSON.parse(summaryHeader({ key, restoreGen: 0, at: createdAt, bodyBytes: body.length, blob })) as Header
+    return { key, class: 'deliver', header, body }
+}
+
+const summaryMember = (summary: string, through: string, createdAt: number) => ({ summary, through, createdAt, modelKey: 'm' })
+const summarized = (conversation: Conversation, compaction: unknown): Conversation => ({ ...conversation, record: { ...conversation.record, compaction } as Conversation['record'] })
+
+describe('waiting summaries', () => {
+    test('W1 a summary counts while it waits, also when it does not fit, applies only while it fits, and fitting keeps it', async () => {
+        const w = world([record(0, 'the reply', { usage: 5 })])
+        const made = await summaryRecord(w.local, 't1', 100, 'SUMMED', 40)
+        w.records.set(made.key, made)
+
+        const replies = (await createWaitingReplies(w.seams)('c1'))!
+
+        expect(replies.map((each) => each.summary !== undefined)).toEqual([true, false])
+        expect(replies[0]).toMatchObject({ key: made.key, pair: null, slotAt: 100 })
+        expect(withSummaries(w.local, replies).record.compaction).toEqual(summaryMember('SUMMED', 't1', 100))
+        expect(withWaiting(w.local, replies).record.compaction).toEqual(summaryMember('SUMMED', 't1', 100))
+        expect(w.local.record.compaction).toBeUndefined()
+        expect(waitingTokens(w.local, replies)).toBe(45)
+        // Stored: neither counted nor applied again.
+        const stored = summarized(w.local, summaryMember('SUMMED', 't1', 100))
+        expect(waitingTokens(stored, replies)).toBe(5)
+        expect(withSummaries(stored, replies)).toBe(stored)
+        // A covered turn changed: it no longer applies, and was still paid for.
+        const changed = { ...w.local, turns: [{ ...w.local.turns[0], content: 'edited' }] }
+        expect(withSummaries(changed, replies)).toBe(changed)
+        expect(waitingTokens(changed, replies)).toBe(45)
+        const fitted = await fitWaiting(w.local, replies, async () => true)
+        expect(fitted.map((each) => each.key)).toEqual([made.key])
+    })
+
+    test('a summary is read whether or not its schedule exists, and only for its conversation; an unreadable text is passed over', async () => {
+        const w = world()
+        const made = await summaryRecord(w.local, 't1', 100, 'SUMMED', 40)
+        const other = await summaryRecord(w.local, 't1', 200, 'OTHER', 1)
+        other.header.blob = { ...other.header.blob, conversationId: 'c2' }
+        const bad = await summaryRecord(w.local, 't1', 300, 'x', 1)
+        bad.body = Uint8Array.from([0xff])
+        for (const each of [made, other, bad]) {
+            w.records.set(each.key, each)
+        }
+        const seams: WaitingSeams = { ...w.seams, runIds: () => new Set() }
+
+        const replies = (await createWaitingReplies(seams)('c1'))!
+
+        expect(replies.map((each) => each.key)).toEqual([made.key])
+        w.hooks.bodyStatus = () => 500
+        expect(await createWaitingReplies(seams)('c1')).toBeNull()
+    })
+
+    test('W2 a summary on top of a waiting one applies after it, a reply between them imported by a page', async () => {
+        const w = world([record(0, 'the reply')])
+        // The keys list the later one first, so only the order they were made in can apply both.
+        const first = await summaryRecord(w.local, 't1', 100, 'FIRST', 1, 'ffffffff')
+        const between = [...w.records.keys()][0]
+        w.importBy(between)
+        w.takeOver()
+        const last = w.local.turns.at(-1)!.id
+        const second = await summaryRecord(summarized(w.local, summaryMember('FIRST', 't1', 100)), last, 200, 'SECOND', 1, 'aaaaaaaa')
+        w.records.set(second.key, second)
+        w.records.set(first.key, first)
+
+        const replies = (await createWaitingReplies(w.seams)('c1'))!
+
+        expect(replies.map((each) => each.slotAt)).toEqual([100, 200])
+        expect(replies.every((each) => each.summary?.source !== null)).toBe(true)
+        expect(withSummaries(w.local, replies).record.compaction).toEqual(summaryMember('SECOND', last, 200))
     })
 })

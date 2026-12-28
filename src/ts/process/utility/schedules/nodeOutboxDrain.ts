@@ -4,6 +4,7 @@ import { postToast, type PlainToastInit } from 'src/ts/toast/toastHost.svelte'
 import { noticeName } from './runCopy'
 import { outboxConsume, outboxList, pauseList, pauseRemove, schedulePauseCapable, type RunnerAnswer } from './nodeRunnerTransport'
 import { readSchedules } from './scheduleList'
+import { isSummaryItem } from './summaryRecord'
 
 /**
  * The dropped drain of an attended Node page (MC-13930, MC-14632). A restore makes every record present at its clear
@@ -12,7 +13,7 @@ import { readSchedules } from './scheduleList'
  * consumes the record with `as=dropped`. Show then consume: a crash between the two shows the notice again on the next page life
  * and never loses it. A record whose consume failed was shown in this page life, so the next pass only retries the consume. The
  * intake's report path is not used here: it acknowledges unshown any row whose schedule the database no longer holds, which is
- * the usual case after a restore.
+ * the usual case after a restore. An exception-report or a summary is no reply and is consumed without a notice.
  *
  * A restore drops the waiting calls of paused runs too. On a server that holds them, the pass then lists them and treats each
  * `dropped` one the same way: notice (in words of its own, since no reply was due), then delete. An entry of any other class is left alone. A list or delete that fails is
@@ -113,9 +114,9 @@ async function pass(deps: DroppedDrainDeps): Promise<void> {
                 continue
             }
             const key = raw.key
-            // A dropped exception-report is no reply: it shows no notice and is only consumed. Its changes reach the page through
-            // the run's own failed outcome.
-            if (!shownKeys.has(key) && !isReport(raw)) {
+            // A dropped exception-report or summary is no reply: it shows no notice and is only consumed. A report's changes reach
+            // the page through the run's own failed outcome; a summary's chat is summarized again when needed.
+            if (!shownKeys.has(key) && !isReport(raw) && !isSummaryItem(raw)) {
                 // A notice that could not be shown is not consumed: the record stays for the next pass.
                 if (!notify(deps, idOf(raw), language.scheduledRuns.replyDroppedRestore)) {
                     continue

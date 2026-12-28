@@ -117,11 +117,19 @@ describe('T24 the card says a long conversation is summarized', () => {
         expect(byId(root, 'schedule-run-summary-android')).toBeNull()
     })
 
-    test('a Node page: neither', async () => {
+    test('a Node page: the note, without the background line', async () => {
         mocks.scheduleHostKind.mockResolvedValue('node')
         const root = await open()
         await settle()
-        expect(byId(root, 'schedule-run-summary')).toBeNull()
+        expect(byId(root, 'schedule-run-summary')!.textContent).toBe(text.cardSummaryNote)
         expect(byId(root, 'schedule-run-summary-android')).toBeNull()
+    })
+
+    test('a Node page with an unknown context size: neither', async () => {
+        mocks.scheduleHostKind.mockResolvedValue('node')
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', goesOn: false, usesMemory: false })
+        const root = await open()
+        await settle()
+        expect(byId(root, 'schedule-run-summary')).toBeNull()
     })
 })

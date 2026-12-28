@@ -33,6 +33,19 @@ vi.mock('src/ts/storage/store/appStore', () => {
         getAppStoreKind: async () => runRig.kind,
     }
 })
+/** The runners the real boot made, so that each test can end its own. */
+const booted = vi.hoisted(() => [] as Array<import('../scheduledRun').ScheduledRunner>)
+vi.mock('../scheduledRun', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../scheduledRun')>()
+    return {
+        ...original,
+        createPageScheduledRunner: (...args: Parameters<typeof original.createPageScheduledRunner>) => {
+            const runner = original.createPageScheduledRunner(...args)
+            booted.push(runner)
+            return runner
+        },
+    }
+})
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
 vi.mock('src/ts/alertPrompts', () => ({ queueNotice: () => { } }))
 vi.mock('src/ts/alert', async (importOriginal) => ({
@@ -105,8 +118,14 @@ beforeEach(() => {
 
 const stops: Array<() => void> = []
 
-afterEach(() => {
+afterEach(async () => {
     stops.splice(0).forEach((stop) => stop())
+    // A booted runner left alive wakes when a run of the next test ends, and works on that test's store with the real clock.
+    for (const runner of booted.splice(0)) {
+        runner.stop()
+        // Resolves once a pass still under way has ended; a stopped runner starts no other.
+        await runner.trigger()
+    }
     resetScheduledRunBootForTests()
     resetPausedQuestionsForTests()
     runRig.request.mockReset()

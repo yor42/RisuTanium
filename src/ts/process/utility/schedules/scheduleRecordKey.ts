@@ -8,6 +8,9 @@ const NAMESPACE = 'bfea0ad8-3343-5ccf-81b4-63097c527e49'
 /** The attempt of a waiting call's key: runs use 1 to 3 and pages know 1 to 8, so it never equals a run record's key. */
 export const PAUSE_ATTEMPT = 6
 
+/** The attempt of the key of a run's summary record: pages know 1 to 8, so it is never a key of one of the occurrence's run records. */
+export const SUMMARY_ATTEMPT = 9
+
 const NAMESPACE_BYTES: Uint8Array = (() => {
     const hex = NAMESPACE.replace(/-/g, '')
     const out = new Uint8Array(16)
