@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { tick } from 'svelte'
     import { language } from 'src/lang'
     import { fillLang } from 'src/lang/fill'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
@@ -6,6 +7,8 @@
     import { coldStubChatCount } from 'src/ts/process/coldCharacter'
     import { IRIS_DELETE_TOOL, readIrisCardShapes, type DecidedIrisItem, type IrisCardsRead } from 'src/ts/process/utility/conversations/irisCards'
     import { lifecycleSubjectState } from 'src/ts/iris/irisLifecycleState'
+    import { irisUndoSignal } from 'src/ts/iris/irisUndoSignal.svelte'
+    import type { IrisUndoState } from 'src/ts/iris/irisUndoState'
     import { escapeForApproval } from 'src/ts/process/mcp/risuaccess/writeApproval'
     import type { IrisCardRead } from 'src/ts/iris/irisCardLive'
     import type { IrisCard } from 'src/ts/iris/irisCardView'
@@ -38,6 +41,26 @@
     let notOpenN = $state<Record<number, boolean>>({})
     /** Whether the saved conversation is read-only: the store refuses a card outcome there, so Apply and Discard are not offered. */
     let readOnly = $state(false)
+    const uid = $props.id()
+    /** The decided items that hold old values, whose Undo follows the live values. */
+    let undoItems = $state.raw<{ n: number, item: DecidedIrisItem }[]>([])
+    /** The live-state reader, loaded once a card holds old values: it reads the Studio preset adapter, which this list does not load by itself. */
+    let readUndoState = $state.raw<((item: DecidedIrisItem) => IrisUndoState | null) | null>(null)
+    /** The card whose Undo press is in progress. */
+    let undoingN = $state<number | null>(null)
+    /** The card whose last Undo press failed, until the cards are read again. */
+    let undoFailedN = $state<number | null>(null)
+
+    const undoStates = $derived.by(() => {
+        void irisUndoSignal()
+        const states: Record<number, IrisUndoState | null> = {}
+        for (const { n, item } of undoItems) {
+            states[n] = readUndoState?.(item) ?? null
+        }
+        return states
+    })
+    // A string, so the cards are read again only when a state changes and not on every edit of a watched value.
+    const undoKey = $derived(Object.entries(undoStates).join(';'))
 
     function loadStored(): IrisCardsRead {
         const turn = getSavedConversation(conversationId)?.turns.find((candidate) => candidate.id === turnId && candidate.role === 'assistant')
@@ -49,16 +72,29 @@
         return irisCardOutcomeText(item) ?? ''
     }
 
-    // Read again after a tap, a run and a change of the stored turn or of the selected character; every pending card is rebuilt
-    // from the stored item against the live character, so an edit made elsewhere shows without a reload.
+    // Read again after a tap, a run, an Undo of any card and a change of the stored turn, of the selected character or of where a
+    // card with old values stands; every pending card is rebuilt from the stored item against the live character, so an edit made
+    // elsewhere shows without a reload.
     $effect(() => {
         void version
         void refreshKey
         void selIdState.selId
+        void irisUndoSignal()
+        void undoKey
+        undoFailedN = null
         const saved = getSavedConversation(conversationId)
         readOnly = saved !== undefined && readOnlyReason(saved) !== null
         const found = loadStored()
         let current = true
+        const held = found.kind !== 'items' ? [] : found.items.flatMap((shape) => shape.kind === 'decided' && shape.item.undo !== undefined ? [{ n: shape.n, item: shape.item }] : [])
+        undoItems = held
+        if (held.length > 0 && readUndoState === null) {
+            void import('src/ts/iris/irisUndoState').then((module) => {
+                readUndoState = module.undoStateOf
+            }).catch((error: unknown) => {
+                console.error('Iris: Undo could not be offered:', error)
+            })
+        }
         if (found.kind === 'none') {
             rows = []
             return
@@ -144,6 +180,37 @@
         version++
     }
 
+    async function undo(n: number, button: HTMLButtonElement): Promise<void> {
+        if (undoingN !== null) {
+            return
+        }
+        const line = button.closest<HTMLElement>('[data-part="utility-iris-card-state"]')
+        const hadFocus = document.activeElement === button
+        undoingN = n
+        let failed = false
+        try {
+            const { undoHybridCard } = await import('src/ts/iris/irisCardApply')
+            failed = await undoHybridCard(conversationId, turnId, n) === 'failed'
+        } catch (error) {
+            console.error('Iris: A suggestion could not be undone:', error)
+            failed = true
+        }
+        undoingN = null
+        if (!failed) {
+            version++
+        }
+        // The failure is set after the reads this press caused, which would clear it.
+        await tick()
+        if (failed) {
+            undoFailedN = n
+            await tick()
+        }
+        // A disabled or removed button drops focus to the page body; put it back on the button, or on the card's line when it is gone.
+        if (hadFocus && (document.activeElement === null || document.activeElement === document.body || document.activeElement === button)) {
+            (button.isConnected ? button : line)?.focus()
+        }
+    }
+
     function openCharacter(chaId: string): void {
         const index = (DBState.db.characters ?? []).findIndex((slot) => slot?.chaId === chaId)
         if (index >= 0) {
@@ -193,7 +260,36 @@
                 <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{language.iris.hybridCardNewer}</p>
             {:else if row.kind === 'decided'}
                 {#if row.text !== ''}
-                    <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{row.text}</p>
+                    {@const undoState = undoStates[row.n] ?? null}
+                    {#if undoState === null}
+                        <p class="rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="utility-iris-card-state">{row.text}</p>
+                    {:else}
+                        <div
+                            class="risu-focus-ring flex flex-col items-start gap-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2"
+                            data-part="utility-iris-card-state"
+                            tabindex="-1"
+                        >
+                            <p class="break-words" id="{uid}-line-{row.n}">{row.text}</p>
+                            {#if undoState === 'moved'}
+                                <p class="text-xs" data-testid="iris-card-undo-moved">{language.iris.cardUndoMoved}</p>
+                            {:else if undoState === 'not-kept'}
+                                <p class="text-xs" data-testid="iris-card-undo-not-kept">{language.iris.cardUndoNotKept}</p>
+                            {/if}
+                            {#if undoFailedN === row.n}
+                                <p class="text-xs" data-testid="iris-card-undo-failed">{language.iris.cardUndoFailed}</p>
+                            {/if}
+                            {#if undoState === 'offered' && !readOnly}
+                                <button
+                                    class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc bg-darkbutton px-4 text-sm text-textcolor disabled:opacity-40"
+                                    id="{uid}-undo-{row.n}"
+                                    aria-labelledby="{uid}-undo-{row.n} {uid}-line-{row.n}"
+                                    data-part="utility-iris-card-undo"
+                                    disabled={undoingN !== null}
+                                    onclick={(event) => { void undo(row.n, event.currentTarget) }}
+                                >{language.uiCommon.undo}</button>
+                            {/if}
+                        </div>
+                    {/if}
                 {/if}
             {:else if row.read.kind === 'live'}
                 <IrisProposalCard
