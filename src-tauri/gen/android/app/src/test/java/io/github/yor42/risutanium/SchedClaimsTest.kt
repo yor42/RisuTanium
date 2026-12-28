@@ -19,6 +19,8 @@ import org.junit.Test
 
 const val T_DAY = 86_400_000L
 const val T_S1 = 1_800_000_000_000L
+// The late-start limit until the user changes it.
+const val SCHED_GRACE_MS = 15L * 60 * 1000
 const val T_S1B = T_S1 + 60_000L
 const val T_S2 = T_S1 + T_DAY
 const val T_ARM = T_S1 - 1_000_000L
@@ -277,6 +279,33 @@ class SchedClaimsTest {
     assertEquals("done", kit.row(edge.claimKey).str("state"))
     assertEquals(SCHED_CODE_LATE, refusal(kit.claim(slotKey = T_K2, slotAt = T_S2, now = T_S2 + SCHED_GRACE_MS + 1)))
     assertTrue(kit.claim(slotKey = T_K2, slotAt = T_S2, now = T_S2 + SCHED_GRACE_MS) is ClaimResult.Granted)
+  }
+
+  // MC-17480: the stored late-start limit decides, its edge is inclusive, and the value in force is the one
+  // stored at the claim: a lowered one refuses, a raised one grants.
+  @Test
+  fun theStoredLateStartLimitDecides() {
+    kit.arm(slots = listOf(T_K1 to T_S1, T_K2 to T_S2), caps = """{"lateMinutes":60}""")
+    val edge = T_S1 + 60 * 60_000L
+    assertEquals(SCHED_CODE_LATE, refusal(kit.claim(now = edge + 1)))
+    kit.sync("""{"caps":{"lateMinutes":30}}""")
+    assertEquals(SCHED_CODE_LATE, refusal(kit.claim(now = edge)))
+    kit.sync("""{"caps":{"lateMinutes":60}}""")
+    assertTrue(kit.claim(now = edge) is ClaimResult.Granted)
+    assertEquals(SCHED_CODE_RESOLVED, refusal(kit.claim(now = edge)))
+  }
+
+  @Test
+  fun aLateStartLimitOfZeroOrAHugeOneNeverRefuses() {
+    for (value in listOf("0", "9007199254740991", "1e300")) {
+      val own = SchedKit()
+      try {
+        own.arm(caps = "{\"lateMinutes\":$value,\"runsPerDay\":0}")
+        assertTrue(value, own.claim(now = T_S1 + 4000 * T_DAY) is ClaimResult.Granted)
+      } finally {
+        own.close()
+      }
+    }
   }
 
   // MC-17084: a limit of 0 refuses nothing, at the claim and at a later attempt.

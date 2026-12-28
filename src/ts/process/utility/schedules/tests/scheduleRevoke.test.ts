@@ -26,7 +26,7 @@ import {
 } from '../scheduleRevoke'
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEvent } from '../scheduleRunEvents'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 const sent: SchedSyncPatch[] = []
 let answer: SchedSyncResult
 let events: ScheduleRunEvent[]
@@ -140,6 +140,11 @@ describe('the writer chain and the content channel', () => {
         release()
         await Promise.all([first, second])
         expect(order).toEqual(['start A', 'end A', 'start B', 'end B'])
+    })
+
+    test('a changed late start counts as not sent', async () => {
+        recordContentSent({ caps: CAPS }, new Map())
+        expect([capsAreSent(CAPS), capsAreSent({ ...CAPS, lateMinutes: 0 })]).toEqual([true, false])
     })
 
     test('a content patch carries entries, the switch on and the limits, and never a null', async () => {

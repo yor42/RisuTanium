@@ -4,9 +4,10 @@
  */
 import { describe, expect, test } from 'vitest'
 import {
-    BY_YOU_REASON, RUN_NOW_SKIP_REASONS, capLeft, capMinutesMs, capReached, cappedReplyTokens, capsOf, stricterCap, claimKey, classifyClaim, dayOf, isDoneByYou, isRunNowOutcome, localDayKey, ownersEqual, readOwner,
+    BY_YOU_REASON, RUN_NOW_SKIP_REASONS, capLeft, capMinutesMs, capReached, cappedReplyTokens, capsOf, stricterCap, tooLate, CAP_RANGES, claimKey, classifyClaim, dayOf, isDoneByYou, isRunNowOutcome, localDayKey, ownersEqual, readOwner,
     readRunEntry, rollDay, type ScheduleOwner, type ScheduleRunEntry, type ScheduleRunState,
 } from '../scheduleLedger'
+import { SCHEDULE_GRACE_MS } from '../scheduleGrace'
 
 const ME: ScheduleOwner = { host: 'desktop', incarnation: 'inc-1', instance: 'ins-1' }
 
@@ -85,7 +86,7 @@ describe('readRunEntry', () => {
 })
 
 describe('capsOf', () => {
-    const defaults = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+    const defaults = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
     test('absent or non-object caps read the defaults', () => {
         for (const raw of [undefined, null, 'x', [], 5]) {
@@ -112,6 +113,12 @@ describe('capsOf', () => {
         expect(capsOf({ tokensPerDay: 1e12 }).tokensPerDay).toBe(1e12)
         expect(capsOf({ tokensPerDay: 1e300 }).tokensPerDay).toBe(Number.MAX_SAFE_INTEGER)
         expect(capsOf({ maxSchedules: 80 }).maxSchedules).toBe(80)
+    })
+
+    test('the late start: 15 minutes until it is changed, its edge inclusive, and 0 is never too late', () => {
+        expect(CAP_RANGES.lateMinutes.fallback * 60_000).toBe(SCHEDULE_GRACE_MS)
+        expect([tooLate(1000, 1000 + 15 * 60_000, 15), tooLate(1000, 1001 + 15 * 60_000, 15)]).toEqual([false, true])
+        expect([tooLate(1000, 9e15, 0), tooLate(1000, 9e15, Number.MAX_SAFE_INTEGER)]).toEqual([false, false])
     })
 
     test('a limit that is off is never reached, leaves no count and never wins over a set one', () => {

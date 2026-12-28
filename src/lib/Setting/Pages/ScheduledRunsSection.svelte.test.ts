@@ -107,7 +107,7 @@ import { resetToastHostForTests } from '../../../ts/toast/toastHost.svelte'
 import ScheduledRunsSection from './ScheduledRunsSection.svelte'
 
 const text = language.scheduledRuns
-const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3, lateMinutes: 15 }
 const mounted: Array<ReturnType<typeof mount>> = []
 
 async function settle(): Promise<void> {
@@ -123,7 +123,7 @@ function okState(extra: Partial<Extract<RunStateRead, { ok: true }>> = {}): RunS
         ok: true,
         switchOn: false,
         caps,
-        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null },
+        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null, lateMinutes: null },
         capsShape: 'absent',
         dayUnreadable: false,
         views: new Map(),
@@ -260,10 +260,10 @@ describe('the state of the section', () => {
         expect(byId(root, 'scheduled-runs-locked-note')).toBeNull()
         expect(byId(root, 'scheduled-runs-runner-status')).toBeNull()
         const inputs = [...root.querySelectorAll<HTMLInputElement>('[data-testid^="scheduled-runs-cap-"]')].filter((node) => node.tagName === 'INPUT')
-        expect(inputs).toHaveLength(5)
+        expect(inputs).toHaveLength(6)
         expect(inputs.every((input) => input.readOnly)).toBe(true)
         const defaults = capsOf(undefined)
-        expect(inputs.map((input) => input.value)).toEqual([defaults.replyTokens, defaults.minutes, defaults.runsPerDay, defaults.tokensPerDay, defaults.maxSchedules].map(String))
+        expect(inputs.map((input) => input.value)).toEqual([defaults.replyTokens, defaults.minutes, defaults.runsPerDay, defaults.tokensPerDay, defaults.maxSchedules, defaults.lateMinutes].map(String))
         const limits = byId(root, 'scheduled-runs-limits')!
         expect(labels(limits)).toEqual([])
         expect(labels(root)).toEqual([text.pause, text.delete, text.resume, text.delete])
@@ -835,7 +835,7 @@ describe('T4-11 the Node runner lines', () => {
         const root = await render(listing([]))
         expect(lineIds(root)).toEqual(['scheduled-runs-node-offline', 'scheduled-runs-node-zone', 'scheduled-runs-node-key-ref'])
         expect(byId(root, 'scheduled-runs-node-zone')?.textContent).toBe(text.nodeTimeZone('Asia/Seoul'))
-        expect(byId(root, 'scheduled-runs-node-offline')?.textContent).toBe(text.nodeRunnerOffline)
+        expect(byId(root, 'scheduled-runs-node-offline')?.textContent).toBe(text.nodeRunnerOffline('15 minutes'))
         expect(byId(root, 'scheduled-runs-node-key-ref')?.textContent).toBe(text.nodeKeyRefNote)
     })
 

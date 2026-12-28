@@ -29,7 +29,7 @@ export type ScheduleEntryRead = { kind: 'run', entry: ScheduleRunEntry } | { kin
 /** An outcome the caller must tell the person about: a claim that never finished, or an earlier outcome not yet reported. */
 export type ScheduleOutcomeReport = { id: string, slot: string, slotAt: number, state: ScheduleRunState, reason?: string, at: number }
 
-export type ScheduleCaps = { replyTokens: number, minutes: number, runsPerDay: number, tokensPerDay: number, maxSchedules: number }
+export type ScheduleCaps = { replyTokens: number, minutes: number, runsPerDay: number, tokensPerDay: number, maxSchedules: number, lateMinutes: number }
 export type ScheduleDay = { date: string, runs: number, tokens: number }
 export type ScheduleDayRead = { kind: 'absent' } | { kind: 'day', day: ScheduleDay } | { kind: 'unreadable' }
 
@@ -44,6 +44,7 @@ export const CAP_RANGES: Readonly<Record<keyof ScheduleCaps, CapRange>> = {
     runsPerDay: { fallback: 10, min: 1 },
     tokensPerDay: { fallback: 100000, min: 1000 },
     maxSchedules: { fallback: 20, min: 1 },
+    lateMinutes: { fallback: 15, min: 1 },
 }
 /** The longest wait one timer takes; a longer one would fire at once. */
 const TIMER_MAX_MS = 2 ** 31 - 1
@@ -181,6 +182,20 @@ export function cappedReplyTokens(preset: number | undefined, cap: number): numb
 /** The time limit of a run as a timer takes it, or null when it is off. */
 export function capMinutesMs(minutes: number): number | null {
     return minutes === 0 ? null : Math.min(TIMER_MAX_MS, minutes * 60_000)
+}
+
+/**
+ * The late start for `slot`, given the key of the schedule's last recorded slot. After a move to a zone further west a slot that
+ * was dealt with comes round again at a later instant. It may run on time there, but it was not missed, so a longer late start
+ * than the starting value never brings it back.
+ */
+export function lateMinutesFor(slot: string, lastSlot: string | null, lateMinutes: number): number {
+    return slot === lastSlot ? stricterCap(lateMinutes, CAP_RANGES.lateMinutes.fallback) : lateMinutes
+}
+
+/** Whether a slot at `slotAt` may no longer start at `now`; never with the limit off (0). The edge is inclusive. */
+export function tooLate(slotAt: number, now: number, lateMinutes: number): boolean {
+    return lateMinutes !== 0 && now > slotAt + lateMinutes * 60_000
 }
 
 /** The caps member: an absent or non-finite value reads the default, a finite one as `capValue` says. */

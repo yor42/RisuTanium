@@ -218,7 +218,8 @@ class SchedSweepTest {
     assertEquals(1, kit.claims.listOutcomes().size)
   }
 
-  // B2-T3: prune drops reported terminal rows older than eight days; unreported, younger and unknown rows stay.
+  // B2-T3: prune drops reported terminal rows older than eight days; unreported, younger and unknown rows stay, and so
+  // does the newest row of an id, which alone says that its slot was dealt with.
   @Test
   fun pruneDropsOnlyOldReportedTerminalRows() {
     val a = kit.grant(slotKey = T_K1, slotAt = T_S1)
@@ -243,13 +244,14 @@ class SchedSweepTest {
       rows["unknown-state"] = terminal("weird", 1000, true)
       rows["edge-reported"] = terminal("skipped", T_S1 + 9000 - SCHED_REPORTED_KEEP_MS, true)
       rows["just-over"] = terminal("missed", T_S1 + 9000 - SCHED_REPORTED_KEEP_MS - 1, true)
+      rows["newest"] = terminal("done", 1000, true).also { it["slotAt"] = JsonNum.of(2) }
     }
     val result = kit.claims.prune(T_S1 + 9000)
     assertEquals(2, result.pruned)
     val keys = kit.rows().keys()
     assertFalse("old-reported" in keys)
     assertFalse("just-over" in keys)
-    assertEquals(listOf(a.claimKey, "old-unreported", "old-reported-false", "young-reported", "unknown-state", "edge-reported"), keys)
+    assertEquals(listOf(a.claimKey, "old-unreported", "old-reported-false", "young-reported", "unknown-state", "edge-reported", "newest"), keys)
     assertEquals(0, kit.claims.prune(T_S1 + 9000).pruned)
     // The sweep prunes in the same pass.
     kit.rewriteClaims { doc -> doc.obj("claims")!!.members.remove("young-reported") }
@@ -259,6 +261,21 @@ class SchedSweepTest {
     }
     assertEquals(1, sweep(T_S1 + 9000).pruned)
     assertFalse("edge-reported" in kit.rows().keys())
+  }
+
+  // With no limit on a late start, a one-time run that was done and told long ago does not run again.
+  @Test
+  fun aOneTimeRunIsNotRepeatedAfterItsRowGrewOld() {
+    kit.arm(caps = """{"lateMinutes":0}""")
+    val a = kit.grant()
+    kit.clock.t = T_S1 + 2000
+    assertTrue(kit.claims.settle(a.claimKey, kit.job, "done", null, 0).ok)
+    assertEquals(AckResult.OK, kit.claims.ackOutcomes(listOf(a.claimKey)))
+    val later = T_S1 + 30 * T_DAY
+    kit.clock.t = later
+    sweep(later)
+    assertEquals(null, kit.state.withStoreLock { SchedTarget.pick(kit.state, later) })
+    assertEquals(SCHED_CODE_RESOLVED, (kit.claim(now = later) as ClaimResult.Refused).code)
   }
 
   // B2-T3: page rows. None registered: kept. The registered instance: kept. Another instance of this

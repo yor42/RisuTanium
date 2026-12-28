@@ -167,6 +167,61 @@ class SchedRearmTest {
     assertEquals(1, k.alarm.cancels)
   }
 
+  private val missedDays = listOf("2027-01-13T08:00" to T_S1 - 2 * T_DAY, T_K0 to T_S1 - T_DAY, T_K1 to T_S1, T_K2 to T_S2)
+
+  private fun pickAt(now: Long): String? = k.kit.state.withStoreLock { SchedTarget.pick(k.kit.state, now)?.slot?.key }
+
+  // Several missed runs in time: the latest one is the only choice, as on the page, and claiming it leaves none.
+  @Test
+  fun ofSeveralMissedSlotsOnlyTheLatestIsChosenAndTheScheduleCatchesUpOnce() {
+    k.kit.arm(slots = missedDays, armAt = T_S1 - 3 * T_DAY, caps = """{"lateMinutes":0}""")
+    val now = T_S1 + 5 * 60 * 60_000L
+    k.kit.clock.t = now
+    k.sender()
+    assertEquals(T_K1, pickAt(now))
+    k.runJob()
+    assertEquals(listOf("a"), k.sent.toList())
+    assertEquals(null, pickAt(now))
+    assertEquals(T_S2, k.alarm.last())
+  }
+
+  // The latest missed slot was put off or looked at: no earlier one takes its place.
+  @Test
+  fun anEarlierMissedSlotNeverTakesThePlaceOfTheLatest() {
+    k.kit.arm(slots = missedDays, armAt = T_S1 - 3 * T_DAY, caps = """{"lateMinutes":0}""")
+    val now = T_S1 + 1000
+    k.kit.state.withStoreLock { k.kit.state.deferredUntil[keyA] = now + SCHED_DEFER_MS }
+    assertEquals(null, pickAt(now))
+    k.kit.state.withStoreLock { k.kit.state.deferredUntil.clear() }
+    k.kit.state.withStoreLock { k.kit.state.examined.add(keyA) }
+    assertEquals(null, pickAt(now))
+  }
+
+  @Test
+  fun aLatestSlotThatIsTooLateLeavesOnlyTheComingOne() {
+    k.kit.arm(slots = missedDays, armAt = T_S1 - 3 * T_DAY, caps = """{"lateMinutes":60}""")
+    k.kit.clock.t = T_S1 + 60 * 60_000L + 1
+    k.rearm.rearm(RearmReason.SYNC)
+    assertTrue(k.jobs.attempts.isEmpty())
+    assertEquals(listOf(T_S2), k.alarm.sets.toList())
+  }
+
+  // A run that waits long wakes the device every 15 minutes, not every minute, and never past a coming slot.
+  @Test
+  fun theBackstopOfALongLateRunIsSlowerAndNeverPassesAComingSlot() {
+    k.kit.arm(slots = missedDays, armAt = T_S1 - 3 * T_DAY, caps = """{"lateMinutes":0}""")
+    k.kit.clock.t = T_S1 + SCHED_LATE_BACKSTOP_MS
+    k.rearm.rearm(RearmReason.SYNC)
+    assertEquals(k.kit.clock.t + SCHED_BACKSTOP_MS, k.alarm.last())
+    k.kit.clock.t = T_S1 + SCHED_LATE_BACKSTOP_MS + 1
+    k.rearm.rearm(RearmReason.ALARM)
+    assertEquals(k.kit.clock.t + SCHED_LATE_BACKSTOP_MS, k.alarm.last())
+    k.kit.clock.t = T_S2 - 60_000L
+    k.rearm.rearm(RearmReason.ALARM)
+    assertEquals(T_S2, k.alarm.last())
+    assertEquals(1, k.jobs.attempts.size)
+  }
+
   @Test
   fun switchOffAndAnEmptyDueCancelOnly() {
     k.kit.arm(switchOn = false)

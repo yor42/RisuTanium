@@ -60,7 +60,7 @@ import { DBState } from '../../../ts/stores.svelte'
 import ScheduleRunCard from '../ScheduleRunCard.svelte'
 
 const text = language.scheduledRuns
-const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3, lateMinutes: 15 }
 const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
 const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old text', h: 7, m: 0, repeat: { kind: 'daily' }, tools: true, onException: 'deny' }
 const mounted: Array<ReturnType<typeof mount>> = []

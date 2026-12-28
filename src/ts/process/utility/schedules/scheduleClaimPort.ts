@@ -4,10 +4,9 @@ import {
 } from './scheduleClaimRegistry'
 import {
     BY_YOU_REASON, capLeft, capReached, capsOf, claimKey, classifyClaim, copyRecord, dayOf, dayRecord, interruptedRecord, interruptedReport, isDoneByYou, isMarked, isRecord, isReportable,
-    isRunNowOutcome, ledgerOf, localDayKey, outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember,
+    isRunNowOutcome, ledgerOf, localDayKey, outcomeReport, ownMember, ownerRecord, ownersEqual, readRunEntry, rollDay, setMember, tooLate,
     type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleOwner, type ScheduleRunEntry,
 } from './scheduleLedger'
-import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import { armAuthOf, removeMatchingStopMark, updateScheduleState, type ScheduleArmAuth, type ScheduleStateRefusals } from './scheduleState'
 
 /**
@@ -85,9 +84,7 @@ export interface ScheduleClaimPort {
     snapshot(items: readonly { id: string, armHash: string | null }[]): Promise<ScheduleSnapshotRead>
 }
 
-export type ScheduleClaimPortOptions = { now: () => number, owner: ScheduleOwner, graceMs?: number }
-
-const DEFAULT_GRACE_MS = SCHEDULE_GRACE_MS
+export type ScheduleClaimPortOptions = { now: () => number, owner: ScheduleOwner }
 
 type Stranded = { key: string, raw: Record<string, unknown>, entry: ScheduleRunEntry }
 type SlotLook =
@@ -339,7 +336,6 @@ export async function recordHostFailureInStateFile(run: HostFailedRun): Promise<
 
 export function createStateFileClaimPort(options: ScheduleClaimPortOptions): ScheduleClaimPort {
     const { now, owner } = options
-    const graceMs = options.graceMs ?? DEFAULT_GRACE_MS
 
     return {
         async claim(args) {
@@ -371,7 +367,8 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                 if (look.ok === false) {
                     return refuse(look.reason)
                 }
-                if (at > slotAt + graceMs) {
+                const caps = capsOf(view.caps)
+                if (tooLate(slotAt, at, caps.lateMinutes)) {
                     return refuse('late')
                 }
                 const dayRead = dayOf(view.day)
@@ -379,7 +376,6 @@ export function createStateFileClaimPort(options: ScheduleClaimPortOptions): Sch
                     return refuse('day-unreadable')
                 }
                 const rolled = rollDay(dayRead, localDayKey(at))
-                const caps = capsOf(view.caps)
                 if (capReached(rolled.runs, caps.runsPerDay)) {
                     return refuse('cap-runs')
                 }

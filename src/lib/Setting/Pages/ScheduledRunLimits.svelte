@@ -2,8 +2,8 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { resetRunCaps, saveRunCaps, type RunFailure, type RunStateRead } from 'src/ts/process/utility/schedules/runCommands'
-    import { capInvalidText, capLabel, capRangeText, failureText } from 'src/ts/process/utility/schedules/runCopy'
-    import { CAP_RANGES, capsOf, type ScheduleCaps } from 'src/ts/process/utility/schedules/scheduleLedger'
+    import { capInvalidText, capLabel, capRangeText, failureText, lateTimeText, minutesOffText } from 'src/ts/process/utility/schedules/runCopy'
+    import { CAP_RANGES, capsOf, capValue, type ScheduleCaps } from 'src/ts/process/utility/schedules/scheduleLedger'
     import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import Button from 'src/lib/UI/GUI/Button.svelte'
 
@@ -32,6 +32,7 @@
         return {
             replyTokens: String(source.replyTokens), minutes: String(source.minutes), runsPerDay: String(source.runsPerDay),
             tokensPerDay: String(source.tokensPerDay), maxSchedules: String(source.maxSchedules),
+            lateMinutes: String(source.lateMinutes),
         }
     }
 
@@ -51,13 +52,27 @@
         return note === 'default' ? language.scheduledRuns.capStoredDefault : note === 'clamped' ? language.scheduledRuns.capStoredClamped : ''
     }
 
+    /** The late-start time in the field, or the stored one while the field holds none that can be saved. */
+    function lateShown(): number {
+        const text = values.lateMinutes.trim()
+        const typed = Number(text)
+        return text !== '' && Number.isSafeInteger(typed) && capValue('lateMinutes', typed) === typed ? typed : caps.lateMinutes
+    }
+
+    /** What the late start means, with a time of an hour or more also in days and hours. */
+    function lateNote(): string {
+        const minutes = lateShown()
+        const time = minutes >= 60 ? language.scheduledRuns.capLateTime(minutes, lateTimeText(minutes)) : ''
+        return [time, language.scheduledRuns.capLateNote].filter((line) => line !== '').join(' ')
+    }
+
     /** What turning this limit off means, while the field holds 0. */
     function offNoteOf(name: keyof ScheduleCaps): string {
         const text = values[name].trim()
         if (text === '' || Number(text) !== 0) {
             return ''
         }
-        return name === 'minutes' ? language.scheduledRuns.capMinutesOff : name === 'replyTokens' ? language.scheduledRuns.capReplyTokensOff : ''
+        return name === 'minutes' ? minutesOffText(lateShown()) : name === 'replyTokens' ? language.scheduledRuns.capReplyTokensOff : ''
     }
 
     /** The lines under a field: what it takes, the note on a stored value, what 0 means and the bound Android sets. */
@@ -65,7 +80,8 @@
         const android = name === 'minutes' && isAndroidTransport() ? language.scheduledRuns.capMinutesAndroid : ''
         // With the limit off the summary is bound by the same length as the reply.
         const summary = name === 'replyTokens' && offNoteOf(name) === '' ? language.scheduledRuns.capReplyTokensSummary : ''
-        return [capRangeText(CAP_RANGES[name].min), noteOf(name), offNoteOf(name), summary, android].filter((line) => line !== '').join(' ')
+        const late = name === 'lateMinutes' ? lateNote() : ''
+        return [capRangeText(CAP_RANGES[name].min), noteOf(name), offNoteOf(name), summary, android, late].filter((line) => line !== '').join(' ')
     }
 
     async function apply(action: () => Promise<{ ok: true } | RunFailure>): Promise<void> {

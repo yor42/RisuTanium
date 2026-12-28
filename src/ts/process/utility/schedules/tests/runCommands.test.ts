@@ -759,10 +759,10 @@ describe('disarmConversationRuns (bind later, T63)', () => {
 })
 
 describe('the limits (A7, I5, I6)', () => {
-    const VALID: ScheduleCaps = { replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30 }
+    const VALID: ScheduleCaps = { replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30, lateMinutes: 15 }
     /** The smallest value of each limit, and a value above the largest one builds up to 0.1.6 took. */
     const RANGES: Record<keyof ScheduleCaps, [number, number]> = {
-        replyTokens: [100, 8001], minutes: [1, 16], runsPerDay: [1, 51], tokensPerDay: [1000, 2000001], maxSchedules: [1, 51],
+        replyTokens: [100, 8001], minutes: [1, 16], runsPerDay: [1, 51], tokensPerDay: [1000, 2000001], maxSchedules: [1, 51], lateMinutes: [1, 100000],
     }
 
     test.each(Object.keys(RANGES) as (keyof ScheduleCaps)[])('T-K1 %s: below, unsafe, fractional and NaN are refused with that field only; 0 and large values are saved', async (name) => {
@@ -821,7 +821,7 @@ describe('the limits (A7, I5, I6)', () => {
         expect(restAfter).toEqual(restBefore)
     })
 
-    test('T-K3 Reset drops the five limits and keeps unknown members; an absent file stays absent', async () => {
+    test('T-K3 Reset drops the limits and keeps unknown members; an absent file stays absent', async () => {
         const before = await realShapedState()
         await saveRunCaps(VALID)
 
@@ -880,9 +880,9 @@ describe('the read-only state (I6, A8)', () => {
 
         expect(read).toMatchObject({
             ok: true, dayUnreadable: true, capsShape: 'object',
-            capNotes: { replyTokens: 'default', runsPerDay: null, tokensPerDay: 'clamped', minutes: null, maxSchedules: null },
+            capNotes: { replyTokens: 'default', runsPerDay: null, tokensPerDay: 'clamped', minutes: null, maxSchedules: null, lateMinutes: null },
         })
-        expect(read.ok && read.caps).toEqual({ replyTokens: 1000, minutes: 5, runsPerDay: 99, tokensPerDay: 1000, maxSchedules: 20 })
+        expect(read.ok && read.caps).toEqual({ replyTokens: 1000, minutes: 5, runsPerDay: 99, tokensPerDay: 1000, maxSchedules: 20, lateMinutes: 15 })
         expect(stateWrites(world)).toBe(0)
         expect(fileOf(world).day).toBe('junk')
 
@@ -900,7 +900,7 @@ describe('the read-only state (I6, A8)', () => {
             expect(created.ok).toBe(true)
             await editRun(viewOf('run1'), { ...FIELDS, text: 'Other' }, deps())
             await setRunPaused(viewOf('run1'), true)
-            await saveRunCaps({ replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30 })
+            await saveRunCaps({ replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30, lateMinutes: 15 })
             await resetRunCaps()
             await deleteRun(viewOf('run1'))
         }

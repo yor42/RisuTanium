@@ -221,7 +221,7 @@ class SchedBridge(
       is SnapshotRead.Ok -> {
         val caps = read.caps
         val capsJson = "{\"replyTokens\":${caps.replyTokens},\"minutes\":${caps.minutes},\"runsPerDay\":${caps.runsPerDay}," +
-          "\"tokensPerDay\":${caps.tokensPerDay},\"maxSchedules\":${caps.maxSchedules}}"
+          "\"tokensPerDay\":${caps.tokensPerDay},\"maxSchedules\":${caps.maxSchedules},\"lateMinutes\":${caps.lateMinutes}}"
         SchedResult.Fields("\"switchOn\":${read.switchOn},\"caps\":$capsJson,\"views\":" + read.views.joinToString(",", "[", "]") { viewJson(it) })
       }
     }

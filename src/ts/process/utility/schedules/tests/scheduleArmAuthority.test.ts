@@ -56,7 +56,7 @@ import { clearScheduleArmsForRestore } from '../scheduleState'
 import { ITEM_ID, SLOT, SLOT_AT, flush, setup, type Harness } from './scheduledRunHarness'
 
 const NATIVE_OWNER = { host: 'page', incarnation: 'b'.repeat(32), instance: 'page-instance' }
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 let h: Harness
 let fake: HostChannelFake

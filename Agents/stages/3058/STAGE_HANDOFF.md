@@ -166,3 +166,36 @@ Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-
 - **Programs:** the yes stays in the programs' own list, never in the schedule's confirmation, because the hidden browser's key can write that file. A run needs its own process, or it can end a module's program. `programListed` reads the desktop's list.
 - **Checklist on a server:** two runs before a visit are normal. The second starts from the first one's list, and the record names the list it started from.
 - **Card texts:** keep "files" (this part) and "characters" (#2461) apart.
+
+# Part 6: how late a missed run may start (L49)
+
+Date 2026-12-28. Session schedlate, branch `claude/schedlate`, PR #3123. Plan: `PLAN-late.md`, review: `g2-late.md`. Rulings: MC-17480, MC-17481 (`Agents/mc/schedlate.md`).
+
+## Completed
+
+- `caps.lateMinutes`, a sixth limit beside the others: 15 when absent, 0 is no limit, no maximum. Only the Limits card writes it.
+- Page, Node server and Android read it in the claim, in the same locked step as the ledger.
+- Every text that named 15 minutes shows the set time (8 languages).
+
+## Decisions in the code
+
+- **One slot per schedule.** Of the slots at or before now only the latest counts. `latestSlotAt` in S/scheduleDue.ts and `candidates` in K/SchedRearm.kt choose it before any other test, so an earlier one never takes its place.
+- **A slot that ran is not caught up.** After a move to a zone further west the same local time comes round again at a later instant (MC-13604). `lateMinutesFor` in S/scheduleLedger.ts keeps the 15 minutes for a slot with the key of the last recorded one.
+- **Claim rows on Android.** `pruneRows` keeps the newest row of every schedule id for good. Without it a one-time run would look missed after 8 days.
+- **Backstop alarm.** Every minute while a due run is at most 15 minutes late, then every 15 minutes.
+- `SCHEDULE_GRACE_MS` is now only the starting value.
+
+## For the next parts
+
+- **L46 (monthly):** `slotsAround` looks 8 local days back. A monthly repeat needs a wider search, or a late start of more than a week does not find its missed run.
+- A new repeat type needs a slot key that stays the same in another time zone, or `lateMinutesFor` does not recognize a slot that ran.
+
+## Tests
+
+- Shared limit vectors (`caps-vectors.json`) for page and Kotlin; `scheduledRunLate.test.ts` for the page's runs; the claim, preparer, reconcile and Kotlin claim, rearm and pruning tests.
+- Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of a0c2f35c8 with the later edit of S/scheduledRun.ts and a scratch patch that sends every background request to a fake provider on the PC. It is older than the merge of #3124, which changes no Android code. Late start 5, network back 9 minutes after the slot: no request, "missed". Late start 60, network back 17 minutes after the slot, app hidden: one request, one reply, "done". Late start 0 after a restart: neither ran again.
+- Not tested: a real provider, a phone that changes its time zone, several missed runs of one schedule on a phone.
+
+## Known limits
+
+They are in the PR body.

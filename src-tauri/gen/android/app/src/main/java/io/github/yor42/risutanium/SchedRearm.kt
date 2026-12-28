@@ -4,18 +4,22 @@ package io.github.yor42.risutanium
 // imports: the alarm and the job scheduler are reached through AlarmPort and JobPort.
 //
 //   - The target is the earliest instant at which some occurrence may be claimed: a valid entry of a
-//     readable due file with the switch on, a slot inside its grace that lies above the id's highest
+//     readable due file with the switch on, a slot that is not too late and lies above the id's highest
 //     claim row and the arm instant, not yet examined in this incarnation, never before now, a deferral
-//     or the enqueue backoff.
+//     or the enqueue backoff. Of the slots of one id at or before now only the latest counts, as on the
+//     page (dueSlot in scheduleDue.ts): a schedule catches up once, not on every missed run.
 //   - A target in the future sets the alarm there. A target at or before now enqueues the run job and
-//     sets the alarm at now + SCHED_BACKSTOP_MS whatever the enqueue did, so a skipped enqueue (a run is
-//     live, or the scheduler still tracks the finished job) never loses the occurrence: the alarm re-runs
-//     rearm(ALARM). Nothing due moves or cancels the alarm.
+//     sets the backstop alarm whatever the enqueue did, so a skipped enqueue (a run is live, or the
+//     scheduler still tracks the finished job) never loses the occurrence: the alarm re-runs rearm(ALARM).
+//     Nothing due moves or cancels the alarm. The backstop is SCHED_BACKSTOP_MS away; when every due slot
+//     is more than SCHED_LATE_BACKSTOP_MS old it is that far away, or at the next target when that is
+//     earlier, so a run that waits for days (no network) does not wake the device every minute.
 //   - rearm runs on the sched worker only and is the only caller of the enqueue. Reads and the sweep
 //     happen first; the ports are called with no lock held (I-L1). Every port call is contained.
 //   - Reading never creates a file or a directory (I-D2).
 
 const val SCHED_BACKSTOP_MS = 60_000L
+const val SCHED_LATE_BACKSTOP_MS = 15L * 60_000L
 const val SCHED_DEFER_MS = 5L * 60_000L
 const val SCHED_BACKOFF_MS = 5L * 60_000L
 
@@ -36,8 +40,11 @@ object SchedTarget {
     val out = ArrayList<SchedCandidate>()
     for ((id, entry) in ready.entries) {
       val floor = floors[id]
+      // Slots ascend. The latest due one is chosen before any other test, so none takes its place.
+      val latestDue = entry.slots.lastOrNull { it.at <= now }
       for (slot in entry.slots) {
-        if (slot.at + SCHED_GRACE_MS < now) continue
+        if (slot.at <= now && slot !== latestDue) continue
+        if (ready.caps.tooLate(slot.at, now)) continue
         if (slot.at < entry.arm.at) continue
         if (floor != null && slot.at <= floor) continue
         val key = SchedClaims.claimKeyOf(id, slot.key, slot.at)
@@ -52,6 +59,13 @@ object SchedTarget {
   fun next(state: SchedState, now: Long): Long? {
     val earliest = candidates(state, now).minOfOrNull { it.dueAt } ?: return null
     return maxOf(earliest, now, state.enqueueBackoffUntil)
+  }
+
+  // When to look again while something is due now. Lock held.
+  fun backstop(state: SchedState, now: Long): Long {
+    val (due, coming) = candidates(state, now).partition { it.dueAt <= now }
+    if (due.any { now - it.slot.at <= SCHED_LATE_BACKSTOP_MS }) return now + SCHED_BACKSTOP_MS
+    return minOf(now + SCHED_LATE_BACKSTOP_MS, coming.minOfOrNull { it.dueAt } ?: Long.MAX_VALUE)
   }
 
   // The occurrence a job should claim now: the due candidate with the earliest slot instant. Lock held.
@@ -85,15 +99,18 @@ class SchedRearm(
   fun rearm(reason: RearmReason) {
     val now: Long
     val target: Long?
+    val backstop: Long
     try {
       now = state.clock.now()
       if (reason == RearmReason.BOOT || reason == RearmReason.PACKAGE_REPLACED || reason == RearmReason.VISIBLE) {
         state.claims.sweep(now)
       }
-      target = state.withStoreLock {
+      val read = state.withStoreLock {
         if (reason == RearmReason.HIDE) state.deferredUntil.clear()
-        SchedTarget.next(state, now)
+        SchedTarget.next(state, now) to SchedTarget.backstop(state, now)
       }
+      target = read.first
+      backstop = read.second
     } catch (e: Throwable) {
       log(SCHED_LOG_REARM)
       return
@@ -103,7 +120,7 @@ class SchedRearm(
       target > now -> guard { alarm.set(target) }
       else -> {
         enqueueRun(now)
-        guard { alarm.set(now + SCHED_BACKSTOP_MS) }
+        guard { alarm.set(backstop) }
       }
     }
   }
