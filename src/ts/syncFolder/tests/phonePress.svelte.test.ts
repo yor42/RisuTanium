@@ -210,7 +210,7 @@ describe('the line under the card of a Sync on a phone', () => {
                 await at(1)
                 await watch.phase('upload')
                 await at(2)
-                await input.deps.askUnsaved!()
+                await (input.deps as SyncRunInput['deps'] & { askUnsaved: () => Promise<boolean> }).askUnsaved()
                 await at(3)
                 await watch.phase('publish')
                 await at(4)
