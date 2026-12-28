@@ -193,4 +193,21 @@ describe('the native clear of the restore step', () => {
         expect(state.scheduleStateSealed()).toBe(false)
         vi.doUnmock('src/ts/android/schedHost')
     })
+
+    test('a server reminder module that fails to load is a failure of the step', async () => {
+        seedArmed()
+        vi.resetModules()
+        vi.doMock('../remindServer', () => {
+            throw new Error('chunk load failed')
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+        const step = await import('../scheduleRestoreClear')
+        const state = await import('../scheduleState')
+
+        const result = await step.disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(false)
+        expect(state.scheduleStateSealed()).toBe(false)
+        vi.doUnmock('../remindServer')
+    })
 })

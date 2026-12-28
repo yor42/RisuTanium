@@ -22,8 +22,10 @@ const mocks = vi.hoisted(() => ({
     testPushDevice: vi.fn(),
     turnPushOff: vi.fn(),
     turnPushOn: vi.fn(),
+    runRemindPass: vi.fn(async () => {}),
 }))
 
+vi.mock('../../../ts/process/utility/schedules/remindServerSync', () => ({ runRemindPass: mocks.runRemindPass }))
 vi.mock('../../../ts/alert', () => ({ alertConfirm: mocks.alertConfirm, alertInput: mocks.alertInput }))
 vi.mock('../../../ts/push/pushClient', () => ({
     checkPush: mocks.checkPush, listPushDevices: mocks.listPushDevices, pushBlocker: mocks.pushBlocker,
@@ -32,6 +34,7 @@ vi.mock('../../../ts/push/pushClient', () => ({
 }))
 
 import { language } from '../../../lang'
+import { onRescanRequest } from '../../../ts/process/utility/schedules/remindRuntime'
 import { clearPushMark, writePushMark } from '../../../ts/push/pushMark'
 import PushDevices from './PushDevices.svelte'
 
@@ -283,5 +286,44 @@ describe('the actions', () => {
         button(root, language.pluginsPage.bootLoadTurnOff).click()
         await settle()
         expect(labels(root)).toEqual([text.turnOn])
+    })
+})
+
+describe('the reminders the server sends follow a change of the devices', () => {
+    const rescans = vi.fn()
+    let stop: () => void = () => {}
+    beforeEach(() => { stop = onRescanRequest(rescans) })
+    afterEach(() => { stop() })
+
+    test('T45 turning push on runs the pass, then the reminder list is derived again', async () => {
+        mocks.turnPushOn.mockResolvedValue({ ok: true })
+        const root = await render(ok())
+        expect(mocks.runRemindPass).not.toHaveBeenCalled()
+        button(root, text.turnOn).click()
+        await settle()
+        expect(mocks.runRemindPass).toHaveBeenCalledTimes(1)
+        expect(rescans).toHaveBeenCalledTimes(1)
+    })
+
+    test('a refused turn-on runs no pass', async () => {
+        mocks.turnPushOn.mockResolvedValue({ ok: false, reason: 'saveFailed' })
+        const root = await render(ok())
+        button(root, text.turnOn).click()
+        await settle()
+        expect(mocks.runRemindPass).not.toHaveBeenCalled()
+    })
+
+    test('turning push off, renaming and removing run it too', async () => {
+        writePushMark({ id: OWN, key: 'k' })
+        mocks.alertInput.mockResolvedValue('New name')
+        mocks.renamePushDevice.mockResolvedValue('done')
+        mocks.removePushDevice.mockResolvedValue('done')
+        const root = await render(ok(own, other))
+        for (const label of [language.pluginsPage.bootLoadTurnOff, language.chatShellRename, language.remove]) {
+            mocks.runRemindPass.mockClear()
+            button(root, label).click()
+            await settle()
+            expect(mocks.runRemindPass).toHaveBeenCalledTimes(1)
+        }
     })
 })

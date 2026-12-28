@@ -21,6 +21,8 @@ const REASONS: Record<RemindFailureReason, true> = {
     'empty-text': true, 'text-too-long': true, 'invalid-time': true, 'past': true, 'too-soon': true, 'cap-reached': true,
     'arm-store-unreadable': true, 'arm-failed': true, 'sealed': true, 'no-arm-store': true, 'list-refused': true, 'absent': true,
     'not-editable': true, 'not-future': true, 'not-missed': true, 'edit-failed': true, 'count-changed': true, 'store-refused': true,
+    'server-failed': true, 'server-changed': true, 'server-deleted': true, 'server-replaced': true, 'server-not-told': true,
+    'switch-not-told': true,
 }
 
 afterEach(() => {
@@ -60,6 +62,17 @@ describe('state reasons', () => {
 
     test('a listed reason maps each host answer to its own sentence', () => {
         expect(new Set([listedReasonText('host'), listedReasonText('app')]).size).toBe(2)
+    })
+
+    test('the reasons of a server that sends have their own sentences', () => {
+        const listed = ['no-device', 'changed', 'deleted', 'replaced', 'server'] as const
+        expect(listed.map((reason) => listedReasonText(reason))).toEqual([
+            language.reminders.listedNoDevice, language.reminders.listedChanged, language.reminders.listedDeleted,
+            language.reminders.listedReplaced, language.reminders.listedServer,
+        ])
+        expect(missedReasonText('server', 'off')).toBe(language.reminders.missedAllOff)
+        expect(missedReasonText('server', 'too-late')).toBe(language.reminders.missedTooLate)
+        expect(missedReasonText('server', null)).toBeNull()
     })
 
     test('a wall time is formatted for display with its minutes', () => {

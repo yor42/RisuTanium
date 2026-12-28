@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
     onEncode: null as null | (() => void),
     /** What the page's canNotify() answers, which decides whether propose_reminder is offered. */
     canNotify: false,
+    /** The devices of the server's last answer about reminders; null where no server answered. */
+    server: null as Array<{ id: string, name: string, reminders: boolean }> | null,
 }))
 
 const shell = vi.hoisted(() => ({
@@ -73,6 +75,10 @@ vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({
 }))
 vi.mock('../../../storage/characterSaveMarks', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/characterSaveMarks')>()), markCharacterForSave: () => {} }))
 vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('../schedules/remindServer', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../schedules/remindServer')>()),
+    lastServerView: () => h.server === null ? null : { kind: 'ok', base: null, devices: h.server, items: [] },
+}))
 vi.mock('../schedules/pageCanNotify', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../schedules/pageCanNotify')>()),
     canNotify: () => h.canNotify ? { ok: true } : { ok: false, reason: 'host' },
@@ -396,6 +402,27 @@ describe('a workspace-free Hybrid or Utility run on an Anthropic model offers an
         }
         finally {
             h.canNotify = false
+        }
+    })
+
+    test.each([
+        ['a device with push and its reminder switch on', [{ id: 'd', name: 'Phone', reminders: true }], true],
+        ['every reminder switch off', [{ id: 'd', name: 'Phone', reminders: false }], false],
+        ['no device', [], false],
+    ])('T46, T47 a page that cannot notify offers propose_reminder by what the server would reach: %s', async (_name, devices, offered) => {
+        install([], [])
+        h.server = devices
+        try {
+            h.script.push(reply(text('done')))
+            await import('../schedules/pageCanNotify')
+            await import('../schedules/remindServerSync')
+            await new Promise((done) => setTimeout(done, 0))
+            await sendUtility()
+            const names = (h.fetches[0].body.tools as Array<{ name: string }>).map((tool) => tool.name)
+            expect(names).toEqual(offered ? [...OFFERED_NAMES, 'propose_reminder'] : OFFERED_NAMES)
+        }
+        finally {
+            h.server = null
         }
     })
 

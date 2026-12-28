@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
     request: vi.fn(),
     limit: vi.fn(),
     can: { ok: true } as { ok: true } | { ok: false, reason: 'host' | 'app' | 'later-update' },
+    /** The devices of the server's last answer about reminders; null where no server answered. */
+    server: null as Array<{ id: string, name: string, reminders: boolean }> | null,
 }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
@@ -33,6 +35,10 @@ vi.mock('../../../storage/store2/saveLoop', async (importOriginal) => ({
 vi.mock('../../../tokenizer', () => ({ tokenizeNum: async (text: string) => new Array<number>(text.length).fill(0) }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('../schedules/remindServer', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../schedules/remindServer')>()),
+    lastServerView: () => h.server === null ? null : { kind: 'ok', base: null, devices: h.server, items: [] },
+}))
 vi.mock('../schedules/pageCanNotify', () => ({ canNotify: () => h.can, markNotificationThrew: vi.fn() }))
 
 import { LLMFormat } from '../../../model/types'
@@ -77,6 +83,7 @@ beforeEach(async () => {
     h.request.mockReset()
     h.limit.mockReset()
     h.can = { ok: true }
+    h.server = null
     h.request.mockImplementation(async (arg: Arg) => (isSummary([arg]) ? { type: 'success', result: 'SUMMARY' } : { type: 'success', result: 'reply' }))
     h.limit.mockReturnValue(undefined)
     resetConversationWriter()
@@ -156,6 +163,21 @@ describe('R-T44 the outcome note', () => {
         giveCards(member(card(1)))
         await sendUtility('p1', 'next')
         expect(lastMain()[2].content).toBe('reply\n\n[Reminder card 1: confirmed, due 2999-07-01 08:15 UTC, listed only on this device]')
+    })
+
+    test.each([
+        ['a device with its reminder switch on', true, ''],
+        ['every reminder switch off', false, ', listed only on this device'],
+    ])('T47 where the host cannot notify but the server has %s', async (_name, reminders, tail) => {
+        seedDb({ utilitySchedules: [remindRaw('rid-1', '2999-07-01', 8, 15, { zone: 'UTC' })] })
+        await oneExchange()
+        h.can = { ok: false, reason: 'host' }
+        h.server = [{ id: 'd', name: 'Phone', reminders }]
+        await import('../schedules/remindServerSync')
+        await new Promise((done) => setTimeout(done, 0))
+        giveCards(member(card(1)))
+        await sendUtility('p1', 'next')
+        expect(lastMain()[2].content).toBe(`reply\n\n[Reminder card 1: confirmed, due 2999-07-01 08:15 UTC${tail}]`)
     })
 
     test('a confirmed-stored card with no item says later removed; the stored word alone is not trusted', async () => {

@@ -1,8 +1,10 @@
 // Browser push of the Node server: the `/api/push` routes of server.cjs and the
 // sending of a push when a scheduled run stores a waiting question, or a
-// blocked step of a schedule set to notify. `save/__push.json`:
+// blocked step of a schedule set to notify, or a reminder falls due (see
+// pushReminders.cjs). `save/__push.json`:
 // `{"v":1,"privateKey",
-//   "devices":[{id,name,keyHash,endpoint,p256dh,auth,addedAt,texts}],...unknown members}`.
+//   "devices":[{id,name,keyHash,endpoint,p256dh,auth,addedAt,texts,reminders?}],...unknown members}`.
+// A device without `reminders` gets reminders.
 // The public key is derived from `privateKey`. `keyHash` is the sign-in key that
 // added or last refreshed the device; a device of a key that is not on the list
 // gets nothing and stays in the file. Unknown members are kept.
@@ -21,13 +23,11 @@
 
 const crypto = require('crypto');
 const path = require('path');
+const { createPrivateJsonFile, describeError } = require('./privateJsonFile.cjs');
 const { encryptContent, generatePrivateKey, isPublicKey, publicKeyOf, vapidHeader } = require('./pushCrypto.cjs');
 const { isKindAllowed, literalHostKind } = require('./proxyPolicy.cjs');
 
 const FILE_NAME = '__push.json';
-const TEMP_RE = /^__push\.json\.tmp-[0-9a-f]{16}$/;
-// The directory cannot be opened or synced on this platform.
-const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const FILE_LIMIT_BYTES = 1024 * 1024;
 const BODY_LIMIT_BYTES = 16 * 1024;
 const URL_LIMIT = 2048;
@@ -37,6 +37,10 @@ const WAITING_LIMIT = 200;
 const SEND_TIMEOUT_MS = 10 * 1000;
 const RETRY_DELAYS_MS = Object.freeze([10 * 1000, 60 * 1000, 5 * 60 * 1000]);
 const DAY_MS = 24 * 60 * 60 * 1000;
+// A reminder this much later than its due time says when it was due.
+const LATE_LABEL_MS = 5 * 60 * 1000;
+const REMIND_TITLE = 'Reminder';
+const REMIND_LATE_TEXT = '{text}\n(due {due})';
 const TEST_MS = 60 * 1000;
 const NOTICE_NAME_MAX = 60;
 const HEX_ID = /^[0-9a-f]{32}$/;
@@ -75,12 +79,6 @@ class PushError extends Error {
 
 function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-// Never the message of an error: it can quote a request or an address. A timeout
-// has a number as its code, which says less than its name.
-function describeError(error) {
-    return (typeof error?.code === 'string' ? error.code : error?.name) ?? 'unknown error';
 }
 
 function isText(value, limit) {
@@ -134,14 +132,23 @@ function readSubscription(body) {
     if (!isPlainObject(body)) {
         return null;
     }
-    const { key, endpoint, p256dh, auth, texts } = body;
+    const { key, endpoint, p256dh, auth, texts, reminders } = body;
     if (typeof key !== 'string' || !isAllowedEndpoint(endpoint)
         || typeof p256dh !== 'string' || !P256DH_TEXT.test(p256dh) || !isPublicKey(Buffer.from(p256dh, 'base64url'))
         || typeof auth !== 'string' || !AUTH_TEXT.test(auth)
-        || !isPlainObject(texts) || !isText(texts.waiting, TEXT_LIMIT) || !isText(texts.blocked, TEXT_LIMIT)) {
+        || !isPlainObject(texts) || !isText(texts.waiting, TEXT_LIMIT) || !isText(texts.blocked, TEXT_LIMIT)
+        || (texts.remind !== undefined && !isText(texts.remind, TEXT_LIMIT))
+        || (texts.remindLate !== undefined && !isText(texts.remindLate, TEXT_LIMIT))
+        || (reminders !== undefined && typeof reminders !== 'boolean')) {
         return null;
     }
-    return { key, endpoint, p256dh, auth, texts: { waiting: texts.waiting, blocked: texts.blocked } };
+    const taken = { waiting: texts.waiting, blocked: texts.blocked };
+    for (const name of ['remind', 'remindLate']) {
+        if (texts[name] !== undefined) {
+            taken[name] = texts[name];
+        }
+    }
+    return { key, endpoint, p256dh, auth, texts: taken, ...(reminders === undefined ? {} : { reminders }) };
 }
 
 // The first line of a schedule's message, cut as the page's `noticeName` cuts it.
@@ -154,6 +161,23 @@ function noticeName(text) {
     return points.length > NOTICE_NAME_MAX ? `${points.slice(0, NOTICE_NAME_MAX).join('')}…` : first;
 }
 
+// The title and body of `notice` in the words of `device`. A reminder is judged
+// late at each try.
+function contentFor(device, notice, now) {
+    if (notice.kind !== 'remind') {
+        return { title: device.texts[notice.kind], body: notice.body };
+    }
+    const { remind, remindLate } = device.texts;
+    const title = typeof remind === 'string' && remind !== '' ? remind : REMIND_TITLE;
+    if (now - notice.due <= LATE_LABEL_MS) {
+        return { title, body: notice.text };
+    }
+    const values = { text: notice.text, due: notice.slot.replace('T', ' ') };
+    const template = typeof remindLate === 'string' && remindLate !== '' ? remindLate : REMIND_LATE_TEXT;
+    // One pass, so that what a reminder says is never filled in itself.
+    return { title, body: template.replace(/\{(text|due)\}/g, (_match, name) => values[name]) };
+}
+
 function listedOf(device) {
     return { id: device.id, name: device.name, addedAt: device.addedAt };
 }
@@ -162,20 +186,9 @@ function listedOf(device) {
 // a sign-in key is on the list.
 function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, timers = { setTimeout } }) {
     const filePath = path.join(saveDir, FILE_NAME);
+    const file = createPrivateJsonFile({ fs, saveDir, name: FILE_NAME, label: 'push', limitBytes: FILE_LIMIT_BYTES, randomBytes, log });
     let waiting = 0;
     let unreadableLogged = false;
-
-    function sweepTemps() {
-        try {
-            for (const name of fs.readdirSync(saveDir)) {
-                if (TEMP_RE.test(name)) {
-                    fs.unlinkSync(path.join(saveDir, name));
-                }
-            }
-        } catch (error) {
-            log(`Could not remove a leftover push temp: ${describeError(error)}`);
-        }
-    }
 
     function unreadable() {
         if (!unreadableLogged) {
@@ -188,22 +201,18 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
     // `{state: 'absent'}`, `{state: 'unreadable'}` or `{state: 'ok', doc, publicKey}`;
     // throws a `push-io` PushError when the file cannot be inspected.
     function readStore() {
-        let bytes;
+        let found;
         try {
-            const stats = fs.statSync(filePath);
-            if (!stats.isFile() || stats.size > FILE_LIMIT_BYTES) {
-                return unreadable();
-            }
-            bytes = fs.readFileSync(filePath);
+            found = file.read();
         } catch (error) {
-            if (error?.code === 'ENOENT') {
-                return { state: 'absent' };
-            }
             throw new PushError('push-io', `Could not read ${FILE_NAME}: ${describeError(error)}`);
+        }
+        if (found.state !== 'ok') {
+            return found.state === 'absent' ? { state: 'absent' } : unreadable();
         }
         let doc;
         try {
-            doc = JSON.parse(bytes.toString('utf8'));
+            doc = JSON.parse(found.bytes.toString('utf8'));
         } catch {
             return unreadable();
         }
@@ -218,27 +227,6 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
         return { state: 'ok', doc, publicKey };
     }
 
-    function syncDirectory() {
-        let fd;
-        try {
-            fd = fs.openSync(saveDir, 'r');
-            fs.fsyncSync(fd);
-        } catch (error) {
-            // The rename has committed the write; only its durability is unknown.
-            if (!DIR_SYNC_UNSUPPORTED.includes(error?.code)) {
-                log(`Could not sync the save folder after writing ${FILE_NAME}: ${describeError(error)}`);
-            }
-        } finally {
-            if (fd !== undefined) {
-                try {
-                    fs.closeSync(fd);
-                } catch (error) {
-                    log(`Could not close a directory handle: ${describeError(error)}`);
-                }
-            }
-        }
-    }
-
     // Replaces the file with `doc`, or throws a `push-write-failed` PushError
     // and leaves the old one. A document this module would refuse to read is
     // never written.
@@ -247,30 +235,11 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
         if (bytes.length > FILE_LIMIT_BYTES) {
             throw new PushError('push-write-failed', `${FILE_NAME} would be too large.`);
         }
-        const tmp = path.join(saveDir, `${FILE_NAME}.tmp-${randomBytes(8).toString('hex')}`);
         try {
-            const fd = fs.openSync(tmp, 'wx', 0o600);
-            try {
-                let offset = 0;
-                while (offset < bytes.length) {
-                    offset += fs.writeSync(fd, bytes, offset, bytes.length - offset);
-                }
-                fs.fsyncSync(fd);
-            } finally {
-                fs.closeSync(fd);
-            }
-            fs.renameSync(tmp, filePath);
+            file.write(bytes);
         } catch (error) {
-            try {
-                fs.unlinkSync(tmp);
-            } catch (unlinkError) {
-                if (unlinkError?.code !== 'ENOENT') {
-                    log(`Could not remove a push temp: ${describeError(unlinkError)}`);
-                }
-            }
             throw new PushError('push-write-failed', `Could not write ${FILE_NAME}: ${describeError(error)}`);
         }
-        syncDirectory();
     }
 
     function answerFailure(error) {
@@ -335,8 +304,8 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
     }
 
     function updatedDevice(device, subscription, keyHash) {
-        const { endpoint, p256dh, auth, texts } = subscription;
-        return { ...device, keyHash, endpoint, p256dh, auth, texts: { ...device.texts, ...texts } };
+        const { endpoint, p256dh, auth, texts, reminders } = subscription;
+        return { ...device, keyHash, endpoint, p256dh, auth, texts: { ...device.texts, ...texts }, ...(reminders === undefined ? {} : { reminders }) };
     }
 
     function add(body, keyHash) {
@@ -355,9 +324,9 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
                 replaceDevice(doc, same, updatedDevice(same, subscription, keyHash));
                 return ok({ id: same.id });
             }
-            const { endpoint, p256dh, auth, texts } = subscription;
+            const { endpoint, p256dh, auth, texts, reminders } = subscription;
             const id = randomBytes(16).toString('hex');
-            writeStore({ ...doc, devices: [...doc.devices, { id, name: body.name, keyHash, endpoint, p256dh, auth, addedAt: wallNow(), texts }] });
+            writeStore({ ...doc, devices: [...doc.devices, { id, name: body.name, keyHash, endpoint, p256dh, auth, addedAt: wallNow(), texts, ...(reminders === undefined ? {} : { reminders }) }] });
             return ok({ id });
         });
     }
@@ -501,11 +470,19 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
     }
 
     // The next try of `job`: the device is read again, and one that was removed,
-    // subscribed anew or signed out ends it.
+    // subscribed anew or signed out ends it. A reminder also ends when it is no
+    // longer wanted or the device's reminders were switched off. `job.done` is
+    // told once how it ended: 'sent', 'failed', or 'dropped' when there was
+    // nothing left to send to or to send.
     async function deliver(job) {
         let again = false;
+        let ended = 'failed';
         try {
             if (job.tries > 0 && wallNow() >= job.notice.endsAt) {
+                return;
+            }
+            if (job.notice.stillWanted !== undefined && !job.notice.stillWanted()) {
+                ended = 'dropped';
                 return;
             }
             const store = readStore();
@@ -513,20 +490,23 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
                 ? store.doc.devices.find((other) => other.id === job.id && other.endpoint === job.endpoint
                     && other.p256dh === job.p256dh && other.auth === job.auth)
                 : undefined;
-            if (device === undefined || !isKnownKey(device.keyHash)) {
+            const { notice } = job;
+            if (device === undefined || !isKnownKey(device.keyHash) || (notice.kind === 'remind' && device.reminders === false)) {
+                ended = 'dropped';
                 return;
             }
-            const { notice } = job;
             const outcome = await sendOnce(store.doc.privateKey, device, {
-                content: { v: 1, title: device.texts[notice.kind], body: notice.body, tag: notice.tag, open: notice.open },
+                content: { v: 1, ...contentFor(device, notice, wallNow()), tag: notice.tag, open: notice.open },
                 endsAt: notice.endsAt,
                 urgency: notice.urgency,
             });
             if (outcome.result === 'sent') {
+                ended = 'sent';
                 return;
             }
             log(`Device ${shortId(device)}, ${hostOf(device.endpoint)}: ${outcome.result} (${outcome.detail}).`);
             if (outcome.result === 'gone') {
+                ended = 'dropped';
                 removeGone(job.id, job.endpoint);
                 return;
             }
@@ -539,8 +519,21 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
         } finally {
             if (!again) {
                 waiting -= 1;
+                job.done?.(ended);
             }
         }
+    }
+
+    // Queues one push for `device`; false when too many are already waiting.
+    function enqueue(device, notice, done) {
+        if (waiting >= WAITING_LIMIT) {
+            log(`Device ${shortId(device)}: too many pushes are waiting, one was dropped.`);
+            return false;
+        }
+        waiting += 1;
+        const { id, endpoint, p256dh, auth } = device;
+        run(() => deliver({ id, endpoint, p256dh, auth, notice, done, tries: 0 }));
+        return true;
     }
 
     // Queues one push per device of a signed-in key. `notice.kind` names the
@@ -551,17 +544,70 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
             return;
         }
         for (const device of store.doc.devices) {
-            if (!isKnownKey(device.keyHash)) {
-                continue;
+            if (isKnownKey(device.keyHash)) {
+                enqueue(device, notice);
             }
-            if (waiting >= WAITING_LIMIT) {
-                log(`Device ${shortId(device)}: too many pushes are waiting, one was dropped.`);
-                continue;
-            }
-            waiting += 1;
-            const { id, endpoint, p256dh, auth } = device;
-            run(() => deliver({ id, endpoint, p256dh, auth, notice, tries: 0 }));
         }
+    }
+
+    // Sends a reminder to every signed-in device whose reminders are on, with the
+    // retries of any push. `notice` is `{tag, open, endsAt, urgency, text, slot,
+    // due, stillWanted}`. Resolves with 'accepted' as soon as one push service
+    // took it; 'off' when devices are signed in and all have reminders off;
+    // 'none' when there is nothing to send to; 'failed' when at least one device
+    // could not be sent to and none accepted; 'unknown' when the devices cannot
+    // be read.
+    function remind(notice) {
+        let store;
+        try {
+            store = readStore();
+        } catch (error) {
+            log(error instanceof PushError ? error.message : describeError(error));
+            return Promise.resolve('unknown');
+        }
+        if (store.state !== 'ok') {
+            return Promise.resolve(store.state === 'absent' ? 'none' : 'unknown');
+        }
+        const known = store.doc.devices.filter((device) => isKnownKey(device.keyHash));
+        const devices = known.filter((device) => device.reminders !== false);
+        if (devices.length === 0) {
+            return Promise.resolve(known.length === 0 ? 'none' : 'off');
+        }
+        return new Promise((resolve) => {
+            let left = devices.length;
+            let failed = false;
+            const done = (ended) => {
+                if (ended === 'sent') {
+                    resolve('accepted');
+                }
+                failed ||= ended === 'failed';
+                left -= 1;
+                if (left === 0) {
+                    resolve(failed ? 'failed' : 'none');
+                }
+            };
+            for (const device of devices) {
+                if (!enqueue(device, { ...notice, kind: 'remind' }, done)) {
+                    done('failed');
+                }
+            }
+        });
+    }
+
+    // The signed-in devices as the reminder list names them; empty when the file
+    // is absent or unreadable. Throws a `push-io` PushError.
+    function reminderDevices() {
+        const store = readStore();
+        if (store.state !== 'ok') {
+            return [];
+        }
+        return store.doc.devices.filter((device) => isKnownKey(device.keyHash))
+            .map((device) => ({ id: device.id, name: device.name, reminders: device.reminders !== false }));
+    }
+
+    // Whether this server ever had push.
+    function hasStore() {
+        return fs.existsSync(filePath);
     }
 
     // A waiting question was stored. Only the first line of the schedule's message
@@ -627,7 +673,7 @@ function createPush({ fs, saveDir, requestChecked, isKnownKey, log = () => {}, r
         }
     }
 
-    return { sweepTemps, list, publicKey, add, refresh, rename, remove, test, questionStored, recordStored };
+    return { sweepTemps: file.sweepTemps, list, publicKey, add, refresh, rename, remove, test, questionStored, recordStored, remind, reminderDevices, hasStore };
 }
 
 module.exports = {

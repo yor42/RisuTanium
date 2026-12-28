@@ -145,6 +145,8 @@ describe('a stalled unauthenticated body is answered without being read', { time
         ['push refresh /api/push/devices/:id', 'POST', `/api/push/devices/${'a'.repeat(32)}`, () => ({ 'content-type': 'application/json' })],
         ['push rename /api/push/devices/:id/name', 'POST', `/api/push/devices/${'a'.repeat(32)}/name`, () => ({ 'content-type': 'application/json' })],
         ['push test /api/push/devices/:id/test', 'POST', `/api/push/devices/${'a'.repeat(32)}/test`, () => ({ 'content-type': 'application/json' })],
+        ['push reminders /api/push/reminders', 'POST', '/api/push/reminders', () => ({ 'content-type': 'application/json' })],
+        ['push reminders clear /api/push/reminders/clear', 'POST', '/api/push/reminders/clear', () => ({ 'content-type': 'application/json' })],
     ]
     test.each(cases)('%s', async (_name, method, path, headers) => {
         const answer = await stalledRequest(main.baseUrl, method, path, headers())

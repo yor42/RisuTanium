@@ -33,7 +33,10 @@ vi.mock('src/ts/storage/nodeStorage', async (importOriginal) => ({
     nodeServerAuthHeader: async () => 'page-sig',
 }))
 
-vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('src/ts/storage/store/appStore', () => ({
+    getAppStore: async () => h.store,
+    nodeRequestAuth: async () => async () => 'page-sig',
+}))
 vi.mock('src/ts/alertPrompts', () => ({ queueNotice: () => { } }))
 vi.mock('src/ts/alert', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/alert')>()),
@@ -90,6 +93,9 @@ let restoreAnswer: () => Response = () => json({ ok: true, off: 0 })
 let programClears: string[] = []
 let programAnswer: () => Response = () => json({ ok: true, removed: 0 })
 
+/** One entry per clear of the reminders the server sends. */
+let reminderClears: string[] = []
+
 function json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status })
 }
@@ -119,6 +125,10 @@ async function load(mode: 'store2' | 'unset', caps: 'workspace' | 'failing'): Pr
         if (url === '/api/mcp-programs/restore-clear') {
             programClears.push(String((init.headers as Record<string, string>)['risu-auth']))
             return programAnswer()
+        }
+        if (url === '/api/push/reminders/clear') {
+            reminderClears.push(String((init.headers as Record<string, string>)['risu-auth']))
+            return json({ epoch: 'epoch-2' })
         }
         throw new TypeError(`no server for ${url}`)
     })
@@ -152,6 +162,7 @@ beforeEach(() => {
     restoreAnswer = () => json({ ok: true, off: 0 })
     programClears = []
     programAnswer = () => json({ ok: true, removed: 0 })
+    reminderClears = []
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
 })
@@ -230,6 +241,7 @@ describe('the .rtb page restore (installRtbRestore)', () => {
         expect((await page.install.installRtbRestore(r.plan, r.hold, r.deps)).kind).toBe('landed')
 
         expect(clears).toEqual(['sig-1'])
+        expect(reminderClears).toEqual(['page-sig'])
     })
 
     test('(RR) the restore sends one restore-clear of the MCP programs', async () => {
@@ -330,6 +342,7 @@ describe('the .rtb start-up restore (runRtbBootRestore)', () => {
 
         expect(programClears).toEqual(['page-sig'])
         expect(clears).toEqual(['sig-1'])
+        expect(reminderClears).toEqual(['page-sig'])
         expect(r.installerStarted()).toBe(true)
     })
 

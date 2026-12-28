@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { CardFailureReason } from './remindCardCommands'
 import type { RemindFailure, RemindFailureReason } from './remindCommands'
-import type { RemindListedReason, RemindMissedCause } from './remindDue'
+import type { RemindListedReason, RemindMissedCause, RemindServerListedReason } from './remindDue'
 import { REMIND_MISSED_REASONS } from './remindLedger'
 import type { ReminderLabels } from './reminderTimer'
 
@@ -30,6 +30,12 @@ const FAILURE_TEXT: Readonly<Record<RemindFailureReason, () => string>> = {
     'edit-failed': () => language.reminders.failListRefused,
     'count-changed': () => language.reminders.failGeneric,
     'store-refused': () => language.reminders.failStoreRefused,
+    'server-failed': () => language.reminders.failServer,
+    'server-changed': () => language.reminders.listedChanged,
+    'server-deleted': () => language.reminders.listedDeleted,
+    'server-replaced': () => language.reminders.listedReplaced,
+    'server-not-told': () => language.reminders.failServer,
+    'switch-not-told': () => language.reminders.failSwitchServer,
 }
 
 /** The message of a refused command. */
@@ -51,10 +57,15 @@ export function cardFailureText(failure: { reason: CardFailureReason }): string 
     }
 }
 
-/** Why a reminder is only listed on this host. */
-export function listedReasonText(reason: RemindListedReason): string {
+/** Why a reminder is only listed: what this host or the server says. */
+export function listedReasonText(reason: RemindListedReason | RemindServerListedReason): string {
     switch (reason) {
         case 'host': return language.reminders.listedHost
+        case 'no-device': return language.reminders.listedNoDevice
+        case 'changed': return language.reminders.listedChanged
+        case 'deleted': return language.reminders.listedDeleted
+        case 'replaced': return language.reminders.listedReplaced
+        case 'server': return language.reminders.listedServer
         default: return language.reminders.listedApp
     }
 }
@@ -69,6 +80,13 @@ export function missedReasonText(cause: RemindMissedCause, reason: string | null
     }
     if (cause === 'cannot-notify') {
         return language.reminders.missedCannotNotify
+    }
+    if (cause === 'server') {
+        switch (reason) {
+            case 'off': return language.reminders.missedAllOff
+            case 'too-late': return language.reminders.missedTooLate
+            default: return null
+        }
     }
     switch (reason) {
         case REMIND_MISSED_REASONS.appNotOpen: return language.reminders.missedAppNotOpen
