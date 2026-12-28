@@ -8,6 +8,9 @@
 //! - `pick`: the pick checks, the command bodies and the Tauri layer.
 //! - `sink` and `sink_desktop`: the portable `SyncSink` trait, the names and the pure
 //!   listing classification, and the sink over a local folder.
+//! - `sink_saf`: the sink over a folder reached through Android's folder access.
+//! - `folder_sink`: the one type over both sinks, and the opener of a bound folder.
+//! - `selftest_saf` (measurement builds): the device self-test of `sink_saf` on a scratch tree.
 //! - `slots`: the marker, the slot files, init, publish and prune of a sealed folder,
 //!   and their test-only commands.
 //! - `keys`: the key schedule and the wiped holder of the folder's derived keys.
@@ -41,6 +44,7 @@ pub(crate) mod base;
 pub(crate) mod check;
 pub(crate) mod clean;
 pub(crate) mod envelope;
+pub(crate) mod folder_sink;
 pub(crate) mod gc;
 pub(crate) mod ids;
 pub(crate) mod keys;
@@ -52,9 +56,12 @@ pub(crate) mod push;
 pub(crate) mod record;
 pub(crate) mod removed;
 mod retention;
+#[cfg(any(test, feature = "measure"))]
+pub(crate) mod selftest_saf;
 pub(crate) mod session;
 pub(crate) mod sink;
 pub(crate) mod sink_desktop;
+pub(crate) mod sink_saf;
 pub(crate) mod slots;
 pub(crate) mod stage;
 pub(crate) mod view;
@@ -71,6 +78,8 @@ mod tests_check;
 mod tests_clean;
 #[cfg(test)]
 mod tests_envelope;
+#[cfg(test)]
+mod tests_folder_sink;
 #[cfg(test)]
 mod tests_gc;
 #[cfg(test)]
@@ -94,9 +103,13 @@ mod tests_keys;
 #[cfg(test)]
 mod tests_scope;
 #[cfg(test)]
+mod tests_selftest_saf;
+#[cfg(test)]
 mod tests_session;
 #[cfg(test)]
 mod tests_sink;
+#[cfg(test)]
+mod tests_sink_saf;
 #[cfg(test)]
 mod tests_slots;
 #[cfg(test)]

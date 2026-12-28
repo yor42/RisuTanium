@@ -29,11 +29,11 @@ use zeroize::{Zeroize, Zeroizing};
 use super::base::{BaseErr, BaseFile, BaseState, BaseStore, PullRefusal};
 use super::check::CheckState;
 use super::envelope::ObjKeys;
+use super::folder_sink::{self, FolderSink};
 use super::keys::{SyncKeys, RAW_KEYS_LEN};
 use super::push::{Phase, PushMachine};
 use super::record::{record_file_path, Bind, OwnedRun, RecordState, RecordV1, SyncState};
-use super::sink::{Id26, SyncSink, Tag8};
-use super::sink_desktop::{DesktopSink, RealSinkOs};
+use super::sink::{Id26, SinkError, SyncSink, Tag8};
 use super::slots::{read_marker, MarkerState};
 use super::view::{BadSet, RunView, SeenMap, ViewCache};
 use crate::durable_write::FileOps;
@@ -163,7 +163,7 @@ pub(crate) struct Session {
     keys: SyncKeys,
     token: u64,
     folder_id: Id26,
-    sink: Arc<DesktopSink<RealSinkOs>>,
+    sink: Arc<FolderSink>,
     tag: Tag8,
     store: BaseStore,
     base: Option<BaseState>,
@@ -172,7 +172,7 @@ pub(crate) struct Session {
     /// never created or rewritten by this one.
     stopped: bool,
     run_view: RunView,
-    push: PushMachine<DesktopSink<RealSinkOs>>,
+    push: PushMachine<FolderSink>,
     /// The root this session's last push verified and advanced to, cleared by a failed verify and
     /// by every begin (push, pull and repair) that its preconditions let through; a refused
     /// one wrote nothing. Only a sweep over this root may delete.
@@ -194,7 +194,7 @@ pub(crate) struct Session {
 /// What a look at the folder and a sweep borrow together.
 pub(crate) struct GcParts<'a> {
     pub(crate) keys: &'a SyncKeys,
-    pub(crate) sink: &'a DesktopSink<RealSinkOs>,
+    pub(crate) sink: &'a FolderSink,
     pub(crate) run_view: &'a mut RunView,
     pub(crate) store: &'a BaseStore,
     pub(crate) base: &'a mut Option<BaseState>,
@@ -232,8 +232,8 @@ pub(crate) fn flush_record<O: FileOps>(
 /// base record state its log writes.
 pub(crate) struct PushParts<'a> {
     pub(crate) keys: &'a SyncKeys,
-    pub(crate) sink: &'a Arc<DesktopSink<RealSinkOs>>,
-    pub(crate) machine: &'a mut PushMachine<DesktopSink<RealSinkOs>>,
+    pub(crate) sink: &'a Arc<FolderSink>,
+    pub(crate) machine: &'a mut PushMachine<FolderSink>,
     pub(crate) store: &'a BaseStore,
     pub(crate) folder: &'a Id26,
     pub(crate) base: &'a mut Option<BaseState>,
@@ -244,7 +244,7 @@ pub(crate) struct PushParts<'a> {
 /// the run's view state written.
 pub(crate) struct SessionParts<'a> {
     pub(crate) keys: &'a SyncKeys,
-    pub(crate) sink: &'a DesktopSink<RealSinkOs>,
+    pub(crate) sink: &'a FolderSink,
     pub(crate) run_view: &'a mut RunView,
 }
 
@@ -386,12 +386,12 @@ impl Session {
         &self.keys
     }
 
-    pub(crate) fn sink(&self) -> &DesktopSink<RealSinkOs> {
+    pub(crate) fn sink(&self) -> &FolderSink {
         &self.sink
     }
 
     /// The sink as a counted handle, for a writer that outlives one call.
-    pub(crate) fn sink_handle(&self) -> &Arc<DesktopSink<RealSinkOs>> {
+    pub(crate) fn sink_handle(&self) -> &Arc<FolderSink> {
         &self.sink
     }
 
@@ -536,7 +536,20 @@ impl SessionState {
         raw: &mut [u8],
         header_folder: &str,
     ) -> Result<OpenReply, SessionCode> {
-        let result = self.open_inner(state, ops, local_dir, raw, header_folder);
+        self.open_using(state, ops, local_dir, raw, header_folder, folder_sink::open_bound)
+    }
+
+    /// `open`, with the opener of the sink: it gets the bound root and the device tag.
+    pub(crate) fn open_using<O: FileOps>(
+        &self,
+        state: &SyncState,
+        ops: &O,
+        local_dir: &Path,
+        raw: &mut [u8],
+        header_folder: &str,
+        opener: impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError>,
+    ) -> Result<OpenReply, SessionCode> {
+        let result = self.open_inner(state, ops, local_dir, raw, header_folder, opener);
         raw.zeroize();
         result
     }
@@ -548,6 +561,7 @@ impl SessionState {
         local_dir: &Path,
         raw: &mut [u8],
         header_folder: &str,
+        opener: impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError>,
     ) -> Result<OpenReply, SessionCode> {
         let epoch = self.epoch.load(Ordering::SeqCst);
         if raw.len() != RAW_KEYS_LEN {
@@ -562,7 +576,7 @@ impl SessionState {
             _ => return Err(SessionCode::NotBound),
         };
         let tag = Tag8::parse(&tag).ok_or(SessionCode::Io)?;
-        let sink = DesktopSink::open(Path::new(&root.canon), tag.clone()).map_err(|_| SessionCode::Io)?;
+        let sink = opener(&root.canon, tag.clone()).map_err(|_| SessionCode::Io)?;
         let listing = sink.list().map_err(|_| SessionCode::Io)?;
         match read_marker(&sink, &listing).map_err(|_| SessionCode::Io)? {
             MarkerState::Ok { folder_id, .. } if folder_id == header => {}

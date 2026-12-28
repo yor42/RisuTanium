@@ -337,6 +337,11 @@ pub(crate) fn run_apply<O: FileOps>(
     chosen: &[Chosen],
     now: u64,
 ) -> Result<ApplyReply, SessionCode> {
+    // Old files stay for a PC to remove: nothing is listed, moved or deleted. The list stays readable.
+    if lease.session().sink().leaves_old_files_to_pcs() {
+        lease.checkpoint()?;
+        return Ok(ApplyReply { stop: Some("phone"), logged: true, ..ApplyReply::default() });
+    }
     let Listed { reply: listed, found } = list_anew(lease, ops, now)?;
     let mut reply = ApplyReply { stop: listed.stop, by: listed.by, logged: true, ..ApplyReply::default() };
     let wanted: BTreeSet<(&str, &str, u64)> =

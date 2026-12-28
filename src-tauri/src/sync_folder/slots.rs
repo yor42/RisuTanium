@@ -23,8 +23,8 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
 
+use super::folder_sink::{self, FolderSink};
 use super::sink::{Deleted, Id26, Listing, ObjName, SinkCode, SinkError, SyncSink, Tag8};
-use super::sink_desktop::{DesktopSink, RealSinkOs};
 
 pub(crate) const SLOT_LEN: usize = 220;
 pub(crate) const SLOT_VERSION: u16 = 1;
@@ -633,7 +633,7 @@ fn gate() -> Result<(), String> {
 /// The sink over the bound folder, built on a blocking thread.
 fn with_bound_sink<T>(
     app: &AppHandle,
-    body: impl FnOnce(&DesktopSink<RealSinkOs>) -> Result<T, SlotsCode>,
+    body: impl FnOnce(&FolderSink) -> Result<T, SlotsCode>,
 ) -> Result<T, SlotsCode> {
     use tauri::Manager;
 
@@ -650,7 +650,17 @@ fn with_bound_sink<T>(
 pub(crate) fn run_on_bound_sink<T>(
     state: &super::record::SyncState,
     record_path: &std::path::Path,
-    body: impl FnOnce(&DesktopSink<RealSinkOs>) -> Result<T, SlotsCode>,
+    body: impl FnOnce(&FolderSink) -> Result<T, SlotsCode>,
+) -> Result<T, SlotsCode> {
+    run_on_bound_sink_using(state, record_path, folder_sink::open_bound, body)
+}
+
+/// `run_on_bound_sink`, with the opener of the sink: it gets the bound root and the device tag.
+pub(crate) fn run_on_bound_sink_using<T>(
+    state: &super::record::SyncState,
+    record_path: &std::path::Path,
+    opener: impl FnOnce(&str, Tag8) -> Result<FolderSink, SinkError>,
+    body: impl FnOnce(&FolderSink) -> Result<T, SlotsCode>,
 ) -> Result<T, SlotsCode> {
     use crate::durable_write::RealOps;
 
@@ -658,14 +668,14 @@ pub(crate) fn run_on_bound_sink<T>(
     let canon = state.bound_canon(&RealOps, record_path).ok_or(SlotsCode::NotBound)?;
     let tag = state.device_tag(&RealOps, record_path).map_err(|_| SlotsCode::Io)?;
     let tag = Tag8::parse(&tag).ok_or(SlotsCode::Io)?;
-    let sink = DesktopSink::open(std::path::Path::new(&canon), tag)?;
+    let sink = opener(&canon, tag)?;
     body(&sink)
 }
 
 async fn run<T, B>(app: AppHandle, body: B) -> Result<T, String>
 where
     T: Send + 'static,
-    B: FnOnce(&DesktopSink<RealSinkOs>) -> Result<T, SlotsCode> + Send + 'static,
+    B: FnOnce(&FolderSink) -> Result<T, SlotsCode> + Send + 'static,
 {
     gate()?;
     tauri::async_runtime::spawn_blocking(move || with_bound_sink(&app, body))

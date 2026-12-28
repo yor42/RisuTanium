@@ -12,9 +12,16 @@
 //! injection fails the call (`Reject`, `Timeout`, `Malformed`, `Unrepresentable`) or answers
 //! a chosen id (`ReturnId`), and with `apply` the change is made first and the failure comes
 //! after it. `CopyThenFail` is a move that copied and then failed. On unix `openWrite`
-//! hands out a real descriptor on a scratch file; elsewhere the descriptor cannot be adopted.
+//! hands out a real descriptor on a scratch file; elsewhere the descriptor cannot be adopted,
+//! except by a provider made with `with_real_files`.
+//!
+//! The other switches are off unless a test turns them on: a gone grant, a root row that is
+//! missing or a file, a directory that lists as empty, a row without size or text form, a
+//! move that refuses a taken name, a descriptor that refuses writes, and a hook that runs
+//! just before the next call of a verb. A test can also take a document away, as a sync
+//! client does.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -107,8 +114,29 @@ impl Gate {
     }
 }
 
+/// What the root's own row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RootRow {
+    Dir,
+    Missing,
+    File,
+}
+
+type Hook = Box<dyn FnOnce(&FakeProvider) + Send>;
+
 struct State {
     fold: Fold,
+    /// Hands out descriptors the reader can adopt on a host without raw ones.
+    #[cfg_attr(unix, allow(dead_code))]
+    real_files: bool,
+    grant_gone: bool,
+    root: RootRow,
+    empty_listings: BTreeSet<String>,
+    sizeless: BTreeSet<String>,
+    textless: BTreeSet<String>,
+    refuse_taken_moves: bool,
+    refuse_writes: bool,
+    hooks: BTreeMap<String, Hook>,
     docs: BTreeMap<String, Doc>,
     gates: BTreeMap<String, Arc<Gate>>,
     queues: BTreeMap<String, VecDeque<Injection>>,
@@ -226,6 +254,9 @@ impl State {
     }
 
     fn row(&self, rel: &str) -> Value {
+        if self.textless.contains(rel) {
+            return json!({ "unrepresentable": true });
+        }
         let doc = &self.docs[rel];
         if doc.dir {
             json!({ "id": esc(&doc_id(rel)), "name": esc(split(rel).1), "mime": wire::DIRECTORY_MIME, "size": -1, "mtime": -1, "flags": 0 })
@@ -234,11 +265,38 @@ impl State {
                 "id": esc(&doc_id(rel)),
                 "name": esc(split(rel).1),
                 "mime": "application/octet-stream",
-                "size": self.size_of(doc),
+                "size": if self.sizeless.contains(rel) { json!(-1) } else { json!(self.size_of(doc)) },
                 "mtime": 1,
                 "flags": doc.flags,
             })
         }
+    }
+
+    /// The row of the root itself, for `rootInfo` and a query of the root's id.
+    fn root_row(&self) -> Result<Value, CallError> {
+        let mime = match self.root {
+            RootRow::Dir => wire::DIRECTORY_MIME,
+            RootRow::File => "application/octet-stream",
+            RootRow::Missing => return Err(CallError::Kotlin(KotlinKind::FileNotFound)),
+        };
+        Ok(json!({ "id": esc(BASE), "name": "Notes", "mime": mime, "size": -1, "mtime": -1, "flags": 0 }))
+    }
+
+    /// A query by id is a stat: it does not list the parent. Under `Fold::Ascii` a case
+    /// variant answers, with the id and name asked for.
+    fn query(&self, args: &Value) -> Result<Value, CallError> {
+        let gone = CallError::Kotlin(KotlinKind::FileNotFound);
+        let rel = rel_of_uri(&args["docUri"]).ok_or(gone)?;
+        if rel.is_empty() {
+            return self.root_row();
+        }
+        let found = self.docs.keys().find(|key| self.names_equal(key, &rel)).ok_or(gone)?;
+        let mut row = self.row(found);
+        if row.get("id").is_some() {
+            row["id"] = json!(esc(&doc_id(&rel)));
+            row["name"] = json!(esc(split(&rel).1));
+        }
+        Ok(row)
     }
 
     fn insert_file(&mut self, rel: &str, size: u64) {
@@ -301,16 +359,9 @@ impl State {
         if self.docs[&rel].dir {
             return Err(CallError::Kotlin(KotlinKind::Io));
         }
-        #[cfg(unix)]
-        {
-            use std::os::fd::IntoRawFd;
-            let path = self.scratch_of(&rel);
-            Ok(json!({ "fd": std::fs::File::open(path).unwrap().into_raw_fd() }))
-        }
-        #[cfg(not(unix))]
-        {
-            Ok(json!({ "fd": 0 }))
-        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        self.descriptor(&rel, &options)
     }
 
     fn create(&mut self, args: &Value) -> Result<Value, CallError> {
@@ -337,6 +388,9 @@ impl State {
     fn move_doc(&mut self, args: &Value, copy_only: bool) -> Result<Value, CallError> {
         let rel = rel_of_uri(&args["docUri"]).filter(|rel| self.docs.contains_key(rel)).ok_or(CallError::Kotlin(KotlinKind::FileNotFound))?;
         let to_parent = rel_of_uri(&args["toParentUri"]).filter(|rel| self.is_dir(rel)).ok_or(CallError::Kotlin(KotlinKind::FileNotFound))?;
+        if self.refuse_taken_moves && self.taken(&to_parent, split(&rel).1, None) {
+            return Err(CallError::Kotlin(KotlinKind::Uncertain));
+        }
         let leaf = self.unique(&to_parent, split(&rel).1, None);
         let target = join(&to_parent, &leaf);
         if copy_only {
@@ -361,23 +415,33 @@ impl State {
         let mode = args["mode"].as_str().unwrap_or("").to_owned();
         self.modes.push(mode.clone());
         self.truncate_for(&rel, &mode);
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        if self.refuse_writes {
+        } else if mode == "wa" {
+            options.append(true);
+        } else {
+            options.write(true);
+        }
+        self.descriptor(&rel, &options)
+    }
+
+    /// The reply of an open: a real descriptor on the document's scratch file where the host
+    /// or the provider can hand one out, else one that cannot be adopted.
+    fn descriptor(&mut self, rel: &str, options: &std::fs::OpenOptions) -> Result<Value, CallError> {
         #[cfg(unix)]
         {
             use std::os::fd::IntoRawFd;
-            let path = self.scratch_of(&rel);
-            let mut options = std::fs::OpenOptions::new();
-            options.read(true);
-            if mode == "wa" {
-                options.append(true);
-            } else {
-                options.write(true);
-            }
-            let file = options.open(path).unwrap();
+            let file = options.open(self.scratch_of(rel)).unwrap();
             Ok(json!({ "fd": file.into_raw_fd() }))
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            Ok(json!({ "fd": 0 }))
+            if !self.real_files {
+                return Ok(json!({ "fd": 0 }));
+            }
+            let file = options.open(self.scratch_of(rel)).unwrap();
+            Ok(json!({ "fd": super::plugin::test_fds::register(file) }))
         }
     }
 
@@ -394,7 +458,6 @@ impl State {
         }
     }
 
-    #[cfg(unix)]
     fn scratch_of(&mut self, rel: &str) -> PathBuf {
         if let Some(path) = self.docs[rel].scratch.clone() {
             return path;
@@ -408,6 +471,16 @@ impl State {
 
 impl FakeProvider {
     pub(crate) fn new(fold: Fold) -> Arc<FakeProvider> {
+        FakeProvider::build(fold, false)
+    }
+
+    /// `new`, with descriptors that work on every host, so a row that reads or writes
+    /// bytes runs everywhere.
+    pub(crate) fn with_real_files(fold: Fold) -> Arc<FakeProvider> {
+        FakeProvider::build(fold, true)
+    }
+
+    fn build(fold: Fold, real_files: bool) -> Arc<FakeProvider> {
         let scratch_dir = std::env::temp_dir().join(format!(
             "saf-fake-provider-{}-{}",
             std::process::id(),
@@ -416,6 +489,15 @@ impl FakeProvider {
         std::fs::create_dir_all(&scratch_dir).unwrap();
         let state = State {
             fold,
+            real_files,
+            grant_gone: false,
+            root: RootRow::Dir,
+            empty_listings: BTreeSet::new(),
+            sizeless: BTreeSet::new(),
+            textless: BTreeSet::new(),
+            refuse_taken_moves: false,
+            refuse_writes: false,
+            hooks: BTreeMap::new(),
             docs: BTreeMap::new(),
             gates: BTreeMap::new(),
             queues: BTreeMap::new(),
@@ -439,7 +521,6 @@ impl FakeProvider {
     }
 
     /// A file holding exactly `bytes`; reads and writes through a descriptor see them.
-    #[cfg(unix)]
     pub(crate) fn add_file_bytes(&self, rel: &str, bytes: &[u8]) {
         let mut state = self.lock();
         state.insert_file(rel, bytes.len() as u64);
@@ -448,7 +529,6 @@ impl FakeProvider {
     }
 
     /// The bytes of a file the fake holds (its descriptor scratch), if it has any.
-    #[cfg(unix)]
     pub(crate) fn bytes_of(&self, rel: &str) -> Option<Vec<u8>> {
         let state = self.lock();
         let path = state.docs.get(rel)?.scratch.clone()?;
@@ -464,6 +544,52 @@ impl FakeProvider {
 
     pub(crate) fn set_flags(&self, rel: &str, flags: i32) {
         self.lock().docs.get_mut(rel).unwrap().flags = flags;
+    }
+
+    /// `rel` and everything below it leaves the tree without a call.
+    pub(crate) fn remove(&self, rel: &str) {
+        let below = format!("{rel}/");
+        self.lock().docs.retain(|key, _| key != rel && !key.starts_with(&below));
+    }
+
+    /// The grant leaves the persisted list and every other verb is rejected as `security`.
+    pub(crate) fn grant_gone(&self) {
+        self.lock().grant_gone = true;
+    }
+
+    pub(crate) fn set_root(&self, root: RootRow) {
+        self.lock().root = root;
+    }
+
+    /// The directory `rel` lists no rows whatever it holds; a query by id still answers.
+    pub(crate) fn list_as_empty(&self, rel: &str) {
+        self.lock().empty_listings.insert(rel.to_owned());
+    }
+
+    /// The row of `rel` has no size.
+    pub(crate) fn without_size(&self, rel: &str) {
+        self.lock().sizeless.insert(rel.to_owned());
+    }
+
+    /// The row of `rel` has no text form.
+    pub(crate) fn without_text(&self, rel: &str) {
+        self.lock().textless.insert(rel.to_owned());
+    }
+
+    /// A move onto a taken name is rejected as `uncertain` and changes nothing, as
+    /// Android's external storage provider does.
+    pub(crate) fn refuse_taken_moves(&self) {
+        self.lock().refuse_taken_moves = true;
+    }
+
+    /// Later opens for writing hand out a descriptor that cannot write.
+    pub(crate) fn refuse_writes(&self, refuse: bool) {
+        self.lock().refuse_writes = refuse;
+    }
+
+    /// Runs `hook` once, just before the next call of `verb` is served.
+    pub(crate) fn before(&self, verb: &str, hook: impl FnOnce(&FakeProvider) + Send + 'static) {
+        self.lock().hooks.insert(verb.to_owned(), Box::new(hook));
     }
 
     /// The next calls of `verb` take these injections in order; later calls are normal.
@@ -530,16 +656,32 @@ impl Transport for FakeProvider {
             gate.pass();
             state = self.lock();
         }
+        if let Some(hook) = state.hooks.remove(verb) {
+            drop(state);
+            hook(self);
+            state = self.lock();
+        }
         let injection = state.queues.get_mut(verb).and_then(VecDeque::pop_front).unwrap_or_else(Injection::normal);
+        if state.grant_gone && verb != "persisted" {
+            return Err(CallError::Kotlin(KotlinKind::Security));
+        }
         match verb {
-            "persisted" => Ok(json!({ "rows": [{ "uri": TREE_URI, "read": true, "write": true }] })),
-            "rootInfo" => Ok(json!({ "id": esc(BASE), "name": "Notes", "mime": wire::DIRECTORY_MIME, "size": -1, "mtime": -1, "flags": 0 })),
+            "persisted" => {
+                if let Some(error) = State::fail_of(&injection.fail) {
+                    return Err(error);
+                }
+                let grants = if state.grant_gone { json!([]) } else { json!([{ "uri": TREE_URI, "read": true, "write": true }]) };
+                Ok(json!({ "rows": grants }))
+            }
+            "rootInfo" => state.settle(&injection, |st| st.root_row()),
+            "query" => state.settle(&injection, |st| st.query(&args)),
             "list" => {
                 if let Some(error) = State::fail_of(&injection.fail) {
                     return Err(error);
                 }
                 let dir = rel_of_uri(&args["docUri"]).filter(|rel| state.is_dir(rel)).ok_or(CallError::Kotlin(KotlinKind::FileNotFound))?;
-                let rows: Vec<Value> = state.children(&dir).iter().map(|rel| state.row(rel)).collect();
+                let shown = if state.empty_listings.contains(&dir) { Vec::new() } else { state.children(&dir) };
+                let rows: Vec<Value> = shown.iter().map(|rel| state.row(rel)).collect();
                 Ok(json!({ "rows": rows }))
             }
             "openRead" => {

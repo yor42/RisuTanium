@@ -1269,6 +1269,8 @@ pub fn run() {
             #[cfg(all(feature = "measure", target_os = "android"))]
             saf_tree::measure_release::saf_measure_release,
             #[cfg(all(feature = "measure", target_os = "android"))]
+            sync_folder::selftest_saf::sync_folder_saf_selftest,
+            #[cfg(all(feature = "measure", target_os = "android"))]
             saf_tree::measure_hold::saf_measure_hold_write
         ])
         .build(context)

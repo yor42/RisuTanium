@@ -29,6 +29,7 @@ pub(crate) const VERB_TAKE: &str = "takePersistable";
 pub(crate) const VERB_RELEASE: &str = "releasePersistable";
 pub(crate) const VERB_PERSISTED: &str = "persisted";
 pub(crate) const VERB_ROOT_INFO: &str = "rootInfo";
+pub(crate) const VERB_QUERY: &str = "query";
 pub(crate) const VERB_LIST: &str = "list";
 pub(crate) const VERB_OPEN_READ: &str = "openRead";
 pub(crate) const VERB_CREATE_FILE: &str = "createFile";
