@@ -53,7 +53,7 @@ Left as it is, in the PR body: on Android each schedule builds its own search in
 
 ## For the next parts
 
-- **L48** is built for the page, see "Part 3" below. The server is still open.
+- **L48** is built: the page in "Part 3" below, the server in "Part 5".
 - **Changing the checklist from a schedule (MC-17411).** `unattendedGate` in `src/ts/process/mcp/unattended.ts` refuses the tool as `class`, and `checklistAllowed: false` in S/unattendedRun.ts keeps it off the list. The desktop needs a sink (`registerChecklistSink`); Node needs a way for the change to reach the saved chat. The introduction must then name the tool again.
 
 # Part 3: a chat that is too long is summarized first (L48, page)
@@ -70,7 +70,7 @@ Date 2026-12-28. Session schedsum, branch `claude/schedsum`, PR #3118, base 3ca9
 
 ## For the next parts
 
-- **L48 on the server (second PR).** It needs:
+- **L48 on the server.** Built, see "Part 5". It needed:
   - a record for the summary in `server/node/scheduleOutbox.cjs`, with a new `needs` token, so that older servers and pages keep it unread; it is sent before the record of the reply;
   - its import in S/scheduleIntake.ts through `storeRunSummary`, so it carries the identity of the earlier summary and of the covered turns;
   - runs that read a summary still waiting on the server (S/waitingReplies.ts), or every run pays again;
@@ -118,3 +118,29 @@ PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-searc
 - Additional Parameters and the Custom API settings are global, not part of a task preset. The refusal is a notice: the schedule is still saved, as with every other refusal.
 - The Utility screen shows a Claude reply's thoughts as plain text with their `<Thoughts>` marks. This part does not change that screen.
 - A run whose reply was paused still reads "Last: done" on its schedule row; the "(stopped)" mark is on the reply.
+
+# Part 5: a run on the server summarizes a chat that is too long (L48, server)
+
+Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6cc with 007500a2c merged. Plan: `PLAN-summary-server.md`; `CHECKLIST-summary-server.md` wins over it. Gate 1: `g1-summary-server.md`. No new ruling; MC-17460 to 17469 are unused. N = `server/node`.
+
+## Decisions in the code
+
+- **A record of its own.** The server's runner posts the summary as an outbox record of kind `summary` (S/summaryRecord.ts), before it counts the tokens in the day and before it asks for the reply. Its blob has no `id`, `slot` or `slotAt`, on purpose: pages of 0.1.4 to 0.1.6 would otherwise take it for a second record of the reply and remove it. Its key uses attempt 9, which no page derives.
+- **Saved turns only.** A summary on the server never covers a waiting reply, a last pair that offers Continue, or a last user turn without a reply (`keepUnanswered`): the runner cannot see that a page is still answering. Both `planRunSummary` and `summarySourceOf` need that option there; the page passes neither.
+- **What it read** is one SHA-256 (`basis`) over the earlier summary and every covered turn. A new member of a turn that a summary reads must go into `sourceFits` and into `basisOf`.
+- **A waiting summary is an item of the waiting replies** (`WaitingReply.summary`). Every reader of a chat on the runner goes through `withWaiting` or `withSummaries`; reading the saved chat directly pays for a second summary.
+- **The import** (S/summaryIntake.ts) runs after the replies and outside the intake core, which never sees these records. A record leaves only after a confirmed save, or when a proven current tree shows that it cannot fit. A record that stays holds the later ones of its chat.
+- **The length on the server is judged after the list is read**, in `handleDue`, no longer in `staticReason`.
+
+## For the next parts
+
+- What part 3 says for L49 holds here too: a summary takes part of a run's minutes.
+- Any new kind of record: pages before it must read it as a stray (see the first point), and `nodeOutboxDrain.ts` needs to know whether a dropped one is worth a notice.
+
+## Tests
+
+S/tests/nodeRunSummary.test.ts, nodeSummaryIntake.test.ts, summaryRecord.test.ts, waitingReplies.test.ts, nodeRunnerWaiting.test.ts and `src/ts/storage/tests/nodeOutboxSummary.test.ts`. No real browser runner and no real provider was used.
+
+## Known limits
+
+They are in the PR body.
