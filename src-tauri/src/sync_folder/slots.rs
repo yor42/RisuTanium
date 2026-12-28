@@ -635,7 +635,7 @@ pub(crate) fn slots_prune<S: SyncSink>(sink: &S, keep: &Id26) -> Result<PruneRep
 // Test-only until the settings screen exists: nothing in the page calls them yet.
 
 fn gate() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 /// The sink over the bound folder, built on a blocking thread.

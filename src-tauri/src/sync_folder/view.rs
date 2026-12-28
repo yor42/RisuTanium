@@ -1315,7 +1315,7 @@ pub(crate) fn run_need<O: FileOps>(lease: &mut Lease<'_>, ops: &O, body: &[u8]) 
 // ---------------------------------------------------------------- commands
 
 fn gate() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 fn failed(code: SessionCode) -> String {

@@ -92,6 +92,8 @@ class FakeFolder implements SyncNative {
     readbackAltersBytes = false
     commitState: InitCommitState = 'created'
     initState: InitBeginReply = { state: 'fresh', folderId: FOLDER, slotId: id('s') }
+    /** A phone's folder: `slots_list` then says that the old key files stay. */
+    keepsOld = false
 
     add(slot: MadeSlot): this {
         this.files.set(slot.id, slot.bytes)
@@ -127,6 +129,7 @@ class FakeFolder implements SyncNative {
             newerPresent,
             damagedPresent,
             tooMany: this.files.size > 256,
+            ...(this.keepsOld ? { keepsOldSlots: true } : {}),
         }
     }
 
@@ -456,6 +459,92 @@ describe('S2-SLOT rewrap, crash and order', () => {
         }
         const { kdf } = fakeKdf()
         expect(await unlock(folder, PW, { kdf })).toMatchObject({ kind: 'ok', slotId: id('b'), prune: 'failed' })
+    })
+})
+
+describe('a folder that keeps the old key files (a phone)', () => {
+    const CHANGED = 1_000_000
+    const THIRD_PW = new TextEncoder().encode('third password')
+    const MINUTE = 60_000
+
+    /** A phone folder with one key file, changed once at `CHANGED`. */
+    async function changed(): Promise<{ folder: FakeFolder, kdf: Kdf, slotId: string }> {
+        const folder = new FakeFolder().add(await made(id('a'), null, 10))
+        folder.keepsOld = true
+        const { kdf } = fakeKdf()
+        const result = await rewrap(folder, PW, NEW_PW, { kdf, cost: COST, now: () => CHANGED, rng: seededRng('ch') })
+        if (result.kind !== 'ok') {
+            throw new Error(result.kind)
+        }
+        return { folder, kdf, slotId: result.slotId }
+    }
+
+    test('T27 a change keeps both key files, asks for no delete and says that the old one is kept', async () => {
+        const folder = new FakeFolder().add(await made(id('a'), null, 10))
+        folder.keepsOld = true
+        const { kdf } = fakeKdf()
+        const result = await rewrap(folder, PW, NEW_PW, { kdf, cost: COST, now: () => CHANGED, rng: seededRng('t27') })
+        expect(folder.calls('prune')).toEqual([])
+        expect(folder.files.size).toBe(2)
+        expect(result).toMatchObject({ kind: 'ok', prune: 'kept' })
+    })
+
+    /** A phone folder as a change at `CHANGED` leaves it: the old key file and the one that replaces it. */
+    async function afterChange(): Promise<{ folder: FakeFolder, kdf: Kdf, slotId: string }> {
+        const folder = new FakeFolder().add(await made(id('a'), null, 10, PW)).add(await made(id('b'), id('a'), CHANGED, NEW_PW))
+        folder.keepsOld = true
+        return { folder, kdf: fakeKdf().kdf, slotId: id('b') }
+    }
+
+    test('T28 an opening with the new password keeps the old file for two minutes and then deletes it', async () => {
+        const { folder, kdf, slotId } = await afterChange()
+        for (const at of [CHANGED, CHANGED + 2 * MINUTE - 1000]) {
+            expect(await unlock(folder, NEW_PW, { kdf, now: () => at })).toMatchObject({ kind: 'ok', slotId, prune: 'skipped' })
+        }
+        expect(folder.calls('prune')).toEqual([])
+        expect(folder.files.size).toBe(2)
+        expect(await unlock(folder, NEW_PW, { kdf, now: () => CHANGED + 2 * MINUTE })).toMatchObject({ kind: 'ok', prune: 'done' })
+        expect([...folder.files.keys()]).toEqual([slotId])
+    })
+
+    test('T28 a key file dated in the future is not held back', async () => {
+        const { folder, kdf, slotId } = await afterChange()
+        expect(await unlock(folder, NEW_PW, { kdf, now: () => CHANGED - 1 })).toMatchObject({ kind: 'ok', prune: 'done' })
+        expect([...folder.files.keys()]).toEqual([slotId])
+    })
+
+    test('T29 two changes within two minutes leave three files, and one later opening leaves the newest', async () => {
+        const { folder, kdf } = await changed()
+        const second = await rewrap(folder, NEW_PW, THIRD_PW, { kdf, cost: COST, now: () => CHANGED + MINUTE, rng: seededRng('t29') })
+        expect(second).toMatchObject({ kind: 'ok', prune: 'kept' })
+        expect(folder.files.size).toBe(3)
+        for (const password of [PW, NEW_PW, THIRD_PW]) {
+            expect((await unlock(folder, password, { kdf, now: () => CHANGED + MINUTE })).kind).toBe('ok')
+        }
+        expect(folder.calls('prune')).toEqual([])
+        await unlock(folder, THIRD_PW, { kdf, now: () => CHANGED + 3 * MINUTE })
+        expect([...folder.files.keys()]).toEqual([second.kind === 'ok' ? second.slotId : ''])
+    })
+
+    test('T29 a second change after three minutes deletes the first file and keeps the other two', async () => {
+        const { folder, kdf, slotId } = await changed()
+        const second = await rewrap(folder, NEW_PW, THIRD_PW, { kdf, cost: COST, now: () => CHANGED + 3 * MINUTE, rng: seededRng('t29b') })
+        expect(second).toMatchObject({ kind: 'ok', prune: 'kept' })
+        expect([...folder.files.keys()].sort()).toEqual([slotId, second.kind === 'ok' ? second.slotId : ''].sort())
+    })
+
+    test('T30 a PC deletes the old file at once, the phone then asks for nothing, and the old password deletes nothing', async () => {
+        const { folder, kdf, slotId } = await changed()
+        await unlock(folder, PW, { kdf, now: () => CHANGED + 10 * MINUTE })
+        expect(folder.calls('prune')).toEqual([])
+        expect(folder.files.size).toBe(2)
+        folder.keepsOld = false
+        expect(await unlock(folder, NEW_PW, { kdf, now: () => CHANGED })).toMatchObject({ kind: 'ok', prune: 'done' })
+        expect([...folder.files.keys()]).toEqual([slotId])
+        folder.keepsOld = true
+        const before = folder.calls('prune').length
+        expect(await unlock(folder, NEW_PW, { kdf, now: () => CHANGED + 10 * MINUTE })).toMatchObject({ kind: 'ok', prune: 'skipped' })
+        expect(folder.calls('prune').length).toBe(before)
     })
 })
 

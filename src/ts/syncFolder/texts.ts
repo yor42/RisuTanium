@@ -51,7 +51,7 @@ const timed = (createdAt: number | null | undefined): number | null => (createdA
 
 export type StopGroup =
     | 'error' | 'storage' | 'disk' | 'store' | 'changed' | 'busy' | 'newer' | 'twice' | 'other' | 'none' | 'identity' | 'verify'
-    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled' | 'keysLocked'
+    | 'arriving' | 'damaged' | 'tooMany' | 'declined' | 'replace' | 'restart' | 'canceled' | 'keysLocked' | 'lost'
 
 export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     internal: 'error', order: 'error', 'session-gone': 'error', 'not-fast-forward': 'error', 'needs-choice': 'error',
@@ -75,6 +75,7 @@ export const STOP_GROUPS: Readonly<Record<SyncStopCode, StopGroup>> = {
     restart: 'restart',
     canceled: 'canceled',
     'keys-locked': 'keysLocked',
+    'access-lost': 'lost',
 }
 
 /** `forget`: the way out is to forget this folder, which the message offers. */
@@ -140,6 +141,7 @@ const GROUP_TEXTS: Readonly<Record<StopGroup, (stop: SyncStop, context: StopCont
     canceled: (_stop, context) => ok(context.afterQuestion
         ? joined(texts().stop.canceled, texts().stop.canceledAsksAgain)
         : texts().stop.canceled),
+    lost: () => ({ text: texts().stop.accessLost, action: 'choose-folder' }),
 }
 
 /** What a landed page shows for `code`: only these rows, and each with "Restart now". */
@@ -192,6 +194,7 @@ const RETRY_GROUP_TEXTS: Readonly<Record<StopGroup, ((stop: SyncStop) => StopTex
     replace: null,
     restart: () => restart(texts().retry.restart),
     canceled: () => ok(texts().retry.canceled),
+    lost: null,
 }
 
 /** The stop of a clean-up, a Check or a password change: none of them says that a Sync stopped or asks to sync again for nothing. */
@@ -268,6 +271,19 @@ export const FOLDER_TEXTS: Readonly<Record<FolderCode, () => string>> = {
 
 export function folderText(code: string): string {
     return Object.hasOwn(FOLDER_TEXTS, code) ? FOLDER_TEXTS[code as FolderCode]() : texts().stop.error
+}
+
+/** The refusals only a phone's folder gives, which any press can meet: a pick's two, and a folder the app lost. */
+export type PhoneCode = 'overlap' | 'pick-place' | 'access-lost'
+
+export const PHONE_TEXTS: Readonly<Record<PhoneCode, () => StopText>> = {
+    overlap: () => ok(texts().folder.workspaceOverlap),
+    'pick-place': () => ok(texts().folder.pickPlace),
+    'access-lost': () => ({ text: texts().stop.accessLost, action: 'choose-folder' }),
+}
+
+export function phoneText(code: string): StopText | null {
+    return Object.hasOwn(PHONE_TEXTS, code) ? PHONE_TEXTS[code as PhoneCode]() : null
 }
 
 export type PickFlag = 'driveRoot' | 'overlap' | 'pageReach'
@@ -352,7 +368,8 @@ export function sweepLine(did: SyncDid, formats: Formats): string | null {
     const retention = sweep.retention
     const stops = [sweep.stop, retention?.stop ?? null]
     for (const stop of stops) {
-        if (stop !== null && Object.hasOwn(SWEEP_TEXTS, stop)) {
+        // A phone's folder is never cleaned, which is nothing to tell.
+        if (stop !== null && stop !== 'phone' && Object.hasOwn(SWEEP_TEXTS, stop)) {
             const text = SWEEP_TEXTS[stop]
             if (text !== null) {
                 return text(sweep, did.ownGap, formats)
@@ -1328,6 +1345,7 @@ export const PRUNE_TEXTS: Readonly<Record<PruneOutcome, () => string>> = {
     done: () => texts().password.changed,
     skipped: () => texts().password.oldMayOpen,
     failed: () => texts().password.oldMayOpen,
+    kept: () => texts().password.kept,
 }
 
 type RewrapStage = Extract<RewrapResult, { kind: 'failed' }>['stage']

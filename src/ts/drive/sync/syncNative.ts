@@ -30,6 +30,8 @@ export interface SlotsListReply {
     readonly newerPresent: boolean
     readonly damagedPresent: boolean
     readonly tooMany: boolean
+    /** Set by a phone's folder only: a password change must not delete the old key files. */
+    readonly keepsOldSlots?: boolean
 }
 
 export type InitBeginState = 'fresh' | 'leftoverData' | 'markerOk' | 'markerNewer' | 'markerDamaged'
@@ -229,7 +231,8 @@ export interface Waiting {
 }
 
 export interface SweepReply {
-    readonly stop: SweepStop | null
+    /** `phone`: a phone's folder is never cleaned. */
+    readonly stop: SweepStop | 'phone' | null
     readonly retention: Tally & { readonly stop: RetentionStop | null }
     readonly packs: Tally
     readonly halves: Tally

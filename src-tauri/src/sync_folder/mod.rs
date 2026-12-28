@@ -1,6 +1,7 @@
 //! The sync folder (#410): the record of the picked folder, the pick, forget and
-//! status commands, and the run lock. Everything here is desktop-only at run time
-//! and device-local: no value of this module is part of a `.bin`, `.rtb` or store
+//! status commands, and the run lock. Its commands answer on PCs and on Android
+//! (the clean-up and the saved list of deletes on PCs only). Everything here is
+//! device-local: no value of this module is part of a `.bin`, `.rtb` or store
 //! export.
 //!
 //! - `record`: `<app_local_data>/.sync-folder.json`, its decode states and the
@@ -122,6 +123,13 @@ mod tests_stage;
 mod tests_vectors;
 #[cfg(test)]
 mod tests_view;
+
+/// The gate of the commands that PCs and phones share. The clean-up and the saved list of
+/// deletes are not among them and keep the PC's own gate (MC-17280, MC-17363).
+pub(crate) fn phone_gate() -> Result<(), String> {
+    crate::folder_fs::platform_gate(cfg!(any(desktop, target_os = "android")))
+        .map_err(|code| SyncCode::from(code).as_str().to_owned())
+}
 
 /// Whether this build takes a byte body as text. Android's bridge sends every call as JSON and
 /// takes no raw body, so there the page sends `{ bodyBase64 }`.

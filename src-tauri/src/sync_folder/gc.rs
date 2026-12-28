@@ -1165,7 +1165,7 @@ fn stop_all(lease: &mut Lease<'_>, stop: &'static str, mut reply: SweepReply) ->
 pub(crate) async fn sync_folder_sweep(app: AppHandle, token: u64) -> Result<SweepReply, String> {
     use tauri::Manager;
 
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())?;
+    super::phone_gate()?;
     tauri::async_runtime::spawn_blocking(move || {
         let sessions = app.state::<SessionState>();
         let mut lease = sessions.lease(token)?;

@@ -48,7 +48,7 @@ use crate::folder_fs::roots::{
     canonical_with_rest, env_idents, protected_by_identity, EnvInput, EnvMode, Policy, RootsLock,
 };
 use crate::folder_fs::walk::starts_with_components;
-use crate::folder_fs::{ident, platform_gate, Code, FolderFs, Kind, RealFs};
+use crate::folder_fs::{ident, Code, FolderFs, Kind, RealFs};
 use crate::saf_tree::authority::{PickReply as SafPickReply, SyncPickError};
 use crate::saf_tree::plugin as saf;
 use crate::saf_tree::refuse::PickRefusal;
@@ -123,7 +123,6 @@ pub(crate) enum PhonePickCode {
 }
 
 impl PhonePickCode {
-    #[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             PhonePickCode::Overlap => "overlap",
@@ -153,7 +152,6 @@ fn phone_code(error: SyncPickError<SyncCode>) -> PhonePickCode {
 }
 
 /// The pick of a phone, in place of the folder dialog and `SyncCtx::pick`.
-#[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
 pub(crate) async fn phone_pick<R: Runtime>(app: AppHandle<R>) -> Result<PickReply, PhonePickCode> {
     match saf::pick_sync(app).await.map_err(phone_code)? {
         SafPickReply::Cancelled => Ok(PickReply::Cancelled { cancelled: true }),
@@ -164,7 +162,6 @@ pub(crate) async fn phone_pick<R: Runtime>(app: AppHandle<R>) -> Result<PickRepl
 }
 
 /// The forget of a phone: the record, then the folder's row and grant.
-#[cfg_attr(not(test), allow(dead_code))] // the command does not take the phone path yet
 pub(crate) async fn phone_forget<R: Runtime>(app: AppHandle<R>) -> Result<EmptyReply, SyncCode> {
     saf::forget_sync(app).await?;
     Ok(EmptyReply {})
@@ -355,7 +352,7 @@ fn code_text(code: SyncCode) -> String {
 }
 
 pub(super) fn gate() -> Result<(), String> {
-    platform_gate(cfg!(desktop)).map_err(|code| code_text(SyncCode::from(code)))
+    super::phone_gate()
 }
 
 /// The bases of the desktop allow scope, as the resolver spells them. A resolver
@@ -415,6 +412,10 @@ where
 #[tauri::command]
 pub(crate) async fn sync_folder_pick(app: AppHandle) -> Result<PickReply, String> {
     gate()?;
+    // A phone has the system's tree picker in place of the folder dialog.
+    if cfg!(target_os = "android") {
+        return phone_pick(app).await.map_err(|code| code.as_str().to_owned());
+    }
     #[cfg(desktop)]
     {
         // No dialog while a run holds the lock.
@@ -433,12 +434,20 @@ pub(crate) async fn sync_folder_pick(app: AppHandle) -> Result<PickReply, String
 
 #[tauri::command]
 pub(crate) async fn sync_folder_forget(app: AppHandle) -> Result<EmptyReply, String> {
+    gate()?;
+    // A phone's folder has a row and a grant to drop besides the record.
+    if cfg!(target_os = "android") {
+        return phone_forget(app).await.map_err(code_text);
+    }
     run(app, |ctx| ctx.forget()).await
 }
 
 /// The computer name of this PC. The read panics when the OS call fails; that is no
-/// name, not a failed status.
+/// name, not a failed status. A phone gives none, so the name field starts empty there.
 fn read_host() -> Option<String> {
+    if cfg!(target_os = "android") {
+        return None;
+    }
     std::panic::catch_unwind(tauri_plugin_os::hostname).ok()
 }
 

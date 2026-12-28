@@ -548,7 +548,9 @@ fn body_at(text: &str, from: usize) -> &str {
 
 const GATES: [&str; 3] = ["gate()?", "platform()?", "platform_gate("];
 /// What reaches the record, a session or the sink.
-const USES: [&str; 6] = ["spawn_blocking", "app.state", "with_bound_sink", "with_sync_ctx", "pick_dialog", "save_dialog"];
+const USES: [&str; 8] = [
+    "spawn_blocking", "app.state", "with_bound_sink", "with_sync_ctx", "pick_dialog", "save_dialog", "phone_pick(", "phone_forget(",
+];
 
 fn first(body: &str, needles: &[&str]) -> Option<usize> {
     needles.iter().filter_map(|needle| body.find(needle)).min()
@@ -573,7 +575,7 @@ fn every_sync_folder_command_is_gated_before_it_reaches_the_record_or_the_sink()
             let line = text[signature..].lines().next().unwrap();
             let name = line.split("fn ").nth(1).and_then(|rest| rest.split(['(', '<']).next()).expect("a name");
             let body = body_at(text, signature);
-            let gated = if first(body, &GATES).is_none() && body.contains("run(app") {
+            let gated = if first(body, &GATES).is_none() && first(body, &USES).is_none() && body.contains("run(app") {
                 // The gate is the first thing of the file's `run`.
                 let helper = text.find("async fn run<").or_else(|| text.find("async fn run(")).expect("a run helper");
                 gated_before_use(body_at(text, helper))
@@ -592,6 +594,80 @@ fn every_sync_folder_command_is_gated_before_it_reaches_the_record_or_the_sink()
         .collect();
     assert!(!registered.is_empty());
     assert_eq!(commands, registered);
+}
+
+/// What a command's gate lets through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Gate {
+    /// PCs and phones.
+    Both,
+    /// PCs only.
+    Pc,
+    /// Android only: the self-test of a measurement build.
+    Android,
+}
+
+/// The gate of a command's body in the file `text`: the one it names itself, else the one of the
+/// local helper it calls (`platform`, `gate`, or the file's `run`).
+fn gate_of(text: &str, body: &str) -> Gate {
+    if body.contains("phone_gate()") {
+        return Gate::Both;
+    }
+    if body.contains("platform_gate(cfg!(desktop))") {
+        return Gate::Pc;
+    }
+    if body.contains("platform_gate(cfg!(target_os = \"android\"))") {
+        return Gate::Android;
+    }
+    let helper = if body.contains("platform()?") {
+        "fn platform() ->"
+    } else if body.contains("gate()?") {
+        "fn gate() ->"
+    } else {
+        assert!(body.contains("run(app"), "no gate in {body}");
+        if text.contains("async fn run<") { "async fn run<" } else { "async fn run(" }
+    };
+    gate_of(text, body_at(text, text.find(helper).expect("the gate helper")))
+}
+
+#[test]
+fn t15_each_command_has_the_gate_of_its_platforms() {
+    const BOTH: [&str; 50] = [
+        "pick", "forget", "status", "set_name",
+        "slots_list", "init_begin", "init_commit", "slot_publish", "slots_prune",
+        "session_open", "session_close",
+        "view", "read_objects", "need", "locate", "leaf_head",
+        "push_begin", "put_objects", "obj_open", "obj_write", "obj_close", "hash_assets", "put_assets", "base_read", "recover",
+        "push_prepare", "push_publish_root", "push_verify", "push_advance", "repair_begin", "repair_end",
+        "pull_begin", "pull_add_replacing", "pull_drop", "pull_committing", "pull_uncommit", "pull_landed", "choice_drop",
+        "held_side", "pull_side_started", "pull_item_failed", "pull_advance", "stage_objects", "stage_read", "pull_free",
+        "pull_probe_keys", "pull_flush",
+        "check_begin", "check_step",
+        "sweep",
+    ];
+    const PC: [&str; 3] = ["clean_list", "clean_apply", "removed_save"];
+    const ANDROID: [&str; 1] = ["saf_selftest"];
+    let mut expected = std::collections::BTreeMap::new();
+    for (gate, names) in [(Gate::Both, &BOTH[..]), (Gate::Pc, &PC[..]), (Gate::Android, &ANDROID[..])] {
+        for name in names {
+            assert!(expected.insert(format!("sync_folder_{name}"), gate).is_none(), "{name} twice");
+        }
+    }
+    let mut files = Vec::new();
+    production_sources(&source_root().join("sync_folder"), &mut files);
+    let mut found = std::collections::BTreeMap::new();
+    for (_, text) in &files {
+        for (at, _) in text.match_indices("\n#[tauri::command]\n") {
+            let signature = at + 1 + "#[tauri::command]\n".len();
+            let line = text[signature..].lines().next().unwrap();
+            let name = line.split("fn ").nth(1).and_then(|rest| rest.split(['(', '<']).next()).expect("a name");
+            found.insert(name.to_owned(), gate_of(text, body_at(text, signature)));
+        }
+    }
+    assert_eq!(found, expected);
+    let module = &files.iter().find(|(name, _)| name == "mod.rs").expect("mod.rs").1;
+    let shared = body_at(module, module.find("fn phone_gate()").expect("the shared gate"));
+    assert!(shared.contains("platform_gate(cfg!(any(desktop, target_os = \"android\")))"), "{shared}");
 }
 
 #[test]

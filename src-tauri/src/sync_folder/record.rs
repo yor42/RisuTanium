@@ -459,14 +459,11 @@ impl SyncState {
         }
     }
 
-    #[cfg_attr(not(desktop), allow(dead_code))] // the commands that call it are desktop-gated
     pub(crate) fn running(&self) -> bool {
         lock(&self.inner).run_held
     }
 
-    /// Takes the run lock; a second call answers `busy`. In this stage only tests
-    /// call it.
-    #[cfg_attr(not(test), allow(dead_code))] // the first caller is a later stage
+    /// Takes the run lock; a second call answers `busy`.
     pub(crate) fn begin_run(&self) -> Result<RunGuard<'_>, SyncCode> {
         let mut guard = lock(&self.inner);
         if guard.run_held {
