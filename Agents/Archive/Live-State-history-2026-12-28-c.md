@@ -1,0 +1,47 @@
+# Live State history, replaced on 2026-12-28 (third refresh)
+
+The "Current state" and "Open governance follow-ups" sections of [Live-State](../Live-State.md) as observed on 2026-12-28 between about 09:00 and 09:15 KST, verbatim. Links are as written there, so relative paths start at `Agents/`. Newer observations are in Live-State.
+
+## Current state
+
+All statements below were observed on 2026-12-28 between about 09:00 and 09:15 KST, from the worktree `claude/records18`, except where a bullet says it is carried from an earlier observation. Each names its source; a fresh read supersedes it.
+
+- **Latest release: 0.1.6**, published 2026-12-27T11:27:46Z, marked Latest, tag `v0.1.6` = `85fd31b75` (`gh release list`). Checked before publishing on Windows, a Note 9 and a Node server, and by both update offers afterwards: [ROW-W1-N1](stages/3041/ROW-W1-N1.md), [ROW-A1](stages/3041/ROW-A1.md). The server image `ghcr.io/yor42/risutanium:v0.1.6` is published for amd64 and arm64 and is `latest` (run 52101618254); nobody has started it. 0.1.5 is `038304591`.
+
+- **Release 0.1.6 leftovers** (#3041): the start at sign-in with the tray icon (PRECHECKS section 6, W1 step 5) was never run on a release build and needs the maintainer, as does the update of their own phone. No next release is planned in a ticket. Carried from the earlier block; #3041 is open (`gh issue view`).
+
+- **Data format since 0.1.6:** once a chat with kept rerolls and long-term memory is changed, 0.1.3 to 0.1.5 cannot open that data or restore an `.rtb` made from it; they ask for an update and change nothing (MC-16681, MC-16684, PR #3018). The release notes and the wiki say so. The reader (#3011) cannot be reverted any more. All differences to 0.1.5: [DATA-COMPARISON](stages/3041/DATA-COMPARISON.md).
+
+- **Sync folder (desktop):** #3074 (closed #2587) is on `main`, so the "Sync folder" row shows in every build from `main`; 0.1.6 does not have it. From the first release with it on, every later build has to read its sync record and folder format (MC-350). #3092 (closed #2806) is merged too: a pull makes the stores in the browser's database safe on disk, and a later Sync asks when a loss of the plugin settings is detected; six limits are listed in its PR text. Not tested: a real power cut and a loss in the browser's database (PR #3092). Never tested with a real sync app: the automatic delete of unused files (MC-17173). Not tested at all: sync apps other than MEGA, network drives, macOS and Linux (MC-17172, PR #3074).
+
+- **Sync folder (Android):** sized and ruled in #3098 (MC-17280 to MC-17282): three PRs, off by default with one warning, phones never delete old packs, a phone sends its API keys unlocked inside the sealed folder, MEGA is the first sync app to test. Stage issues #3095, #3096, #3097; #2588 stays open as their tracker. Stage 1 is the draft PR #3103 (head `4d6db84df`), where nothing is visible yet and a phone cannot upload; its PR text does not yet tick CI, the device self-test, the Note 9 run or Gate 2. Not tested per #3098: a real sync app on a phone, Android 11 or later, a real power cut, memory with a large library.
+
+- **On `main` after 0.1.6** (`git log --first-parent 85fd31b75..origin/main` and the PR texts), in short: an auto-approve choice for tool calls per chat or assistant (#3060); Hybrid replies with tools stream on Google, Vertex, DeepSeek, OpenRouter and Custom (#3066, #3081); more model types in Utility and Hybrid: NanoGPT, Ollama, Mistral (#3089), OpenAI Responses, Bedrock Claude, Cohere (#3091), Kobold, Ooba and OpenRouter instruct (#3093), of which only NanoGPT and OpenAI Responses get tools and the rest are chat only; one speaker for the Hybrid chat and Quick Chat, a speaking mark and a speaking style (#3070, #3077); desktop schedules run with tools and ticked online servers, can use the assistant's remembered folders and can pause at a file change and ask (#3079, #3087, #3094); scheduled replies keep their tool steps (#3069); many limits lifted or made settings, among them own programs for local MCP servers, a per-plugin switch for Hybrid and assistant requests and in-app workspace limits (#3062, #3065, #3078, #3080, #3085, #3086); the assistant reads PDFs and images in real folders (#3101, #3102; in-app workspaces not yet); library skills and MCP servers in Utility and Hybrid chats without a workspace (#3099); on Android, VOICEVOX over http, online system voices (#3088) and local embedding models after a switch (#3100); a system notice in Roleplay chats for a waiting question (#3076); background requests are not offered the tools of the chat (#3073); a stored call of an undeclared tool is sent as text (#3082); the sync folder row and the work behind it (#3061, #3068, #3084, #3074, #3092).
+
+- **Not tested in the newest merges** (PR texts): no real provider for #3089, #3091, #3093 and #3102, and no production build for the first three; no phone for #3089, #3091, #3093, #3099, #3101 and #3102, and no Node server for #3101 and #3102; 1000 MiB of workspaces in the real app, one workspace above 100 MiB on a phone, phones with less memory than a Note 9, the assistant's search over 10,000 files in the real app, macOS and Linux (#3085); a VOICEVOX server at a LAN address, the real VOICEVOX engine and Samsung's engine with a network (#3088); ChroMemory with a local model on a phone, the larger local models in the current build, a phone browser on a self-hosted server (#3100); on macOS and Linux, whether a click on a schedule's notification opens the question (#3094).
+
+- **Not tested in earlier merges since 0.1.6** (PR texts, examples that matter before the next version): auto-approve on Android, in the Windows app, with a real folder, a scheduled run or a restore (#3060); no real device or server on a home network or Tailscale (#3065); no phone, paired runner or real provider (#3086).
+
+- **Lifted limits:** #3056 is closed (#3100). Of #3057, L16 is ticked and L15 is open (`gh issue view 3057`): its third part, in-app workspaces, has no PR. #3058 (scheduled runs) is open.
+
+- **Main:** `origin/main` is `130b328ca`, the merge of #3102; its `CI` run was in progress. The runs of `01f32a161`, `ffb2122bc` and `cbbdbf04e` succeeded. The run of `44880d0b9` (#3101) failed in unit-test shard 4: one failed test, in `backupServerStream.test.ts` (`gh run list`, `gh run view 52182604462 --log-failed`).
+
+- **Upstream:** 0 commits ahead (`git rev-list --count origin/main..upstream/main`); `upstream/main` is `d7eba8929`. Dependabot: 0 open alerts.
+
+- **Sessions in flight** (lane A's staging prompt for this change; `git worktree list`, `gh pr list`): `schedprog` (#3047, no commit on its branch yet), `syncsaf` (#3095, draft #3103), `limits7` (#3057 L15 part 3, branch `claude/limits7c`, no commit yet), `records18` (this change). `styleperf` (#2875) stays parked until about 2027-01-15, with a local branch that is not on `origin` and has to be kept (MC-16390, whose entry is only on that branch).
+
+- **Waiting outside the project:** #2964 and #2911 need a RapidCBS version with the fix asked for in panpka/rapidcbs#43. Both are open (`gh issue list`).
+
+- **Open pull requests** (`gh pr list`): the draft #3103. **Open issues:** 22 (`gh issue list --state open`).
+
+- **Records:** this change folds `syncandroid.md`, `limits5.md`, `limits7.md` and `limits8.md` (10 entries). Lane A's untracked handoff names `limits7-s2.md`, `schedprog.md` and `syncsaf.md` for the next fold.
+
+- **Temporary limits until 2027-01-03:** `maxImplementationTracks` 14 (MC-14891, `.claude/workflow-policy.json`); lane A stages the next ready ticket after each merge without asking (MC-15077). On YOR-LAPTOP one heavy job runs at a time, from 14 GB free RAM and 20 GB free commit since 2026-12-27 12:04 (lane A's handoff, untracked: raised from 10 GB under the maintainer's rule of 2026-12-26), and type checks and full test runs go to GitHub CI. The temporary caps are to be reverted on 2027-01-04 (MC-14892; lane A has a reminder).
+
+- **Devices:** the standing permission for the Tab S9 test-folder checks is active since #3032 merged (MC-16441, [live checks](../docs/workflow/live-checks.md)); every other tablet run is asked (MC-2776). The Fold 7 is never touched by agents. Carried from the earlier block. Lane A's untracked handoff says that Note 9 `2ac80128013f7ece` needs a reset by its next user.
+
+- **Owed rows and checks:** a sync folder pull of a converted chat between two PCs (#2961); a real Linux Node server on a disk that ignores letter case, and the changed-files panel on a phone (#2951); rows DR-9 and DR-10 of #2192; the device rows of #2555 and #2305; the waiting-dialog notice on a real Windows and Android build (PR #3076); the release check of #3066 (Google and Vertex, seven rows in [its handoff](stages/3001/STAGE_HANDOFF.md)) and of #3081 with real providers, which needs the maintainer's consent and key (PR #3081). The sync folder rows D4, D4b, D10, D15 to D18 and D13 that were listed as owed have been run or waived ([PC rows](stages/410/S7-pc-rows-3.md), [D13](stages/410/S7-D13.md), MC-17173), and D1 to D4 of #2923 passed on a Note 9 ([rows](stages/2924/ROWS.md); its 25 ms reading-cost mark is not confirmed). Carried from the earlier block and not all re-checked against stage records. Starting an added MCP program in the desktop app (#3080), listed there, has since passed according to the `limits3` session's untracked resume note.
+
+## Open governance follow-ups
+
+- None carried.

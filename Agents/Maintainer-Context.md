@@ -65321,3 +65321,118 @@ Kind: product ruling
 
 - Question (verbatim): "Should this also work in Hybrid chats without a workspace, or only in Utility chats? In Hybrid, a ticked server can receive what the assistant writes into a tool call, which can include remembered notes. The questions before a tool runs stay the same in both."
 - Answer: "Utility and Hybrid (Recommended)". Its option text: "Both use the same ticks. Hybrid chats with a workspace can already use servers and skills this way. Scheduled runs are not affected and keep their own ticks." Not chosen: "Only Utility"; "Hybrid with its own switch".
+
+### MC-17320 — #3095: a phone deletes the old password's key file after a password change, 2026-12-28
+
+Kind: product ruling
+
+- Question: may a phone delete the old password's key file from the sync folder after a password change? While that file stays, the old password still opens the folder.
+- Ruling: "Delete it, as PCs do (Recommended)": "The old password stops working once the sync app has carried the change. The engine already refuses to delete the newest or the last key file. Risk: this is the one kind of shared file a phone may delete."
+- Effect: the engine's guard against deletes on a phone (MC-17280) lets the removal of old key files through. The same removal also runs after an unlock that finds an older key file.
+- Rejected: "Leave it to a PC"; "Let the user choose, with a warning".
+- Related: MC-14742, MC-14745, MC-14747 (which key files may go), MC-17280.
+
+### MC-17321 — #3095: a phone skips a file whose name has no text form, 2026-12-28
+
+Kind: product ruling
+
+- Question: the issue says that a file name without a text form (broken characters, or more than 8,192 characters) stops the sync; the plan skips the file. The app never makes such a name.
+- Ruling: "Skip it (Recommended)": "Sync goes on and the file is left alone. PCs do not stop for such a file either. The phone would not show that the file is there."
+- Replaces the words "a name without a text form" in #3095 and "The sync sink must refuse both" in `Agents/stages/2588/SIZING.md` section 2. A missing size still stops the run.
+- Rejected: "Stop the sync".
+
+### MC-17304 — Part 3 of L15 (in-app workspaces) may start, 2026-12-28
+
+Kind: product ruling
+
+- Answer to the start question MC-3621 asks for: "Yes, start part 3 (Recommended)". The option said: after #3102 is merged, in the same worktree with a new branch and its own PR, which then closes #3057.
+- Not chosen: waiting, with #3057 left open.
+- What is built follows MC-17302; no new product decision was made.
+
+### MC-17330 — #3047: a program started by a desktop schedule gets the same environment as in chats, 2026-12-28
+
+Kind: product ruling
+
+- Question: which environment variables such a program receives; it stated that they sometimes include keys such as OPENAI_API_KEY.
+- Ruling ("Same as in chats", recommended option): "The program gets everything the app itself has, plus what you entered for the server." The option stated that any key or proxy password stored as a Windows variable is visible to the program, and that the card's warning says so.
+- Not chosen: basics only, as on a Node server (MC-16896, which stays for Node servers); basics with a switch on the card.
+
+### MC-17331 — #3047: the file warning on the card also counts local programs, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Yes, warn there too", recommended option): "With File operations on, the warning also appears when only a local program is ticked, and its text names programs. It is only a warning and blocks nothing." It extends the warning of MC-17053.
+- Not chosen: online servers only.
+
+### MC-17332 — #3047: the full warning for local programs on the schedule's card, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("Full text", recommended option), shown once "Local programs" is on: "A ticked program starts at each run, while nobody is present, and the run can use all its tools without asking you. Hidden instructions in a message, a web page or a program's reply can make the run misuse them. The program has all your rights on this PC: it can read, change and delete your files and use the internet. Folder access and Undo in this app don't apply to it. It gets this app's environment variables, which may hold API keys or passwords. Programs started with npx, uvx or docker may download a newer version."
+- Not chosen: a short text without Undo, the folder rules and newer versions.
+
+### MC-17333 — #3047: a call to a local program in a scheduled run has no time limit of its own, 2026-12-28
+
+Kind: product ruling
+
+- Question: it stated that an online server is dropped after 2 minutes and the model can still reply.
+- Ruling ("No own limit", recommended option): "As in chats. Long jobs such as builds work. If a program hangs, the run waits until its minutes are over (5 by default) and then ends without a reply, with a notice. Stop also ends it."
+- Not chosen: 2 minutes, like servers.
+
+### MC-17334 — #3047: the server report of a scheduled run is headed "MCP servers", 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("MCP servers", recommended option): "One heading that fits both kinds. Older replies show the new heading as well." It replaces the heading "External services" of MC-16198 on the reports only; the switch on the card keeps its name.
+- Not chosen: keeping "External services".
+
+### MC-17340 — #3096 is split in two: what a phone's upload contains, and how a phone reaches the folder, 2026-12-28
+
+Kind: scope cut
+
+- Ruling: "Split in two (Recommended)": "This PR: the upload unlocks the phone's keys and no longer drops items silently. All sync commands stay closed on phones. Second PR, with its own issue and session: folder pick, record, lost access, Android backup, interrupted runs, opening the commands, phone tests. I would file that issue."
+- Deferred part: #3107, which now comes before #3097.
+- Rejected: "Keep one PR".
+
+### MC-17341 — #3096: a phone asks before an upload that would empty keys it can't unlock, 2026-12-28
+
+Kind: product ruling
+
+- Question: what should the upload do when the phone can't unlock a saved API key any more? Uploading anyway makes that key empty in the new sync, and a PC that takes it over loses its own working key.
+- Ruling: "Ask, with a warning (Recommended)": "Before anything is uploaded, the phone names the connections and says that their keys become empty on other devices. You can cancel and enter the keys again, or upload anyway. Backups already ask in a similar way."
+- Rejected: "Use the folder's key, else ask" (keep the last sync's key when connection, provider and address match); "Never upload until fixed".
+- Related: MC-17281, MC-3074, MC-3076, MC-17060.
+
+### MC-17342 — #3096: a phone asks before a new sync leaves out something the last sync had, 2026-12-28
+
+Kind: product ruling
+
+- Question: a phone can't read one of its own files or saved items and doesn't find it in the sync folder, although the last sync had it. A PC that takes such a sync over removes its own copy of a preset, an alternative reply or a saved Utility conversation.
+- Ruling: "Ask first (Recommended)": "Before the new sync is finished, the phone says what would be left out and that other devices can lose it. You can cancel and try again later, for example when the sync app has finished, or upload without it."
+- For phones. PCs keep what they do today.
+- Rejected: "Always stop"; "Leave it out, as PCs do".
+- Related: MC-17280, MC-17060.
+
+### MC-17343 — #3096: the start question about damaged data says that other devices lose the parts too, 2026-12-28
+
+Kind: product ruling
+
+- Question (from Gate 1): after "Open with these parts empty" the next save drops a damaged task preset or alternative reply, and the next sync leaves it out without asking. A PC that takes that sync removes its own copy. The start question names no other device.
+- Ruling: "Add a line to it (Recommended)": "The start question also says that, with a sync folder, other devices lose these parts after the next sync. After that warning it works as today. Small change: one sentence in 8 languages. PCs show the line too."
+- Effect: opening with the parts empty, after this line, is the person's answer; MC-17342's question does not come again for them.
+- Rejected: "Leave it as it is"; "Ask again at the next sync" (a stored note of what was dropped).
+
+### MC-17350 — #2679: helpers may read and change files in the assistant's allowed folders, 2026-12-28
+
+Kind: product ruling
+
+- Question: it stated that a helper sees only the text it is sent today, that it would never get more than the assistant has (same folders, same deny rules, Stop and removed access work from its next step), and that the reply's step list would show the files a helper used.
+- Ruling ("Read and change", over the recommended "Read only"): "Helpers can also create, change, move and delete files wherever the assistant may. The same approval questions appear, and Undo and the change limit count them with the reply. With auto-approve on, nobody is asked. In schedules, helpers never delete files."
+- Not chosen: read only; not wanted.
+
+### MC-17351 — #2679: no new switch for helpers' folder access, 2026-12-28
+
+Kind: product ruling
+
+- Ruling ("No new switch", recommended option): "In chats, 'Allow sub-tasks' covers it. In schedules, 'File operations' covers it. The help texts will say so. If you already have these on, your helpers can use the assistant's folders after the update."
+- Not chosen: a separate switch (with one on each schedule's card); chats only.
