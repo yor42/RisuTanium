@@ -1,4 +1,5 @@
 import { language } from 'src/lang'
+import { pushOnHere } from 'src/ts/push/pushMark'
 import { UNATTENDED_REASONS } from '../../mcp/unattended'
 import { parseWorkspaceServerUrl } from '../../mcp/workspaceServerUrl'
 import { DBState } from '../../../stores.svelte'
@@ -102,23 +103,23 @@ function reasonsOf(member: ToolsMember): string[] {
  * notification when the page may notify for `notify`, nothing for `skip`. A record with no member, an unreadable member or no
  * refused call shows nothing and resolves, so the intake consumes it. A toast that cannot be shown rejects: the record stays.
  */
-export async function reportRecord(_key: string, blob: IntakeBlob): Promise<void> {
+export async function reportRecord(key: string, blob: IntakeBlob): Promise<void> {
     const member = readToolsMember(blob.tools)
     if (member === null) {
         return
     }
-    await showRefusals(member, noticeName(blob.text ?? ''), blob.conversationId)
+    await showRefusals(member, noticeName(blob.text ?? ''), blob.conversationId, key)
 }
 
 /** The warning toast of a run's refused calls, which has no timer and so waits for the person, and one notification for `notify`. */
-async function showRefusals(member: ToolsMember, name: string, conversationId: string | null): Promise<void> {
+async function showRefusals(member: ToolsMember, name: string, conversationId: string | null, key?: string): Promise<void> {
     if (member.policy === 'skip' || member.exceptions.length === 0) {
         return
     }
     const sub = language.scheduledRuns.toolsBlockedSub(name, reasonsOf(member))
     postToast({ kind: 'warning', text: language.scheduledRuns.toolsBlocked, sub })
     if (member.policy === 'notify') {
-        await notifyOnce(language.scheduledRuns.toolsBlocked, sub, conversationId)
+        await notifyOnce(language.scheduledRuns.toolsBlocked, sub, conversationId, key)
     }
 }
 
@@ -133,7 +134,11 @@ export async function reportPageRun(report: PageRunReport): Promise<void> {
     }
 }
 
-async function notifyOnce(title: string, body: string, conversationId: string | null): Promise<void> {
+/**
+ * The one notification of a run's refused calls. With push on and a record's key it goes through the worker's registration,
+ * under the tag of that record's push, and nobody waits for it: a browser call that hangs must not hold the record.
+ */
+async function notifyOnce(title: string, body: string, conversationId: string | null, key?: string): Promise<void> {
     try {
         const { canNotify, markNotificationThrew, pagePostsHere } = await import('./pageCanNotify')
         if (!pagePostsHere()) {
@@ -143,11 +148,25 @@ async function notifyOnce(title: string, body: string, conversationId: string | 
         if (can.ok !== true || can.denied === true) {
             return
         }
-        try {
-            postConversationNotice(title, { body }, conversationId)
-        } catch {
-            markNotificationThrew()
+        const postHere = (): void => {
+            try {
+                postConversationNotice(title, { body }, conversationId)
+            } catch {
+                markNotificationThrew()
+            }
         }
+        if (key !== undefined && pushOnHere()) {
+            void import('src/ts/push/pushNotices')
+                .then((push) => push.showThroughWorker(title, { body, tag: `risu-tools-${key}` }, `blocked:${conversationId ?? ''}`))
+                .catch(() => null)
+                .then((shown) => {
+                    if (shown === null) {
+                        postHere()
+                    }
+                })
+            return
+        }
+        postHere()
     } catch (error) {
         console.error('Schedules: A tool report notification could not be shown:', error)
     }

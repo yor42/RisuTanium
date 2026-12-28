@@ -154,7 +154,9 @@ function parseDecimal(value) {
 
 // `releaseEntry(key, landing)` removes a waiting call whose record is about to be
 // consumed; false keeps the record. `landing` says the record names a paused call.
-function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS, releaseEntry = () => true }) {
+// `onStored(header)` hears of each record after it is on disk; its failure
+// changes nothing about the answer.
+function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, randomBytes = crypto.randomBytes, wallNow = Date.now, limits = OUTBOX_LIMITS, releaseEntry = () => true, onStored = () => {} }) {
     const dir = path.join(saveDir, OUTBOX_DIR);
     const maxRecordBytes = limits.headMax + limits.bodyBytes;
     const loggedCodes = new Set();
@@ -575,6 +577,11 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         const outcome = flushOutcome();
         if (outcome.failure) {
             return outcome.failure;
+        }
+        try {
+            onStored(header);
+        } catch (error) {
+            log(`Could not announce a stored record: ${describeError(error)}`);
         }
         return { status: 200, body: { stored: true, flushed: outcome.flushed } };
     }

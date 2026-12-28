@@ -1,6 +1,7 @@
 import {
     nativeSyncState, onNativeSyncState, registerPageInstance, schedIncarnation, setSchedProbeEventSink, type NativeSyncAnswer,
 } from 'src/ts/android/schedHost'
+import { pushOnHere } from 'src/ts/push/pushMark'
 import { createNativeClaimPort } from './nativeClaimPort'
 import { createStateFileClaimPort, resolveByYouInStateFile, snapshotInStateFile, type ScheduleClaimPort } from './scheduleClaimPort'
 import { nodeRunnerGateOpen } from './nodeRunnerGate'
@@ -42,7 +43,9 @@ import type { PauseRunnerSeams, ScheduledRunner, ScheduledRunSeams } from './sch
  * tool item through `unattendedRun`, reports on the page through `scheduleToolReport` and holds paused calls through
  * `desktopPauses`. Android gets none of them, whatever its host answers.
  *
- * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. The one exception is the
+ * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. That boot also
+ * takes a press on a push notice (a worker's message, or the address it opened) and, with push on, checks this device; it
+ * registers no worker. The one exception is the
  * runner page (`#risu-runner`, `bootNodeRunner`): it reads the server's binding and, only when its own key is the bound runner,
  * takes a state-file claim port and starts the runner, which builds the tool loop of a tool item through `unattendedRun`.
  *
@@ -225,12 +228,39 @@ async function bootNative(owner: ScheduleOwner): Promise<void> {
 }
 
 /**
+ * A press on a notice reaches an open page as the worker's message. Any tab of the app can be the one the worker chooses, also
+ * one opened before push was turned on, so this does not depend on the mark. It registers nothing.
+ */
+function listenForNoticePresses(): void {
+    const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker
+    if (typeof container?.addEventListener !== 'function') {
+        return
+    }
+    const onMessage = (event: MessageEvent): void => {
+        const data: unknown = event.data
+        if (typeof data !== 'object' || data === null || !('type' in data) || data.type !== 'risu-push-open'
+            || !('open' in data) || typeof data.open !== 'string') {
+            return
+        }
+        const { open } = data
+        void import('src/ts/push/pushNotices')
+            .then((notices) => notices.openTarget(open))
+            .catch((error: unknown) => { console.error(error) })
+    }
+    container.addEventListener('message', onMessage)
+    // Messages to a page wait until it takes them, which adding a listener alone does not always do.
+    container.startMessages?.()
+    stopNodeTriggers.push(() => container.removeEventListener('message', onMessage))
+}
+
+/**
  * A Node page is a viewer: the server owns the state and nothing runs on the page, so there is no claim port, no boot pass over
  * claims and no runner. The drain shows the stored outcomes and the server's notices, and the poll asks for it when the doc
  * moved. A server without the schedule state leaves the page as it was.
  */
 async function bootNodeViewer(): Promise<void> {
     setStatus('no-host')
+    listenForNoticePresses()
     markIntakePending()
     const { openNodeBackend } = await import('./scheduleStateNode')
     if (await openNodeBackend('run') === 'unsupported') {
@@ -283,6 +313,17 @@ async function bootNodeViewer(): Promise<void> {
         } catch (error) {
             console.error('Schedules: The watcher of waiting questions did not start:', error)
         }
+    }
+    if (pushOnHere()) {
+        void import('src/ts/push/pushClient')
+            .then((push) => push.checkPush())
+            .catch((error: unknown) => { console.error(error) })
+    }
+    // Read after the watcher runs, which is what opens a question's window.
+    if (location.hash.startsWith('#risu-notice=')) {
+        void import('src/ts/push/pushNotices')
+            .then((notices) => notices.openNoticeLink())
+            .catch((error: unknown) => { console.error(error) })
     }
 }
 

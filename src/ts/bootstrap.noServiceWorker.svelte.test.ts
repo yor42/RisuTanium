@@ -1,6 +1,6 @@
 /**
- * No non-Tauri page life registers a service worker, asks `/sw/init`, or reloads to be controlled, whether or not the
- * browser exposes `navigator.serviceWorker`. Drives the REAL `loadData()` on a Node-served page.
+ * No non-Tauri page START registers a service worker, asks `/sw/init`, or reloads to be controlled, whether or not the
+ * browser exposes `navigator.serviceWorker`; only a press that turns push on registers one. Drives the REAL `loadData()` on a Node-served page.
  *
  * Labels: regression reproducers (a page with `navigator.serviceWorker` and a failing `/sw/init` registers and reloads
  * on a boot that still carries the service worker), compatibility
@@ -304,7 +304,17 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
-describe('loadData(): no page life touches a service worker', () => {
+describe('loadData(): no page start registers a service worker', () => {
+    test('guard: a page start with push on in this browser still registers nothing', async () => {
+        localStorage.setItem('risu-push', JSON.stringify({ v: 1, id: 'a'.repeat(32), key: 'k' }))
+        const { loadData, loadedStore } = await freshLoadData()
+
+        await loadData()
+
+        expect(registerMock).not.toHaveBeenCalled()
+        expect(get(loadedStore)).toBe(true)
+    })
+
     test('reproducer: a Node-hosted page with a failing /sw/init registers nothing, fetches no /sw/ URL, does not reload and finishes', async () => {
         const { loadData, loadedStore } = await freshLoadData()
 
