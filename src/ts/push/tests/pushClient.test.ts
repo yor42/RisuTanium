@@ -10,6 +10,7 @@ vi.mock('src/ts/storage/store/appStore', () => ({ nodeRequestAuth: async () => a
 
 import { changeLanguage, language } from 'src/lang'
 import { setNodeRunnerTransportForTests } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
+import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
 import {
     checkPush, defaultDeviceName, listPushDevices, pushBlocker, removePushDevice, renamePushDevice, testPushDevice, turnPushOff, turnPushOn,
 } from '../pushClient'
@@ -143,6 +144,7 @@ beforeEach(() => {
     platform.ios = false
     lockTail = Promise.resolve()
     answers = defaultAnswers()
+    resetToastHostForTests()
     localStorage.clear()
     container.register.mockClear()
     container.getRegistration.mockClear()
@@ -366,6 +368,49 @@ describe('the check of a page start', () => {
         container.getRegistration.mockImplementationOnce(async () => { throw new Error('x') })
         expect(await checkPush()).toBe('later')
         expect(readPushMark()).not.toBeNull()
+    })
+})
+
+describe('the toast of a push turned off without the person asking', () => {
+    const toasts = () => toastHost.visible.map((toast) => ({ kind: toast.kind, text: toast.text }))
+    const told = [{ kind: 'warning', text: language.pushNotices.turnedOff }]
+    const gone = () => ({ status: 404, body: { code: 'push-device-gone' } })
+
+    test.each([
+        ['a device removed on the server', () => { answers[`POST /api/push/devices/${ID}`] = gone }],
+        ['a subscription the browser ended', () => { subscription = null }],
+    ])('%s posts one warning, also with two tabs, and none at the next start', async (_name, arrange) => {
+        turnedOn()
+        arrange()
+        await Promise.all([checkPush(), checkPush()])
+        expect(toasts()).toEqual(told)
+        resetToastHostForTests()
+        await checkPush()
+        expect(toasts()).toEqual([])
+    })
+
+    test.each([
+        ['a refresh that works', () => { }],
+        ['a changed server key', () => { serverKey = KEY_B }],
+        ['a withdrawn permission', () => { permission = 'default' }],
+        ['a missing registration', () => { registration = null }],
+        ['an unreadable server file', () => { answers[`POST /api/push/devices/${ID}`] = () => ({ status: 409, body: { code: 'push-unreadable' } }) }],
+        ['a server error', () => { answers[`POST /api/push/devices/${ID}`] = () => ({ status: 500, body: { code: 'push-io' } }) }],
+    ])('%s posts nothing', async (_name, arrange) => {
+        turnedOn()
+        arrange()
+        await checkPush()
+        expect(toasts()).toEqual([])
+    })
+
+    test('Turn off and a test that finds this device gone post nothing', async () => {
+        turnedOn()
+        await turnPushOff()
+        turnedOn()
+        answers[`POST /api/push/devices/${ID}/test`] = () => ({ status: 200, body: { result: 'gone' } })
+        await testPushDevice(ID, 'hello')
+        expect(await checkPush()).toBe('off')
+        expect(toasts()).toEqual([])
     })
 })
 

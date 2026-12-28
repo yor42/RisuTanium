@@ -2,6 +2,7 @@ import { language } from 'src/lang'
 import { readNotificationStatus, requestNotifications } from 'src/ts/gui/notificationPermission'
 import { isIOS } from 'src/ts/platform'
 import { nodeRequest } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
+import { postToast } from 'src/ts/toast/toastHost.svelte'
 import { clearPushMark, readPushMark, writePushMark, type PushMark } from './pushMark'
 
 /**
@@ -21,7 +22,7 @@ const SUBSCRIBE_LIMIT_MS = 30_000
 export type PushBlocker = 'needsHttps' | 'needsHomeScreen' | 'unsupported' | 'denied'
 export type TurnOnFailure = PushBlocker | 'dismissed' | 'certificate' | 'subscribeFailed' | 'saveFailed' | 'unreadable'
 export type TurnOnResult = { ok: true } | { ok: false, reason: TurnOnFailure }
-/** `removed`: push was turned off here without the person asking, who is to be told. `off` says nothing. */
+/** `removed`: push was turned off here without the person asking, and `checkPush` has told them. `off` says nothing. */
 export type PushCheck = 'on' | 'off' | 'removed' | 'unreadable' | 'later'
 
 export type PushDevice = { id: string, name: string, addedAt: number }
@@ -283,14 +284,19 @@ async function checkHere(): Promise<PushCheck> {
 /**
  * The check of a page start and of the Settings part: it refreshes this device's entry, renews the subscription after the
  * server's key changed, and turns push off here when the browser or the server no longer has it. It never registers a worker
- * and never asks for the permission. It never rejects.
+ * and never asks for the permission. It never rejects. `removed` posts one warning toast, which stays until it is closed
+ * because the page may have started in the background; the mark is gone then, so no later check posts it again.
  */
 export async function checkPush(): Promise<PushCheck> {
     if (readPushMark() === null) {
         return 'off'
     }
     try {
-        return await locked(checkHere)
+        const result = await locked(checkHere)
+        if (result === 'removed') {
+            postToast({ kind: 'warning', text: language.pushNotices.turnedOff })
+        }
+        return result
     } catch (error) {
         console.error('Push: This device could not be checked:', error)
         return 'later'

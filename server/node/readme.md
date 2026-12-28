@@ -47,7 +47,7 @@ At every start the server logs the limits in use, for example `[Workspace] Undo 
 
 ## Notifications
 
-Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`.
+Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`. With [push notifications](#push-notifications) on, waiting questions and blocked steps also reach a device while no page is open.
 
 Allow notifications for this address in the browser's site settings. While the browser has not decided yet, Settings > Reminders also offers to allow them.
 
@@ -60,6 +60,26 @@ What notifies:
 - a finished reply, when the "Notification" setting is on.
 
 A click opens the conversation, or the question that is waiting. A click on a finished-reply notification only brings the page forward. A reminder that falls due while no page is open shows as missed.
+
+## Push notifications
+
+Push sends a notification to a device even when no page is open, for two things: a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
+
+What it needs:
+
+- `https` with a certificate the device trusts, or `localhost`. A self-made certificate works only after you install it on the device. Plain `http` in your home network does not work.
+- On iPhone and iPad, iOS 16.4 or newer and the app added to the Home Screen. Open it from there and sign in; it has its own sign-in.
+- A server that can reach the internet and has the correct time. A proxy set with `HTTPS_PROXY` is not used.
+
+Your browser's notification service (Google, Apple, Mozilla or Microsoft) delivers each push. It sees when it was sent, how large it is, how long it stays valid, how urgent it is and which device it goes to. It can't read the text.
+
+The notification shows the first line of the schedule's message and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
+
+If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to empty the list and sign in again on every device you keep.
+
+A device that was removed, or whose address the notification service no longer knows, says so the next time the app is opened there. Choose "Notify this device" to turn it on again.
+
+The server keeps its push key and the device list in `save/__push.json`. Backups made in the app do not include it. If the server can't read the file, it keeps it and sends no push. A copy of the `save` folder that runs as a second server notifies the same devices.
 
 ## Schedule runner pairing
 
