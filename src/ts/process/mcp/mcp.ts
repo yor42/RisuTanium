@@ -720,7 +720,8 @@ export async function callMCPToolByUser(mcpURL:string, methodName:string, args:a
 /**
  * A call to a tool a workspace server offered in this run. An HTTP server's client belongs to the run: this never
  * creates one, so a call with no run (the Playground), an unknown or stale URL and a closed client find nothing. A stdio
- * server's program belongs to the run's workspace (`workspaceStdio`), never to this registry.
+ * server's program belongs to the run's workspace (`workspaceStdio`), never to this registry. In a run nobody watches both
+ * kinds belong to the run's own picked servers.
  */
 async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, toolLoop:ToolLoopState | undefined):Promise<RPCToolCallContent[]> {
     const notFound:RPCToolCallContent[] = [{ type: 'text', text: `Tool ${methodName} not found on any MCP` }];
@@ -728,15 +729,16 @@ async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, t
     if(parsed === null || toolLoop === undefined) {
         return notFound;
     }
+    // Ahead of the stdio branch: a run nobody watches must never reach a workspace's program, which may ask.
+    const unattended = unattendedOf(toolLoop);
+    if(unattended !== undefined) {
+        return await callPickedServer(unattended, mcpURL, methodName, args, toolLoop, notFound);
+    }
     if(parsed.kind === 'stdio') {
         return await callWorkspaceStdioServer(mcpURL, methodName, args, toolLoop, notFound);
     }
     if(parsed.kind !== 'http') {
         return notFound;
-    }
-    const unattended = unattendedOf(toolLoop);
-    if(unattended !== undefined) {
-        return await callPickedServer(unattended, mcpURL, methodName, args, toolLoop, notFound);
     }
     const held = getRunServerClient(toolLoop, mcpURL);
     if(held === null) {

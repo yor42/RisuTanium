@@ -71,7 +71,7 @@ beforeEach(() => {
     resetHeldServicesForTests()
     resetHeldRunsForTests()
     Object.assign(h, { tauri: true, node: false, kind: 'desktop', logReads: 0, toasts: [], tasks: 0, notified: [], changes: null, asked: [], wrote: false })
-    h.log = [{ run: RUN, srv: 'wsmcp:http/one/abc', tool: 'echo', dec: 'covered' }]
+    h.log = [{ run: RUN, srv: `wsmcp:http/one/${'a'.repeat(64)}`, tool: 'echo', dec: 'covered' }]
     h.db = {
         utilityMcpServers: [{ id: 'one', name: 'First' }],
         utilitySchedules: [{ v: 1, id: 'r1', action: 'run', target: { kind: 'utility', conversationId: 'c1' }, trigger: { kind: 'wall', time: { h: 8, m: 0 }, repeat: { kind: 'daily' } }, run: { presetId: 'p1' }, createdAt: 1, updatedAt: 1, text: 'water the plants', tools: true }],
@@ -119,6 +119,15 @@ describe('T10: a run cut off before it could tell anything', () => {
         await reportRunServers(interrupted)
 
         expect(heldServices.runs).toEqual([{ run: RUN, name: 'water the plants', log: [{ name: 'First', tools: ['echo'] }] }])
+    })
+
+    test('(RR T18) a call of a local program is named too', async () => {
+        h.log = [{ run: RUN, srv: `wsmcp:stdio/two/${'c'.repeat(64)}`, tool: 'echo', dec: 'covered' }]
+        h.db.utilityMcpServers = [{ id: 'two', name: 'Second' }]
+
+        await reportRunServers(interrupted)
+
+        expect(heldServices.runs).toEqual([{ run: RUN, name: 'water the plants', log: [{ name: 'Second', tools: ['echo'] }] }])
     })
 
     test.each([

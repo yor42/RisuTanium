@@ -688,6 +688,64 @@ export async function prepareHttpAccess(input: {
     return { ok: true, url: admission.url, rawUrl, origin, slots }
 }
 
+export type StdioAccess =
+    | { ok: true, spec: WorkspaceStdioSpec }
+    | { ok: false, code: HttpAccessCode }
+
+/**
+ * The key checks of one local program server picked for a run nobody watches: the live record, the values of its `env`
+ * slots by the same rules as `resolveWorkspaceStdio`, then the definition again. Every await is followed by the `stopped`
+ * and `stale` checks. The result is the only holder of the values. No workspace takes part and nothing is asked.
+ */
+export async function prepareStdioAccess(input: {
+    id: string
+    /** The definition hash the caller admits. */
+    hash: string
+    stopped: () => boolean
+    /** Whether something already says the server changed, besides its definition hash. */
+    stale: () => boolean
+    readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>
+}): Promise<StdioAccess> {
+    const no = (code: HttpAccessCode): StdioAccess => ({ ok: false, code })
+    const record = liveRecord(input.id)
+    if (input.stale() || record === null || record.kind !== 'stdio' || record.stdio === undefined || defHash(record) !== input.hash) {
+        return no('changed')
+    }
+    const plainEnv = record.stdio.env.map(([name, value]): [string, string] => [name, value])
+    const secretEnv: [string, string][] = []
+    for (const slot of record.secrets ?? []) {
+        if (slot.use !== 'env') {
+            continue
+        }
+        const carrier = vaultCarriers(DBState.db).find((candidate) => candidate.id === slot.id)
+        let value = ''
+        if (carrier !== undefined) {
+            try {
+                value = await input.readKey(carrier)
+            } catch (error) {
+                if (input.stopped()) {
+                    return no('stopped')
+                }
+                return no(error instanceof VaultKeyUnavailableError ? 'secret-unavailable' : 'needs-secret')
+            }
+        }
+        if (input.stopped()) {
+            return no('stopped')
+        }
+        if (input.stale()) {
+            return no('changed')
+        }
+        if (value.trim() === '') {
+            return no('needs-secret')
+        }
+        secretEnv.push([slot.slot, value])
+    }
+    if (stdioDefHashNow(input.id) !== input.hash) {
+        return no('changed')
+    }
+    return { ok: true, spec: { command: record.stdio.command, args: [...record.stdio.args], plainEnv, secretEnv } }
+}
+
 /**
  * Everything one HTTP server of a workspace needs before its client may be built (`prepareHttpAccess`), with the server's
  * notice for each refusal and the sign-in source. A change made meanwhile skips the server with a notice; the guard that

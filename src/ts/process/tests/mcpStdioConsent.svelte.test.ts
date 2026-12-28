@@ -45,6 +45,8 @@ const shell = vi.hoisted(() => ({
     pong: true,
     exits: false,
     pings: 0,
+    /** The calls of `sleep`. */
+    sleeps: 0,
     /** The events a `Command` was given listeners for, and how often a child was killed. */
     listened: [] as string[],
     kills: 0,
@@ -164,7 +166,7 @@ vi.mock('../transformers', () => ({
 
 vi.mock('../../util', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../util')>()),
-    sleep: async () => {},
+    sleep: async () => { shell.sleeps++ },
 }))
 
 vi.mock('../../storage/database.svelte', async () => {
@@ -238,6 +240,7 @@ beforeEach(async () => {
     shell.pong = true
     shell.exits = false
     shell.pings = 0
+    shell.sleeps = 0
     shell.listened.length = 0
     shell.kills = 0
     f.created.length = 0
@@ -557,7 +560,9 @@ describe('the module spawn keeps its behaviour after the workspace spawn shares 
 
         expect(shell.created).toHaveLength(1)
         expect(shell.kills).toBe(0)
-        expect(shell.pings).toBe(120)
+        // Only the first 30 seconds write a ping; the module still waits its whole first-start time.
+        expect(shell.pings).toBe(30)
+        expect(shell.sleeps).toBe(120)
         expect(shell.listened).toEqual(['close'])
     })
 

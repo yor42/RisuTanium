@@ -52,12 +52,13 @@ describe('T22 the tools of picked servers', () => {
     const http = `wsmcp:http/srv-1/${'a'.repeat(64)}`
     const services = [tool('web_tool', http), tool('program_tool', `wsmcp:stdio/srv-2/${'b'.repeat(64)}`), tool('module_tool', 'plugin:x'), tool('net_tool', 'https://example.invalid/mcp')]
 
-    test('without a workspace only the HTTP ones are offered, last', () => {
+    test('(RR T17) without a workspace the online and program ones are offered, last; module and network addresses are not', () => {
         const scope = buildTurnScope({ ...assembleRunScope({ ...base, services }), folderDelete: false })
 
-        expect(scope.tools.at(-1)?.name).toBe('web_tool')
+        expect(scope.tools.slice(-2).map((entry) => entry.name)).toEqual(['web_tool', 'program_tool'])
         expect(scope.advertised.has(advertisedToolKey('web_tool', http))).toBe(true)
-        for (const name of ['program_tool', 'module_tool', 'net_tool']) {
+        expect(scope.advertised.has(advertisedToolKey('program_tool', `wsmcp:stdio/srv-2/${'b'.repeat(64)}`))).toBe(true)
+        for (const name of ['module_tool', 'net_tool']) {
             expect(scope.tools.map((entry) => entry.name)).not.toContain(name)
         }
     })

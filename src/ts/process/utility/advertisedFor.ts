@@ -78,8 +78,8 @@ export type AdvertisedFor = {
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text. `assistantFolder` is the Node assistant's server folder: it earns the same folder tools, with or without a workspace, but a workspace folder of the
  * run comes first and the assistant folder adds tools only when there are none. Without a workspace they follow the pure tools and
  * precede the grant, checklist, reminder, delegation and app-data tools, none of which is dropped or reordered. `services` are the
- * tools of the HTTP servers picked for a scheduled run: honoured only without a workspace and never in a read-only request,
- * only for `wsmcp:http` addresses, and appended last. `loose` is the user's list of library skills and servers for chats without a
+ * tools of the servers picked for a scheduled run, online or local programs: honoured only without a workspace and never in
+ * a read-only request, only for `wsmcp:` addresses, and appended last. `loose` is the user's list of library skills and servers for chats without a
  * workspace: honoured only without one and never in a read-only request, appended last. It is its own input, so `skills` and
  * `servers` still offer nothing without a workspace and a run whose owner does not pass it gets none.
  */
@@ -120,7 +120,7 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
         const delegateTools: AdvertisedTool[] = input.delegate === true && input.pure === true ? [{ ...DELEGATE_TOOL, mcpURL: DELEGATE_URL }] : []
         // `remind` is honored only here: a run with a workspace or a read-only request is never offered the reminder tool.
         const remindTools: AdvertisedTool[] = input.remind === true ? [{ ...REMIND_TOOL, mcpURL: REMIND_URL }] : []
-        const serviceTools: AdvertisedTool[] = (input.services ?? []).filter((tool) => parseWorkspaceServerUrl(tool.mcpURL)?.kind === 'http')
+        const serviceTools: AdvertisedTool[] = (input.services ?? []).filter((tool) => parseWorkspaceServerUrl(tool.mcpURL) !== null)
         const looseTools: AdvertisedTool[] = input.loose === undefined ? [] : [...(input.loose.skills.length > 0 ? [LOOSE_READ_SKILL_TOOL] : []), ...input.loose.servers]
         const pureTools: AdvertisedTool[] = [...(input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []), ...assistantFolderTools, ...(assistantFolderTools.length === 0 ? grantToolList : []), ...checklistTools, ...remindTools, ...delegateTools, ...appDataTools, ...serviceTools, ...looseTools]
         return { tools: pureTools, advertised: new Set(pureTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }

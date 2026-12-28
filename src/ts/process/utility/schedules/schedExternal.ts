@@ -9,7 +9,7 @@ import { clipToolName, HEADER_LINE_BYTES, TOOL_ROWS_MAX, TOOLS_MEMBER_BYTES, typ
 /** Why a picked server was not used, or what ended its use. */
 export const EXTERNAL_WHY = [
     'unreachable', 'timed-out', 'key-rejected', 'key-missing', 'sign-in', 'program', 'private-address', 'bad-address', 'server-error',
-    'changed', 'removed', 'no-tools', 'turned-off', 'permission-unread', 'not-tried', 'not-needed',
+    'changed', 'removed', 'no-tools', 'turned-off', 'permission-unread', 'not-tried', 'not-needed', 'program-not-listed', 'program-stopped',
 ] as const
 export type ExternalWhy = (typeof EXTERNAL_WHY)[number]
 

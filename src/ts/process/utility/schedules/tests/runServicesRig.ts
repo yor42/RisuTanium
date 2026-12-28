@@ -8,6 +8,93 @@ import { addServerRecord, type NewServerInput } from '../../../mcp/library/mcpSe
 import { defHash } from '../../../mcp/library/mcpServerHash'
 import type { McpServerRecord } from '../../../mcp/library/mcpServerRecord'
 import type { ScheduleArmAuth } from '../scheduleState'
+import { createSdkStdin, stdoutEvents, type SdkMessage } from '../../../mcp/tests/stdioFraming'
+
+/** One program the fake shell started. */
+export type FakeProgram = {
+    command: string
+    args: string[]
+    options: { env?: Record<string, string>, processGroup?: boolean } | undefined
+    /** Every payload written, as written. */
+    raw: string[]
+    /** The messages the program read, in order. */
+    received: SdkMessage[]
+    killed: number
+    message: (message: SdkMessage) => void
+    reply: (to: SdkMessage, result: unknown) => void
+    /** The program ends by itself. */
+    exit: () => void
+}
+
+export type ProgramScript = {
+    tools?: unknown[]
+    capabilities?: Record<string, unknown>
+    /** Answers a message itself; true when it did. */
+    on?: (program: FakeProgram, message: SdkMessage) => boolean
+    spawn?: () => void | Promise<void>
+    /** Runs before the program reads a write; a throw is a failed write. */
+    write?: (program: FakeProgram, data: string) => void | Promise<void>
+}
+
+/** The programs of the fake shell, keyed by their first argument. The test file mocks `@tauri-apps/plugin-shell` with `fakeShell`. */
+export const shell = { created: [] as FakeProgram[], scripts: new Map<string, ProgramScript>() }
+
+export function resetShell(): void {
+    shell.created.length = 0
+    shell.scripts.clear()
+}
+
+export const fakeShell = {
+    Command: {
+        create: (command: string, args: string[], options?: { env?: Record<string, string>, processGroup?: boolean }) => {
+            const script = shell.scripts.get(args[0]) ?? {}
+            let onLine: ((line: string) => void) | null = null
+            let onClose: (() => void) | null = null
+            const program: FakeProgram = {
+                command, args, options, raw: [], received: [], killed: 0,
+                message: (message) => { for (const event of stdoutEvents(message, '\n')) { onLine?.(event) } },
+                reply: (to, result) => program.message({ jsonrpc: '2.0', id: to.id, result }),
+                exit: () => onClose?.(),
+            }
+            shell.created.push(program)
+            const later = (run: () => void) => { setTimeout(run, 0) }
+            const stdin = createSdkStdin((message) => {
+                program.received.push(message)
+                if (script.on?.(program, message)) {
+                    return
+                }
+                if (message.method === 'ping') {
+                    program.reply(message, {})
+                } else if (message.method === 'initialize') {
+                    later(() => program.reply(message, { protocolVersion: '2025-03-26', capabilities: script.capabilities ?? { tools: {} }, serverInfo: { name: 's', version: '1' } }))
+                } else if (message.method === 'tools/list') {
+                    later(() => program.reply(message, { tools: script.tools ?? [tool('a_tool')] }))
+                } else if (message.method === 'tools/call') {
+                    later(() => program.reply(message, textResult('ok')))
+                }
+            }, () => {})
+            return {
+                stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
+                on: (_event: string, callback: () => void) => { onClose = callback },
+                spawn: async () => {
+                    await script.spawn?.()
+                    return {
+                        write: async (data: string) => {
+                            await script.write?.(program, data)
+                            program.raw.push(data)
+                            stdin.write(data)
+                        },
+                        kill: async () => {
+                            program.killed += 1
+                            // The plugin's close event arrives after the kill.
+                            later(() => onClose?.())
+                        },
+                    }
+                },
+            }
+        },
+    },
+}
 
 export type Call = {
     url: string
@@ -104,6 +191,17 @@ export function addHttp(id: string, name: string, input: Partial<NewServerInput>
     }
     return recordOf(id)
 }
+
+/** A local program server, written by the library's own writer. The first argument is the id, which keys the fake shell's script. */
+export function addStdio(id: string, name: string, input: Partial<NewServerInput> = {}): McpServerRecord {
+    const result = addServerRecord({ kind: 'stdio', name, command: 'npx', args: [id], ...input } as NewServerInput, { newId: () => id, newRev: () => 'a'.repeat(32), now: () => 1 })
+    if (result.ok === false) {
+        throw new Error(`fixture refused: ${result.reason}`)
+    }
+    return recordOf(id)
+}
+
+export const stdioUrlOf = (id: string): string => `wsmcp:stdio/${id}/${defHash(recordOf(id))}`
 
 export const pickOf = (id: string): { id: string, hash: string } => ({ id, hash: defHash(recordOf(id)) })
 

@@ -3,8 +3,9 @@
  * are cleaned the way the producer cleans them (`clipToolName`). New rule: the module does not exist at the pre-change base.
  */
 import { describe, expect, test } from 'vitest'
+import { language } from '../../../../../lang'
 import {
-    EXTERNAL_MEMBER_BYTES, fitExternalHeader, readExternalMember, type ExternalMember, type ExternalServerRow, type ExternalWhy,
+    EXTERNAL_MEMBER_BYTES, EXTERNAL_WHY, fitExternalHeader, readExternalMember, type ExternalMember, type ExternalServerRow, type ExternalWhy,
 } from '../schedExternal'
 import { clipToolName, HEADER_LINE_BYTES, toolsMember, type ToolsMember } from '../schedTools'
 
@@ -33,6 +34,13 @@ const report = (rows: number): ToolsMember => toolsMember({
 
 const ordinary: Shape = { name: (i) => `Search server ${i}`, tools: 16, toolName: (i, t) => `search_documents_${i}_${t}` }
 const hostile: Shape = { name: (i) => `${i}${'"\\'.repeat(20)}${'\u{1F600}'.repeat(30)}\u202E`, tools: 16, toolName: (_i, t) => `${t}${'\u{4E00}'.repeat(80)}` }
+
+describe('T24 the words of a picked server left out (G)', () => {
+    test('each word has a text of its own on the reply', () => {
+        const words: Readonly<Record<string, string>> = language.scheduledRuns.serviceWhy
+        expect(EXTERNAL_WHY.filter((why) => !Object.hasOwn(words, why) || words[why] === '')).toEqual([])
+    })
+})
 
 describe('T28 the fit of a record with 64 servers', () => {
     test('ordinary names: all 64 rows with their reasons fit, no row is folded and nothing passes the limits', () => {

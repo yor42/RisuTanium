@@ -16,7 +16,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
-    import ScheduleRunServices, { keptPicks } from './ScheduleRunServices.svelte'
+    import ScheduleRunServices, { isProgramPick, keptPicks } from './ScheduleRunServices.svelte'
     import WeekStrip from './WeekStrip.svelte'
 
     interface Props {
@@ -131,7 +131,11 @@
         return (editing?.auth?.services ?? []).map(({ id, hash }) => ({ id, hash }))
     }
     let picks = $state(startPicks())
+    // One switch per kind of server. Until the page is known to be the desktop app, the online switch stands for every pick.
     let external = $state(startPicks().length > 0)
+    let programs = $state(false)
+    // The switches are split by kind once, so a later answer never changes what the person chose.
+    let switchesSplit = false
     // Whether this page can list servers, and whether its server reaches private addresses; both are set before `toolHost`.
     let servicesHost = $state(false)
     let privateAllowed = $state(false)
@@ -162,9 +166,9 @@
         : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
-    // What a file says could leave the PC only while the run also reaches a server (MC-17053). A schedule's
-    // model formats offer no search of the provider's own.
-    let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && external && picks.length > 0)
+    // What a file says could leave the PC only while the run also reaches a server or starts a program (MC-17053,
+    // MC-17331). A schedule's model formats offer no search of the provider's own.
+    let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && servicesInput().length > 0)
     let fullControls = $derived(toolHost === true && assistantName !== null)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
@@ -210,6 +214,12 @@
             const pauseOk = await pauseAnswer
             const kindFound = await kindAnswer
             if (current) {
+                if (kindFound === 'desktop' && !switchesSplit) {
+                    switchesSplit = true
+                    const stored = DBState.db.utilityMcpServers
+                    external = picks.some((pick) => !isProgramPick(stored, pick))
+                    programs = picks.some((pick) => isProgramPick(stored, pick))
+                }
                 hostKind = kindFound
                 filesHost = filesOk
                 pauseHost = pauseOk
@@ -278,14 +288,17 @@
     }
 
     /**
-     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. A hash is never
-     * computed here: a server edited since its tick stays refused by the run.
+     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. On the desktop app
+     * a local program's pick follows the Local programs switch and every other pick the External services switch; elsewhere
+     * the one switch stands for all. A hash is never computed here: a server edited since its tick stays refused by the run.
      */
     function servicesInput(): ScheduleServicePick[] {
-        if (!tools || (servicesHost && !external)) {
+        if (!tools) {
             return []
         }
-        const kept = servicesHost ? keptPicks(DBState.db.utilityMcpServers, picks) : picks
+        const stored = DBState.db.utilityMcpServers
+        const kept = !servicesHost ? picks : keptPicks(stored, picks).filter((pick) =>
+            hostKind === 'desktop' && isProgramPick(stored, pick) ? programs : external)
         return kept.map(({ id, hash }) => ({ id, hash }))
     }
 
@@ -499,7 +512,17 @@
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardExternalNote}</span>
                 {#if tools && external}
                     <p id="{uid}-external-warning" class="text-sm text-draculared" data-testid="schedule-run-services-warning">{language.scheduledRuns.cardExternalWarning}</p>
-                    <ScheduleRunServices bind:picks {privateAllowed} desktop={hostKind === 'desktop'} describedBy="{uid}-external-warning" />
+                    <ScheduleRunServices kind="http" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} describedBy="{uid}-external-warning" />
+                {/if}
+            </div>
+        {/if}
+        {#if servicesHost && hostKind === 'desktop'}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-programs">
+                <CheckInput bind:check={programs} name={language.scheduledRuns.cardProgramsLabel} disabled={!tools} className="min-h-11" />
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardProgramsNote}</span>
+                {#if tools && programs}
+                    <p id="{uid}-programs-warning" class="text-sm text-draculared" data-testid="schedule-run-programs-warning">{language.scheduledRuns.cardProgramsWarning}</p>
+                    <ScheduleRunServices kind="stdio" bind:picks {privateAllowed} desktop describedBy="{uid}-programs-warning" />
                 {/if}
             </div>
         {/if}

@@ -17,6 +17,17 @@
         const ids = storedIds(stored)
         return picks.filter((pick) => ids === null || ids.has(pick.id))
     }
+
+    /** Whether the library holds this pick's server as a local program. A deleted record, or a list that cannot be read, says no. */
+    export function isProgramPick(stored: unknown, pick: ScheduleServicePick): boolean {
+        return Array.isArray(stored) && (stored as unknown[]).some((entry) => {
+            if (typeof entry !== 'object' || entry === null) {
+                return false
+            }
+            const { id, kind } = entry as { id?: unknown, kind?: unknown }
+            return id === pick.id && kind === 'stdio'
+        })
+    }
 </script>
 
 <script lang="ts">
@@ -25,10 +36,13 @@
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
     import { defHash } from 'src/ts/process/mcp/library/mcpServerHash'
     import { oauthBoundShape, readServerList, vaultCarriers, type McpServerRecord } from 'src/ts/process/mcp/library/mcpServerRecord'
+    import { programDetailLines } from 'src/ts/process/mcp/stdioSpec'
     import { DBState } from 'src/ts/stores.svelte'
     import { rowRunState } from './mcpServerRows'
 
     interface Props {
+        /** Which of the library's servers are listed: online ones, or local programs. */
+        kind: 'http' | 'stdio'
         /** The ticked servers, each with the definition hash of the row the person ticked. */
         picks: ScheduleServicePick[]
         /** Whether the server lets library requests reach private addresses. */
@@ -38,9 +52,12 @@
         /** The id of the text that says what a ticked server may do. */
         describedBy: string
     }
-    let { picks = $bindable(), privateAllowed, desktop = false, describedBy }: Props = $props()
+    let { kind, picks = $bindable(), privateAllowed, desktop = false, describedBy }: Props = $props()
 
     const uid = $props.id()
+    // The test ids of a list and of its rows name the kind it shows.
+    const block = $derived(kind === 'stdio' ? 'programs' : 'services')
+    const item = $derived(kind === 'stdio' ? 'program' : 'server')
 
     interface ServerRow {
         id: string
@@ -54,6 +71,8 @@
         lanUrl: string | null
         /** Whether `lanUrl` is an http host name, which only this server's own permission admits, never the app-wide switch. */
         plainHttp: boolean
+        /** A local program: its command as stored, and the lines that show what starts. Null for an online server. */
+        program: { command: string, lines: string[] } | null
     }
 
     /** The host and port of a stored address, and nothing else of it. */
@@ -85,13 +104,61 @@
             privateBlocked: !desktop && rowRunState(record, { desktop: true, lanAllowed: privateAllowed, hasKey: () => true, onNodePage: true }) === 'needsServerLan',
             lanUrl: plainHttp || need === 'needsLan' ? record.http?.url ?? null : null,
             plainHttp,
+            program: null,
+        }
+    }
+
+    /** A local program's row. A secret environment entry is shown by its name only. */
+    function programRowOf(record: McpServerRecord): ServerRow {
+        const command = record.stdio?.command ?? ''
+        const secrets = (record.secrets ?? []).filter((slot) => slot.use === 'env')
+        return {
+            id: record.id,
+            hash: defHash(record),
+            name: escapeBidiControls(record.name),
+            host: '',
+            signInNeeded: false,
+            keyMissing: secrets.some((slot) => !holdsKey(slot.id)),
+            privateBlocked: false,
+            lanUrl: null,
+            plainHttp: false,
+            program: {
+                command,
+                lines: programDetailLines({ command, args: record.stdio?.args ?? [], plainEnv: record.stdio?.env ?? [], secretNames: secrets.map((slot) => slot.slot) }),
+            },
         }
     }
 
     const list = $derived(readServerList(DBState.db.utilityMcpServers))
     const rows = $derived(list.ok
-        ? list.entries.flatMap((entry) => entry.read.ok && !entry.shared && entry.read.record.kind === 'http' ? [rowOf(entry.read.record)] : [])
+        ? list.entries.flatMap((entry) => entry.read.ok && !entry.shared && entry.read.record.kind === kind
+            ? [kind === 'stdio' ? programRowOf(entry.read.record) : rowOf(entry.read.record)]
+            : [])
         : [])
+
+    // Whether each program is built in or in "Own programs", as a run asks before it starts one.
+    let listedAnswers = $state<Record<string, boolean>>({})
+
+    $effect(() => {
+        const asked = [...new Set(rows.flatMap((row) => row.program === null ? [] : [row.program.command]))]
+        if (asked.length === 0) {
+            return
+        }
+        let current = true
+        void import('src/ts/process/mcp/ownPrograms')
+            .then(async ({ programListed }) => {
+                const found = await Promise.all(asked.map(async (command) => [command, await programListed(command)] as const))
+                if (current) {
+                    listedAnswers = Object.fromEntries(found)
+                }
+            }).catch((caught) => {
+                console.error('Scheduled runs: The card could not read the list of own programs:', caught)
+            })
+        return () => { current = false }
+    })
+
+    // Until the list answered, a program shows no line. The tick is never blocked.
+    const notListed = (row: ServerRow): boolean => row.program !== null && listedAnswers[row.program.command] === false
 
     const lanKey = (id: string, url: string): string => `${id}\n${url}`
     // Whether each such address is permitted, as the run decides it: this server's own permission, or for a private address the app-wide switch.
@@ -124,9 +191,14 @@
     const isTicked = (row: ServerRow): boolean => pickOf(row.id)?.hash === row.hash
     const isChanged = (row: ServerRow): boolean => pickOf(row.id) !== undefined && pickOf(row.id)?.hash !== row.hash
 
-    const deletedCount = $derived(picks.length - keptPicks(DBState.db.utilityMcpServers, picks).length)
+    // On the desktop app each list counts the picks of its own kind, and a deleted server's pick counts among the online ones.
+    // Elsewhere the one list counts every pick.
+    const ownPicks = $derived(desktop
+        ? picks.filter((pick) => isProgramPick(DBState.db.utilityMcpServers, pick) === (kind === 'stdio'))
+        : picks)
+    const deletedCount = $derived(ownPicks.length - keptPicks(DBState.db.utilityMcpServers, ownPicks).length)
     const hiddenCount = $derived(list.ok
-        ? keptPicks(DBState.db.utilityMcpServers, picks).filter((pick) => !rows.some((row) => row.id === pick.id)).length
+        ? keptPicks(DBState.db.utilityMcpServers, ownPicks).filter((pick) => !rows.some((row) => row.id === pick.id)).length
         : 0)
     const nothingTicked = $derived(hiddenCount === 0 && !rows.some((row) => isTicked(row) || isChanged(row)))
 
@@ -136,25 +208,27 @@
     }
 </script>
 
-<div class="flex flex-col gap-1" role="group" aria-label={language.scheduledRuns.cardExternalServers} aria-describedby={describedBy}>
+<div class="flex flex-col gap-1" role="group" aria-label={kind === 'stdio' ? language.scheduledRuns.cardProgramsLabel : language.scheduledRuns.cardExternalServers} aria-describedby={describedBy}>
     {#if !list.ok}
-        <p class="text-sm text-draculared" data-testid="schedule-run-services-unreadable">{language.scheduledRuns.cardExternalListUnreadable}</p>
+        <p class="text-sm text-draculared" data-testid="schedule-run-{block}-unreadable">{language.scheduledRuns.cardExternalListUnreadable}</p>
     {:else if rows.length === 0}
-        <p class="text-sm text-textcolor2" data-testid="schedule-run-services-empty">{language.scheduledRuns.cardExternalNoServers}</p>
+        <p class="text-sm text-textcolor2" data-testid="schedule-run-{block}-empty">{kind === 'stdio' ? language.scheduledRuns.cardProgramsEmpty : language.scheduledRuns.cardExternalNoServers}</p>
     {:else}
         <ul class="flex flex-col gap-1">
             {#each rows as row, index (row.id)}
                 {@const ticked = isTicked(row)}
                 {@const changed = isChanged(row)}
                 {@const blocked = row.privateBlocked || lanBlocked(row)}
+                {@const unlisted = notListed(row)}
                 {@const noteIds = [
-                    `${uid}-${index}-host`,
+                    row.program === null ? `${uid}-${index}-host` : `${uid}-${index}-program`,
                     row.signInNeeded ? `${uid}-${index}-signin` : '',
                     changed ? `${uid}-${index}-changed` : '',
                     row.keyMissing ? `${uid}-${index}-key` : '',
                     blocked ? `${uid}-${index}-private` : '',
+                    unlisted ? `${uid}-${index}-unlisted` : '',
                 ].filter((id) => id !== '').join(' ')}
-                <li class="flex flex-col" data-testid="schedule-run-server">
+                <li class="flex flex-col" data-testid="schedule-run-{item}">
                     <label class="relative flex min-h-11 cursor-pointer items-center gap-2">
                         <input
                             class="peer sr-only"
@@ -172,18 +246,29 @@
                             {/if}
                         </span>
                         <span class="flex min-w-0 flex-col">
-                            <span class="break-words text-textcolor" data-testid="schedule-run-server-name">{row.name}</span>
-                            <span id="{uid}-{index}-host" class="break-all text-sm text-textcolor2" data-testid="schedule-run-server-host">{row.host}</span>
+                            <span class="break-words text-textcolor" data-testid="schedule-run-{item}-name">{row.name}</span>
+                            {#if row.program === null}
+                                <span id="{uid}-{index}-host" class="break-all text-sm text-textcolor2" data-testid="schedule-run-server-host">{row.host}</span>
+                            {:else}
+                                <span id="{uid}-{index}-program" class="flex flex-col text-sm text-textcolor2">
+                                    {#each row.program.lines as line, at (at)}
+                                        <span class="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="schedule-run-program-line">{line}</span>
+                                    {/each}
+                                </span>
+                            {/if}
                         </span>
                     </label>
                     {#if row.signInNeeded}
                         <span id="{uid}-{index}-signin" class="text-sm text-textcolor2" data-testid="schedule-run-server-signin">{language.scheduledRuns.cardExternalSignIn}</span>
                     {/if}
                     {#if changed}
-                        <span id="{uid}-{index}-changed" class="text-sm text-draculared" data-testid="schedule-run-server-changed">{language.scheduledRuns.cardExternalChanged}</span>
+                        <span id="{uid}-{index}-changed" class="text-sm text-draculared" data-testid="schedule-run-{item}-changed">{language.scheduledRuns.cardExternalChanged}</span>
                     {/if}
                     {#if row.keyMissing}
-                        <span id="{uid}-{index}-key" class="text-sm text-draculared" data-testid="schedule-run-server-key">{language.scheduledRuns.cardExternalKeyMissing}</span>
+                        <span id="{uid}-{index}-key" class="text-sm text-draculared" data-testid="schedule-run-{item}-key">{language.scheduledRuns.cardExternalKeyMissing}</span>
+                    {/if}
+                    {#if unlisted}
+                        <span id="{uid}-{index}-unlisted" class="text-sm text-draculared" data-testid="schedule-run-program-unlisted">{language.scheduledRuns.cardProgramsNotListed}</span>
                     {/if}
                     {#if blocked}
                         <span id="{uid}-{index}-private" class="text-sm text-draculared" data-testid="schedule-run-server-private">{row.plainHttp ? language.utility.servers.workspace.run.needsConsent : desktop ? language.scheduledRuns.cardExternalPrivateDesktop : language.scheduledRuns.cardExternalPrivate}</span>
@@ -192,13 +277,13 @@
             {/each}
         </ul>
         {#if nothingTicked}
-            <p class="text-sm text-textcolor2" data-testid="schedule-run-services-none">{language.scheduledRuns.cardExternalNoneTicked}</p>
+            <p class="text-sm text-textcolor2" data-testid="schedule-run-{block}-none">{kind === 'stdio' ? language.scheduledRuns.cardProgramsNoneTicked : language.scheduledRuns.cardExternalNoneTicked}</p>
         {/if}
     {/if}
     {#if deletedCount > 0}
-        <p class="text-sm text-draculared" data-testid="schedule-run-services-deleted">{language.scheduledRuns.cardExternalDeleted(deletedCount)}</p>
+        <p class="text-sm text-draculared" data-testid="schedule-run-{block}-deleted">{language.scheduledRuns.cardExternalDeleted(deletedCount)}</p>
     {/if}
     {#if hiddenCount > 0}
-        <p class="text-sm text-draculared" data-testid="schedule-run-services-hidden">{language.scheduledRuns.cardExternalHidden(hiddenCount)}</p>
+        <p class="text-sm text-draculared" data-testid="schedule-run-{block}-hidden">{kind === 'stdio' ? language.scheduledRuns.cardProgramsHidden(hiddenCount) : language.scheduledRuns.cardExternalHidden(hiddenCount)}</p>
     {/if}
 </div>

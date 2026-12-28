@@ -24,7 +24,7 @@ export function stdioSpawnRefusal():string|null {
  */
 export type ShellModule = {
     Command: {
-        create(command: string, args: string[], options?: { env?: Record<string, string> }): ShellCommand;
+        create(command: string, args: string[], options?: { env?: Record<string, string>, processGroup?: boolean }): ShellCommand;
     };
 };
 
@@ -42,16 +42,27 @@ export class StdioStartCancelled extends Error {}
 /**
  * The workspace branch of the spawn. Without these options the spawn is the module's: same transport, no life hooks.
  * - `signal` is the life of the start: its end kills the child, whenever it comes.
- * - `beforeCreate` is asked synchronously after the shell loaded and right before `Command.create`; `false` creates nothing.
+ * - `beforeCreate` is asked after the shell loaded and right before `Command.create`; `false` creates nothing. A boolean
+ *   answer is judged with no await in between; only a promise is awaited.
  * - `onClose` runs when the program exits by itself.
+ * - `killTree` starts the program as its own process group, so a kill ends its whole tree.
+ * - `quiet` keeps the messages out of the console: the received line, the ping and the sent data.
  */
 export type WorkspaceSpawnOptions = {
     client: ClientOptions;
     signal: AbortSignal;
     loadShell?: () => Promise<ShellModule>;
-    beforeCreate: () => boolean;
+    beforeCreate: () => boolean | Promise<boolean>;
     onClose: () => void;
+    killTree?: true;
+    quiet?: true;
 };
+
+/**
+ * The most pings one start writes. More would fill the pipe of a program that never reads, and a write that does not fit
+ * blocks the app on Windows.
+ */
+const START_PINGS_MAX = 30;
 
 export type StdioLine =
     | { kind: 'response', message: JsonRPC }
@@ -104,8 +115,9 @@ function loadPluginShell():Promise<ShellModule> {
  * close listener only ends the ping wait. With `opts` it is a workspace
  * server's start: every step after the program started is abandoned when `opts.signal` aborts, the child is killed
  * exactly once (by the first of the abort, a failed step and the client's destroy), and a failure is thrown. A program
- * is pinged once a second until it answers or `startMs` is over. With the desktop's own shell, a program that is not
- * built in is first granted natively, which refuses one that is not on the user's list.
+ * is waited for until it answers or `startMs` is over, one second at a time; only the first `START_PINGS_MAX` seconds
+ * write a ping, and an answer to any of them counts, so a program that reads late still starts. With the desktop's own
+ * shell, a program that is not built in is first granted natively, which refuses one that is not on the user's list.
  */
 export async function spawnStdioClient(clientUrl:string, command:string, args:string[], env:Record<string, string>, opts?:WorkspaceSpawnOptions, startMs = 10_000):Promise<MCPClient> {
     const { Command } = await (opts?.loadShell ?? loadPluginShell)();
@@ -113,11 +125,19 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
     if(!opts?.loadShell && !isBuiltinProgram(command)){
         await invoke('mcp_own_program_allow', { program: command });
     }
-    if(opts && (opts.signal.aborted || opts.beforeCreate() === false)){
-        throw new StdioStartCancelled();
+    if(opts){
+        if(opts.signal.aborted){
+            throw new StdioStartCancelled();
+        }
+        const answer = opts.beforeCreate();
+        const admitted = typeof answer === 'boolean' ? answer : await answer;
+        // A promised answer leaves time for the life to end.
+        if(admitted === false || opts.signal.aborted){
+            throw new StdioStartCancelled();
+        }
     }
     const listeners = new Set<(message: JsonRPC) => void | Promise<void>>();
-    const cmd = Command.create(command, args, {
+    const cmd = Command.create(command, args, opts?.killTree ? { env: env, processGroup: true } : {
         env: env
     })
     let gotPong = false;
@@ -151,7 +171,9 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
         }
     };
     cmd.stdout.on('data', ((line) => {
-        console.log('MCP JSON:', line);
+        if(!opts?.quiet){
+            console.log('MCP JSON:', line);
+        }
         if(opts){
             receive(line);
             return;
@@ -204,7 +226,9 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
     const client = new MCPClient(clientUrl, opts?.client ?? {});
     client.customTransport = {
         send: async (data) => {
-            console.log('Sending data to MCP:', data);
+            if(!opts?.quiet){
+                console.log('Sending data to MCP:', data);
+            }
             await writeMessage(data)
             if(data.id === undefined){
                 // A compliant server never answers a notification, yet the client waits for a message without an id. The
@@ -252,14 +276,18 @@ export async function spawnStdioClient(clientUrl:string, command:string, args:st
         //ping-pong before handshake, ensure MCP is ready
         const pings = Math.ceil(startMs / 1000);
         for(let i=0;i<pings;i++){
-            const pingId = v4();
-            pingIds.push(pingId);
-            console.log('Sending ping to MCP:', pingId);
-            await step(() => writeMessage({
-                jsonrpc: "2.0",
-                id: pingId,
-                method: "ping"
-            }), 'MCP: a workspace server ping was abandoned')
+            if(i < START_PINGS_MAX){
+                const pingId = v4();
+                pingIds.push(pingId);
+                if(!opts?.quiet){
+                    console.log('Sending ping to MCP:', pingId);
+                }
+                await step(() => writeMessage({
+                    jsonrpc: "2.0",
+                    id: pingId,
+                    method: "ping"
+                }), 'MCP: a workspace server ping was abandoned')
+            }
             await step(() => sleep(1000), 'MCP: a workspace server wait was abandoned')
             if(gotPong || exited){
                 break;
