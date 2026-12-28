@@ -142,7 +142,7 @@ const PULL_STOPS: Readonly<Record<PullStopCode, PullStopArm>> = {
     'guard-declined': 'unchanged', refused: 'unchanged', io: 'unchanged', 'store-damaged': 'unchanged',
     unconfirmed: 'unchanged', 'flush-failed': 'unchanged', 'replace-failed': 'unchanged', internal: 'unchanged',
     'session-gone': 'unchanged', order: 'unchanged', restart: 'unchanged', 'base-damaged': 'unchanged',
-    'not-bound': 'unchanged', 'marker-not-ok': 'unchanged', 'keys-locked': 'unchanged',
+    'not-bound': 'unchanged', 'marker-not-ok': 'unchanged', 'keys-locked': 'unchanged', 'access-lost': 'unchanged',
 }
 
 /**
@@ -156,7 +156,7 @@ const PUSH_STOPS: Readonly<Record<PushStopCode, 'newer' | 'internal' | 'unchange
     'not-bound': 'unchanged', 'marker-not-ok': 'unchanged',
     busy: 'unchanged', 'session-gone': 'unchanged', order: 'unchanged', 'store-damaged': 'unchanged', unstable: 'unchanged',
     moved: 'unchanged', 'base-damaged': 'unchanged', 'verify-failed': 'unchanged', io: 'unchanged', internal: 'unchanged',
-    restart: 'unchanged', canceled: 'unchanged', 'keys-locked': 'unchanged',
+    restart: 'unchanged', canceled: 'unchanged', 'keys-locked': 'unchanged', 'access-lost': 'unchanged',
 }
 
 function stopped(code: SyncStopCode, extra: Partial<SyncStop> = {}): SyncResult {

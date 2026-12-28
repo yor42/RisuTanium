@@ -2,6 +2,7 @@ import { language } from 'src/lang'
 import { readNotificationStatus, requestNotifications } from 'src/ts/gui/notificationPermission'
 import { isIOS } from 'src/ts/platform'
 import { nodeRequest } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
+import { readNodeRemind } from 'src/ts/process/utility/schedules/remindArmsLocal'
 import { postToast } from 'src/ts/toast/toastHost.svelte'
 import { clearPushMark, readPushMark, writePushMark, type PushMark } from './pushMark'
 
@@ -58,9 +59,24 @@ async function ask(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unkno
 
 const devicePath = (id: string): string => `${DEVICES_PATH}/${encodeURIComponent(id)}`
 
-/** The titles a push of a waiting question and of a blocked step carries, in this page's language. */
-function noticeTexts(): { waiting: string, blocked: string } {
-    return { waiting: language.scheduledRuns.pauseNotice(1), blocked: language.scheduledRuns.toolsBlocked }
+/**
+ * The titles a push of a waiting question, of a blocked step and of a reminder carries, and the body of a late reminder with
+ * its `{text}` and `{due}` left for the server to fill, in this page's language.
+ */
+function noticeTexts(): { waiting: string, blocked: string, remind: string, remindLate: string } {
+    return {
+        waiting: language.scheduledRuns.pauseNotice(1), blocked: language.scheduledRuns.toolsBlocked,
+        remind: language.reminders.notificationTitle, remindLate: language.reminders.notificationLate('{text}', '{due}'),
+    }
+}
+
+/** This browser's reminder switch for the server, left out while the browser cannot say, which keeps what the server holds. */
+async function reminderSwitch(): Promise<{ reminders?: boolean }> {
+    const read = await readNodeRemind()
+    if (read.mode === 'absent') {
+        return { reminders: true }
+    }
+    return read.mode === 'loaded' && read.notify.kind === 'ok' ? { reminders: read.notify.notify } : {}
 }
 
 /** Browser and system, as the list names a device until the person renames it. */
@@ -158,7 +174,7 @@ async function addThisBrowser(name: string): Promise<TurnOnResult> {
         if (subscribed === null) {
             return { ok: false, reason: 'subscribeFailed' }
         }
-        const added = await ask('POST', DEVICES_PATH, { key, ...subscribed, name, texts: noticeTexts() })
+        const added = await ask('POST', DEVICES_PATH, { key, ...subscribed, name, texts: noticeTexts(), ...await reminderSwitch() })
         const id = added?.status === 200 ? added.body.id : null
         if (typeof id === 'string') {
             try {
@@ -263,7 +279,7 @@ async function checkHere(): Promise<PushCheck> {
     if (subscribed === null) {
         return 'later'
     }
-    const answer = await ask('POST', devicePath(mark.id), { key: mark.key, ...subscribed, texts: noticeTexts() })
+    const answer = await ask('POST', devicePath(mark.id), { key: mark.key, ...subscribed, texts: noticeTexts(), ...await reminderSwitch() })
     if (answer?.status === 200) {
         return 'on'
     }

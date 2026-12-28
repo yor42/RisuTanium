@@ -11,6 +11,7 @@ import type { SyncFolderStatus } from '../../../ts/drive/sync/syncNative'
 
 const page = vi.hoisted(() => ({
     desktop: true,
+    android: false,
     order: [] as string[],
     status: null as unknown,
     statusReads: 0,
@@ -23,7 +24,7 @@ const page = vi.hoisted(() => ({
 vi.mock(import('../../../ts/stores.svelte'), () => ({
     alertStore: writable({ type: 'none', msg: '' }),
 }) as unknown as typeof import('../../../ts/stores.svelte'))
-vi.mock('../../../ts/storage/tauriByteTransport', () => ({ isDesktopTransport: () => page.desktop }))
+vi.mock('../../../ts/storage/tauriByteTransport', () => ({ isDesktopTransport: () => page.desktop, isAndroidTransport: () => page.android }))
 vi.mock('../../../ts/alert', () => ({ alertError: (error: unknown) => { page.errors.push(error) } }))
 
 function mockChunks(): void {
@@ -94,6 +95,7 @@ const shownActions = () => [...document.querySelectorAll<HTMLButtonElement>('but
 beforeEach(() => {
     vi.resetModules()
     page.desktop = true
+    page.android = false
     page.order.length = 0
     page.errors.length = 0
     page.statusReads = 0
@@ -176,6 +178,40 @@ describe('T1-PLATFORM: off desktop', () => {
         await settle()
         expect(page.order).toEqual([])
         expect(page.statusReads).toBe(0)
+    })
+})
+
+describe('the row on a phone', () => {
+    afterEach(() => { vi.unstubAllEnvs() })
+
+    async function onPhone(flag: boolean): Promise<void> {
+        page.desktop = false
+        page.android = true
+        if (flag) vi.stubEnv('VITE_RISU_MEASURE', '1')
+        mounted.push(mount(DataSyncFolderRow, { target: document.body, props: {} }))
+        if (flag) await until(() => expect(more()).not.toBeNull())
+        else await settle()
+    }
+
+    test('T23 without the measurement flag it is disabled with its reason and reads nothing', async () => {
+        await onPhone(false)
+        expect(main().getAttribute('aria-disabled')).toBe('true')
+        expect(document.querySelector('[data-sync-reason]')!.textContent).toBe(texts.folder.desktopOnly)
+        expect(page.statusReads).toBe(0)
+    })
+
+    test('T24 with the flag it works, offers to forget, and has no clean-up and no list of deletes', async () => {
+        await onPhone(true)
+        expect(main().getAttribute('aria-disabled')).toBeNull()
+        expect(document.querySelector('[data-sync-reason]')).toBeNull()
+        more()!.click()
+        await settle()
+        expect(shownActions()).toEqual([
+            texts.sync, texts.tools.checkRepair, texts.tools.more,
+            texts.tools.changePassword, texts.tools.changeName, texts.tools.forgetFolder,
+        ])
+        main().click()
+        await until(() => expect(page.order).toEqual(['host', 'press']))
     })
 })
 

@@ -4,7 +4,14 @@
  * goes to the server's schedule file, here the real server modules behind a route-shaped transport. The mutants "a Node failure
  * keeps the seal", "a Node failure answers ok:true", "the Node clear runs before the state clear" and "the Node clear empties
  * the ledger or the switch" turn these red.
+ *
+ * The reminders the server sends are cleared over the real reminder module behind the runner transport. The mutant "the server
+ * clear is skipped without a schedule file" turns T20 red.
  */
+import { createRequire } from 'node:module'
+import * as nodeFs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { FakeLockManagerCore, FakeTabLockManagerView } from '../../../../storage/tests/fakeWebLocks'
@@ -34,6 +41,7 @@ vi.mock('src/ts/stores.svelte', async () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
+import { setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { REMIND_NODE_KEY, REMIND_NODE_LOCK } from '../remindArmsLocal'
 import { disarmSchedulesForRestore } from '../scheduleRestoreClear'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests, scheduleStateSealed } from '../scheduleState'
@@ -273,5 +281,98 @@ describe('disarmSchedulesForRestore with a Node arm store', () => {
 
         expect(result.ok).toBe(true)
         expect(memory.sets).toEqual([])
+    })
+})
+
+describe('the clear of the reminders the server sends', () => {
+    type Answer = { status: number, body: Record<string, unknown> }
+    type Server = { write(body: unknown): Answer, clear(): Answer }
+    const { createPushReminders } = createRequire(import.meta.url)('../../../../../../server/node/pushReminders.cjs') as {
+        createPushReminders(options: Record<string, unknown>): Server
+    }
+    let dir: string
+    let reminders: Server
+    let reply: 'real' | 'error' | 'offline' | 'no-route'
+    const asked: string[] = []
+
+    const doc = () => JSON.parse(nodeFs.readFileSync(join(dir, '__push-reminders.json'), 'utf8')) as { epoch: string, items: unknown[] }
+
+    beforeEach(() => {
+        dir = nodeFs.mkdtempSync(join(tmpdir(), 'risu-remind-restore-'))
+        reminders = createPushReminders({
+            fs: nodeFs, saveDir: dir, push: { reminderDevices: () => [], hasStore: () => true },
+            lease: { ensure: () => undefined, isHolder: () => false }, log: () => { }, timers: { setTimeout: () => 1, clearTimeout: () => { } },
+        })
+        vi.stubGlobal('__NODE__', true)
+        reply = 'real'
+        asked.length = 0
+        setNodeRunnerTransportForTests({
+            authHeader: async () => 'auth',
+            sleep: async () => { },
+            fetch: async (url, init) => {
+                asked.push(`${init.method} ${url}`)
+                if (reply === 'offline') {
+                    throw new TypeError('offline')
+                }
+                const answered = reply === 'error' ? { status: 500, body: { code: 'push-reminders-write-failed' } }
+                    : reply === 'no-route' ? { status: 404, body: {} } : reminders.clear()
+                return { status: answered.status, text: async () => JSON.stringify(answered.body) } as unknown as Response
+            },
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => { })
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        setNodeRunnerTransportForTests(null)
+        nodeFs.rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('T20 a server without a schedule file is asked to clear too, under the seal, and its list is emptied', async () => {
+        reminders.write({ epoch: '', base: 'stamp-1', gone: ['a'] })
+        expect(doc().items).toHaveLength(1)
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result.ok).toBe(true)
+        expect(puts).toEqual([])
+        expect(asked).toEqual(['POST /api/push/reminders/clear'])
+        expect(doc().items).toEqual([])
+        expect(doc().epoch).toMatch(/^[0-9a-f]{32}$/)
+        expect(scheduleStateSealed()).toBe(true)
+        if (result.ok) {
+            result.release()
+        }
+    })
+
+    test.each([
+        ['a server error', 'error', 'push-reminders-write-failed'],
+        ['no answer', 'offline', 'push-reminders-unreachable'],
+    ] as const)('T21 %s stops the restore with its detail and lifts the seal', async (_name, how, detail) => {
+        reply = how
+
+        const result = await disarmSchedulesForRestore()
+
+        expect(result).toEqual({ ok: false, detail })
+        expect(scheduleStateSealed()).toBe(false)
+    })
+
+    test('T21 a server without the route has nothing to clear', async () => {
+        reply = 'no-route'
+        const result = await disarmSchedulesForRestore()
+        expect(result.ok).toBe(true)
+        if (result.ok) {
+            result.release()
+        }
+    })
+
+    test('T21 a page that is no Node page asks nothing', async () => {
+        vi.stubGlobal('__NODE__', false)
+        const result = await disarmSchedulesForRestore()
+        expect(result.ok).toBe(true)
+        expect(asked).toEqual([])
+        if (result.ok) {
+            result.release()
+        }
     })
 })

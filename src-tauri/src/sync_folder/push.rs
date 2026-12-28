@@ -2000,7 +2000,7 @@ pub(crate) fn run_repair_end<O: FileOps>(lease: &mut Lease<'_>, ops: &O, table: 
 // ---------------------------------------------------------------- commands
 
 fn gate() -> Result<(), String> {
-    crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
+    super::phone_gate()
 }
 
 fn failed(code: SessionCode) -> String {
@@ -2008,7 +2008,7 @@ fn failed(code: SessionCode) -> String {
 }
 
 fn raw_of(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
-    crate::asset_batch::raw_body(request.body()).map(<[u8]>::to_vec).map_err(|_| failed(SessionCode::BadRequest))
+    super::sync_body(request.body(), super::BODY_TEXT_ALLOWED).ok_or_else(|| failed(SessionCode::BadRequest))
 }
 
 /// Starts the push of the body's snapId; the pending record is durable before it answers.

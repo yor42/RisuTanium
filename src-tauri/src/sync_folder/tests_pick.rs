@@ -443,3 +443,14 @@ fn t1_name_a_record_that_cannot_be_read_or_written_answers_a_code() {
     rig.plant(b"garbage");
     assert_eq!(set_name(&rig, "Desk PC"), Err(SetNameCode::Sync(SyncCode::NotHonoured)));
 }
+
+#[test]
+fn the_status_of_a_tree_root_takes_its_label_from_the_record_and_looks_at_no_folder() {
+    let rig = Rig::new();
+    let root = super::record::RootRec::saf("saf:00112233445566778899aabbccddeeff".to_owned(), "RisuSync".to_owned(), AT);
+    rig.state.pick_root(&RealOps, &rig.record_path, root).unwrap();
+    let before = rig.fake.calls().lstat;
+    let status = rig.status();
+    assert_eq!((status.state, status.label.as_deref(), status.drive_root), ("bound", Some("RisuSync"), false));
+    assert_eq!(rig.fake.calls().lstat, before);
+}

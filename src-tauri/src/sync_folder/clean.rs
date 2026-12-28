@@ -402,6 +402,7 @@ pub(crate) fn run_apply<O: FileOps>(
     Ok(reply)
 }
 
+/// PCs only: phones delete no old packs (MC-17280).
 fn platform() -> Result<(), String> {
     crate::folder_fs::platform_gate(cfg!(desktop)).map_err(|code| super::SyncCode::from(code).as_str().to_owned())
 }

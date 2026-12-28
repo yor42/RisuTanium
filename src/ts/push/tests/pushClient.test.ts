@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const platform = vi.hoisted(() => ({ ios: false }))
 vi.mock('src/ts/platform', () => ({ isIOS: () => platform.ios, isMobile: false, isTauri: false, isNodeServer: true }))
-vi.mock('src/ts/storage/store/appStore', () => ({ nodeRequestAuth: async () => async () => 'auth' }))
+vi.mock('src/ts/storage/store/appStore', () => ({ nodeRequestAuth: async () => async () => 'auth', getAppStoreKind: async () => 'node' }))
 
 import { changeLanguage, language } from 'src/lang'
 import { setNodeRunnerTransportForTests } from 'src/ts/process/utility/schedules/nodeRunnerTransport'
+import { REMIND_NODE_KEY } from 'src/ts/process/utility/schedules/remindArmsLocal'
 import { resetToastHostForTests, toastHost } from 'src/ts/toast/toastHost.svelte'
 import {
     checkPush, defaultDeviceName, listPushDevices, pushBlocker, removePushDevice, renamePushDevice, testPushDevice, turnPushOff, turnPushOn,
@@ -188,7 +189,11 @@ describe('turning push on', () => {
         expect(events).toEqual(['permission', 'register /push-sw.js /', 'POST /api/push/key', 'subscribe', 'POST /api/push/devices'])
         expect(calls[1].body).toEqual({
             key: KEY_A, endpoint: 'https://push.example/1', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22), name: 'Chrome, Android',
-            texts: { waiting: language.scheduledRuns.pauseNotice(1), blocked: language.scheduledRuns.toolsBlocked },
+            texts: {
+                waiting: language.scheduledRuns.pauseNotice(1), blocked: language.scheduledRuns.toolsBlocked,
+                remind: language.reminders.notificationTitle, remindLate: '{text}\n(due {due})',
+            },
+            reminders: true,
         })
         expect(readPushMark()).toEqual({ id: ID, key: KEY_A })
     })
@@ -260,6 +265,42 @@ describe('turning push on', () => {
         expect(await turnPushOn()).toEqual({ ok: true })
         expect(readPushMark()).toEqual({ id: ID, key: KEY_B })
         expect(events.filter((each) => each === 'subscribe' || each === 'unsubscribe')).toEqual(['subscribe', 'unsubscribe', 'subscribe'])
+    })
+})
+
+describe('the reminder switch and texts', () => {
+    const stored = (value: unknown) => localStorage.setItem(REMIND_NODE_KEY, typeof value === 'string' ? value : JSON.stringify(value))
+
+    test.each([
+        ['no store yet', () => { }, true],
+        ['the switch off', () => stored({ v: 1, remind: { notify: false } }), false],
+        ['the switch on', () => stored({ v: 1, remind: { notify: true } }), true],
+    ] as const)('%s: the add and the refresh carry it, with the reminder texts', async (_name, arrange, expected) => {
+        arrange()
+        await turnPushOn()
+        await checkPush()
+
+        const sent = calls.filter((call) => call.url.startsWith('/api/push/devices'))
+        expect(sent).toHaveLength(2)
+        for (const call of sent) {
+            expect(call.body?.reminders).toBe(expected)
+            expect(call.body?.texts).toMatchObject({ remind: language.reminders.notificationTitle, remindLate: '{text}\n(due {due})' })
+        }
+    })
+
+    test.each([
+        ['an unreadable store', '{'],
+        ['an unreadable switch', { v: 1, remind: { notify: 'yes' } }],
+    ])('%s leaves the switch out', async (_name, value) => {
+        stored(value)
+        await turnPushOn()
+        await checkPush()
+
+        const sent = calls.filter((call) => call.url.startsWith('/api/push/devices'))
+        expect(sent).toHaveLength(2)
+        for (const call of sent) {
+            expect(call.body).not.toHaveProperty('reminders')
+        }
     })
 })
 

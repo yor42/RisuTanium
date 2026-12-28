@@ -10,7 +10,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::Engine as _;
 use serde_json::json;
+use tauri::ipc::InvokeBody;
 
 use super::base::{base_file_name, table_check_of, table_file_name, BaseFile, BaseState, PullPre, PullTarget};
 use super::envelope::{Entry, ObjKeys, KIND_ROOT, WRITE_CHUNK};
@@ -28,6 +30,7 @@ use super::push::{
 use super::session::{Lease, SessionCode, SessionState};
 use super::sink::{Id26, ObjName, SyncSink, Tag8};
 use super::sink_desktop::DesktopSink;
+use super::sync_body;
 use super::test_mem_sink::MemSink;
 use super::test_util::{full_root_body, Scratch};
 use super::tests_envelope::{folder_id, keys, plain_of, seal_self, Keys};
@@ -2539,4 +2542,84 @@ fn s6_own_a_short_index_is_carried_on_and_its_objects_are_uploaded_again() {
     assert!(pending_of(&rig).1.contains(&pack.as_str().to_owned()), "a short index is not damaged");
     let closure = publish_after_begin(&mut lease, 'b', 40, &[]);
     assert_eq!(finish(&mut lease, &closure), Ok(()));
+}
+
+// ---------------------------------------------------------------- the body of a byte command
+
+/// The text the page sends for `obj_open` of kind 1, the oid bytes 0 to 31 and 3 bytes.
+const OPEN_TEXT: &str = "AQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAwAAAAAAAAA=";
+
+#[test]
+fn a_raw_body_passes_on_both_platforms_and_the_text_form_only_on_a_phone() {
+    let mut opening = vec![1u8];
+    opening.extend(0u8..32);
+    opening.extend_from_slice(&3u64.to_le_bytes());
+    for allowed in [false, true] {
+        assert_eq!(sync_body(&InvokeBody::Raw(opening.clone()), allowed), Some(opening.clone()));
+    }
+    let text = InvokeBody::Json(json!({ "bodyBase64": OPEN_TEXT }));
+    assert_eq!(sync_body(&text, true), Some(opening));
+    assert_eq!(sync_body(&text, false), None);
+}
+
+#[test]
+fn any_other_body_is_refused_and_the_size_is_not_capped() {
+    for value in [
+        json!({ "other": OPEN_TEXT }),
+        json!({ "bodyBase64": OPEN_TEXT, "extra": 1 }),
+        json!({ "bodyBase64": "!!!!" }),
+        json!({ "bodyBase64": "YQ" }),
+        json!({ "bodyBase64": 7 }),
+        json!({}),
+        json!([1, 2, 3]),
+        json!(null),
+        json!("YWJj"),
+    ] {
+        assert_eq!(sync_body(&InvokeBody::Json(value.clone()), true), None, "{value}");
+    }
+    let large = plain_of(8 * 1024 * 1024 + 3, 4);
+    let text = base64::engine::general_purpose::STANDARD.encode(&large);
+    assert_eq!(sync_body(&InvokeBody::Json(json!({ "bodyBase64": text })), true), Some(large));
+}
+
+/// The text of the function that starts at `from`.
+fn function_at(text: &str, from: usize) -> &str {
+    let rest = &text[from..];
+    &rest[..rest.find("\n}\n").expect("the function ends")]
+}
+
+#[test]
+fn every_command_that_takes_bytes_reads_them_through_sync_body() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("sync_folder");
+    let mut readers = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".rs") || name.starts_with("tests_") || name.starts_with("test_") {
+            continue;
+        }
+        let text = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        let raw_calls = text.matches("raw_body(").count();
+        assert_eq!(raw_calls, usize::from(name == "mod.rs"), "{name}");
+        for (at, _) in text.match_indices("sync_body(request.body()") {
+            assert!(text[at..].starts_with("sync_body(request.body(), super::BODY_TEXT_ALLOWED)"), "{name}");
+        }
+        for (at, _) in text.match_indices("\n#[tauri::command]\n") {
+            let body = function_at(&text, at + 1);
+            if !body.contains("tauri::ipc::Request") {
+                continue;
+            }
+            let reads = if body.contains("raw_of(&request)") {
+                let helper = text.find("\nfn raw_of(").expect("the helper");
+                function_at(&text, helper + 1).contains("sync_body(request.body()")
+            } else {
+                body.contains("sync_body(request.body()")
+            };
+            assert!(reads, "{name}: {}", body.lines().nth(1).unwrap_or_default());
+            readers.push(name.clone());
+        }
+    }
+    assert_eq!(readers.len(), 27);
+    let module = include_str!("mod.rs");
+    assert!(module.contains("const BODY_TEXT_ALLOWED: bool = cfg!(target_os = \"android\");"));
 }

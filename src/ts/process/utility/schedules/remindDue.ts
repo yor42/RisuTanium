@@ -1,5 +1,6 @@
 import { REMIND_MISSED_REASONS, settles, type RemindLedgerEntry } from './remindLedger'
 import { isCalendarDate, readRemindFields, type RemindFields } from './remindRule'
+import type { ServerStanding } from './remindServer'
 import type { ScheduleView } from './scheduleList'
 
 /**
@@ -109,12 +110,15 @@ export function remindTag(fields: Pick<RemindFields, 'id' | 'slot' | 'updatedAt'
 /** Why a host shows a reminder as Listed only. */
 export type RemindListedReason = 'host' | 'app'
 export type RemindCanNotify = { ok: true, denied?: boolean } | { ok: false, reason: RemindListedReason }
-/** What stands behind a Missed state: a ledger record, a reminder never turned on, an app that was closed, a host that cannot post. */
-export type RemindMissedCause = 'recorded' | 'not-armed' | 'not-open' | 'cannot-notify'
+/** Why a reminder is shown as Listed only because of what the server says about it. */
+export type RemindServerListedReason = 'no-device' | 'changed' | 'deleted' | 'replaced' | 'server'
+/** What stands behind a Missed state: a ledger record, a reminder never turned on, an app that was closed, a host that cannot post, or the server that did not send it. */
+export type RemindMissedCause = 'recorded' | 'not-armed' | 'not-open' | 'cannot-notify' | 'server'
 
 export type RemindDerived =
-    | { kind: 'upcoming', instant: number, remindersOff: boolean, notificationsOff: boolean }
-    | { kind: 'listed', instant: number, reason: RemindListedReason }
+    /** `onlyHere`: the server has devices with push on and does not hold this reminder, so only this page would remind. */
+    | { kind: 'upcoming', instant: number, remindersOff: boolean, notificationsOff: boolean, onlyHere?: boolean }
+    | { kind: 'listed', instant: number, reason: RemindListedReason | RemindServerListedReason }
     | { kind: 'needs-confirmation', instant: number }
     | { kind: 'notified', instant: number }
     | { kind: 'missed', instant: number, cause: RemindMissedCause, reason: string | null }
@@ -138,6 +142,19 @@ export interface RemindNativeView {
     reply: RemindReplyView | null
 }
 
+/** What the server says about this version, on a Node page. */
+export interface RemindServerFacts {
+    standing: ServerStanding
+    /** A press would involve the server and it cannot take it now. */
+    down: boolean
+    /** Any device has push on. */
+    push: boolean
+    /** A device has push and its reminder switch on. */
+    reminding: boolean
+    /** Why the server did not send it, with standing `missed`. */
+    missed: 'off' | 'too-late' | null
+}
+
 export interface RemindDeriveInput {
     view: ScheduleView
     now: number
@@ -154,6 +171,8 @@ export interface RemindDeriveInput {
     posted: ReadonlySet<string>
     /** Present in the Android app only, where the host posts; the states then rest on its last finished round. */
     native?: RemindNativeView
+    /** Absent where no server holds reminders, and while its file cannot be read: it sends nothing then. */
+    server?: RemindServerFacts
 }
 
 /**
@@ -199,8 +218,46 @@ function deriveFromHost(input: RemindDeriveInput, native: RemindNativeView, tag:
     }
 }
 
+/**
+ * The states of a page whose server sends reminders, first match wins: a post of this browser or of the server, a newer
+ * version, a delete or a restore on the server, its miss, its waiting entry, a reminder it does not know. While it does not
+ * answer, a state that would ask for a new confirmation or claim a miss says so instead; otherwise the page's own rules hold.
+ */
+function deriveWithServer(input: RemindDeriveInput, server: RemindServerFacts, instant: number, own: RemindDerived): RemindDerived {
+    const { now, canNotify, switchOn, armed } = input
+    const future = instant > now
+    const listed = (reason: RemindServerListedReason): RemindDerived => ({ kind: 'listed', instant, reason })
+    const upcoming = (): Extract<RemindDerived, { kind: 'upcoming' }> => ({
+        kind: 'upcoming', instant, remindersOff: !switchOn, notificationsOff: canNotify.ok === true && canNotify.denied === true,
+    })
+    if (own.kind === 'notified') {
+        return own
+    }
+    switch (server.standing) {
+        case 'sent':
+            return { kind: 'notified', instant }
+        case 'changed':
+        case 'deleted':
+        case 'replaced':
+            return listed(server.standing)
+        case 'missed':
+            return { kind: 'missed', instant, cause: 'server', reason: server.missed }
+        case 'waiting':
+            return server.reminding || (canNotify.ok && armed && switchOn) ? upcoming() : listed('no-device')
+        case 'none':
+            if (!server.push || !future) {
+                return own
+            }
+            return armed && canNotify.ok ? { ...upcoming(), onlyHere: true } : { kind: 'needs-confirmation', instant }
+        case 'unknown': {
+            const unsettled = own.kind === 'listed' || own.kind === 'needs-confirmation' || (own.kind === 'missed' && own.cause !== 'recorded')
+            return server.down && unsettled ? listed('server') : own
+        }
+    }
+}
+
 export function deriveRemindState(input: RemindDeriveInput): RemindDerived {
-    const { view, now, canNotify, matched } = input
+    const { view, now } = input
     if (view.status === 'unreadable') {
         return { kind: 'unreadable' }
     }
@@ -215,6 +272,13 @@ export function deriveRemindState(input: RemindDeriveInput): RemindDerived {
     if (input.native !== undefined) {
         return deriveFromHost(input, input.native, remindTag(fields), instant)
     }
+    const own = deriveFromPage(input, fields, instant, now)
+    return input.server === undefined ? own : deriveWithServer(input, input.server, instant, own)
+}
+
+/** The states of a page with no server that sends: what this browser holds and what this page can post. */
+function deriveFromPage(input: RemindDeriveInput, fields: RemindFields, instant: number, now: number): RemindDerived {
+    const { canNotify, matched } = input
     if ((matched !== null && matched.state === 'notified') || input.posted.has(remindTag(fields))) {
         return { kind: 'notified', instant }
     }

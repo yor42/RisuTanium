@@ -20,6 +20,10 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  *
  * The plugins allowed on the server are emptied after the Node arms, their module loaded on demand like the others.
  *
+ * The reminders the Node server sends by push are cleared after the plugins, under the same seal, so a plugin list that cannot
+ * be emptied stops the restore with them still there. A server that cannot clear them answers `ok:false`, so nothing of the
+ * replaced data is sent afterwards.
+ *
  * The waiting calls of paused runs are dropped right after the state clear, under the same seal; their module is loaded on
  * demand, and a failed load or a failed clear answers `ok:false` before the later clears.
  *
@@ -48,6 +52,10 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
     )
     const allowing = import('../../../plugins/apiV3/runnerPluginConsent.svelte').then(
         (module) => ({ ok: true as const, clear: module.clearRunnerPluginsForRestore }),
+        (error: unknown) => ({ ok: false as const, error }),
+    )
+    const serving = import('./remindServer').then(
+        (module) => ({ ok: true as const, clear: module.clearServerReminders }),
         (error: unknown) => ({ ok: false as const, error }),
     )
     const pending = clearScheduleArmsForRestore()
@@ -92,6 +100,11 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         allowed.release()
         release()
     }
+    const served = await clearSentReminders(await serving)
+    if (served.ok === false) {
+        releaseAll()
+        return { ok: false, detail: served.detail }
+    }
     const native = await clearNativeRuns()
     const reminded = await clearNativeReminders(await reminders)
     if (native.ok === false) {
@@ -111,6 +124,17 @@ async function clearAllowedPlugins(
 ): Promise<ToolGrantsClear> {
     if (loaded.ok === false) {
         console.error('Schedules: Failed to load the server plugin list:', loaded.error)
+        return { ok: false, detail: loaded.error instanceof Error ? loaded.error.message : String(loaded.error) }
+    }
+    return await loaded.clear()
+}
+
+/** The reminders the server sends; a module that did not load is a failure, so none is sent for replaced data unseen. */
+async function clearSentReminders(
+    loaded: { ok: true, clear: () => Promise<{ ok: true } | { ok: false, detail: string }> } | { ok: false, error: unknown },
+): Promise<{ ok: true } | { ok: false, detail: string }> {
+    if (loaded.ok === false) {
+        console.error('Schedules: Failed to load the server reminder module:', loaded.error)
         return { ok: false, detail: loaded.error instanceof Error ? loaded.error.message : String(loaded.error) }
     }
     return await loaded.clear()

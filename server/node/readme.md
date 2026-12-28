@@ -47,7 +47,7 @@ At every start the server logs the limits in use, for example `[Workspace] Undo 
 
 ## Notifications
 
-Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`. With [push notifications](#push-notifications) on, waiting questions and blocked steps also reach a device while no page is open.
+Pages of this server can show system notifications. This needs an open page, in a browser on a computer, over `https` or on `localhost`. With [push notifications](#push-notifications) on, reminders, waiting questions and blocked steps also reach a device while no page is open.
 
 Allow notifications for this address in the browser's site settings. While the browser has not decided yet, Settings > Reminders also offers to allow them.
 
@@ -59,11 +59,11 @@ What notifies:
 - a chat that waits for your answer (this one never asks for permission by itself);
 - a finished reply, when the "Notification" setting is on.
 
-A click opens the conversation, or the question that is waiting. A click on a finished-reply notification only brings the page forward. A reminder that falls due while no page is open shows as missed.
+A click opens the conversation, or the question that is waiting. A click on a finished-reply notification only brings the page forward. Without push notifications on any device, a reminder that falls due while no page is open shows as missed. With push on, see [reminders by push](#reminders-by-push).
 
 ## Push notifications
 
-Push sends a notification to a device even when no page is open, for two things: a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders and scheduled runs, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
+Push sends a notification to a device even when no page is open, for three things: a reminder that falls due, a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders and scheduled runs, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
 
 What it needs:
 
@@ -73,13 +73,25 @@ What it needs:
 
 Your browser's notification service (Google, Apple, Mozilla or Microsoft) delivers each push. It sees when it was sent, how large it is, how long it stays valid, how urgent it is and which device it goes to. It can't read the text.
 
-The notification shows the first line of the schedule's message and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
+The notification shows the reminder's text or the first line of the schedule's message, and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
 
 Chrome on Android sometimes covers a notification with its own warning that it may be spam. Expand the warning and choose to show the notification, then choose to always allow this site. Chrome decides this on the device, and the server can't prevent it.
 
 If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to remove every key except the schedule runner's (the `keyHash` in `save/__schedule-runner.json`) and sign in again on every device you keep. Without its key in the list, the runner stops and no scheduled run starts.
 
 A device that was removed, or whose address the notification service no longer knows, says so the next time the app is opened there. Choose "Notify this device" to turn it on again.
+
+### Reminders by push
+
+- A reminder you confirm on any page of this server is sent to every device with push on, also when you confirm it on a page served over plain `http`. The devices that receive it still need the requirements above.
+- "Reminder notifications on this device" in Settings turns reminders off for that device only. The others still get them. If every device with push has it off when a reminder falls due, the server sends none and the reminder shows as missed.
+- A reminder can arrive up to 24 hours late: after the server was stopped or had no internet, and when no device had push on. After 24 hours it shows as missed. If the server sends it more than 5 minutes late, it says when it was due.
+- An open page still shows its own notification. With push on in that browser, the push replaces it. If an open page showed a reminder while no device had push on, a device that turns push on within 24 hours gets it again.
+- The page that saves or opens a reminder works out the due time from its own clock and time zone. The server sends it when its own clock reaches that time.
+- After you update the server, open the app once on each device. Until then, that device gets reminders in English. Reminders you confirmed before the update are sent once you open the browser that confirmed them with push on there. For a browser without push, choose "Send to all devices" in Settings > Reminders and scheduled runs.
+- After the server was killed or lost power, it starts sending reminders again 3 to 3.5 minutes after you start it.
+- The server keeps the reminders it sends in `save/__push-reminders.json`, including the text of those that are still waiting, in plain text. Backups made in the app do not include it. Restoring a backup empties it: reminders must then be turned on again.
+- If the server can't read that file, it keeps it, sends no reminders and says so in Settings. If a newer version of the server wrote it, update the server. Otherwise repair it, or delete it and check your reminders in Settings, because some must then be turned on again. A restore moves an unreadable file aside, to a file whose name ends in `.kept-` and random characters.
 
 The server keeps its push key and the device list in `save/__push.json`. Backups made in the app do not include it. If the server can't read the file, it keeps it and sends no push. A copy of the `save` folder that runs as a second server notifies the same devices.
 

@@ -34,7 +34,7 @@ use tauri::ipc::Invoke;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::authority::{Authority, CheckedTree, PickReply};
+use super::authority::{Authority, CheckedTree, PickReply, SyncPickError};
 use super::folder_fs::{checked_read, SafFolderFs};
 use super::folder_write::{checked_write, Settled};
 use super::key::key_of_canon;
@@ -49,6 +49,8 @@ use crate::folder_fs::commands::{settle_write_with, WriteCall};
 use crate::folder_fs::outstanding::{Held, Outstanding, OUTSTANDING};
 use crate::folder_fs::write_record::{WriteFail, WriteRecord, WriteReply};
 use crate::folder_fs::{Code, FResult};
+use crate::sync_folder::record::{phone_record_path, RootRec, SyncState};
+use crate::sync_folder::SyncCode;
 
 /// The plugin's name: the Tauri plugin and the Kotlin class are registered under it.
 pub(crate) const PLUGIN_NAME: &str = "saf-tree";
@@ -605,15 +607,17 @@ impl TreeIo for AndroidTreeIo {
 
 pub(crate) type SafAuthority = Authority<AndroidSaf, RealOps>;
 
-/// The authority and the store file it works on.
+/// The authority, the store file it works on and the sync record beside that file.
 #[derive(Clone)]
 pub(crate) struct Built {
     pub(crate) authority: Arc<SafAuthority>,
     pub(crate) store_path: PathBuf,
+    pub(crate) record_path: PathBuf,
 }
 
 /// Builds the authority: asks the plugin for `noBackupFilesDir`, accepts it only below
-/// `app_local_data_dir` (`store::store_path`), and binds the store file to it.
+/// `app_local_data_dir` (`store::store_path`), binds the store file to it and places the
+/// sync record in it.
 pub(crate) fn build_authority(
     transport: &Arc<dyn Transport>,
     wait: Duration,
@@ -625,8 +629,9 @@ pub(crate) fn build_authority(
         .call(wire::VERB_NO_BACKUP_DIR, Ok(json!({})), |reply| wire::decode_no_backup(&reply))
         .map_err(|_| Code::Io)?;
     let store_path = store::store_path(&reported, app_local_data_dir)?;
+    let record_path = phone_record_path(&reported, app_local_data_dir)?;
     let authority = Arc::new(Authority::new(AndroidSaf::new(link), RealOps, store_path.clone(), identifier));
-    Ok(Built { authority, store_path })
+    Ok(Built { authority, store_path, record_path })
 }
 
 /// The refusal an unusable store gives before the picker opens; the same answers
@@ -677,8 +682,7 @@ fn state_of<R: Runtime>(app: &AppHandle<R>) -> FResult<tauri::State<'_, SafState
     app.try_state::<SafState>().ok_or(Code::FolderUnsupported)
 }
 
-/// The transport of the registered Kotlin class, for the measurement self-test.
-#[cfg(feature = "measure")]
+/// The transport of the registered Kotlin class.
 pub(crate) fn transport_of<R: Runtime>(app: &AppHandle<R>) -> FResult<Arc<dyn Transport>> {
     state_of(app)?.transport()
 }
@@ -731,7 +735,67 @@ pub(crate) async fn forget<R: Runtime>(app: AppHandle<R>, canon: String) -> FRes
 }
 
 pub(crate) async fn forget_all<R: Runtime>(app: AppHandle<R>) -> FResult<()> {
-    blocking(app, |_, built| built.authority.forget_all()).await
+    blocking(app, |app, built| {
+        let sync_key = bound_sync_key(app, &built);
+        built.authority.forget_all_keeping(sync_key.as_deref())
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// What the sync folder calls
+// ---------------------------------------------------------------------------
+
+/// The key of the tree the sync record names, if it names one.
+fn bound_sync_key<R: Runtime>(app: &AppHandle<R>, built: &Built) -> Option<String> {
+    let canon = app.try_state::<SyncState>()?.bound_canon(&RealOps, &built.record_path)?;
+    key_of_canon(&canon).map(str::to_owned)
+}
+
+/// The sync record's path. Blocks on the plugin, so it runs on a blocking thread.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn record_path<R: Runtime>(app: &AppHandle<R>) -> FResult<PathBuf> {
+    Ok(state_of(app)?.built(app)?.record_path)
+}
+
+/// `Authority::tree_of_key` of the app's authority. Runs on a blocking thread.
+pub(crate) fn tree_of_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> FResult<Option<Identity>> {
+    state_of(app)?.built(app)?.authority.tree_of_key(key)
+}
+
+/// Picks the sync folder's tree and writes the record that names it. A running Sync is
+/// `busy` and an unusable store `io`, both before the picker opens.
+pub(crate) async fn pick_sync<R: Runtime>(app: AppHandle<R>) -> Result<PickReply, SyncPickError<SyncCode>> {
+    if app.try_state::<SyncState>().ok_or(Code::Io)?.running() {
+        return Err(SyncPickError::Sync(SyncCode::Busy));
+    }
+    let (built, transport) = blocking(app.clone(), |app, built| Ok((built, state_of(app)?.transport()?))).await?;
+    precheck_store(&built.store_path).map_err(|_| Code::Io)?;
+    let answer = match transport.pick().await {
+        Ok(reply) => wire::decode_pick(&reply),
+        Err(error) => Err(error),
+    }
+    .map_err(|error| error.to_tree_err(true));
+    let Built { authority, record_path, .. } = built;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SyncState>();
+        with_picked(answer, || {
+            authority.pick_sync(|canon, label, at| {
+                state.pick_root(&RealOps, &record_path, RootRec::saf(canon.to_owned(), label.to_owned(), at))
+            })
+        })
+    })
+    .await
+    .map_err(|_| Code::Io)?
+}
+
+/// Forgets the sync folder: the record, then its row and grant. `busy` while a Sync runs.
+pub(crate) async fn forget_sync<R: Runtime>(app: AppHandle<R>) -> Result<(), SyncCode> {
+    blocking(app, |app, built| {
+        let state = app.try_state::<SyncState>().ok_or(Code::Io)?;
+        Ok(built.authority.forget_sync(|| state.forget(&RealOps, &built.record_path)))
+    })
+    .await?
 }
 
 pub(crate) async fn check<R: Runtime>(app: AppHandle<R>, canon: String) -> FResult<CheckedTree> {

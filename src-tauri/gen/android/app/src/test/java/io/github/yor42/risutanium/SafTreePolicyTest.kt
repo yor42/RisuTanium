@@ -353,4 +353,36 @@ class SafTreePolicyTest {
       assertEquals(listOf("reject:$kind"), log.events)
     }
   }
+
+  // A root query with a stand-in client: the outcome as a kind or the row, and how often it was closed.
+  private fun rootOutcome(client: Any?, ask: () -> String?): Pair<String, Int> {
+    var closed = 0
+    var reply = ""
+    val error = thrownBy { reply = SafTreePolicy.rootReply({ client }, { ask() }, { closed += 1 }) }
+    return (if (error == null) reply else SafTreePolicy.kindFor(error)) to closed
+  }
+
+  @Test
+  fun rootNullAnswerOfTheProviderIsNotFound() {
+    assertEquals("not-found" to 1, rootOutcome("client") { null })
+  }
+
+  @Test
+  fun rootWithoutAProviderClientIsIo() {
+    var asked = false
+    assertEquals("io" to 0, rootOutcome(null) { asked = true; null })
+    assertFalse("nothing was asked", asked)
+  }
+
+  @Test
+  fun rootFailuresKeepTheirKindAndTheClientIsClosed() {
+    assertEquals("io" to 1, rootOutcome("client") { throw Exception("the provider died") })
+    assertEquals("security" to 1, rootOutcome("client") { throw SecurityException("no grant") })
+    assertEquals("not-found" to 1, rootOutcome("client") { throw java.io.FileNotFoundException("no row") })
+  }
+
+  @Test
+  fun rootRowIsReturnedAndTheClientIsClosed() {
+    assertEquals("{\"id\":\"primary:Notes\"}" to 1, rootOutcome("client") { "{\"id\":\"primary:Notes\"}" })
+  }
 }

@@ -119,7 +119,12 @@ pub(crate) fn encode(rows: &[Row]) -> Vec<u8> {
 /// `<volume>:<path>` tree id with an accepted volume. A row that fails stays in the
 /// store untouched.
 pub(crate) fn honours(row: &Row) -> bool {
-    row.use_ == USE_FOLDER
+    honours_as(row, USE_FOLDER)
+}
+
+/// `honours` for a row of `use_`.
+pub(crate) fn honours_as(row: &Row, use_: &str) -> bool {
+    row.use_ == use_
         && row.authority == EXTERNAL_STORAGE_AUTHORITY
         && split_tree_doc_id(&row.tree_doc_id).is_some()
 }
@@ -225,8 +230,13 @@ pub(crate) fn update<O: FileOps>(
     Ok(rows)
 }
 
+/// Replaces the file with `rows`, an unparsable or newer one included. With `forget_all`
+/// the only write over an unusable file.
+pub(crate) fn replace<O: FileOps>(path: &Path, ops: &O, rows: &[Row]) -> Result<(), StoreError> {
+    write_file(ops, path, &encode(rows)).map(|_| ()).map_err(|_| StoreError::Io)
+}
+
 /// Replaces the file with an empty v1, an unparsable, newer or unreadable one included.
-/// The only write over an unusable file.
 pub(crate) fn forget_all<O: FileOps>(path: &Path, ops: &O) -> Result<(), StoreError> {
     write_file(ops, path, EMPTY_V1).map(|_| ()).map_err(|_| StoreError::Io)
 }
@@ -235,11 +245,11 @@ pub(crate) fn forget_all<O: FileOps>(path: &Path, ops: &O) -> Result<(), StoreEr
 // Location
 // ---------------------------------------------------------------------------
 
-/// The store path for the directory the plugin reported as `noBackupFilesDir`. The
-/// directory is accepted only when it is absolute, free of `.` and `..` components and
-/// strictly below `app_data_dir`; anything else is `Code::Io`. The file is never placed
-/// by joining onto the data directory itself.
-pub(crate) fn store_path(reported: &str, app_data_dir: &Path) -> FResult<PathBuf> {
+/// The directory the plugin reported as `noBackupFilesDir`, accepted only when it is
+/// absolute, free of `.` and `..` components and strictly below `app_data_dir`; anything
+/// else is `Code::Io`. A file in it is never placed by joining onto the data directory
+/// itself.
+pub(crate) fn no_backup_dir<'a>(reported: &'a str, app_data_dir: &Path) -> FResult<&'a Path> {
     let dir = Path::new(reported);
     if reported.is_empty()
         || !dir.is_absolute()
@@ -252,5 +262,10 @@ pub(crate) fn store_path(reported: &str, app_data_dir: &Path) -> FResult<PathBuf
     {
         return Err(Code::Io);
     }
-    Ok(dir.join(STORE_FILE_NAME))
+    Ok(dir)
+}
+
+/// The store path in that directory.
+pub(crate) fn store_path(reported: &str, app_data_dir: &Path) -> FResult<PathBuf> {
+    Ok(no_backup_dir(reported, app_data_dir)?.join(STORE_FILE_NAME))
 }
