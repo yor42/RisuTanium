@@ -330,6 +330,8 @@ async function bootNodeViewer(): Promise<void> {
 const RUNNER_HEARTBEAT_MS = 30_000
 /** The longest one folder or capabilities request of the runner page may take (MC-16418). */
 const RUNNER_REQUEST_LIMIT_MS = 30_000
+/** How long after the runner page's boot a provider no plugin has registered yet is still waited for. */
+const PROVIDER_REGISTRATION_MS = 2 * 60_000
 
 function randomHex(): string {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -387,6 +389,7 @@ async function stopNodeRunner(): Promise<void> {
  * from ending, and with it every other schedule.
  */
 async function bootNodeRunner(): Promise<void> {
+    const bootedAt = Date.now()
     setStatus('no-host')
     const page = await import('./runnerPage')
     if (page.runnerState() === 'blocked') {
@@ -465,6 +468,7 @@ async function bootNodeRunner(): Promise<void> {
     const { createNodePauseSeams } = await import('./nodePauses')
     const { createWaitingReplies } = await import('./waitingReplies')
     const { DBState } = await import('../../../stores.svelte')
+    const plugins = await import('../../../plugins/apiV3/runnerPluginConsent.svelte')
     runnerSeams = {
         isVisible: () => true,
         notify: await state.createNodeNoticeNotifier(),
@@ -510,10 +514,40 @@ async function bootNodeRunner(): Promise<void> {
                 sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
                 now: Date.now,
             }),
+            plugins: async (modelId) => {
+                // A plugin model that cannot be judged waits; any other model is not held back by a failure here.
+                const unknown = modelId === null ? 'go' : 'later'
+                try {
+                    const changed = await plugins.runnerPluginsChanged()
+                    if (changed === true) {
+                        // Every model waits: a plugin removed from the list may also edit requests.
+                        if (!runnerStopped && page.runnerState() !== 'blocked') {
+                            page.requestRunnerReload('idle')
+                        }
+                        return 'later'
+                    }
+                    if (changed === null) {
+                        return unknown
+                    }
+                    if (modelId === null) {
+                        return 'go'
+                    }
+                    const owner = (await import('../../../plugins/apiV3/v3.svelte')).pluginOfModel(modelId)
+                    if (owner === null) {
+                        // A plugin registers its provider some time after the plugins were loaded.
+                        return Date.now() - bootedAt < PROVIDER_REGISTRATION_MS ? 'later' : 'refused'
+                    }
+                    const { sha256Hex } = await import('src/ts/assetHash')
+                    const hash = await sha256Hex(new TextEncoder().encode(owner.script))
+                    return plugins.runnerPluginHas(hash, 'provider') ? 'go' : 'refused'
+                } catch (error) {
+                    console.error('Schedules: The plugin of a scheduled run could not be checked:', error)
+                    return unknown
+                }
+            },
         },
     }
     const zone = runnerZone()
-    const plugins = await import('../../../plugins/apiV3/runnerPluginConsent.svelte')
     // The loaded plugin permissions are fixed for this page life, so a changed file asks for the page's reload.
     const watchPlugins = async (): Promise<void> => {
         if (await plugins.runnerPluginsChanged() === true && !runnerStopped && page.runnerState() !== 'blocked') {

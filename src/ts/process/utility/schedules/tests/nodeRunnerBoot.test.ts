@@ -20,6 +20,7 @@ import { cleanupTempDirs, createStateRig, writeStateDoc, stateModule, type State
 const env = vi.hoisted(() => ({ store: null as unknown, kind: 'node' }))
 const runner = vi.hoisted(() => ({ created: [] as unknown[], seams: [] as unknown[], start: vi.fn(async () => { }), stop: vi.fn(), trigger: vi.fn(async () => { }) }))
 const loop = vi.hoisted(() => ({ parked: false, replaced: false, stopped: false }))
+const providers = vi.hoisted(() => ({ pluginOfModel: vi.fn<(modelId: string) => { name: string, script: string } | null>(() => null) }))
 const viewerSpies = vi.hoisted(() => ({
     registerIntake: vi.fn(),
     setReportDrain: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
         nodeRequestAuth: async () => async () => 'auth',
     }
 })
+vi.mock('../../../../plugins/apiV3/v3.svelte', () => ({ pluginOfModel: providers.pluginOfModel }))
 vi.mock('../scheduleHostLifecycle', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleHostLifecycle')>()), registerIntake: viewerSpies.registerIntake }))
 vi.mock('../scheduleRunEvents', async (importOriginal) => ({ ...(await importOriginal<typeof import('../scheduleRunEvents')>()), setReportDrain: viewerSpies.setReportDrain }))
 vi.mock('../nodeOutboxDrain', async (importOriginal) => ({ ...(await importOriginal<typeof import('../nodeOutboxDrain')>()), drainDroppedOutbox: viewerSpies.drainDroppedOutbox }))
@@ -96,9 +98,10 @@ import { makeArm } from '../scheduleArmHash'
 import { resetScheduleClaimsForTests, abortScheduledRuns } from '../scheduleClaimRegistry'
 import { resetScheduleRunEventsForTests } from '../scheduleRunEvents'
 import { resetNoticeViewerForTests } from '../scheduleNoticeViewer'
-import { loadRunnerPlugins, resetRunnerPluginsForTests, RUNNER_PLUGINS_KEY } from '../../../../plugins/apiV3/runnerPluginConsent.svelte'
+import { allowRunnerPlugin, loadRunnerPlugins, resetRunnerPluginsForTests, RUNNER_PLUGINS_KEY } from '../../../../plugins/apiV3/runnerPluginConsent.svelte'
 import { activeClaimPort, resetScheduledRunBootForTests, runnerStatus, scheduledRunsAtBoot } from '../scheduledRunBoot'
 import { resetScheduleStateForTests } from '../scheduleState'
+import { sha256Hex } from '../../../../assetHash'
 import { resetNodeScheduleForTests, setNodeScheduleTransportForTests } from '../scheduleStateNode'
 import {
     outboxConsume, outboxList, outboxBody, outboxAppend, runnerGet, runnerHeartbeat, runnerUnpair, setNodeRunnerTransportForTests,
@@ -215,6 +218,8 @@ beforeEach(() => {
     loop.parked = false
     loop.replaced = false
     loop.stopped = false
+    providers.pluginOfModel.mockReset()
+    providers.pluginOfModel.mockReturnValue(null)
     resetNodeScheduleForTests()
     resetScheduleStateForTests()
     resetScheduleClaimsForTests()
@@ -731,7 +736,7 @@ describe('the pauses seam of the booted runner', () => {
 
     test('the boot supplies the pauses member', async () => {
         const booted = await bootedSeams()
-        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'restoreGen', 'waitingReplies'])
+        expect(Object.keys(booted.nodeRunner!).sort()).toEqual(['append', 'baselineStamp', 'outboxFull', 'pauses', 'plugins', 'restoreGen', 'waitingReplies'])
     })
 
     test('the booted reader lists, reads the bodies and then proves the tree; a refusal gives none and a failure no answer', async () => {
@@ -883,5 +888,95 @@ describe('the heartbeat watches the plugins allowed on the server', () => {
 
         expect(runner.stop).toHaveBeenCalled()
         expect(page.requestRunnerReload).not.toHaveBeenCalled()
+    })
+})
+
+describe('the runner asks before it claims whether a plugin may run', () => {
+    const MODEL = 'pluginmodel:::echo'
+    const PLUGIN = { name: 'echo', script: '//@name echo' }
+    const files = (): Map<string, Uint8Array> => (env.store as { files: Map<string, Uint8Array> }).files
+    const changeFile = (): void => { files().set(RUNNER_PLUGINS_KEY, new TextEncoder().encode('{"v":1,"plugins":{}}')) }
+
+    /** Allows `script` as the user's own page stores it, then loads it as the runner page does. */
+    async function boot(permissions: ('provider' | 'db')[] | null = ['provider'], script = PLUGIN.script) {
+        if (permissions !== null) {
+            page.isRunner = false
+            const hash = await sha256Hex(new TextEncoder().encode(script))
+            expect(await allowRunnerPlugin(hash, { name: PLUGIN.name, permissions, edits: false })).toBe('saved')
+            page.isRunner = true
+        }
+        writeStateDoc(net.server.dir, 1, { v: 1, runs: { on: true } })
+        await loadRunnerPlugins()
+        await scheduledRunsAtBoot()
+        await flush()
+        const node = (runner.seams[0] as ScheduledRunSeams).nodeRunner!
+        return (modelId: string | null) => node.plugins(modelId)
+    }
+    const registered = () => providers.pluginOfModel.mockImplementation((modelId) => (modelId === MODEL ? PLUGIN : null))
+
+    test('an allowed script that registered the provider goes; an ordinary model goes; nothing reloads', async () => {
+        registered()
+        const plugins = await boot()
+
+        expect(await plugins(MODEL)).toBe('go')
+        expect(await plugins(null)).toBe('go')
+        expect(page.requestRunnerReload).not.toHaveBeenCalled()
+    })
+
+    test.each<[string, ('provider' | 'db')[] | null, string]>([
+        ['is not on the list', null, PLUGIN.script],
+        ['has no provider permission', ['db'], PLUGIN.script],
+        ['is allowed for another script', ['provider'], '//@name echo 2'],
+    ])('a plugin that %s is refused', async (_label, permissions, script) => {
+        registered()
+        const plugins = await boot(permissions, script)
+
+        expect(await plugins(MODEL)).toBe('refused')
+    })
+
+    test('a provider nobody registered is waited for during 2 minutes from the boot, then refused', async () => {
+        const start = Date.now()
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+        const plugins = await boot()
+
+        clock.mockReturnValue(start + 119_000)
+        expect(await plugins(MODEL)).toBe('later')
+        clock.mockReturnValue(start + 121_000)
+        expect(await plugins(MODEL)).toBe('refused')
+    })
+
+    test('a changed list leaves every model for later and asks for the idle reload', async () => {
+        registered()
+        const plugins = await boot()
+        changeFile()
+
+        expect(await plugins(null)).toBe('later')
+        expect(await plugins(MODEL)).toBe('later')
+        expect(page.requestRunnerReload).toHaveBeenCalledWith('idle')
+    })
+
+    test('a blocked page with a changed list is not asked to reload', async () => {
+        const plugins = await boot()
+        page.state = 'blocked'
+        changeFile()
+
+        expect(await plugins(null)).toBe('later')
+        expect(page.requestRunnerReload).not.toHaveBeenCalled()
+    })
+
+    test('a list that cannot be read holds back a plugin model only', async () => {
+        registered()
+        const plugins = await boot()
+        vi.spyOn(env.store as ByteStore, 'read').mockRejectedValue(new Error('offline'))
+
+        expect(await plugins(MODEL)).toBe('later')
+        expect(await plugins(null)).toBe('go')
+    })
+
+    test('a check that throws leaves a plugin model for later', async () => {
+        providers.pluginOfModel.mockImplementation(() => { throw new Error('boom') })
+        const plugins = await boot()
+
+        expect(await plugins(MODEL)).toBe('later')
     })
 })

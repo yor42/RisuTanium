@@ -102,8 +102,10 @@ import { addFolderTierGrant } from '../../../mcp/toolGrants'
 import { folderRootKey } from '../../../mcp/folder/folderUndo'
 import { callMCPTool } from '../../../mcp/mcp'
 import { appendUserTurn } from '../../conversations/conversationStore'
-import { CONVERSATION_ID, NOW } from './scheduledRunHarness'
-import { FOLDER, createPauseRig, isClaim, write } from './nodeRunnerPauseRig'
+import { flushAudit, listAudit } from '../../../mcp/toolAudit'
+import { schedRunId } from '../schedTools'
+import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
+import { FOLDER, createPauseRig, isClaim, isFinish, pass, write } from './nodeRunnerPauseRig'
 
 const rig = createPauseRig(h, folders)
 
@@ -339,5 +341,138 @@ describe('T16: a Deny whose run cannot send its request says why', () => {
         expect(header.needs).toContain('paused-run')
         await rig.importRecords()
         expect(rig.turns().at(-1)).toMatchObject({ role: 'assistant', content: '', steps: [{ outcome: 'denied', noReply }] })
+    })
+})
+
+describe('the approval log of a Deny and of a question that ran out', () => {
+    const answers = async () => {
+        await flushAudit()
+        return (await listAudit()).filter((entry) => entry.dec === 'deny' || entry.dec === 'unanswered')
+    }
+    const DENY = {
+        dec: 'deny', src: 'dialog', cap: 'folder-write', tool: 'folder_write', srv: FOLDER, tgt: 'a.txt', mode: 'utility',
+        conv: `utility:${CONVERSATION_ID}`, run: schedRunId(ITEM_ID, SLOT, SLOT_AT),
+    }
+    const untested = () => rig.start({ round: thenNext() })
+    const goesOn = () => rig.start({ goesOn: true, round: thenNext() })
+    /** The first request of this kind fails; `taken` says whether the server got it. */
+    const fails = (match: (url: string) => boolean, taken: boolean) => {
+        let first = true
+        rig.setHook(async (url, _init, forward) => {
+            if (!match(url) || !first) {
+                return forward()
+            }
+            first = false
+            if (taken) {
+                await forward()
+            }
+            throw new TypeError('lost')
+        })
+    }
+
+    test.each<[string, () => Promise<unknown>]>([['going on', goesOn], ['ending at once', untested]])('%s: one entry, however many passes follow', async (_label, start) => {
+        await start()
+        await denied()
+        expect(await answers()).toEqual([])
+
+        await rig.runner!.trigger()
+        await rig.runner!.trigger()
+
+        expect(await answers()).toEqual([expect.objectContaining(DENY)])
+    })
+
+    test('a question that ran out is logged unanswered, without a source', async () => {
+        await goesOn()
+        const key = await rig.pause()
+        await rig.expire(key)
+
+        await rig.runner!.trigger()
+        await rig.runner!.trigger()
+
+        expect(await answers()).toEqual([expect.objectContaining({ ...DENY, dec: 'unanswered', src: null })])
+    })
+
+    test('an allowed change logs neither', async () => {
+        await goesOn()
+        const key = await rig.pause()
+        await rig.answer(key)
+
+        await rig.runner!.trigger()
+
+        expect(await answers()).toEqual([])
+    })
+
+    test('a call refused because the schedule changed logs neither', async () => {
+        await goesOn()
+        const key = await rig.pause()
+        await rig.answer(key)
+        await rig.arm('r1', NOW - 3_600_000)
+
+        await rig.runner!.trigger()
+
+        expect((await onlyRecord()).blob.call).toMatchObject({ outcome: 'refused' })
+        expect(await answers()).toEqual([])
+    })
+
+    test('a finish the server did not take logs nothing, and the pass that succeeds logs once', async () => {
+        await untested()
+        await denied()
+        fails(isFinish, false)
+
+        await rig.runner!.trigger()
+        expect(await answers()).toEqual([])
+        await rig.runner!.trigger()
+
+        expect(await answers()).toEqual([expect.objectContaining(DENY)])
+    })
+
+    test.each<[string, boolean]>([['taken', true], ['not taken', false]])('the claim\'s answer is lost, the claim %s: one entry', async (_label, taken) => {
+        await goesOn()
+        await denied()
+        fails(isClaim, taken)
+
+        await rig.runner!.trigger()
+        expect(await answers()).toEqual([])
+        await rig.runner!.trigger()
+        await rig.runner!.trigger()
+
+        expect(await answers()).toEqual([expect.objectContaining(DENY)])
+    })
+
+    test('a run cut off after its claim was logged is not logged again by the runner that lands it', async () => {
+        await goesOn()
+        await denied()
+        rig.setHook(async (url, _init, forward) => {
+            if (isFinish(url)) {
+                throw new TypeError('lost')
+            }
+            return forward()
+        })
+        await rig.runner!.trigger()
+        rig.runner!.stop()
+        rig.setHook(pass)
+
+        await rig.newRunner().trigger()
+
+        expect((await onlyRecord()).blob.call).toEqual({ ...DENIED, noReply: 'interrupted' })
+        expect(await answers()).toEqual([expect.objectContaining(DENY)])
+    })
+
+    test('a log that throws leaves the run as it is', async () => {
+        const audit = await import('../../../mcp/toolAudit')
+        const append = audit.appendAudit
+        const spy = vi.spyOn(audit, 'appendAudit').mockImplementation((input) => {
+            if (input.dec === 'deny') {
+                throw new Error('log')
+            }
+            append(input)
+        })
+        await goesOn()
+        await denied()
+
+        await rig.runner!.trigger()
+
+        expect((await onlyRecord()).bodyBytes).toBeGreaterThan(0)
+        spy.mockRestore()
     })
 })

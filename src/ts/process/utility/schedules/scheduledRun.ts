@@ -78,7 +78,8 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * run at a time page-wide.
  *
  * Every write decision is made by the claim port; this module reaches the state file through that port only, apart from the
- * synchronous seal read. Order of one slot: static preconditions (`skipped`, once, whatever the lateness), the grace (`missed`),
+ * synchronous seal read. Order of one slot: static preconditions (`skipped`, once, whatever the lateness), the Node runner's
+ * allowed plugins (skipped likewise, or left for a later pass), the grace (`missed`),
  * the waits (the conversation is busy, a restore is under way, saving is parked), the claim, then one synchronous stretch that
  * re-checks everything the claim could not and starts the run and appends the turn (after the summary, where one is due,
  * below). The reply is stored, its commit confirmed
@@ -100,7 +101,8 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * with neither `loopFor` nor the Node runner seams. A tool-free run offers no tool, its loop is exhausted before the first round
  * so a tool request ends the reply, and the reply streams; a Hybrid run limits plugin body interceptors like an attended one.
  * A tool run takes its loop from `loopFor` (`unattendedRun.ts`): the reply is requested whole and a call that was dispatched is
- * never retried. The Node runner refuses plugin providers; the desktop runs them tool-free and opens no server.
+ * never retried. A plugin model gets no tool loop and no server is opened, on either host; the Node runner runs one only with a
+ * plugin the user allowed on the server (`NodeRunnerSeams.plugins`).
  *
  * On the Node runner the record carries what the run did (`tools`) and what went to the picked servers (`external`), and a run
  * that ends without a reply reports, in an `exception-report` record, best effort, the calls it refused under a `deny` or
@@ -279,6 +281,11 @@ export interface NodeRunnerSeams {
      * are none.
      */
     waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
+    /**
+     * Asked before a due slot is claimed, with the model id of a plugin model and null for any other. `refused`: no plugin
+     * allowed on the server answers the model. `later`: it cannot be told yet, so nothing is claimed.
+     */
+    plugins: (modelId: string | null) => Promise<'go' | 'refused' | 'later'>
 }
 
 /** The longest an append and the settle keep trying after the reply is complete, unless the run's own minutes end first. */
@@ -804,6 +811,24 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     }
 
     /**
+     * The approval log's entry of one question: the person's Deny, or no answer in time. Called once per question, after the
+     * claim or the end of it was taken. Best effort: nothing here changes the run.
+     */
+    async function logAnswer(live: LivePause, ask: PauseAsk, dec: 'deny' | 'unanswered'): Promise<void> {
+        try {
+            const [{ appendAudit }, { classifyCapability }] = await Promise.all([import('../../mcp/toolAudit'), import('../../mcp/toolCapability')])
+            const args: unknown = JSON.parse(ask.args)
+            const mode: UtilityMode = getSavedConversation(live.conversationId)?.record.mode === 'hybrid' ? 'hybrid' : 'utility'
+            appendAudit({
+                dec, src: dec === 'deny' ? 'dialog' : null, cap: classifyCapability(ask.url, ask.tool, args), tool: ask.tool, url: ask.url, args,
+                mode, conv: `${mode}:${live.conversationId}`, run: schedRunId(live.id, live.slot, live.slotAt),
+            })
+        } catch (error) {
+            console.error('Schedules: The answer to a waiting call was not logged:', error)
+        }
+    }
+
+    /**
      * Ends an entry this step does not claim. Nothing is kept: a later pass decides again from what the server holds. `ran` is
      * only of a run that was cut off after its change was made, which the record then counts as dispatched.
      */
@@ -823,7 +848,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             key: waiting.key, restoreGen: full.restoreGen, at: seams.now(), stamp: stamp.stamp, entry, outcome,
             ...(reason === undefined ? {} : { reason }), ...(noReply === undefined ? {} : { noReply }),
         })
-        await pauses.finish(waiting.key, waiting.claim, header).catch(() => { })
+        const answer = await pauses.finish(waiting.key, waiting.claim, header).catch(() => null)
+        // A Deny that was claimed (`noReply`) was logged at its claim, unless the claim's answer was lost.
+        if (answer?.status === 200 && outcome === 'denied' && (noReply === undefined || openClaims.get(waiting.key) === waiting.claim)) {
+            await logAnswer(waiting.live, full.pause.ask, reason === 'expired' ? 'unanswered' : 'deny')
+        }
     }
 
     /** Delivers a kept landing record for at most the delivery window, at least once. */
@@ -1340,7 +1369,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (replies === null || busyOn(live.conversationId)) {
             return false
         }
-        return await underClaim(pauses, waiting, restoreGen, replies, (claim, ctx) => runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps))
+        return await underClaim(pauses, waiting, restoreGen, replies, async (claim, ctx) => {
+            await logAnswer(live, pause.ask, 'deny')
+            await runDenied(node, pauses, waiting, pause, restoreGen, claim, read, stamp, ctx, caps)
+        })
     }
 
     /**
@@ -1616,11 +1648,18 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return false
         }
         const nodeRunner = seams.nodeRunner
-        // A static precondition of the server runner, so it holds whatever the lateness: a plugin model needs a consent the
-        // runner page cannot hold. Nothing is claimed or sent; every other page still runs a plugin model.
-        if (nodeRunner !== undefined && item.copy !== null && isPluginModel(item.copy.model)) {
-            await record(item, due, 'skipped', 'runner-plugin-model')
-            return false
+        // On the server runner a plugin model needs a plugin the user allowed there, and a changed list of allowed plugins
+        // waits for the page's reload. A refusal holds whatever the lateness; a slot left for later is missed past the grace.
+        // Nothing is claimed or sent for either.
+        if (nodeRunner !== undefined && item.copy !== null) {
+            const plugins = await nodeRunner.plugins(isPluginModel(item.copy.model) ? item.copy.model : null)
+            if (plugins === 'refused') {
+                await record(item, due, 'skipped', 'runner-plugin-model')
+                return false
+            }
+            if (plugins === 'later' && seams.now() <= due.slotAt + SCHEDULE_GRACE_MS) {
+                return false
+            }
         }
         if (seams.now() > due.slotAt + SCHEDULE_GRACE_MS) {
             await record(item, due, 'missed', waits.get(key) ?? 'late')
@@ -2090,8 +2129,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
                     } : {}),
                 }
-                // A plugin model takes the tool-free loop on the page: no server is opened, and the report says it was not tried.
-                runLoop = node === undefined && isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
+                // A plugin model takes the tool-free loop: no server is opened, and the report says it was not tried.
+                runLoop = isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
                 // Known to the run from here on, so whatever the loop holds open is let go on every end.
                 ctx.loop = runLoop
                 if (runLoop !== null && part.seed !== null) {
