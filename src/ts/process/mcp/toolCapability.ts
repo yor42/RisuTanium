@@ -154,7 +154,8 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     'internal:checklist': rows('free', ['update_checklist']),
     // A reminder proposal: it only hands a card to the user; the user's Confirm tap is the only write.
     'internal:remind': rows('free', ['propose_reminder']),
-    // A sub-task of the turn: one child request that spends the turn's own rounds and budget, with only side-effect-free tools.
+    // A sub-task of the turn: one child request that spends the turn's own rounds and budget. Its tools are
+    // the side-effect-free ones and those of the turn's folders, each call judged by its own class.
     'internal:delegate': rows('free', ['delegate_task']),
     'internal:workspace': {
         ...rows('read', ['list_files', 'read_file', 'search_files', 'read_skill']),
@@ -211,13 +212,13 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
 }
 
 /**
- * The tools a read-only sub-task may run: the `internal:pure` tools, which read no chat, file or setting and reach no network.
+ * The tools a read-only loop may run, and all a sub-task may run besides the folder tools of its turn: the `internal:pure` tools, which read no chat, file or setting and reach no network.
  * An allow-list on purpose: a tool of the `free` class that is not named here (the checklist, a nested model call, a web
- * search, the delegation itself) is refused in a sub-task.
+ * search, the delegation itself) is refused in both.
  */
 export const SIDE_EFFECT_FREE_TOOLS: ReadonlySet<string> = new Set(['current_time', 'calculate', 'roll_dice', 'convert_units'])
 
-/** Whether a sub-task marked read-only may run `name` of the client `url`. */
+/** Whether `name` of the client `url` is one of the side-effect-free tools. */
 export function isSideEffectFree(url: string, name: string): boolean {
     return url === 'internal:pure' && SIDE_EFFECT_FREE_TOOLS.has(name)
 }

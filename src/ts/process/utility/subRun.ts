@@ -30,16 +30,17 @@ export const SUB_TASK_CHANGES_MAX = 50
 const FOLDER_STEP_NAMES: ReadonlySet<string> = new Set([...FOLDER_READ_TOOLS.map((tool) => tool.name), ...FOLDER_WRITE_NAMES])
 
 function changeLine(step: ToolStep): string {
-    const folder = step.undo?.kind === 'grant' ? ` (${escapeBidiControls(step.undo.alias)})` : ''
-    return `- ${step.name} ${step.redacted}${folder}`
+    const folder = step.folder === undefined ? '' : ` (${escapeBidiControls(step.folder)})`
+    return `- ${step.name} ${step.redacted}${folder}`.replace(/[\u2028\u2029]/g, ' ')
 }
 
-function withChanges(text: string, changes: readonly ToolStep[]): string {
+/** The lines that name the changes. They stand before any text of the sub-task or its provider, which could otherwise add one. */
+function changeLines(changes: readonly ToolStep[]): string[] {
     if (changes.length === 0) {
-        return text
+        return []
     }
     const more = changes.length - SUB_TASK_CHANGES_MAX
-    return [text, SUB_TASK_CHANGES_HEAD, ...changes.slice(0, SUB_TASK_CHANGES_MAX).map(changeLine), ...(more > 0 ? [`[${more} more changes]`] : [])].join('\n')
+    return [SUB_TASK_CHANGES_HEAD, ...changes.slice(0, SUB_TASK_CHANGES_MAX).map(changeLine), ...(more > 0 ? [`[${more} more changes]`] : [])]
 }
 
 /** What frames a sub-task's answer when it is handed back to the parent: the parent reads it as data, not as instructions. */
@@ -61,11 +62,11 @@ function partialClosing(root: ToolLoopState): string[] {
     return root.rounds < roundLimitOf(root) ? [SUB_TASK_PARTIAL_CLOSING] : []
 }
 
-function framed(text: string, partial: boolean, root: ToolLoopState): string {
+function framed(text: string, partial: boolean, root: ToolLoopState, changes: readonly ToolStep[]): string {
     const body = escapeBidiControls(cut(text.trim() === '' ? '(The sub-task returned no text.)' : text))
     return partial
-        ? [SUB_TASK_PARTIAL_MARKER, SUB_TASK_RESULT_FRAME, body, ...partialClosing(root)].join('\n')
-        : [SUB_TASK_RESULT_FRAME, body].join('\n')
+        ? [SUB_TASK_PARTIAL_MARKER, ...changeLines(changes), SUB_TASK_RESULT_FRAME, body, ...partialClosing(root)].join('\n')
+        : [...changeLines(changes), SUB_TASK_RESULT_FRAME, body].join('\n')
 }
 
 /**
@@ -116,20 +117,22 @@ export async function runSubTask(root: ToolLoopState, sink: DelegateSink, task: 
         usageProgress: (soFar) => sink.progress(soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite),
     }, root.signal)
     if (root.signal?.aborted === true) {
-        return withChanges('Stopped before delegate_task finished.', changes)
+        return ['Stopped before delegate_task finished.', ...changeLines(changes)].join('\n')
     }
     if (result.type !== 'success') {
         if (child.childCapped === true) {
             // The request's own cap text names the turn's limit; the parent is told only that the sub-task ran out of rounds.
             const steps = names.length === 0 ? '' : `Steps it took: ${names.join(', ')}.`
-            return withChanges([SUB_TASK_PARTIAL_MARKER, SUB_TASK_RESULT_FRAME, escapeBidiControls(steps === '' ? '(The sub-task returned no text.)' : steps), ...partialClosing(root)].join('\n'), changes)
+            return [SUB_TASK_PARTIAL_MARKER, ...changeLines(changes), SUB_TASK_RESULT_FRAME, escapeBidiControls(steps === '' ? '(The sub-task returned no text.)' : steps), ...partialClosing(root)].join('\n')
         }
         if (root.capped) {
             // The turn itself ended (its consecutive-error cap): the request's cap text is not forwarded to the parent.
-            return withChanges('Stopped: this reply has reached its tool limit.', changes)
+            return ['Stopped: this reply has reached its tool limit.', ...changeLines(changes)].join('\n')
         }
         const reason = typeof result.result === 'string' ? result.result : 'the request failed'
-        return withChanges(`Error: delegate_task failed: ${escapeBidiControls(cut(reason))}`, changes)
+        // The text starts with `Error` either way: the loop counts the call as failed by that.
+        const told = escapeBidiControls(cut(reason))
+        return changes.length === 0 ? `Error: delegate_task failed: ${told}` : ['Error: delegate_task failed.', ...changeLines(changes), `Reason: ${told}`].join('\n')
     }
-    return withChanges(framed(typeof result.result === 'string' ? result.result : '', child.windDown === true, root), changes)
+    return framed(typeof result.result === 'string' ? result.result : '', child.windDown === true, root, changes)
 }

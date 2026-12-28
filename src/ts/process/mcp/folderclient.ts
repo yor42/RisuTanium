@@ -640,7 +640,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
                 : target.kind === 'root'
                     ? { id: result.entryId, ws: target.folder.workspaceId, run }
                     : { kind: 'grant', id: result.entryId, sub: { kind: target.entry.sub.kind, id: target.entry.sub.id }, rootKey: target.entry.rootKey, run, alias: target.entry.alias };
-            const tag: StepTag = undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo };
+            const tag: StepTag = { outcome: 'ran', ...(undo === undefined ? {} : { undo }), ...(target.kind === 'root' ? {} : { folder: target.entry.alias }) };
             if (result.verified === false) {
                 // The write landed but its read-back could not be confirmed: its step keeps the undo id, and the user is told.
                 const { queueNotice } = await import("src/ts/alertPrompts");

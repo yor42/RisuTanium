@@ -54,6 +54,7 @@ vi.mock('../toolApproval', () => ({
 import { DBState } from 'src/ts/stores.svelte'
 import { callMCPTool } from '../mcp'
 import type { DelegateSink } from '../delegateSink'
+import { DELEGATE_FOLDER_TOOL, DELEGATE_TOOL } from '../delegateclient'
 import { resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { auditRunId, bindAuditRunId, flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
@@ -62,7 +63,7 @@ import { FOLDER_CHANGED_CAP, FOLDER_PATH_CLOSED_TEXT, folderChangedContent } fro
 import { grantRunChanges, settleFolderJournalForTests } from '../folder/folderUndo'
 import { createRig, readIndexOf, type Rig } from '../folder/tests/folderUndoRig'
 import { applyTurnScope, buildTurnScope } from '../../utility/turnScope'
-import { runSubTask, SUB_TASK_CHANGES_HEAD, SUB_TASK_CHANGES_MAX, SUB_TASK_FOLDER_FRAME, SUB_TASK_FRAME } from '../../utility/subRun'
+import { runSubTask, SUB_TASK_CHANGES_HEAD, SUB_TASK_CHANGES_MAX, SUB_TASK_FOLDER_FRAME, SUB_TASK_FRAME, SUB_TASK_RESULT_FRAME } from '../../utility/subRun'
 
 const FOLDER = 'internal:folder'
 const HANDLE = 'a'.repeat(32)
@@ -86,9 +87,9 @@ function grantEntry(): ToolLoopGrantEntry {
 }
 
 /** The root loop of a chat reply that holds one granted folder, scoped as its owner does it. */
-function rootOfRun(over: { signal?: AbortSignal, folderDelete?: boolean, folders?: boolean } = {}): ToolLoopState {
+function rootOfRun(over: { signal?: AbortSignal, folderDelete?: boolean, folders?: boolean, once?: boolean } = {}): ToolLoopState {
     const loop = newToolLoop(over.signal ?? null)
-    const grants = over.folders === false ? null : { run: 'run1', entries: [grantEntry()] }
+    const grants = over.folders === false ? null : { run: 'run1', entries: [{ ...grantEntry(), ...(over.once === true ? { duration: 'once' as const } : {}) }] }
     applyTurnScope(loop, buildTurnScope({ mode: 'utility', workspace: null, pure: true, delegate: true, checklist: true, grants, ...(over.folderDelete === undefined ? {} : { folderDelete: over.folderDelete }) }))
     loop.conversation = { key: 'utility:c1', mode: 'utility', assistantId: 'asst1', label: () => ['the chat'] }
     loop.onStep = (step) => { steps.push(step) }
@@ -105,7 +106,7 @@ async function helper(root: ToolLoopState, script: (call: Call, request: Request
         mode: 'utility', instructions: '', persona: '', usage: () => { }, progress: () => { },
         request: async (request) => {
             const call: Call = async (name, args, url = FOLDER) => textOf(await callMCPTool(name, args, { mcpURL: url, toolLoop: request.toolLoop }))
-            return await script(call, request) ?? { type: 'success', result: 'finished' }
+            return (await script(call, request) as Answer | undefined) ?? { type: 'success', result: 'finished' }
         },
     }
     return await runSubTask(root, sink, 'the task', '')
@@ -151,6 +152,14 @@ describe('what a sub-task is offered', () => {
         expect(names).toEqual([...PURE, 'folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'])
         expect(seen!.toolLoop!.grants).toBe(root.grants)
         expect(seen!.formated[0].content).toBe(SUB_TASK_FOLDER_FRAME)
+    })
+
+    test('(NR) the turn is told that a sub-task can use its folders, and only a turn that holds one', () => {
+        const grants = { run: 'run1', entries: [grantEntry()] }
+        const described = (held: typeof grants | null) => buildTurnScope({ mode: 'utility', workspace: null, pure: true, delegate: true, grants: held }).tools.find((tool) => tool.name === 'delegate_task')?.description
+
+        expect(described(grants)).toBe(DELEGATE_FOLDER_TOOL.description)
+        expect(described(null)).toBe(DELEGATE_TOOL.description)
     })
 
     test('(CG) without a folder it has the pure tools and the plain text, and a folder call is refused', async () => {
@@ -365,14 +374,14 @@ describe('a sub-task of a run nobody watches', () => {
 })
 
 describe('what the turn is told', () => {
-    const LINES = [SUB_TASK_CHANGES_HEAD, '- folder_write a.txt (docs)'].join('\n')
+    const LINES = [SUB_TASK_CHANGES_HEAD, '- folder_write a.txt (docs)']
 
     test.each<[string, (request: Request) => Answer]>([
         ['a success', () => ({ type: 'success', result: 'finished' })],
         ['a failed request', () => ({ type: 'fail', result: 'the service is down' })],
         ['the round limit', (request) => { request.toolLoop!.childCapped = true; return { type: 'fail', result: 'cap' } }],
         ['the end of the turn', (request) => { request.toolLoop!.parent!.capped = true; return { type: 'fail', result: 'cap' } }],
-    ])('(NR) %s names the files that changed, and only those', async (_label, end) => {
+    ])('(NR) %s names the files that changed, and only those, before any text of the sub-task', async (label, end) => {
         const result = await helper(rootOfRun(), async (call, request) => {
             await call('folder_read', { folder: 'docs', path: 'c.txt' })
             await call('folder_write', write('a.txt'))
@@ -381,8 +390,23 @@ describe('what the turn is told', () => {
             return end(request)
         })
 
-        expect(result.endsWith(LINES)).toBe(true)
+        const lines = result.split('\n')
+        const at = lines.indexOf(SUB_TASK_CHANGES_HEAD)
+        expect(lines.slice(at, at + 2)).toEqual(LINES)
+        const own = lines.findIndex((line) => line === SUB_TASK_RESULT_FRAME || line.startsWith('Reason: '))
+        expect(own === -1 || own === at + 2).toBe(true)
         expect(result).not.toContain('b.txt')
+        // The loop counts a failed sub-task by the start of its text.
+        expect(result.startsWith('Error')).toBe(label === 'a failed request')
+    })
+
+    test('(NR) a change in a folder allowed once has no Undo and still names its folder', async () => {
+        views[0] = { ...views[0], duration: 'once' }
+        const result = await helper(rootOfRun({ once: true }), async (call) => { await call('folder_write', write('a.txt')) })
+
+        expect(fileText('a.txt')).toBe('new\n')
+        expect(steps[0].undo).toBeUndefined()
+        expect(result.split('\n').slice(0, 2)).toEqual(LINES)
     })
 
     test('(NR) a long list is cut and counted', async () => {
@@ -393,6 +417,6 @@ describe('what the turn is told', () => {
         })
 
         expect(result.split('\n').filter((line) => line.startsWith('- '))).toHaveLength(SUB_TASK_CHANGES_MAX)
-        expect(result.endsWith('[2 more changes]')).toBe(true)
+        expect(result).toContain(`\n[2 more changes]\n${SUB_TASK_RESULT_FRAME}`)
     })
 })

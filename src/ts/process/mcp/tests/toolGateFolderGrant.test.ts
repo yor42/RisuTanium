@@ -454,7 +454,7 @@ describe('A7 a Once grant change is never journaled; a Session or Remembered one
         expect(rig.sent.filter((call) => call.cmd === 'folder_write')).toHaveLength(1)
         expect(rig.sent.find((call) => call.cmd === 'folder_write')?.fields.handle).toBe(A)
         expect(rig.store.log.filter((line) => line.startsWith('write '))).toEqual([])
-        expect(stepResultTag(result)).toEqual({ outcome: 'ran' })
+        expect(stepResultTag(result)).toEqual({ outcome: 'ran', folder: 'docs' })
         for (const call of rig.sent) {
             expect('root' in call.fields, call.cmd).toBe(false)
             expect(['folder_check_root', 'folder_hash', 'folder_read_many', 'folder_write'], call.cmd).toContain(call.cmd)
@@ -475,6 +475,7 @@ describe('A7 a Once grant change is never journaled; a Session or Remembered one
         expect(new TextDecoder().decode(rig.store.files.get(written.preKey as string))).toBe('x\n')
         expect(stepResultTag(result)).toEqual({
             outcome: 'ran',
+            folder: 'docs',
             undo: { kind: 'grant', id: written.id, sub: { kind: 'assistant', id: 'asst1' }, rootKey: ROOT_KEY, run: written.run, alias: 'docs' },
         })
     })
