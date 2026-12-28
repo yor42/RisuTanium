@@ -336,6 +336,7 @@ let refreshModules: typeof import('../modules').refreshModules
 let DBState: { db: Database }
 let selectedCharID: Selection
 
+// The setup imports almost the whole app, which can take longer than the default 10 s on a busy machine.
 beforeAll(async () => {
     const jsonLua = await readFile(resolve(process.cwd(), 'public/lua/json.lua'), 'utf8')
     vi.stubGlobal('fetch', vi.fn(async () => new Response(jsonLua, { status: 200 })))
@@ -352,7 +353,7 @@ beforeAll(async () => {
     const stores = await import('../../stores.svelte')
     DBState = stores.DBState as unknown as { db: Database }
     selectedCharID = stores.selectedCharID as unknown as Selection
-})
+}, 60_000)
 
 beforeEach(() => {
     h.request.mockReset()

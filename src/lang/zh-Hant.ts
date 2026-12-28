@@ -5250,6 +5250,7 @@ export const languageChineseTraditional = {
         "prepareRefusedConnection": "此連線無法用於排程執行",
         "prepareRefusedPageOnly": "此排程僅在應用程式開啟時執行。",
         "prepareRefusedTools": `此排程已設定為使用工具，但此裝置無法執行工具。請為該執行關閉「使用工具」。`,
+        "prepareRefusedExtraTools": `額外參數啟用了無法在背景執行的工具。只有供應商自帶的網路搜尋可以在背景執行。`,
         "prepareRefusedTooLarge": "此對話過長，無法進行排程執行",
         "prepareRefusedConversation": "此排程執行的對話無法變更",
         "prepareRefusedGeneric": "此排程執行無法在此裝置上執行",
