@@ -10,14 +10,16 @@ import {
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
 import { readSchedules } from './scheduleList'
 import { outboxBody, outboxConsume, outboxList, type RunnerAnswer } from './nodeRunnerTransport'
+import { isSummaryItem } from './summaryRecord'
 
 /**
  * The Node `IntakeHost`: the intake core's view of the server outbox. One pass is one snapshot: `listOutcomes()` fetches the
  * whole listing once and `outboxList()` serves the pages from that cache, never a second listing. A deliverable record is
  * synthesised into a `done` row (the core defers an occurrence with no row, and `done` is never reportable) and a terminal
  * V1 listing; an unreadable record has no blob, so the core holds it and never consumes it. Dropped records are the dropped
- * drain's. The consume carries the cached listing's `restoreGen`, so a restore that began after the listing refuses it (409) and
- * the core holds the occurrence. The acknowledgement is a no-op: on Node the consume is the delivery mark.
+ * drain's. A summary record is no reply: the listing sets it aside for `importSummaries` and the core never sees it. The
+ * consume carries the cached listing's `restoreGen`. The server refuses to remove, as deliverable, a record a restore has
+ * dropped (409), and the core holds the occurrence. The acknowledgement is a no-op: on Node the consume is the delivery mark.
  */
 
 const LIST_LIMIT = 64
@@ -32,6 +34,12 @@ interface Cached {
     restoreGen: number
     /** The pages' items in key order, as the intake core reads a listing. */
     items: JsonRecord[]
+}
+
+/** The Node host: the intake core's host, plus the summary records its latest listing set aside. */
+export type NodeIntakeHost = IntakeHost & {
+    /** The summaries of the latest listing, handed out once. */
+    takeSummaries(): unknown[]
 }
 
 const refusedOf = (answer: RunnerAnswer): SchedAnswer<never> => ({
@@ -75,11 +83,13 @@ function itemOf(raw: unknown): { item: JsonRecord, row: SchedOutcomeRow | null }
     return { item, row: { claimKey: raw.key, id: blob.id, slot: blob.slot, slotAt: blob.slotAt, state: 'done', at } }
 }
 
-export function createNodeIntakeHost(): IntakeHost {
+export function createNodeIntakeHost(): NodeIntakeHost {
     let cache: Cached | null = null
+    let summaries: unknown[] = []
 
-    async function fetchAll(): Promise<{ cached: Cached, rows: SchedOutcomeRow[] } | SchedAnswer<never>> {
+    async function fetchAll(): Promise<{ cached: Cached, rows: SchedOutcomeRow[], summaries: unknown[] } | SchedAnswer<never>> {
         const items: JsonRecord[] = []
+        const aside: unknown[] = []
         const rows: SchedOutcomeRow[] = []
         let restoreGen: number | null = null
         let cursor: string | undefined
@@ -95,6 +105,10 @@ export function createNodeIntakeHost(): IntakeHost {
             }
             restoreGen = body.restoreGen
             for (const raw of body.items) {
+                if (isSummaryItem(raw)) {
+                    aside.push(raw)
+                    continue
+                }
                 const mapped = itemOf(raw)
                 if (mapped !== null) {
                     items.push(mapped.item)
@@ -104,20 +118,27 @@ export function createNodeIntakeHost(): IntakeHost {
                 }
             }
             if (typeof body.next !== 'string') {
-                return { cached: { restoreGen, items }, rows }
+                return { cached: { restoreGen, items }, rows, summaries: aside }
             }
             cursor = body.next
         }
     }
 
     return {
+        takeSummaries: () => {
+            const taken = summaries
+            summaries = []
+            return taken
+        },
         listOutcomes: () => guarded(async () => {
             cache = null
+            summaries = []
             const fetched = await fetchAll()
             if ('kind' in fetched) {
                 return fetched
             }
             cache = fetched.cached
+            summaries = fetched.summaries
             return { kind: 'ok', value: fetched.rows }
         }),
         outboxList: (cursor, limit) => guarded(async (): Promise<SchedAnswer<SchedOutboxPage>> => {
@@ -168,19 +189,22 @@ export function goneOfOnPage(blob: IntakeBlob): 'schedule' | 'conversation' | nu
         && !schedules.items.some((view) => view.status !== 'unreadable' && view.envelope.id === blob.id)) {
         return 'schedule'
     }
-    if (blob.conversationId !== null) {
-        if (isConversationTombstoned(blob.conversationId)) {
-            return 'conversation'
-        }
-        const conversations: unknown = db.utilityConversations
-        if (Array.isArray(conversations) && !conversations.some((entry) => isRecord(entry) && entry.id === blob.conversationId)) {
-            return 'conversation'
-        }
+    if (blob.conversationId !== null && conversationGoneOnPage(blob.conversationId)) {
+        return 'conversation'
     }
     return null
 }
 
-let nodeIntake: ScheduleIntake | null = null
+/** Whether the conversation is gone: tombstoned on this page, or the conversation list is an array holding no entry of that id. */
+export function conversationGoneOnPage(conversationId: string): boolean {
+    if (isConversationTombstoned(conversationId)) {
+        return true
+    }
+    const conversations: unknown = DBState.db.utilityConversations
+    return Array.isArray(conversations) && !conversations.some((entry) => isRecord(entry) && entry.id === conversationId)
+}
+
+let nodeIntake: { intake: ScheduleIntake, host: NodeIntakeHost, seams: IntakeSeams } | null = null
 
 /**
  * Shows a record's denial report. The report module loads only for a record that carries a `tools` member, so a tool-free
@@ -204,23 +228,44 @@ function reportWithoutReplyOf(key: string, blob: IntakeBlob): Promise<void> | vo
     })
 }
 
-/** The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams. */
-export function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
-    nodeIntake ??= createScheduleIntake(nodeIntakeSeams())
-    return nodeIntake.start(trigger)
+/**
+ * The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams, then the
+ * summaries of its listing. The replies are imported before any summary, and a failure of the summaries is only logged: the
+ * answer is the core's count.
+ */
+export async function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
+    if (nodeIntake === null) {
+        const host = createNodeIntakeHost()
+        const seams = nodeIntakeSeams(host)
+        nodeIntake = { intake: createScheduleIntake(seams), host, seams }
+    }
+    const { intake, host, seams } = nodeIntake
+    const count = await intake.start(trigger)
+    const summaries = host.takeSummaries()
+    if (summaries.length > 0) {
+        try {
+            const { importSummaries } = await import('./summaryIntake')
+            await importSummaries(summaries, {
+                ...seams, currentTree: withCurrentTree, conversationGone: conversationGoneOnPage,
+            })
+        } catch (error) {
+            console.error('Schedules: The waiting summaries could not be imported:', error)
+        }
+    }
+    return count
 }
 
 /** Forgets the Node intake between tests. */
 export function resetNodeIntakeForTests(): void {
-    nodeIntake?.resetForTests()
+    nodeIntake?.intake.resetForTests()
     nodeIntake = null
 }
 
 /** The intake seams of an attended Node page: the Android page seams with the Node host, rule, replay and dead discard. */
-export function nodeIntakeSeams(): IntakeSeams {
+export function nodeIntakeSeams(host: IntakeHost = createNodeIntakeHost()): IntakeSeams {
     return {
         ...productionIntakeSeams(),
-        host: createNodeIntakeHost(),
+        host,
         acceptsReadRule: isNodeTextRule,
         replay: replayNodeText,
         proveDead: withCurrentTree,
