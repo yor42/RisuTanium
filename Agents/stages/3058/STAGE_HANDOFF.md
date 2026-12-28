@@ -121,14 +121,14 @@ PR #3121, branch `claude/schedsearch`. Plan: `PLAN-search.md`, review: `g2-searc
 
 # Part 5: a run on the server summarizes a chat that is too long (L48, server)
 
-Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6cc with 007500a2c merged. Plan: `PLAN-summary-server.md`; `CHECKLIST-summary-server.md` wins over it. Gate 1: `g1-summary-server.md`. No new ruling; MC-17460 to 17469 are unused. N = `server/node`.
+Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6cc with 616501422 merged. Plan: `PLAN-summary-server.md`; `CHECKLIST-summary-server.md` wins over it. Gate 1: `g1-summary-server.md`. Gate 2: `g2-summary-server.md`. No new ruling; MC-17460 to 17469 are unused. N = `server/node`.
 
 ## Decisions in the code
 
 - **A record of its own.** The server's runner posts the summary as an outbox record of kind `summary` (S/summaryRecord.ts), before it counts the tokens in the day and before it asks for the reply. Its blob has no `id`, `slot` or `slotAt`, on purpose: pages of 0.1.4 to 0.1.6 would otherwise take it for a second record of the reply and remove it. Its key uses attempt 9, which no page derives.
 - **Saved turns only.** A summary on the server never covers a waiting reply, a last pair that offers Continue, or a last user turn without a reply (`keepUnanswered`): the runner cannot see that a page is still answering. Both `planRunSummary` and `summarySourceOf` need that option there; the page passes neither.
 - **What it read** is one SHA-256 (`basis`) over the earlier summary and every covered turn. A new member of a turn that a summary reads must go into `sourceFits` and into `basisOf`.
-- **A waiting summary is an item of the waiting replies** (`WaitingReply.summary`). Every reader of a chat on the runner goes through `withWaiting` or `withSummaries`; reading the saved chat directly pays for a second summary.
+- **A waiting summary is an item of the waiting replies** (`WaitingReply.summary`). Every reader that builds or measures the request on the runner goes through `withWaiting` or `withSummaries`; reading the saved chat directly pays for a second summary.
 - **The import** (S/summaryIntake.ts) runs after the replies and outside the intake core, which never sees these records. A record leaves only after a confirmed save, or when a proven current tree shows that it cannot fit. A record that stays holds the later ones of its chat.
 - **The length on the server is judged after the list is read**, in `handleDue`, no longer in `staticReason`.
 
@@ -140,6 +140,8 @@ Date 2026-12-28. Session schedsumsrv, branch `claude/schedsumsrv`, base 656f9f6c
 ## Tests
 
 S/tests/nodeRunSummary.test.ts, nodeSummaryIntake.test.ts, summaryRecord.test.ts, waitingReplies.test.ts, nodeRunnerWaiting.test.ts and `src/ts/storage/tests/nodeOutboxSummary.test.ts`. No real browser runner and no real provider was used.
+
+S/tests/desktopPauseWatch.test.ts boots the app for real, so each of its tests must end the runner that boot made. One left alive works on the next test's store with the real clock.
 
 ## Known limits
 
