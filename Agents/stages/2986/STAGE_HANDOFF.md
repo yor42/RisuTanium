@@ -1,6 +1,6 @@
 # Stage handoff: #2986, reminders by browser push from the Node server
 
-Date 2026-12-28. Session remindpush, branch `claude/remindpush`, base e7ae66ded. Sizing: `Agents/stages/2610/SIZING.md` section 5. Rulings: MC-17382 to MC-17386 (`Agents/mc/approvesize.md`), MC-17440 to MC-17444 (`Agents/mc/remindpush.md`; 17445 to 17449 are unused). Push itself: `Agents/stages/2459/STAGE_HANDOFF.md`.
+Date 2026-12-28. Session remindpush, branch `claude/remindpush`, base e7ae66ded, with main merged up to 656f9f6cc. Sizing: `Agents/stages/2610/SIZING.md` section 5. Rulings: MC-17382 to MC-17386 (`Agents/mc/approvesize.md`), MC-17440 to MC-17444 (`Agents/mc/remindpush.md`; 17445 to 17449 are unused). Push itself: `Agents/stages/2459/STAGE_HANDOFF.md`.
 
 Path keys: N = `server/node`, S = `src/ts/process/utility/schedules`, P = `src/ts/push`.
 
@@ -21,6 +21,7 @@ Path keys: N = `server/node`, S = `src/ts/process/utility/schedules`, P = `src/t
 - **The page puts the server's answer before its own guess** (`serverStanding` in S/remindServer.ts, `deriveRemindState` in S/remindDue.ts). A read answers within 5 seconds. A failed read never records a miss.
 - **"Confirmed"** for a press means that this browser holds it, or the server holds it as waiting, sent or missed under the same `base`. An Edit judges that at Save, on a new answer. The start pass uses the narrow meaning: it uploads only what this browser confirmed.
 - **Deletes without the server** are asked about, then kept as `localStorage` entries `risutanium.remind.gone.v1:<id>` and told later (`tellLater` in S/remindServerSync.ts).
+- **The restore step** (S/scheduleRestoreClear.ts) empties the allowed plugins first and the server's reminders after them. Once the plugins are sealed, every failure calls `releaseAll()`.
 - **An open page keeps posting** its own notice with the tag of the push through the worker, as MC-17400 does for questions.
 - `risutanium.remind.v1` keeps its format, and `canNotify()` in S/pageCanNotify.ts is unchanged.
 
