@@ -6092,6 +6092,7 @@ export const languageChineseTraditional = {
             error: "同步因錯誤而停止。請重新同步。",
             storage: "無法讀寫同步資料夾。請確認它可以使用且有可用空間，然後重新同步。",
             disk: "無法儲存到此電腦。請檢查磁碟可用空間，然後重新同步。",
+            keysLocked: "已儲存的金鑰目前無法讀取，同步已停止。請稍後再試。如果再次發生這種情況，請重新啟動應用程式或重新輸入金鑰。",
             store: "此電腦上已儲存的資料有一部分無法讀取，因此沒有上傳任何內容。請重新啟動應用程式後重新同步。",
             changed: "同步期間你的資料發生了變更。請重新同步。",
             busy: "還有其他作業正在執行，例如匯入或產生回覆。請等它完成，然後重新同步。",
@@ -6332,6 +6333,20 @@ export const languageChineseTraditional = {
             lowSpaceTitle: "可用空間不足。",
             lowSpacePull: (size: string, free: string) => `此同步在此電腦上大約需要 ${size}。可用空間為 ${free}。`,
             lowSpaceUpload: (size: string, free: string) => `此同步在同步資料夾所在的磁碟機上大約需要 ${size}。可用空間為 ${free}。`,
+            lostKeysTitle: (count: number) => count === 1 ? "此裝置無法讀取一個已儲存的金鑰。" : "此裝置無法讀取部分已儲存的金鑰。",
+            lostKeysNames: (names: string, more: number) => `${names}${more > 0 ? `，另有 ${more} 個` : ''}`,
+            lostKeysEffect: (count: number) => count === 1 ? "如果上傳，此金鑰在新的同步中將為空白，取得該同步的其他裝置會遺失它們自己的金鑰。要保留它，請取消並重新輸入該金鑰。" : "如果上傳，這些金鑰在新的同步中將為空白，取得該同步的其他裝置會遺失它們自己的金鑰。要保留它們，請取消並重新輸入這些金鑰。",
+            uploadAnyway: "仍然上傳",
+            leftOutTitle: (count: number) => count === 1 ? "有一個項目將不會包含在此次同步中。" : "有部分項目將不會包含在此次同步中。",
+            leftOutHad: (count: number) => count === 1 ? "上次同步中可能包含它，但現在無法上傳。" : "上次同步中可能包含它們，但現在無法上傳。",
+            leftOutUnits: (units: number) => units === 1 ? "其他裝置取得此次同步時，會遺失這個任務預設集、備選回覆或已儲存的對話。" : "其他裝置取得此次同步時，會遺失這些任務預設集、備選回覆或已儲存的對話。",
+            leftOutOthers: (others: number, units: number) => {
+                if (others === 1) {
+                    return units > 0 ? "還沒有另一個項目的裝置不會取得它。" : "還沒有此項目的裝置不會取得它。"
+                }
+                return units > 0 ? "還沒有其他項目的裝置不會取得它們。" : "還沒有這些項目的裝置不會取得它們。"
+            },
+            uploadWithout: (count: number) => count === 1 ? "不包含此項並上傳" : "不包含這些項並上傳",
             unsavedTitle: "此電腦上的部分變更尚未儲存。",
             unsavedText: "同步前未能儲存這些變更。如果繼續，已同步的資料將取代它們，且無法還原。如果取消，則不會取代任何內容，下次同步將從頭開始。",
             discard: "捨棄變更",
@@ -6367,6 +6382,7 @@ export const languageChineseTraditional = {
             error: "因錯誤而無法完成。請再試一次。",
             storage: "無法讀寫同步資料夾。請確認它可以使用且有可用空間，然後再試一次。",
             disk: "無法儲存到此電腦。請檢查磁碟可用空間，然後再試一次。",
+            keysLocked: "已儲存的金鑰目前無法讀取。請稍後再試。如果再次發生這種情況，請重新啟動應用程式或重新輸入金鑰。",
             store: "此電腦上已儲存的資料有一部分無法讀取。請重新啟動應用程式後再試一次。",
             changed: "在此期間你的資料發生了變更。請再試一次。",
             busy: "還有其他作業正在執行，例如匯入或產生回覆。請等它完成，然後再試一次。",
@@ -8992,6 +9008,7 @@ export const languageChineseTraditional = {
         "incompleteYes": "仍然轉換",
         "flaggedTitle": "您已儲存的資料有部分已損毀或缺失",
         "flaggedBody": "RisuTanium 尚未開啟您的資料。停止不會更改任何內容。如果仍然開啟，下方列出的部分將為空白，並且 RisuTanium 會在下次儲存時保留這個狀態。您也可以先尋找更早儲存的版本。",
+        "flaggedSync": "如果仍然開啟並使用同步資料夾，下次同步後，其他裝置也可能遺失這些部分。",
         "flaggedListHeading": "已損毀或缺失",
         "flaggedDecline": "停止，不更改任何內容",
         "flaggedContinue": "讓這些部分保持空白並開啟",
