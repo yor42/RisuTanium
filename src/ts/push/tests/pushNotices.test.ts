@@ -209,7 +209,7 @@ describe('a press', () => {
         expect(conversations.opened).toEqual([])
     })
 
-    test.each([['blocked:c1', 'c1'], ['blocked:', null]])('%j opens that conversation', async (open, id) => {
+    test.each([['blocked:c1', 'c1'], ['blocked:', null], ['remind:c1', 'c1'], ['remind:', null]])('%j opens that conversation', async (open, id) => {
         await openTarget(open)
         expect(conversations.opened).toEqual([id])
     })

@@ -18,6 +18,9 @@ import { clearScheduleArmsForRestore } from './scheduleState'
  * reminders again after a restore that stops. Whatever a later feature must also clear on a restore joins here under the same
  * result and one composed `release`, so no caller changes.
  *
+ * The reminders the Node server sends by push are cleared right after the Node arms, under the same seal; a server that cannot
+ * clear them answers `ok:false`, so nothing of the replaced data is sent afterwards.
+ *
  * The waiting calls of paused runs are dropped right after the state clear, under the same seal; their module is loaded on
  * demand, and a failed load or a failed clear answers `ok:false` before the later clears.
  *
@@ -42,6 +45,10 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
     )
     const pausing = import('./toolPausesFile').then(
         (module) => ({ ok: true as const, clear: module.clearToolPausesForRestore }),
+        (error: unknown) => ({ ok: false as const, error }),
+    )
+    const serving = import('./remindServer').then(
+        (module) => ({ ok: true as const, clear: module.clearServerReminders }),
         (error: unknown) => ({ ok: false as const, error }),
     )
     const pending = clearScheduleArmsForRestore()
@@ -77,6 +84,11 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         release()
         return { ok: false, detail: node.detail }
     }
+    const served = await clearSentReminders(await serving)
+    if (served.ok === false) {
+        release()
+        return { ok: false, detail: served.detail }
+    }
     const native = await clearNativeRuns()
     const reminded = await clearNativeReminders(await reminders)
     if (native.ok === false) {
@@ -88,6 +100,17 @@ export async function disarmSchedulesForRestore(): Promise<ToolGrantsClear> {
         return { ok: false, detail: reminded.detail }
     }
     return { ok: true, release }
+}
+
+/** The reminders the server sends; a module that did not load is a failure, so none is sent for replaced data unseen. */
+async function clearSentReminders(
+    loaded: { ok: true, clear: () => Promise<{ ok: true } | { ok: false, detail: string }> } | { ok: false, error: unknown },
+): Promise<{ ok: true } | { ok: false, detail: string }> {
+    if (loaded.ok === false) {
+        console.error('Schedules: Failed to load the server reminder module:', loaded.error)
+        return { ok: false, detail: loaded.error instanceof Error ? loaded.error.message : String(loaded.error) }
+    }
+    return await loaded.clear()
 }
 
 /** The waiting calls of paused runs; a module that did not load is a failure, so no waiting call outlives a restore unseen. */
