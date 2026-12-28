@@ -127,7 +127,16 @@ describe('T1 / T6 the server picks of a scheduled run at the gate', () => {
         expect(unattendedGate(url, capOf(url), { ...ON, services: picks })).toBeNull()
     })
 
-    test('T6 tools off, no pick, another id or hash, a stdio address and every other network address are refused with their exact reason', () => {
+    test('T16 (RR) a picked program address passes by id and hash; another id or hash is services-off', () => {
+        const url = urlOf('stdio', record.id, hash)
+        expect(unattendedGate(url, capOf(url), { ...ON, services: picks })).toBeNull()
+        const otherId = urlOf('stdio', 'srv-2', hash)
+        expect(unattendedGate(otherId, capOf(otherId), { ...ON, services: picks })).toBe('services-off')
+        const otherHash = urlOf('stdio', record.id, 'b'.repeat(64))
+        expect(unattendedGate(otherHash, capOf(otherHash), { ...ON, services: picks })).toBe('services-off')
+    })
+
+    test('T6 tools off, no pick, another id or hash and every other network address are refused with their exact reason', () => {
         const url = urlOf('http', record.id, hash)
         expect(unattendedGate(url, capOf(url), { ...TOOLS_OFF, services: picks })).toBe('tools-off')
         expect(unattendedGate(url, capOf(url), ON)).toBe('services-off')
@@ -136,8 +145,6 @@ describe('T1 / T6 the server picks of a scheduled run at the gate', () => {
         expect(unattendedGate(otherId, capOf(otherId), { ...ON, services: picks })).toBe('services-off')
         const otherHash = urlOf('http', record.id, 'b'.repeat(64))
         expect(unattendedGate(otherHash, capOf(otherHash), { ...ON, services: picks })).toBe('services-off')
-        const stdio = urlOf('stdio', record.id, hash)
-        expect(unattendedGate(stdio, capOf(stdio), { ...ON, services: picks })).toBe('class')
         for (const other of ['https://mcp.example.invalid/mcp', 'http://x.test/mcp', 'stdio:x', 'wsmcp:http/srv-1/short']) {
             expect(unattendedGate(other, 'network-mcp', { ...ON, services: picks }), other).toBe('class')
         }

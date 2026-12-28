@@ -19,16 +19,17 @@ const FOLDER_URL = 'internal:folder'
 /**
  * The gate of one call on the tool authority read for it: null lets the call go on to the rest of the decision, otherwise the
  * reason it is refused. With tools off every call is refused `tools-off`. The pure and delegation tools, the folder reads and
- * writes of an assistant folder (needing the folder switch), and a tool of a picked HTTP server (the address names a pick's id
- * and definition hash; any other HTTP server is `services-off`) go on; every other pair, including a delete, an instruction
- * write, a stdio server or other network address, code, data, memory, the checklist, reminders and an unknown tool, is `class`.
+ * writes of an assistant folder (needing the folder switch), and a tool of a picked server, online or a local program (the
+ * address names a pick's id and definition hash; any other `wsmcp:` server is `services-off`) go on; every other pair,
+ * including a delete, an instruction write, another network or stdio address, code, data, memory, the checklist, reminders
+ * and an unknown tool, is `class`.
  */
 export function unattendedGate(url: string, cap: CapabilityClass, snap: { readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] }): UnattendedReason | null {
     if (!snap.tools) {
         return 'tools-off'
     }
     const server = parseWorkspaceServerUrl(url)
-    if (server !== null && server.kind === 'http') {
+    if (server !== null) {
         return snap.services?.some((pick) => pick.id === server.id && pick.hash === server.hash) === true ? null : 'services-off'
     }
     if ((url === PURE_URL || url === DELEGATE_URL) && cap === 'free') {

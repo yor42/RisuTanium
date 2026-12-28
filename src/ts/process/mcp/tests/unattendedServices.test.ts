@@ -19,6 +19,10 @@ const h = vi.hoisted(() => ({
     logFails: false,
     logged: [] as string[],
     afterLog: null as ((dec: string) => void | Promise<void>) | null,
+    /** The desktop app instead of a Node page. */
+    desktop: false,
+    /** Calls that reached a workspace's program. */
+    workspaceCalls: 0,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -33,12 +37,19 @@ vi.mock('../../../stores.svelte', () => ({
     CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
     HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''),
 }))
-vi.mock('../../../platform', () => ({ isTauri: false, isNodeServer: true }))
+vi.mock('../../../platform', () => ({ get isTauri() { return h.desktop }, get isNodeServer() { return !h.desktop } }))
+vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...await importOriginal<typeof import('../../../storage/tauriByteTransport')>(), isAndroidTransport: () => false }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => {}) }))
+vi.mock('@tauri-apps/plugin-shell')
+vi.mock('../workspaceStdio', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../workspaceStdio')>(),
+    callWorkspaceStdio: vi.fn(async () => { h.workspaceCalls += 1; return { ok: false, why: 'failed' } }),
+}))
 // The real capability read imports the platform and the node storage modules on every request.
 vi.mock(import('../../../network/untrustedFetch'), async (importOriginal) => ({
     ...await importOriginal(),
-    nodeLibraryCaps: async () => ({ ok: true, workspace: true, libraryProxy: true, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: 'default' }),
-    nodeLibraryAvailable: async () => true,
+    nodeLibraryCaps: async () => (h.desktop ? null : { ok: true, workspace: true, libraryProxy: true, privateProxy: false, scheduleRunner: false, serverClockOffset: 0, workspaceUndo: 'default' }),
+    nodeLibraryAvailable: async () => !h.desktop,
 }))
 vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 vi.mock('../../../storage/database.svelte', () => ({ getDatabase: () => ({}) }))
@@ -76,9 +87,10 @@ import { advertisedToolKey, newToolLoop, type ToolLoopState, type ToolStep, type
 import { createRunServices, type RunServices } from '../../utility/schedules/runServices'
 import type { ScheduleArmAuth } from '../../utility/schedules/scheduleState'
 import {
-    addHttp, armOf, callsTo, connectionKey, fetchSeam, gate, json, originOf, recordOf, resetWire, resultOf, sentMethods, streamable,
-    textResult, tool, urlOf, wire, type Handler, type ScriptedServer,
+    addHttp, addStdio, armOf, callsTo, connectionKey, fakeShell, fetchSeam, gate, json, originOf, recordOf, resetShell, resetWire, resultOf,
+    sentMethods, shell, stdioUrlOf, streamable, textResult, tool, urlOf, wire, type Handler, type ScriptedServer,
 } from '../../utility/schedules/tests/runServicesRig'
+import { Command } from '@tauri-apps/plugin-shell'
 import { callMCPTool } from '../mcp'
 import { resetToolAuditForTests } from '../toolAudit'
 import { SERVER_TOOL_LIMITS } from '../serverToolText'
@@ -140,6 +152,10 @@ beforeEach(() => {
     h.logFails = false
     h.logged.length = 0
     h.afterLog = null
+    h.desktop = false
+    h.workspaceCalls = 0
+    resetShell()
+    vi.mocked(Command.create).mockImplementation(((command: string, args: string[], options?: { env?: Record<string, string>, processGroup?: boolean }) => fakeShell.Command.create(command, args, options)) as unknown as typeof Command.create)
     setPageStorageMode({ kind: 'store2' })
     resetToolAuditForTests()
     resetToolGrantsForTests()
@@ -194,6 +210,26 @@ describe('T13 the entry comes before the send', () => {
         expect(toolSends('one')).toBe(0)
         expect(harness.rows).toEqual([{ tool: 'a_tool', cap: expect.any(String), outcome: 'denied', reason: 'log-unwritable' }])
         expect(h.asked).toBe(0)
+    })
+})
+
+describe('T6 a picked local program', () => {
+    test('(RR) it is called through callMCPTool by the run\'s own program, with no dialog and no workspace program', async () => {
+        h.desktop = true
+        addStdio('one', 'Prog')
+        current = armOf('one')
+        const harness = await run(['one'])
+        const url = stdioUrlOf('one')
+
+        const answer = textOf(await callMCPTool('a_tool', {}, { mcpURL: url, toolLoop: harness.loop }))
+
+        expect(answer).toBe('ok')
+        expect(shell.created).toHaveLength(1)
+        expect(shell.created[0].received.map((message) => message.method)).toContain('tools/call')
+        expect(h.asked).toBe(0)
+        expect(h.workspaceCalls).toBe(0)
+        expect(harness.rows).toEqual([])
+        expect(harness.steps.map((step) => step.outcome)).toEqual(['ran'])
     })
 })
 

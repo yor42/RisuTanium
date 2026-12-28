@@ -1,5 +1,6 @@
 import { language } from 'src/lang'
 import { UNATTENDED_REASONS } from '../../mcp/unattended'
+import { parseWorkspaceServerUrl } from '../../mcp/workspaceServerUrl'
 import { DBState } from '../../../stores.svelte'
 import { postToast } from 'src/ts/toast/toastHost.svelte'
 import { getSavedConversation } from '../conversations/conversationStore'
@@ -169,15 +170,13 @@ export async function holdRecordServers(blob: IntakeBlob): Promise<void> {
     holdServices({ run: schedRunId(blob.id, blob.slot, blob.slotAt), name: noticeName(blob.text ?? ''), summary })
 }
 
-const SERVICE_LOG_SERVER = 'wsmcp:http/'
-
 /** The servers and tools the approval log says a run was let through to, oldest first; a `revoked` entry takes its call back. */
 async function letThrough(run: string): Promise<Array<{ id: string, tool: string }>> {
     const { listAudit } = await import('../../mcp/toolAudit')
     const calls: Array<{ srv: string, tool: string }> = []
     for (const entry of (await listAudit()).reverse()) {
         const { srv, tool } = entry
-        if (entry.run !== run || srv === null || tool === null || !srv.startsWith(SERVICE_LOG_SERVER)) {
+        if (entry.run !== run || srv === null || tool === null || parseWorkspaceServerUrl(srv) === null) {
             continue
         }
         if (entry.dec === 'covered') {
@@ -189,7 +188,7 @@ async function letThrough(run: string): Promise<Array<{ id: string, tool: string
             }
         }
     }
-    return calls.map(({ srv, tool }) => ({ id: srv.slice(SERVICE_LOG_SERVER.length).split('/')[0], tool }))
+    return calls.map(({ srv, tool }) => ({ id: parseWorkspaceServerUrl(srv)?.id ?? '', tool }))
 }
 
 /** The library's name of a server, or null when no record of that id is left. */

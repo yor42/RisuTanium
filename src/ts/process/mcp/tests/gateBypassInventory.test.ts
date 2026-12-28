@@ -110,7 +110,7 @@ describe('routes to an MCP client', () => {
         expect(services).not.toMatch(/\blibraryNativeFetch\s*\(/)
         const uses = services.split(/\r?\n/).filter((line) => /\blibraryNativeFetch\b/.test(line)).map((line) => line.trim())
         expect(uses).toEqual([
-            "{ prepareHttpAccess }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },",
+            "{ prepareHttpAccess, prepareStdioAccess }, { createLibraryTransport }, { MCPClient }, { libraryNativeFetch, nodeLibraryCaps },",
             "{ fetch: notedFetch(row, seams.fetch ?? libraryNativeFetch) },",
         ])
         // The speech route is deliberate and uses only the policy-carrying wrapper, never the unpoliced natives.

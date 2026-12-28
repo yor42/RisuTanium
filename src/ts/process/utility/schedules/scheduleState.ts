@@ -8,7 +8,7 @@ import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordG
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
- * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files, services?}`, the device-local tool authority of a run; `services` = `[{id, hash}]`, the picked servers) plus members later features add (a ledger, a day, caps, reminder data). This
+ * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files, services?}`, the device-local tool authority of a run; `services` = `[{id, hash}]`, the picked servers, online or local programs; the hash fixes the kind) plus members later features add (a ledger, a day, caps, reminder data). This
  * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
  * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
  * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one

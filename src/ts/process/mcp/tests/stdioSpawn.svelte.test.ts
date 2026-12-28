@@ -33,6 +33,10 @@ type Behaviour = {
     /** `sdk`: newline framed program; `whole`: each write is one message. */
     framing: 'sdk' | 'whole'
     env: Record<string, string> | undefined
+    /** The options the program was created with. */
+    options: unknown
+    /** Runs inside `Command.create`. */
+    created: (() => void) | null
 }
 
 const sh = vi.hoisted(() => ({
@@ -52,6 +56,8 @@ vi.mock('@tauri-apps/plugin-shell', async () => {
             create: (_command: string, _args: string[], options?: { env?: Record<string, string> }) => {
                 let onLine: ((line: string) => void) | null = null
                 sh.behaviour.env = options?.env
+                sh.behaviour.options = options
+                sh.behaviour.created?.()
                 const child: FakeChild = {
                     raw: [],
                     received: [],
@@ -126,6 +132,8 @@ beforeEach(() => {
     sh.behaviour.holdNotification = null
     sh.behaviour.framing = 'sdk'
     sh.behaviour.env = undefined
+    sh.behaviour.options = undefined
+    sh.behaviour.created = null
 })
 
 afterEach(() => {
@@ -375,6 +383,79 @@ describe('what a program writes on stdout', () => {
         expect(sh.behaviour.env?.API_TOKEN).toBe(canary)
         for (const spy of logs) {
             expect(JSON.stringify(spy.mock.calls)).not.toContain(canary)
+        }
+        client.destroy()
+    })
+})
+
+describe('T23 a start without the new options is as before (compatibility guard)', () => {
+    test('the create options hold the environment only, on both branches', async () => {
+        const client = await spawnStdioClient('stdio:m', 'cmd', [], { K: 'v' })
+        expect(sh.behaviour.options).toEqual({ env: { K: 'v' } })
+        client.destroy()
+
+        const life = new AbortController()
+        const workspace = await spawnStdioClient('stdio:w', 'cmd', [], { K: 'v' }, workspaceOptions(life.signal))
+        expect(sh.behaviour.options).toEqual({ env: { K: 'v' } })
+        workspace.destroy()
+    })
+
+    test('a boolean `beforeCreate` is judged with no await before the create', async () => {
+        let ran = false
+        let ranAtCreate: boolean | null = null
+        sh.behaviour.created = () => { ranAtCreate = ran }
+        const life = new AbortController()
+
+        const client = await spawnStdioClient('stdio:w', 'cmd', [], {}, {
+            ...workspaceOptions(life.signal),
+            beforeCreate: () => {
+                queueMicrotask(() => { ran = true })
+                return true
+            },
+        })
+
+        expect(ranAtCreate).toBe(false)
+        client.destroy()
+    })
+
+    test('a promised answer is awaited, and a life that ended meanwhile creates nothing', async () => {
+        const life = new AbortController()
+        const refused = spawnStdioClient('stdio:w', 'cmd', [], {}, { ...workspaceOptions(life.signal), beforeCreate: async () => false })
+        await expect(refused).rejects.toThrow()
+
+        const ended = spawnStdioClient('stdio:w', 'cmd', [], {}, {
+            ...workspaceOptions(life.signal),
+            beforeCreate: async () => {
+                life.abort()
+                return true
+            },
+        })
+        await expect(ended).rejects.toThrow()
+
+        expect(children()).toHaveLength(0)
+    })
+
+    test('a program that never answers is logged and written one ping a second up to the 30th', async () => {
+        const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+        sh.behaviour.override = () => true
+
+        await expect(spawnStdioClient('stdio:m', 'cmd', [], {}, undefined, 60_000)).rejects.toThrow('MCP did not respond')
+
+        expect(logs.mock.calls.filter((call) => call[0] === 'Sending ping to MCP:')).toHaveLength(30)
+        expect(children()[0].raw).toHaveLength(30)
+    })
+
+    test('`killTree` asks for a process group and `quiet` keeps every message out of the console', async () => {
+        const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+        const life = new AbortController()
+
+        const client = await spawnStdioClient('stdio:w', 'cmd', [], {}, { ...workspaceOptions(life.signal), killTree: true, quiet: true })
+        await client.getToolList()
+
+        expect(sh.behaviour.options).toEqual({ env: {}, processGroup: true })
+        const printed = logs.mock.calls.map((call) => call[0])
+        for (const label of ['MCP JSON:', 'Sending ping to MCP:', 'Sending data to MCP:']) {
+            expect(printed).not.toContain(label)
         }
         client.destroy()
     })
