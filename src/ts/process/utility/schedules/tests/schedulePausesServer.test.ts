@@ -109,7 +109,7 @@ interface ModuleRig {
     answerOnce(key: string, question?: number): Promise<Answer>
 }
 
-function moduleRig(options: { restoreGen?: number, outboxCount?: number } = {}): ModuleRig {
+function moduleRig(options: { restoreGen?: number, outboxCount?: number, onStored?: (question: unknown) => void } = {}): ModuleRig {
     const rig = createStateRig()
     writeStateDoc(rig.dir, 1, { restoreGen: options.restoreGen ?? 0 }, { outboxEpoch: EPOCH })
     const now = { value: 1_800_000_000_000 }
@@ -152,6 +152,7 @@ function moduleRig(options: { restoreGen?: number, outboxCount?: number } = {}):
     const pauses = createSchedulePauses({
         fs, saveDir: rig.dir, lease: rig.lease, state: rig.state, outbox, transaction, randomBytes: createRandom(5),
         grantsRevision: () => auth.grants, epochOf: () => auth.epoch, wallNow: () => now.value,
+        ...(options.onStored === undefined ? {} : { onStored: options.onStored }),
     })
     releases.pauses = pauses
     return {
@@ -1332,5 +1333,47 @@ describe('data written before runs could go on (T20, server part)', () => {
         writeFileSync(entryFile(m.rig.dir, key), JSON.stringify({ ...old, epoch: EPOCH, expires: m.now.value + HOUR, answer: { d: 'deny', at: 1 } }))
         expect((await m.pauses.claim(key, { claim: 'c1' })).body.code).toBe('pause-state')
         expect(readEntry(m.rig.dir, key).state).toBe('answered')
+    })
+})
+
+describe('who hears of a stored question (the push hook)', () => {
+    test('create and again tell of each stored question once; a repeat, a refusal, answer, claim and continue do not', async () => {
+        const heard: unknown[] = []
+        const m = moduleRig({ onStored: (question) => heard.push(question) })
+        const key = m.create(1, withRun())
+        const pause = readEntry(m.rig.dir, key).pause as { blob: unknown }
+        expect(heard).toEqual([{ key, firstQuestion: 1, expires: m.now.value + 24 * HOUR, blob: pause.blob }])
+
+        expect(m.pauses.create(createBody(key, withRun())).body).toMatchObject({ exists: true })
+        expect(m.pauses.create(createBody(key)).status).toBe(409)
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        expect(heard).toHaveLength(1)
+
+        m.now.value += HOUR
+        expect((await m.pauses.again(key, agains('c1', 2))).body).toMatchObject({ stored: true })
+        expect(heard).toHaveLength(2)
+        expect(heard[1]).toMatchObject({ key, firstQuestion: 2, expires: m.now.value + 24 * HOUR })
+        expect((await m.pauses.again(key, agains('c1', 2))).body).toMatchObject({ exists: true })
+        expect(heard).toHaveLength(2)
+    })
+
+    test('a question whose write failed is not told of', () => {
+        const heard: unknown[] = []
+        const m = moduleRig({ onStored: (question) => heard.push(question) })
+        m.failPauseSync.on = true
+        expect(m.pauses.create(createBody(keyOf(1))).status).toBe(500)
+        expect(heard).toEqual([])
+    })
+
+    test('a hook that throws changes neither the answer of create nor of again', async () => {
+        const m = moduleRig({ onStored: () => { throw new Error('the hook failed') } })
+        expect(m.pauses.create(createBody(keyOf(1), withRun()))).toEqual({ status: 200, body: { stored: true, flushed: true } })
+        const key = keyOf(1)
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        expect(await m.pauses.again(key, agains('c1', 2))).toEqual({ status: 200, body: { stored: true, flushed: true } })
     })
 })
