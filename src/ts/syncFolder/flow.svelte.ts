@@ -21,6 +21,7 @@ import type { PullDeps } from '../drive/sync/syncPull'
 import type { PushStop, SyncPhase, SyncWatch } from '../drive/sync/syncPush'
 import type { SyncResult, SyncRunInput, SyncStop } from '../drive/sync/syncRun'
 import { passwordBytes } from '../drive/rtb/sealed/password'
+import { isAndroidTransport } from '../storage/tauriByteTransport'
 import { alertTask, backgroundTaskCount, holdPageCover, type TaskHandle } from '../alertTask.svelte'
 import { answerFor, type StorePicks } from './answers'
 import {
@@ -30,8 +31,8 @@ import { screenOf, type Answered, type Outcome, type Screen } from './screens'
 import { cleanPcName, commitMessage, folderContent, pickWarnings } from './setup'
 import {
     appFormats, checkLines, cleanListLine, cleanResultLines, folderText, forgetPrompt, leftOutPrompt, lostKeysPrompt, phoneText,
-    lowSpacePrompt, retryStopText, retryUnlockText, rewrapText, SAVED_LIST_TEXTS, savedListErrorText, STATUS_TEXTS, thrownText,
-    unsavedPrompt,
+    lowSpacePrompt, phonePrompt, retryStopText, retryUnlockText, rewrapText, SAVED_LIST_TEXTS, savedListErrorText, screenLine,
+    STATUS_TEXTS, thrownText, unsavedPrompt,
     type DialogText, type Formats, type LowSpaceSide, type PromptText, type StopAction,
 } from './texts'
 
@@ -90,20 +91,22 @@ type CardKind = 'initial' | 'open' | 'locked' | 'repairing'
 interface CardFace {
     readonly title: string
     readonly steps: readonly string[]
+    /** A phone's card carries the line about the screen under its title. */
+    readonly keepOpen: boolean
 }
 
 const syncFace = (): CardFace => {
     const texts = language.syncFolder
-    return { title: texts.cardTitle, steps: [texts.stepSaving, texts.stepChecking, texts.stepUploading, texts.stepFinishing] }
+    return { title: texts.cardTitle, steps: [texts.stepSaving, texts.stepChecking, texts.stepUploading, texts.stepFinishing], keepOpen: true }
 }
 
 const checkFace = (): CardFace => {
     const texts = language.syncFolder
-    return { title: texts.check.cardTitle, steps: [texts.stepSaving, texts.stepChecking, texts.check.stepRepairing] }
+    return { title: texts.check.cardTitle, steps: [texts.stepSaving, texts.stepChecking, texts.check.stepRepairing], keepOpen: true }
 }
 
 /** The card of a command that reports no progress; without one the covered page would look stuck. */
-const waitFace = (title: string): CardFace => ({ title, steps: [title] })
+const waitFace = (title: string): CardFace => ({ title, steps: [title], keepOpen: false })
 
 const CLOSED: Ending = { kind: 'closed' }
 
@@ -241,11 +244,14 @@ class Press {
     }
 
     private openCard(kind: CardKind, step: number): void {
+        const background = kind === 'open' || kind === 'repairing'
+        const subtitle = this.face.keepOpen ? screenLine(background) : undefined
         const card = alertTask({
             title: this.face.title,
+            ...(subtitle === undefined ? {} : { subtitle }),
             steps: this.face.steps.map(label => ({ label })),
             ...(kind === 'open' ? { onCancel: () => { this.cancelled = true } } : {}),
-            ...(kind === 'open' || kind === 'repairing' ? { background: true as const } : {}),
+            ...(background ? { background: true as const } : {}),
         })
         this.card = card
         this.cardKind = kind
@@ -467,6 +473,13 @@ class Press {
         }
         let setUp = false
         if (pickFirst || status.state === 'none') {
+            // A phone's person reads what a sync folder needs before anything is chosen, written or uploaded.
+            if (status.state === 'none' && isAndroidTransport()) {
+                const reply = await openScreen({ kind: 'low-space', prompt: phonePrompt(), behind: null })
+                if (reply.kind !== 'prompt' || !reply.confirmed) {
+                    return CLOSED
+                }
+            }
             if (!await this.pickFolder()) {
                 return CLOSED
             }

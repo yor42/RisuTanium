@@ -54,4 +54,5 @@ Kind: product ruling
 
 - Ruling: "\"Tested with MEGA.\" (Recommended)": "Says only what we know. If the run shows that a paid plan is needed, the text says that too."
 - Rejected: "Name several apps"; "Name none".
+- Amends MC-16937 ("None, "your sync app""), for this one text on phones only. The question did not mention that ruling; its reason, no update when apps change, was shown as the reason for "Name none". Every other text still names no sync app.
 - Related: MC-17282, MC-17520.

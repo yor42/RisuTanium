@@ -54,11 +54,11 @@ async function press(world: RunWorld, asked: SyncAsk, device: string) {
     }
 }
 
-const since = (device: string): string => `This PC loses everything it changed since its last sync, and everything that is no longer in ${device}'s sync.`
-const all = (device: string): string => `This PC loses everything that isn't in ${device}'s sync, even what it had already synced.`
-const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this PC.`
-const BACK = 'This PC goes back to this sync. Everything that changed on this PC since it last had this sync is lost.'
-const OLDER = 'This older sync replaces the characters, chats and settings on this PC. This PC loses everything that isn\'t in it, even what it had already synced.'
+const since = (device: string): string => `This device loses everything it changed since its last sync, and everything that is no longer in ${device}'s sync.`
+const all = (device: string): string => `This device loses everything that isn't in ${device}'s sync, even what it had already synced.`
+const replaces = (device: string): string => `${device}'s data replaces the characters, chats and settings on this device.`
+const BACK = 'This device goes back to this sync. Everything that changed on this device since it last had this sync is lost.'
+const OLDER = 'This older sync replaces the characters, chats and settings on this device. This device loses everything that isn\'t in it, even what it had already synced.'
 const others = (list: string): string => `The other sync in the folder is replaced too: ${list}.`
 
 type Loss = { readonly character: 'kept' | 'gone', readonly edit: 'kept' | 'gone', readonly sentence: string }
@@ -77,10 +77,10 @@ const LOSSES: readonly (readonly [string, () => Promise<LossScene>, string, Sync
         character: 'gone', edit: 'gone', sentence: `${OLDER} ${others('Laptop (<1002>)')}`,
     }],
     ['separate, competing, base pulled', () => baseAsTip('pulled'), 'Office', 'competing', {
-        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this PC last had (Laptop, <1002>)')}`,
+        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this device last had (Laptop, <1002>)')}`,
     }],
     ['separate, competing, base made here', () => baseAsTip('made here'), 'Office', 'competing', {
-        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this PC last had (Desktop, <1000>)')}`,
+        character: 'gone', edit: 'gone', sentence: `${replaces('Office')} ${all('Office')} ${others('the sync this device last had (Desktop, <1000>)')}`,
     }],
     ['own, the base pulled from Laptop', () => baseAsTip('pulled'), 'Laptop', 'competing', {
         character: 'kept', edit: 'gone', sentence: `${BACK} ${others('Office (<1000>)')}`,
@@ -115,7 +115,7 @@ describe('T1-LOSS: what a "Use" takes from this PC, beside the sentence shown', 
         expect(asked.case).toBe('join')
         expect(await press(world, asked, 'Test PC')).toEqual({
             character: 'gone', edit: 'gone',
-            sentence: `${replaces('Test PC')} This PC loses everything that isn't in Test PC's sync.`,
+            sentence: `${replaces('Test PC')} This device loses everything that isn't in Test PC's sync.`,
         })
     })
 })

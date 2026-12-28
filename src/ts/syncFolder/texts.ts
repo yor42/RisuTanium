@@ -17,6 +17,7 @@ import type { SyncDid, SyncStop, SyncStopCode } from '../drive/sync/syncRun'
 import {
     optionsFor, type AskOption, type FinishOption, type StorePick, type UseOption,
 } from './answers'
+import { isAndroidTransport } from '../storage/tauriByteTransport'
 
 /**
  * The texts of a Sync, as data: every table is a `Record` over its code type, and every dialog is built from the question it
@@ -1165,6 +1166,30 @@ export function leftOutPrompt(items: readonly OmittedItem[]): PromptText {
         confirm: dialog.uploadWithout(items.length),
         danger: true,
     }
+}
+
+/** The one warning of a phone before it chooses a sync folder. */
+export function phonePrompt(): PromptText {
+    const phone = texts().phone
+    return {
+        title: phone.title,
+        lines: [joined(phone.app, phone.tested), phone.wait, phone.oldFiles],
+        cancel: language.cancel,
+        confirm: texts().chooseFolder,
+        danger: false,
+    }
+}
+
+/**
+ * The line under the card of a Sync or a Check, on a phone only. `otherPages` is true for a card that can go to the
+ * background, the only one from which the other pages can be reached.
+ */
+export function screenLine(otherPages: boolean): string | undefined {
+    if (!isAndroidTransport()) {
+        return undefined
+    }
+    const phone = texts().phone
+    return joined(phone.keepOpen, otherPages ? phone.otherPages : null)
 }
 
 export function unsavedPrompt(): PromptText {

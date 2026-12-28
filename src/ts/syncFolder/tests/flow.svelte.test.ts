@@ -479,7 +479,7 @@ describe('the questions of a run', () => {
 
     test.each([
         ['an upload', ['check'], 'on the drive of the sync folder'],
-        ['a pull', ['check', 'pull'], 'on this PC'],
+        ['a pull', ['check', 'pull'], 'on this device'],
         ['an upload after a pull that was dropped', ['check', 'pull', 'check'], 'on the drive of the sync folder'],
     ] as const)('low space names where the room is missing: %s', async (_name, phases, where) => {
         const r = rig({
