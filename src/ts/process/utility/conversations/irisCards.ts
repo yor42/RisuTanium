@@ -9,8 +9,10 @@ import type { Conversation, Turn } from './conversationModel'
  * turn extra `irisCards: { v: 1, items: [...] }`.
  *
  * A pending item holds the tool, its target, the model's arguments (without `id`) and `fp`, the fingerprint of the facts the
- * suggestion was made against. A decided item holds only `parts` and `outcome` (labels and outcome, never the text). Only the
- * person's tap decides a pending item, through `writeIrisCardOutcome`.
+ * suggestion was made against. A decided item holds `parts` and `outcome` (labels and outcome), never the arguments. An applied
+ * settings, persona or preset item may also hold `undo`, the values it replaced, which the card's Undo writes back (read and
+ * checked by `readUndo`). Only the person's tap, or their "auto-approve everything", decides a pending item, through
+ * `writeIrisCardOutcome`.
  *
  * Read rule: absent reads as no cards. A member that is not `v: 1`, whose items are not a list, or whose items carry a
  * missing, non-integer or repeated `n` reads as `newer`: shown read-only, never written, so no writer can address an
@@ -136,6 +138,8 @@ export interface DecidedIrisItem {
     target: IrisCardTarget
     parts: JsonObject
     outcome: IrisItemOutcome
+    /** The values this applied card replaced, as stored; unchecked until `readUndo`. */
+    undo?: JsonValue
 }
 
 export type IrisCardShape =
@@ -189,7 +193,10 @@ function readShape(value: Record<string, unknown>, n: number): IrisCardShape {
         return {
             kind: 'decided',
             n,
-            item: { n, state: value.state as IrisDecidedState, at: value.at, tool: value.tool, target, parts: value.parts as JsonObject, outcome: value.outcome as IrisItemOutcome },
+            item: {
+                n, state: value.state as IrisDecidedState, at: value.at, tool: value.tool, target, parts: value.parts as JsonObject, outcome: value.outcome as IrisItemOutcome,
+                ...(value.undo === undefined ? {} : { undo: value.undo as JsonValue }),
+            },
         }
     }
     return { kind: 'unknown', n }
@@ -315,9 +322,9 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
 
 /**
  * The decided form of a pending item: the tool, target, `parts` and the pair for `decision`, with no `args`, no `fp` and
- * none of the item's extra members (labels and outcome only).
+ * none of the item's extra members. `undo` is kept only on `applied`.
  */
-export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at: number, extra?: { created?: string }): DecidedIrisItem {
+export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at: number, extra?: { created?: string, undo?: JsonValue }): DecidedIrisItem {
     const pair = IRIS_DECISIONS[decision]
     const parts = partsOf(pending.tool, pending.args)
     if (pending.tool === IRIS_CREATE_TOOL && pair.outcome === 'applied' && extra?.created !== undefined) {
@@ -331,5 +338,6 @@ export function decidedItem(pending: PendingIrisItem, decision: IrisDecision, at
         target: copyTarget(pending.target),
         parts,
         outcome: pair.outcome,
+        ...(pair.outcome === 'applied' && extra?.undo !== undefined ? { undo: extra.undo } : {}),
     }
 }
