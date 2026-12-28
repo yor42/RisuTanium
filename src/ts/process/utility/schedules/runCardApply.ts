@@ -1,6 +1,6 @@
 /**
- * Applies the suggestion cards of a scheduled run's reply, once that reply is saved (the desktop app only). The run holds what
- * its cards need under its run id (`holdRunCards`); the run's page report starts them (`applyRunCards`). Runs apply one after
+ * Applies the suggestion cards of a scheduled run's reply, once that reply is saved. The run holds what
+ * its cards need under its run id (`holdRunCards`); in the desktop app the run's page report starts them (`applyRunCards`), for a server run `cardsIntake`. Runs apply one after
  * another and each card asks for everything again: the schedule's permission, the assistant's reading, the character's
  * "Always" and, in the write step, whether the app is free. A card that is not applied stays pending with its reason. Held
  * facts live in memory, so a run whose cards were not applied before the app closed leaves them as cards. A caller may name
