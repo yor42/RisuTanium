@@ -180,8 +180,8 @@ describe('A1-T2 the contract over the native port', () => {
     })
 
     test('caps are the host snapshot of no items', async () => {
-        handlers.snapshot = () => ({ ok: true, switchOn: false, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4 }, views: [] })
-        await expect(port.caps()).resolves.toEqual({ ok: true, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4 } })
+        handlers.snapshot = () => ({ ok: true, switchOn: false, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4, lateMinutes: 15 }, views: [] })
+        await expect(port.caps()).resolves.toEqual({ ok: true, caps: { replyTokens: 300, minutes: 2, runsPerDay: 3, tokensPerDay: 5000, maxSchedules: 4, lateMinutes: 15 } })
         expect(callsOf('snapshot')).toEqual([['[]']])
     })
 })

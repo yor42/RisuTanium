@@ -103,7 +103,7 @@ describe('the reply length a run asks for', () => {
     })
 
     test('with every limit off the run ends done', async () => {
-        h = await setup({ seed: { caps: { replyTokens: 0, minutes: 0, runsPerDay: 0, tokensPerDay: 0, maxSchedules: 0 } } })
+        h = await setup({ seed: { caps: { replyTokens: 0, minutes: 0, runsPerDay: 0, tokensPerDay: 0, maxSchedules: 0, lateMinutes: 15 } } })
         rig.request.mockImplementation(async () => streamOf(['ok']))
         await h.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'done' })

@@ -845,7 +845,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
 
 // ---- The limits ----
 
-/** Writes the five limits after validating all of them (0 turns one off): nothing is clamped, and a refusal writes nothing. */
+/** Writes the limits after validating all of them (0 turns one off): nothing is clamped, and a refusal writes nothing. */
 export async function saveRunCaps(values: ScheduleCaps): Promise<RunDone> {
     const command = beginCommand()
     try {
@@ -883,7 +883,7 @@ async function saveRunCapsInner(values: ScheduleCaps): Promise<RunDone> {
     return answer.result === 'ok' ? { ok: true } : fail('caps-unreadable')
 }
 
-/** Drops the five limits and keeps every other member of `caps`. An absent `caps` writes nothing, so Reset never creates the file. */
+/** Drops the limits and keeps every other member of `caps`. An absent `caps` writes nothing, so Reset never creates the file. */
 export async function resetRunCaps(): Promise<RunDone> {
     const command = beginCommand()
     try {

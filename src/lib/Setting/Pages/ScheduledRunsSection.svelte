@@ -14,6 +14,7 @@
     import { localZone, onRescanRequest } from 'src/ts/process/utility/schedules/remindRuntime'
     import { lastRunLine, runNowAction } from 'src/ts/process/utility/schedules/runNowAction'
     import type { WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
+    import { capsOf } from 'src/ts/process/utility/schedules/scheduleLedger'
     import type { ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleArmAuth } from 'src/ts/process/utility/schedules/scheduleState'
     import { runNowEligibility } from 'src/ts/process/utility/schedules/scheduleRunNow'
@@ -129,7 +130,7 @@
     const offApp = $derived(read !== null && read.ok === false && read.reason === 'unsupported')
     // A Node page: its note answered with anything but "not a Node store".
     const onNode = $derived(note !== null && note.kind !== 'not-node')
-    const nodeLines = $derived(note === null ? [] : nodeRunnerLines(note, localZone()))
+    const nodeLines = $derived(note === null ? [] : nodeRunnerLines(note, localZone(), (read?.ok === true ? read.caps : capsOf(undefined)).lateMinutes))
     // Run now, Stop and Unpair wait for an answered note; a stale or unreadable one still offers them (only arming refuses), and a
     // process that does not hold the schedule lock offers none (the server refuses every write there).
     const nodeActionsOpen = $derived(note !== null && (note.kind === 'paired' || note.kind === 'unpaired' || note.kind === 'unknown'))

@@ -171,7 +171,7 @@ describe('the largest live doc', () => {
         const arms: Record<string, unknown> = {}
         const ledger: Record<string, unknown> = {}
         const cancels: Record<string, unknown> = {}
-        const doc: Doc = { v: 1, runs: { on: true }, caps: { replyTokens: 8000, minutes: 15, runsPerDay: 50, tokensPerDay: 2000000, maxSchedules: 50 }, day: { date: '2026-12-19', runs: 50, tokens: 2000000 } }
+        const doc: Doc = { v: 1, runs: { on: true }, caps: { replyTokens: 8000, minutes: 15, runsPerDay: 50, tokensPerDay: 2000000, maxSchedules: 50, lateMinutes: 15 }, day: { date: '2026-12-19', runs: 50, tokens: 2000000 } }
         for (const id of ids) {
             arms[id] = { hv: 1, hash: 'h'.repeat(64), at: 1_700_000_000_000 }
             const owner = { host: 'h'.repeat(64), incarnation: 'i'.repeat(36), instance: 'n'.repeat(36) }

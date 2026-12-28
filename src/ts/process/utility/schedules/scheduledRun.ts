@@ -48,7 +48,7 @@ import { recallRunNotes, runMemoryNow, runPromptMessages } from './runNotes'
 import { planRunSummary, storeRunSummary, summarySourceOf, type SummarySource } from './runSummary'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { cappedReplyTokens, capMinutesMs, type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleRunEntry, type ScheduleRunState } from './scheduleLedger'
+import { cappedReplyTokens, capMinutesMs, lateMinutesFor, tooLate, type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleRunEntry, type ScheduleRunState } from './scheduleLedger'
 import { readSchedules, type ScheduleView } from './scheduleList'
 import type { FolderTarget } from '../../mcp/folder/folderApproval'
 import { notePageRun } from './pageRunMirror.svelte'
@@ -1635,9 +1635,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             await record(item, due, 'skipped', decided.skip)
             return false
         }
+        const last = snapshot.views.get(item.id)?.entry ?? null
+        const lateMinutes = lateMinutesFor(due.slot, last === null || last === 'opaque' ? null : last.slot, snapshot.caps.lateMinutes)
         const nodeRunner = seams.nodeRunner
         // On the server runner a plugin model needs a plugin the user allowed there, and a changed list of allowed plugins
-        // waits for the page's reload. A refusal holds whatever the lateness; a slot left for later is missed past the grace.
+        // waits for the page's reload. A refusal holds whatever the lateness; a slot left for later is missed once it is too late.
         // Nothing is claimed or sent for either.
         if (nodeRunner !== undefined && item.copy !== null) {
             const plugins = await nodeRunner.plugins(isPluginModel(item.copy.model) ? item.copy.model : null)
@@ -1645,11 +1647,11 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 await record(item, due, 'skipped', 'runner-plugin-model')
                 return false
             }
-            if (plugins === 'later' && seams.now() <= due.slotAt + SCHEDULE_GRACE_MS) {
+            if (plugins === 'later' && !tooLate(due.slotAt, seams.now(), lateMinutes)) {
                 return false
             }
         }
-        if (seams.now() > due.slotAt + SCHEDULE_GRACE_MS) {
+        if (tooLate(due.slotAt, seams.now(), lateMinutes)) {
             await record(item, due, 'missed', waits.get(key) ?? 'late')
             return false
         }

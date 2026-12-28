@@ -147,6 +147,6 @@ class SchedDueVectorsTest {
   // Row 7: the grace the page uses is the grace native uses.
   @Test
   fun theGraceTheVectorsCarryIsNativesGrace() {
-    assertEquals(SCHED_GRACE_MS, long(vectors(), "graceMs"))
+    assertEquals(SchedCapsReader.of(null).lateMinutes * 60_000L, long(vectors(), "graceMs"))
   }
 }

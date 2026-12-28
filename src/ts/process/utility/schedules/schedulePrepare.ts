@@ -25,9 +25,8 @@ import {
 import { runArmHashOf } from './runCommands'
 import { recallRunNotes, runMemoryNow, runPromptMessages, type RunNotes, type RunNotesRequest } from './runNotes'
 import { isArmed } from './scheduleArmHash'
-import { endOfLocalDay, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
-import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { cappedReplyTokens, CAP_RANGES } from './scheduleLedger'
+import { endOfLocalDay, latestSlotAt, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
+import { cappedReplyTokens, CAP_RANGES, lateMinutesFor, tooLate } from './scheduleLedger'
 import { readSchedule, readSchedules } from './scheduleList'
 import { runToolsOf } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId } from './scheduleRunTarget'
@@ -51,8 +50,8 @@ import {
  * the wrapped envelope travels beside it. Everything about the credential is checked against the stored connection:
  * a key that is not wrapped, not readable, pending, multi-line or not the one the preview placed is refused.
  *
- * Slots: the window starts at the latest of the arm, the slot after the last one a ledger resolved and the grace, so a slot
- * still inside its grace is kept and a resolved slot is never listed again; it is never empty (`no-slots`).
+ * Slots: the latest past slot while it may still start late, then the coming ones. None is before the arm or at or before the
+ * last slot a ledger resolved; the list is never empty (`no-slots`).
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -549,14 +548,18 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     const now = ctx.now
     const caps = snapshot.caps
     const allowance = conversationAllowance(saved, now, ctx.zone, caps.runsPerDay)
-    let floor = Math.max(arm.at, now - SCHEDULE_GRACE_MS)
+    let floor = arm.at
     if (ledger !== null) {
         floor = Math.max(floor, ledger.slotAt + 1)
     }
     if (allowance === 0) {
         floor = Math.max(floor, startOfNextLocalDay(now, ctx.zone))
     }
-    const slots = slotsWithin(trigger, ctx.zone, floor, endOfLocalDay(now, ctx.zone) + SLOT_HORIZON_DAYS * DAY_MS)
+    // Of the past slots only the latest one can still run, so the entry lists no earlier one.
+    const latest = latestSlotAt(trigger, ctx.zone, now)
+    const missed = latest !== null && latest.at >= floor && !tooLate(latest.at, now, lateMinutesFor(latest.key, ledger?.slot ?? null, caps.lateMinutes)) ? [latest] : []
+    const coming = slotsWithin(trigger, ctx.zone, Math.max(floor, now + 1), endOfLocalDay(now, ctx.zone) + SLOT_HORIZON_DAYS * DAY_MS)
+    const slots = [...missed, ...coming]
     if (slots.length === 0) {
         return refuse('no-slots')
     }

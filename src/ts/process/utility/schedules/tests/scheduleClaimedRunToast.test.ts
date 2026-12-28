@@ -70,7 +70,7 @@ import { resetScheduleStateForTests } from '../scheduleState'
 import { viewOf } from './runCommandsFixture'
 import { ITEM_ID, NOW, OWNER, setup, until, type Harness } from './scheduledRunHarness'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 type HostRow = { key: string, id: string, slot: string, slotAt: number, state: string, reason: string | null, cancel: string | null, shown: boolean }
 type SyncBody = { entries?: Record<string, unknown>, cancel?: string[] }

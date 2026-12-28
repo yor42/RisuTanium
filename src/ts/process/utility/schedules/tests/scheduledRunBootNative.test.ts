@@ -54,7 +54,7 @@ import { registerIntake, resetHostLifecycleForTests } from '../scheduleHostLifec
 import { onScheduleRunEvent, resetScheduleRunEventsForTests, showReport, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { SCHEDULE_STATE_KEY, resetScheduleStateForTests } from '../scheduleState'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 const NATIVE_METHODS = ['incarnation', 'registerPage', 'claim', 'noteAttempt', 'claimState', 'settle', 'recordOutcome', 'snapshot', 'listOutcomes', 'ack', 'resolveAbandoned']
 
 let fake: HostChannelFake

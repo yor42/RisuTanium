@@ -382,7 +382,7 @@ describe('tokens and limits', () => {
     })
 
     test('T10 all limits off runs to done', async () => {
-        await start({ seed: { caps: { replyTokens: 0, minutes: 0, runsPerDay: 0, tokensPerDay: 0, maxSchedules: 0 } } })
+        await start({ seed: { caps: { replyTokens: 0, minutes: 0, runsPerDay: 0, tokensPerDay: 0, maxSchedules: 0, lateMinutes: 15 } } })
         script()
 
         await h.runner.trigger()
