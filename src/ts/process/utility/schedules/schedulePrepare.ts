@@ -55,8 +55,9 @@ import {
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000
-/** Days past the end of the local day that a prepared entry lists slots for. */
+/** Days past the end of the local day that a prepared entry lists slots for; a monthly repeat lists about three months. */
 const SLOT_HORIZON_DAYS = 31
+const MONTHLY_SLOT_HORIZON_DAYS = 93
 const DUE_FILE_MAX_BYTES = 8 * 1024 * 1024
 /** The members beside `tools` that pick or configure a tool; they stand only with tools. */
 const BODY_CHOICE_KEYS = ['tool_choice', 'toolConfig', 'tool_config']
@@ -558,7 +559,8 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     // Of the past slots only the latest one can still run, so the entry lists no earlier one.
     const latest = latestSlotAt(trigger, ctx.zone, now)
     const missed = latest !== null && latest.at >= floor && !tooLate(latest.at, now, lateMinutesFor(latest.key, ledger?.slot ?? null, caps.lateMinutes)) ? [latest] : []
-    const coming = slotsWithin(trigger, ctx.zone, Math.max(floor, now + 1), endOfLocalDay(now, ctx.zone) + SLOT_HORIZON_DAYS * DAY_MS)
+    const horizonDays = trigger.repeat.kind === 'monthly' ? MONTHLY_SLOT_HORIZON_DAYS : SLOT_HORIZON_DAYS
+    const coming = slotsWithin(trigger, ctx.zone, Math.max(floor, now + 1), endOfLocalDay(now, ctx.zone) + horizonDays * DAY_MS)
     const slots = [...missed, ...coming]
     if (slots.length === 0) {
         return refuse('no-slots')

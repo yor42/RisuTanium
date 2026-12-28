@@ -362,6 +362,16 @@ describe('the rows', () => {
         expect(byId(items[2], 'scheduled-run-repeat')?.textContent).toContain('2027')
     })
 
+    test.each<[string, WallRepeat, string]>([
+        ['every 4 hours', { kind: 'hours', every: 4 }, text.repeatHoursOn(4)],
+        ['monthly', { kind: 'monthly', day: 31 }, text.repeatMonthlyOn(31)],
+    ])('T18 a run that repeats %s shows its sentence and no week strip', async (_name, repeat, sentence) => {
+        const root = await render(listing([row('h1', 'active', { repeat })]))
+        const item = root.querySelector('[data-testid="scheduled-run-item"]')!
+        expect(item.querySelector('[data-testid="week-strip"]')).toBeNull()
+        expect(byId(item, 'scheduled-run-repeat')?.textContent?.trim()).toBe(sentence)
+    })
+
     test('T-W2 a paused row says Paused and offers Resume', async () => {
         const root = await render(listing([row('p1', 'paused')]))
         expect(byId(root, 'scheduled-run-paused')?.textContent).toBe(text.paused)

@@ -1,13 +1,15 @@
 import type { JsonObject } from 'src/ts/storage/blockFrame'
 import type { ScheduleActionRule } from './scheduleActions'
+import { isHourStep, isMonthDay } from './scheduleDue'
 
 /**
  * The rule of the `run` action: a scheduled run of a stored preset in one utility conversation at a wall-clock time.
  *
  * An entry is readable only when every member this build runs is in a shape it understands:
  * `target` = `{kind:'utility', conversationId: non-empty string}`, `trigger` = `{kind:'wall', time:{h:0-23, m:0-59}, repeat}`
- * with `repeat.kind` `once` (`date` a real `YYYY-MM-DD`), `daily`, `weekdays` or `weekly` (`days` a non-empty array of distinct
- * integers 0-6, 0 = Sunday), and non-empty string `run.presetId` and `text`. Any other shape is inert, so a newer build's entry is
+ * with `repeat.kind` `once` (`date` a real `YYYY-MM-DD`), `daily`, `weekdays`, `weekly` (`days` a non-empty array of distinct
+ * integers 0-6, 0 = Sunday), `hours` (`every` one of 1, 2, 3, 4, 6, 8 or 12) or `monthly` (`day` an integer 1-31), and non-empty
+ * string `run.presetId` and `text`. Any other shape is inert, so a newer build's entry is
  * kept and never run. Two optional members are checked when present: `tools` must be exactly `true` and `onException` a string
  * (`deny`, `skip` or `notify`; `pause` is read by `runPauseOf` only and reads `deny` here, as any other string does). A member
  * this build does not know never makes an entry inert.
@@ -53,6 +55,8 @@ function repeatReadable(repeat: unknown): boolean {
         case 'daily':
         case 'weekdays': return true
         case 'weekly': return isWeeklyDays(repeat.days)
+        case 'hours': return isHourStep(repeat.every)
+        case 'monthly': return isMonthDay(repeat.day)
         default: return false
     }
 }

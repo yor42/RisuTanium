@@ -4,7 +4,7 @@
  * "the earliest missed slot runs instead of the latest" turn these red.
  */
 import { describe, expect, test } from 'vitest'
-import { CLOCK_SKEW_MS, dueSlot, readWallTrigger, wallFieldsAt, type WallRepeat, type WallTrigger } from '../scheduleDue'
+import { CLOCK_SKEW_MS, dueSlot, latestSlotAt, readWallTrigger, slotsWithin, wallFieldsAt, type WallRepeat, type WallTrigger } from '../scheduleDue'
 
 const utc = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi)
 const trigger = (h: number, m: number, repeat: WallRepeat): WallTrigger => ({ kind: 'wall', time: { h, m }, repeat })
@@ -119,6 +119,81 @@ describe('clock changes', () => {
     test('with no slot yet at or before now, a last slot after now is a clock change', () => {
         const once = trigger(7, 0, { kind: 'once', date: '2026-12-25' })
         expect(dueSlot({ trigger: once, zone: 'UTC', now: utc(2026, 12, 19), floorAt: FLOOR, last: { slotAt: utc(2026, 12, 20), at: utc(2026, 12, 19) } })).toEqual({ kind: 'clock-changed' })
+    })
+})
+
+describe('an edit after a run that already happened', () => {
+    test('T1 a later time or another repeat shows the next time, not a clock change', () => {
+        const now = utc(2026, 12, 19, 10, 0)
+        const last = { slotAt: utc(2026, 12, 19, 9, 0), at: utc(2026, 12, 19, 9, 1) }
+        const input = { zone: 'UTC', now, floorAt: FLOOR, last }
+        expect(dueSlot({ ...input, trigger: daily(18, 0) })).toEqual({ kind: 'idle', nextAt: utc(2026, 12, 19, 18, 0) })
+        expect(dueSlot({ ...input, trigger: trigger(9, 0, { kind: 'weekly', days: [1] }) })).toEqual({ kind: 'idle', nextAt: utc(2026, 12, 21, 9, 0) })
+    })
+})
+
+describe('monthly on a day a month may not have', () => {
+    const monthly = (day: number) => trigger(9, 0, { kind: 'monthly', day })
+    const keys = (day: number, from: number, to: number) => slotsWithin(monthly(day), 'UTC', from, to).map((slot) => slot.key.slice(0, 10))
+
+    test.each<[number, string[]]>([
+        [29, ['2027-12-29', '2028-01-29', '2028-02-29', '2028-03-29']],
+        [30, ['2027-12-30', '2028-01-30', '2028-02-29', '2028-03-30']],
+        [31, ['2027-12-31', '2028-01-31', '2028-02-29', '2028-03-31']],
+    ])('T7 day %s takes the last day of a shorter month, over a year change and a leap year', (day, expected) => {
+        expect(keys(day, utc(2027, 12, 1), utc(2028, 3, 31, 23, 59))).toEqual(expected)
+        expect(keys(day, utc(2027, 2, 1), utc(2027, 2, 28, 23, 59))).toEqual(['2027-02-28'])
+    })
+
+    test('T7 on 31 January before the time the latest slot is 31 December, after it the next one is in February', () => {
+        const before = utc(2028, 1, 31, 8, 0)
+        expect(latestSlotAt(monthly(31), 'UTC', before)).toEqual({ key: '2027-12-31T09:00', at: utc(2027, 12, 31, 9, 0) })
+        const after = { slotAt: utc(2028, 1, 31, 9, 0), at: utc(2028, 1, 31, 9, 1) }
+        expect(dueSlot({ trigger: monthly(31), zone: 'UTC', now: utc(2028, 1, 31, 10, 0), floorAt: FLOOR, last: after }))
+            .toEqual({ kind: 'idle', nextAt: utc(2028, 2, 29, 9, 0) })
+    })
+})
+
+describe('an hourly run around the clock changes (T8)', () => {
+    const MINUTES = 60_000
+    test.each<[string, number, number, number, number]>([
+        ['America/New_York', 3, 13, 15, 0],
+        ['America/New_York', 3, 13, 15, 30],
+        ['America/New_York', 11, 6, 8, 0],
+        ['Europe/Berlin', 3, 27, 29, 0],
+        ['Europe/Berlin', 10, 30, 32, 0],
+    ])('T8 %s in month %s from day %s: stepping through gives the keys and instants slotsWithin lists', (zone, month, first, lastDay, minute) => {
+        const hourly = trigger(0, minute, { kind: 'hours', every: 1 })
+        const from = utc(2027, month, first)
+        const to = utc(2027, month, lastDay)
+        const listed = slotsWithin(hourly, zone, from, to)
+        const due: Array<{ key: string, at: number }> = []
+        let last: { slotAt: number, at: number } | null = null
+        for (let now = from; now <= to; now += 5 * MINUTES) {
+            const result = dueSlot({ trigger: hourly, zone, now, floorAt: from - 1, last })
+            if (result.kind === 'due') {
+                due.push({ key: result.slot, at: result.slotAt })
+                last = { slotAt: result.slotAt, at: now }
+                expect(latestSlotAt(hourly, zone, now)).toEqual({ key: result.slot, at: result.slotAt })
+            }
+        }
+        expect(due).toEqual(listed)
+        expect(new Set(listed.map((slot) => slot.key)).size).toBe(listed.length)
+    })
+})
+
+describe('an hours repeat across midnight', () => {
+    const fourHourly = trigger(8, 0, { kind: 'hours', every: 4 })
+    const ran = (slotAt: number) => ({ slotAt, at: slotAt + 60_000 })
+
+    test('after the last slot of the day the next one is the first slot of tomorrow', () => {
+        expect(dueSlot({ trigger: fourHourly, zone: 'UTC', now: utc(2026, 12, 19, 21, 0), floorAt: FLOOR, last: ran(utc(2026, 12, 19, 20, 0)) }))
+            .toEqual({ kind: 'idle', nextAt: utc(2026, 12, 20, 8, 0) })
+    })
+
+    test('before the first slot of the day the last slot of yesterday is due when it was missed', () => {
+        expect(dueSlot({ trigger: fourHourly, zone: 'UTC', now: utc(2026, 12, 20, 7, 0), floorAt: FLOOR, last: ran(utc(2026, 12, 19, 16, 0)) }))
+            .toEqual({ kind: 'due', slot: '2026-12-19T20:00', slotAt: utc(2026, 12, 19, 20, 0) })
     })
 })
 
