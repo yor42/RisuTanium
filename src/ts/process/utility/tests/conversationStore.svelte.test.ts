@@ -15,7 +15,7 @@ import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, readAssistantBinding, STEPS_MAX, STEP
 import {
     appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
-    resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
+    resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storeRunChecklist, storedAssistantTurn,
     storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome, noteIrisCardLeft,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
@@ -665,8 +665,22 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'findSideChat', 'getSavedConversation', 'importScheduledPair', 'irisOutcomeFits', 'isConversationTombstoned',
             'newConversationRecord', 'nonExemptReadableCount', 'noteIrisCardLeft', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
-            'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'withdrawScheduledTurn', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
+            'storeRunChecklist', 'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'withdrawScheduledTurn', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
         ])
+    })
+
+    test('T13 guard: a list that waited on the server changes the steps of its reply only: every turn mark and other turn stays', () => {
+        const steps = [{ name: 'update_checklist', summary: '', outcome: 'refused' }]
+        seed(hybridConversation([turn('u0', 'user', 'a', { fileCtx: 'task' }), turn('a1', 'assistant', 'b', { fileCtx: 'ctx', steps }), turn('u2', 'user', 'c')]))
+        const before = getSavedConversation('c1')!.turns
+        const items = [{ text: 'step', status: 'done' as const }]
+        expect(storeRunChecklist('c1', items, 'gone', undefined).ok).toBe(false)
+        expect(getSavedConversation('c1')!.turns).toBe(before)
+        expect(storeRunChecklist('c1', items, 'a1', [{ ...steps[0], outcome: 'ran' }])).toEqual({ ok: true })
+        const held = getSavedConversation('c1')!
+        expect(held.record.checklist).toEqual({ v: 1, items })
+        expect(held.turns.map(item => item.fileCtx)).toEqual(['task', 'ctx', undefined])
+        expect(held.turns).toEqual([before[0], { ...before[1], steps: [{ ...steps[0], outcome: 'ran' }] }, before[2]])
     })
 
     test('T13 guard: a left note on a suggestion card changes that item only: every turn mark and other turn stays, a decided item is refused', () => {

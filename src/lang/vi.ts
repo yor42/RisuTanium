@@ -5167,7 +5167,7 @@ export const languageVietnamese = {
             "refused": "quy tắc an toàn đã từ chối",
             "services-off": "máy chủ này không được phép cho lịch này",
             "folder-access": "trợ lý không có quyền truy cập đã ghi nhớ vào thư mục",
-            "checklist-changed": "danh sách kiểm tra đã thay đổi trong lượt chạy, nên phiên bản của lượt chạy không được lưu",
+            "checklist-changed": "danh sách kiểm tra đã thay đổi sau khi lượt chạy bắt đầu, nên phiên bản của lượt chạy không được lưu",
         },
         "servicesHeading": "Máy chủ MCP",
         "servicesUnread": "Không thể đọc quyền của lượt chạy này, nên không có công cụ hay máy chủ nào được dùng.",

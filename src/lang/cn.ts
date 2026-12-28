@@ -5167,7 +5167,7 @@ export const languageChinese = {
             "refused": "安全规则拒绝了此操作",
             "services-off": "此计划不允许使用该服务器",
             "folder-access": "助手对该文件夹没有已记住的访问权限",
-            "checklist-changed": "运行期间清单已更改，因此未保存此次运行的版本",
+            "checklist-changed": "运行开始后清单已更改，因此未保存此次运行的版本",
         },
         "servicesHeading": "MCP 服务器",
         "servicesUnread": "无法读取此运行的权限，因此未使用任何工具或服务器。",

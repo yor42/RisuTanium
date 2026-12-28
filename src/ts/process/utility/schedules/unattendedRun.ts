@@ -31,8 +31,9 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  * In the desktop app an arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant
  * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`).
  *
- * In the desktop app a first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`)
- * and the runner stores it with the reply. A run that ends any other way, or stops to ask, drops it, and its step then says refused.
+ * A first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`). In the desktop app
+ * the runner stores it with the reply; on the server it is posted as a record of its own after the reply, and the reply's step
+ * says refused until a page stores it. A run that ends any other way, or stops to ask, drops it, and its step then says refused.
  *
  * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
  * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.
@@ -243,7 +244,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const pureAllowed = pureToolsAllowed(run.copy.model, true)
     const conversation = getSavedConversation(run.conversationId)
     // A part that goes on lands through a stored record, which has no place for a list.
-    const changesChecklist = pureAllowed && !serverFolder && run.earlier === undefined
+    const changesChecklist = pureAllowed && run.earlier === undefined
         && conversation !== undefined && readChecklist(conversation.record.checklist).unreadable !== true
     const scope = buildTurnScope({
         ...assembleRunScope({

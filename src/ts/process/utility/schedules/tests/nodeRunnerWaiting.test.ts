@@ -9,6 +9,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { ToolLoopState } from '../../../request/toolLoop'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { callMCPTool } from '../../../mcp/mcp'
+import { CHECKLIST_PREFIX, CHECKLIST_READ_ONLY_PREFIX, type ChecklistItem } from '../../conversations/checklist'
+import { writeChecklist } from '../../conversations/conversationStore'
+import { schedRecordKey } from '../scheduleRecordKey'
+import { abortAllUtilityRuns } from '../../utilityRuns.svelte'
 import { getSavedConversation } from '../../conversations/conversationStore'
 import { COMPACTION_INSTRUCTIONS, SUMMARY_PREFIX } from '../../utilityPrompt'
 import { startUtilityRun } from '../../utilityRuns.svelte'
@@ -113,8 +121,8 @@ vi.mock('../../../../connections/keyAccess', async (importOriginal) => ({
 }))
 vi.mock('../../../../alert', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../alert')>()), alertToast: vi.fn() }))
 
-import { createPauseRig, keyOf, reply, type ProviderRest } from './nodeRunnerPauseRig'
-import { CONVERSATION_ID } from './scheduledRunHarness'
+import { createPauseRig, keyOf, oneWrite, reply, type ProviderRest, type StartOptions } from './nodeRunnerPauseRig'
+import { CONVERSATION_ID, ITEM_ID, SLOT, SLOT_AT } from './scheduledRunHarness'
 
 const rig = createPauseRig(h, folders)
 const DAY = 86_400_000
@@ -356,5 +364,269 @@ describe('a run that goes on after an answer', () => {
         expect(sent).toHaveLength(4)
         expect(sent[3].slice(0, -1)).toEqual([...EARLIER, 'good morning', 'reply 3'])
         expect(removals()).toBe(0)
+    })
+})
+
+describe('a run on the server that changes the checklist', () => {
+    const items = (text: string, status: ChecklistItem['status'] = 'todo'): ChecklistItem[] => [{ text, status }]
+    const listOf = (value: ChecklistItem[]) => ({ v: 1, items: value })
+    const ALPHA = items('alpha')
+    const BETA = items('beta')
+    const GAMMA = items('gamma')
+
+    /** Every request after the system prompt is one string here; `change` says what the run of request `n` does. */
+    let prompts: string[] = []
+    let answers: unknown[] = []
+    function playing(change: (n: number, loop: ToolLoopState) => Promise<void> = async () => { }): void {
+        prompts = []
+        answers = []
+        let n = 0
+        rig.setResponse((_count: number, rest: ProviderRest) => {
+            prompts.push(rest.formated.map((message) => message.content).join('\n'))
+            return null
+        })
+        rig.setRound(async (loop) => { await change(++n, loop) })
+    }
+    const update = async (loop: ToolLoopState, value: ChecklistItem[]): Promise<void> => {
+        answers.push(await callMCPTool('update_checklist', { items: value }, { mcpURL: 'internal:checklist', toolLoop: loop }))
+    }
+    const sends = (lists: Array<ChecklistItem[] | null>) => async (n: number, loop: ToolLoopState): Promise<void> => {
+        const list = lists[n - 1]
+        if (list !== null && list !== undefined) {
+            await update(loop, list)
+        }
+    }
+    const begin = async (first: ChecklistItem[] = ALPHA, options: StartOptions = {}) => {
+        const runner = await rig.start({ ...options, itemExtra: { onException: 'deny', ...options.itemExtra } })
+        writeChecklist(CONVERSATION_ID, first)
+        return runner
+    }
+    const stored = () => getSavedConversation(CONVERSATION_ID)!.record.checklist
+    const basisFor = (value: ChecklistItem[]): string => createHash('sha256').update(JSON.stringify(value.map((item) => [item.text, item.status]))).digest('hex')
+    const listRecords = async () => (await rig.records()).filter((record) => record.header.kind === 'checklist')
+    const steps = () => rig.turns().flatMap((turn) => turn.steps ?? []).map((step) => [step.name, step.outcome])
+    const rawLine = async (key: string): Promise<string> => (await readFile(join(rig.server.saveDir, '__schedule-outbox', `${key}.rec`), 'utf8')).split('\n')[1]
+    const afterImport = async (): Promise<void> => {
+        await rig.importRecords()
+        rig.useRunnerTransport()
+    }
+    const basisOfList = (record: Awaited<ReturnType<typeof listRecords>>[number]): unknown => record.header.blob.basis
+    const appendsOf = (kind: string): { bodies: string[] } => {
+        const bodies: string[] = []
+        rig.setHook(async (url, init, forward) => {
+            const body = init.method === 'POST' && url.endsWith('/api/schedule/outbox') ? String(init.body) : ''
+            if (body.includes(`\\"kind\\":\\"${kind}\\"`)) {
+                bodies.push(body)
+            }
+            return forward()
+        })
+        return { bodies }
+    }
+
+    test('R1 the list goes to the server after the reply, the chat stays, and a page stores both', async () => {
+        const runner = await begin()
+        playing(sends([BETA]))
+        const before = JSON.stringify(getSavedConversation(CONVERSATION_ID))
+        const order: string[] = []
+        rig.setHook(async (url, init, forward) => {
+            if (init.method === 'POST' && url.endsWith('/api/schedule/outbox')) {
+                order.push((JSON.parse(String(init.body)) as { header: string }).header.includes('"kind":"checklist"') ? 'checklist' : 'reply')
+            }
+            return forward()
+        })
+
+        await runner.trigger()
+
+        expect(order).toEqual(['reply', 'checklist'])
+        expect(JSON.stringify(answers)).not.toContain('Not allowed')
+        expect(prompts[0]).toContain(CHECKLIST_PREFIX)
+        expect(await rig.records()).toHaveLength(2)
+        const [list] = await listRecords()
+        const reply = schedRecordKey(ITEM_ID, SLOT, SLOT_AT, 1)
+        const key = schedRecordKey(ITEM_ID, SLOT, SLOT_AT, 10)
+        const at = (list.header as unknown as { at: number }).at
+        expect(await rawLine(key)).toBe(`{"v":1,"kind":"checklist","key":"${key}","restoreGen":0,"at":${at},"needs":["checklist"],"bodyBytes":0,"blob":{"kind":"sched-checklist","v":1,"conversationId":"${CONVERSATION_ID}","reply":"${reply}","basis":"${basisFor(ALPHA)}","createdAt":${at},"policy":"deny","checklist":{"v":1,"items":[{"text":"beta","status":"todo"}]}}}`)
+        expect(JSON.stringify(getSavedConversation(CONVERSATION_ID))).toBe(before)
+
+        await afterImport()
+
+        expect(stored()).toEqual(listOf(BETA))
+        expect(steps()).toEqual([['update_checklist', 'ran']])
+        expect(await rig.records()).toHaveLength(0)
+    })
+
+    test('R2 two runs without a visit: the second starts from the first list, and a page applies both', async () => {
+        const runner = await begin()
+        playing(sends([BETA, GAMMA]))
+
+        await runner.trigger()
+        nextSlot()
+        await runner.trigger()
+
+        expect(prompts[1]).toContain('beta')
+        expect(prompts[1]).not.toContain('alpha')
+        const lists = (await listRecords()).map(basisOfList)
+        expect(lists).toHaveLength(2)
+        expect(lists).toContain(basisFor(BETA))
+        await afterImport()
+        expect(stored()).toEqual(listOf(GAMMA))
+        expect(steps()).toEqual([['update_checklist', 'ran'], ['update_checklist', 'ran']])
+    })
+
+    test('R3 a run without tools reads the waiting list and cannot change it', async () => {
+        const runner = await begin()
+        playing(sends([BETA]))
+        await runner.trigger()
+        await rig.arm(ITEM_ID, undefined, { tools: false, files: false })
+        nextSlot()
+
+        await runner.trigger()
+
+        expect(prompts[1]).toContain(CHECKLIST_READ_ONLY_PREFIX)
+        expect(prompts[1]).toContain('beta')
+        expect(prompts[1]).not.toContain('alpha')
+        expect(prompts[1]).not.toContain('update_checklist')
+    })
+
+    test('R4 the oldest reply is left out for length and the request still shows its list', async () => {
+        const runner = await begin()
+        playing(sends([BETA, null, null]))
+        await runner.trigger()
+        nextSlot()
+        await runner.trigger()
+        rig.seams.estimate = async (messages) => (messages.filter((message) => message.content === 'Good morning!').length > 1 ? 10_000_000 : 0)
+        nextSlot()
+
+        await runner.trigger()
+
+        expect(prompts).toHaveLength(3)
+        expect(prompts[2].split('Good morning!')).toHaveLength(2)
+        expect(prompts[2]).toContain('beta')
+        expect(prompts[2]).not.toContain('alpha')
+    })
+
+    test.each([
+        ['409 for a full outbox', () => reply(409, { code: 'schedule-outbox-full' })],
+        ['400', () => reply(400, { code: 'schedule-outbox-bad-request' })],
+        ['500 for as long as it is tried', () => reply(500, {})],
+        ['no answer', (): Response => { throw new TypeError('lost') }],
+    ])('R5 the list is refused: %s; the run is done, the step says refused and the next run starts from before', async (_name, answer) => {
+        const runner = await begin()
+        playing(sends([BETA]))
+        const tried: string[] = []
+        rig.setHook(async (url, init, forward) => {
+            if (init.method === 'POST' && url.endsWith('/api/schedule/outbox') && String(init.body).includes('\\"kind\\":\\"checklist\\"')) {
+                tried.push(String(init.body))
+                return answer()
+            }
+            return forward()
+        })
+        const from = rig.harness.clock.now
+
+        await runner.trigger()
+
+        expect(tried.length).toBeGreaterThan(0)
+        expect(rig.harness.clock.now - from).toBeLessThan(60_000)
+        expect(rig.harness.ledger()).toMatchObject({ state: 'done' })
+        expect(await listRecords()).toHaveLength(0)
+        nextSlot()
+        rig.setHook(async (_url, _init, forward) => forward())
+        await runner.trigger()
+        expect(prompts[1]).toContain('alpha')
+        await afterImport()
+        expect(stored()).toEqual(listOf(ALPHA))
+        expect(steps()).toEqual([['update_checklist', 'refused']])
+    })
+
+    test('R5 a 500 then a 200 posts the same bytes', async () => {
+        const runner = await begin()
+        playing(sends([BETA]))
+        const tried: string[] = []
+        rig.setHook(async (url, init, forward) => {
+            if (init.method === 'POST' && url.endsWith('/api/schedule/outbox') && String(init.body).includes('\\"kind\\":\\"checklist\\"')) {
+                tried.push(String(init.body))
+                if (tried.length === 1) {
+                    return reply(500, {})
+                }
+            }
+            return forward()
+        })
+
+        await runner.trigger()
+
+        expect(tried).toHaveLength(2)
+        expect(tried[1]).toBe(tried[0])
+        expect(await listRecords()).toHaveLength(1)
+    })
+
+    test.each([
+        ['fails', async () => { throw new Error('down') }, {}],
+        ['is stopped', async () => { abortAllUtilityRuns() }, {}],
+    ])('R6 a run that %s posts no list', async (_name, end, options) => {
+        const runner = await begin(ALPHA, options)
+        playing(async (_n, loop) => { await update(loop, BETA); await end() })
+        const posted = appendsOf('checklist')
+
+        await runner.trigger()
+
+        expect(posted.bodies).toEqual([])
+        expect(await listRecords()).toHaveLength(0)
+    })
+
+    test('R6 a reply the server does not take posts no list', async () => {
+        const runner = await begin()
+        playing(sends([BETA]))
+        const tried: string[] = []
+        rig.setHook(async (url, init, forward) => {
+            if (init.method === 'POST' && url.endsWith('/api/schedule/outbox')) {
+                tried.push(String(init.body))
+                return reply(400, { code: 'schedule-outbox-bad-request' })
+            }
+            return forward()
+        })
+
+        await runner.trigger()
+
+        expect(tried).toHaveLength(1)
+        expect(tried[0]).not.toContain('\\"kind\\":\\"checklist\\"')
+    })
+
+    test.each([
+        ['without tools', { tools: false, files: false }, listOf(ALPHA)],
+        ['over a list this build cannot read', { tools: true, files: true }, { v: 2, items: [] }],
+    ])('R6 %s the request does not name the tool and no list is posted', async (_name, auth, list) => {
+        const runner = await begin()
+        await rig.arm(ITEM_ID, undefined, auth)
+        ;(getSavedConversation(CONVERSATION_ID)!.record as Record<string, unknown>).checklist = list
+        playing(sends([BETA]))
+
+        await runner.trigger()
+
+        expect(prompts).toHaveLength(1)
+        expect(prompts[0]).not.toContain('update_checklist')
+        expect(await listRecords()).toHaveLength(0)
+    })
+
+    test.each(['once', 'deny'] as const)('R7 (%s) a run that stops to ask drops its list, and the landed reply says refused', async (answer) => {
+        const runner = await begin(ALPHA, { goesOn: true, itemExtra: { onException: 'pause' } })
+        const offered: boolean[] = []
+        playing(async (n, loop) => {
+            offered.push([...loop.advertised ?? []].some((name) => name.includes('update_checklist')))
+            if (n === 1) {
+                await update(loop, BETA)
+                await oneWrite(loop)
+            }
+        })
+        await rig.pause(runner)
+        await rig.answer(keyOf(), answer)
+
+        await runner.trigger()
+
+        expect(offered).toEqual([true, false])
+        expect(prompts[1]).not.toContain('update_checklist')
+        expect(await listRecords()).toHaveLength(0)
+        await afterImport()
+        expect(stored()).toEqual(listOf(ALPHA))
+        expect(steps().filter(([name]) => name === 'update_checklist')).toEqual([['update_checklist', 'refused']])
     })
 })

@@ -11,6 +11,9 @@ export const PAUSE_ATTEMPT = 6
 /** The attempt of the key of a run's summary record: pages know 1 to 8, so it is never a key of one of the occurrence's run records. */
 export const SUMMARY_ATTEMPT = 9
 
+/** The attempt of the key of a run's checklist record, apart from the summary's and every run record's. */
+export const CHECKLIST_ATTEMPT = 10
+
 const NAMESPACE_BYTES: Uint8Array = (() => {
     const hex = NAMESPACE.replace(/-/g, '')
     const out = new Uint8Array(16)

@@ -5173,7 +5173,7 @@ export const languageGerman = {
             "refused": "eine Sicherheitsregel hat es abgelehnt",
             "services-off": "dieser Server ist für diesen Zeitplan nicht erlaubt",
             "folder-access": "der Assistent hat keinen gemerkten Zugriff auf den Ordner",
-            "checklist-changed": "die Checkliste wurde während der Ausführung geändert, daher wurde die Version der Ausführung nicht gespeichert",
+            "checklist-changed": "die Checkliste wurde nach dem Start der Ausführung geändert, daher wurde die Version der Ausführung nicht gespeichert",
         },
         "servicesHeading": "MCP-Server",
         "servicesUnread": "Die Berechtigungen dieser Ausführung konnten nicht gelesen werden, daher wurden keine Tools oder Server verwendet.",

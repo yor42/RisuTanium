@@ -10,6 +10,9 @@ import {
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
 import { readSchedules } from './scheduleList'
 import { outboxBody, outboxConsume, outboxList, type RunnerAnswer } from './nodeRunnerTransport'
+import { isChecklistItem } from './checklistRecord'
+import type { ChecklistIntakeSeams } from './checklistIntake'
+import type { SummaryIntakeSeams } from './summaryIntake'
 import { isSummaryItem } from './summaryRecord'
 
 /**
@@ -17,8 +20,8 @@ import { isSummaryItem } from './summaryRecord'
  * whole listing once and `outboxList()` serves the pages from that cache, never a second listing. A deliverable record is
  * synthesised into a `done` row (the core defers an occurrence with no row, and `done` is never reportable) and a terminal
  * V1 listing; an unreadable record has no blob, so the core holds it and never consumes it. Dropped records are the dropped
- * drain's. A summary record is no reply: the listing sets it aside for `importSummaries` and the core never sees it. The
- * consume carries the cached listing's `restoreGen`. The server refuses to remove, as deliverable, a record a restore has
+ * drain's. A summary or checklist record is no reply: the listing sets it aside for `importSetAside` and the core never sees
+ * it. The consume carries the cached listing's `restoreGen`. The server refuses to remove, as deliverable, a record a restore has
  * dropped (409), and the core holds the occurrence. The acknowledgement is a no-op: on Node the consume is the delivery mark.
  */
 
@@ -36,9 +39,9 @@ interface Cached {
     items: JsonRecord[]
 }
 
-/** The Node host: the intake core's host, plus the summary records its latest listing set aside. */
+/** The Node host: the intake core's host, plus the summary and checklist records its latest listing set aside. */
 export type NodeIntakeHost = IntakeHost & {
-    /** The summaries of the latest listing, handed out once. */
+    /** The summaries and checklists of the latest listing, handed out once. */
     takeSummaries(): unknown[]
 }
 
@@ -105,7 +108,7 @@ export function createNodeIntakeHost(): NodeIntakeHost {
             }
             restoreGen = body.restoreGen
             for (const raw of body.items) {
-                if (isSummaryItem(raw)) {
+                if (isSummaryItem(raw) || isChecklistItem(raw)) {
                     aside.push(raw)
                     continue
                 }
@@ -229,8 +232,33 @@ function reportWithoutReplyOf(key: string, blob: IntakeBlob): Promise<void> | vo
 }
 
 /**
+ * The records a listing set aside: the summaries, then the checklists, which come after the replies they name. A failure of
+ * either is only logged and does not stop the other.
+ */
+export async function importSetAside(items: readonly unknown[], seams: SummaryIntakeSeams & ChecklistIntakeSeams): Promise<void> {
+    const summaries = items.filter((item) => !isChecklistItem(item))
+    const checklists = items.filter(isChecklistItem)
+    if (summaries.length > 0) {
+        try {
+            const { importSummaries } = await import('./summaryIntake')
+            await importSummaries(summaries, seams)
+        } catch (error) {
+            console.error('Schedules: The waiting summaries could not be imported:', error)
+        }
+    }
+    if (checklists.length > 0) {
+        try {
+            const { importChecklists } = await import('./checklistIntake')
+            await importChecklists(checklists, seams)
+        } catch (error) {
+            console.error('Schedules: The waiting checklists could not be imported:', error)
+        }
+    }
+}
+
+/**
  * The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams, then the
- * summaries of its listing. The replies are imported before any summary, and a failure of the summaries is only logged: the
+ * summaries and checklists of its listing. The replies are imported before either, and a failure of those is only logged: the
  * answer is the core's count.
  */
 export async function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
@@ -241,17 +269,9 @@ export async function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<I
     }
     const { intake, host, seams } = nodeIntake
     const count = await intake.start(trigger)
-    const summaries = host.takeSummaries()
-    if (summaries.length > 0) {
-        try {
-            const { importSummaries } = await import('./summaryIntake')
-            await importSummaries(summaries, {
-                ...seams, currentTree: withCurrentTree, conversationGone: conversationGoneOnPage,
-            })
-        } catch (error) {
-            console.error('Schedules: The waiting summaries could not be imported:', error)
-        }
-    }
+    await importSetAside(host.takeSummaries(), {
+        ...seams, currentTree: withCurrentTree, conversationGone: conversationGoneOnPage,
+    })
     return count
 }
 

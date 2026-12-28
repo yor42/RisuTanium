@@ -22,9 +22,9 @@ export interface SummaryIntakeSeams extends Pick<IntakeSeams,
 
 type ReadableSummary = NonNullable<ReturnType<typeof readSummaryItem>>
 
-interface Listed {
+export interface Listed<T> {
     /** Null for a record that cannot be read here; it stays, and holds the later ones of its conversation. */
-    item: ReadableSummary | null
+    item: T | null
     conversationId: string
     createdAt: number
 }
@@ -34,7 +34,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A deliverable listed record with what orders it, or null for one that says neither which conversation nor when. */
-function listedOf(raw: unknown): Listed | null {
+function listedOf(raw: unknown): Listed<ReadableSummary> | null {
     const item = readSummaryItem(raw)
     if (item !== null) {
         return { item, conversationId: item.blob.conversationId, createdAt: item.blob.createdAt }
@@ -48,12 +48,12 @@ function listedOf(raw: unknown): Listed | null {
         : null
 }
 
-async function consume(seams: SummaryIntakeSeams, key: string): Promise<'removed' | 'absent' | 'kept'> {
+export async function consume(seams: Pick<SummaryIntakeSeams, 'host'>, key: string): Promise<'removed' | 'absent' | 'kept'> {
     const answer = await seams.host.outboxConsume(key)
     return answer.kind === 'ok' && (answer.value.result === 'removed' || answer.value.result === 'absent') ? answer.value.result : 'kept'
 }
 
-function blocked(seams: SummaryIntakeSeams): boolean {
+export function blocked(seams: Pick<SummaryIntakeSeams, 'sealed' | 'restoring' | 'cannotSave'>): boolean {
     return seams.sealed() || seams.restoring() || seams.cannotSave() !== null
 }
 
@@ -136,10 +136,15 @@ async function importOne(seams: SummaryIntakeSeams, key: string, blob: SummaryBl
     return await consume(seams, key) !== 'kept'
 }
 
-/** Imports the listed summary records, one after the other, oldest first. */
-export async function importSummaries(items: readonly unknown[], seams: SummaryIntakeSeams): Promise<void> {
-    const listed = items.map(listedOf).filter((entry) => entry !== null).sort((a, b) => a.createdAt - b.createdAt)
-    // A later summary of a conversation may be built on an earlier one, so it waits while that one stays.
+/**
+ * Imports listed records of one kind, one after the other, oldest first. `importOne` answers true when the record has left the
+ * outbox. An error is logged, and `what` names the record.
+ */
+export async function importInOrder<T>(
+    items: readonly unknown[], read: (raw: unknown) => Listed<T> | null, importOne: (item: T) => Promise<boolean>, what: string,
+): Promise<void> {
+    const listed = items.map(read).filter((entry) => entry !== null).sort((a, b) => a.createdAt - b.createdAt)
+    // A later record of a conversation may be built on an earlier one, so it waits while that one stays.
     const held = new Set<string>()
     for (const { item, conversationId } of listed) {
         if (held.has(conversationId)) {
@@ -147,12 +152,17 @@ export async function importSummaries(items: readonly unknown[], seams: SummaryI
         }
         let left = false
         try {
-            left = item !== null && await importOne(seams, item.key, item.blob)
+            left = item !== null && await importOne(item)
         } catch (error) {
-            console.error('Schedules: A waiting summary could not be imported:', error)
+            console.error(`Schedules: A waiting ${what} could not be imported:`, error)
         }
         if (!left) {
             held.add(conversationId)
         }
     }
+}
+
+/** Imports the listed summary records, one after the other, oldest first. */
+export function importSummaries(items: readonly unknown[], seams: SummaryIntakeSeams): Promise<void> {
+    return importInOrder(items, listedOf, ({ key, blob }) => importOne(seams, key, blob), 'summary')
 }
