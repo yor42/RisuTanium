@@ -472,6 +472,19 @@ describe('I6 the list goes with its reply', () => {
         expect(warnings()).toEqual([])
     }, 60_000)
 
+    test('a reply that another page removes during the proof keeps the list: this page may not have loaded that reply yet', async () => {
+        seedDb(chat('c1', {}, []))
+        await appendReply()
+        await appendList()
+        const { items: listed, seams } = await pageOf()
+        await importChecklists(listed, { ...seams, currentTree: async (judge) => {
+            expect(await seams.host.outboxConsume(REPLY_KEY)).toMatchObject({ kind: 'ok' })
+            return { current: true, value: judge() }
+        } })
+        expect(await remaining()).toEqual([KEY])
+        expect(stored()).toEqual(listOf('A', { later: 1 }))
+    }, 60_000)
+
     test('a gone reply that the read cannot confirm keeps the list', async () => {
         seedDb(chat('c1', {}, []))
         await appendList()

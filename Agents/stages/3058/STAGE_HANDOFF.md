@@ -316,3 +316,43 @@ Date 2026-12-29. Session schedprogsrv, branch `claude/schedprogsrv`, PR #3134, b
 ## Known limits
 
 They are in the PR body.
+
+# Part 11: a schedule changes the checklist on a server (rest of L47)
+
+Date 2026-12-29. Session schedchecksrv, branch `claude/schedchecksrv`, PR #3135, base 1efd663ae. Plan: `PLAN-checklist-server.md`, corrected by `CHECKLIST-checklist-server.md`, which wins. Reviews: `g1-checklist-server.md`, `g2-checklist-server.md`. Rulings: MC-17411, MC-17494; no new one, MC-17570 to 17579 are unused. The review was on e0f847578; after it only one test row was added. S as above. The checklist on a server, which Parts 9 and 10 list as open, is done with this part.
+
+## Decisions in the code
+
+- **Two records.** The runner posts the reply first, then a `checklist` record with key attempt 10 and `needs: checklist` (S/checklistRecord.ts). The list sits in the header; it names its reply's key and, as `basis`, a hash of the list that the run's last request carried.
+- **Import order:** replies, then summaries, then lists (`importInOrder` in S/summaryIntake.ts). S/checklistIntake.ts stores a list only if the chat holds the reply and still has the basis list.
+- **The step is the proof.** The reply's step reads `refused` until a page stores the list; `storeRunChecklist` changes list and step to `ran` in one assignment. A step that reads `ran` therefore also means "already stored", so a second page or a repeated import changes nothing.
+- **Runs without a visit.** S/waitingReplies.ts gives a run the newest list that waits and still fits.
+- **Conflict.** The chat's list stays, the step stays `refused`, and the page warns with the reason `checklist-changed` (not under "skip"). The reason is made on the page and never stands in a record.
+- **Deleted schedule or chat:** the list goes with its reply. **Pause:** the list sent before the question is dropped, as on the desktop.
+
+## For the next parts
+
+- Every row of #3058 that this file lists is done. Check the issue before it is closed.
+- A new kind of record needs its own key attempt and `needs` token, and a place in `importInOrder`.
+- The checklist panel is view only (MC-12982). A conflict comes from a later reply, a restore or sync, never from a direct edit.
+
+## Tests
+
+S/tests/checklistRecord.test.ts, S/tests/nodeChecklistIntake.test.ts and src/ts/storage/tests/nodeOutboxChecklist.test.ts, with rows added to the runner, waiting-reply and conversation-store tests. The rows for the new behaviour fail on the base; 31 mutants were caught. The server and import code of 0.1.6 and of 865f25d6f ran against the new record: the server keeps it as unreadable, the page imports the reply and leaves the record.
+
+## Checks in a running app
+
+A server started from this branch on 127.0.0.1 with its own save folder, a paired hidden browser, a fake model and made-up data. Four chats started with list A.
+
+| Row | Result |
+|---|---|
+| Two runs without a visit, then a page opens | The second run's request had the first run's list B. The page then had list C, both steps `ran`, nothing left in the outbox |
+| The user's own message changes the list to X while a run works | List X stays, the run's step is `refused`, one warning: "the checklist changed after the run started, so the run's version wasn't saved" |
+| Schedule without tools | Tool neither offered nor named, the request shows list A, the list is unchanged |
+| The server restarts while list D waits, then another run and a visit | All waiting records were still there, the next run started from D, and the page had list E with both steps `ran` |
+
+After another reload all four lists were still there. The browser answered the model requests from the fake model, and no other outside host was asked. In the second row the change came through a message to the model, because the checklist panel can't be edited (MC-12982).
+
+## Known limits
+
+They are in the PR body.
