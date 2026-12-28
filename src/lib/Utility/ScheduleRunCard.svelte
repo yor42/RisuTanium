@@ -10,7 +10,7 @@
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost, serverUndoLimits } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
     import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
@@ -106,9 +106,9 @@
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
     type ExceptionChoice = ScheduleOnException | 'pause'
-    function startAuthority(): { tools: boolean, files: boolean, appData: boolean, onException: ExceptionChoice, pauseHours: number } {
+    function startAuthority(): { tools: boolean, files: boolean, deletes: boolean, appData: boolean, onException: ExceptionChoice, pauseHours: number } {
         return {
-            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, appData: editing?.auth?.appData === true, onException: editing?.fields.onException ?? 'deny',
+            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, deletes: editing?.auth?.deletes === true, appData: editing?.auth?.appData === true, onException: editing?.fields.onException ?? 'deny',
             pauseHours: editing?.fields.pauseHours ?? 24,
         }
     }
@@ -125,14 +125,18 @@
     let assistantName = $state<string | null>(null)
     let assistantId = $state<string | null>(null)
     // The folders a desktop run would use; null until they are listed, and where they cannot be.
-    let folders = $state<{ names: string[], newFiles: number } | null>(null)
+    let folders = $state<{ names: string[], newFiles: number, deletable: boolean } | null>(null)
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
     let files = $state(authorityStart.files)
+    // May delete files; off unless the person ticks it, and only with file operations.
+    let deletes = $state(authorityStart.deletes)
     // May change characters and settings; off unless the person ticks it.
     let appData = $state(authorityStart.appData)
     let onException = $state<ExceptionChoice>(authorityStart.onException)
     let fileLimits = $state<{ changes: number, megabytes: number } | null>(null)
+    /** What Undo keeps on this page's server; null on the desktop, whose limits are fixed, and while unknown. */
+    let serverUndo = $state<{ changes: number, megabytes: number, days: number } | null>(null)
     // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
     let filesHost = $state(false)
     // The picks start as the arm stores them, each with the definition hash it was ticked with.
@@ -175,6 +179,9 @@
         : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
+    let deletesOn = $derived(tools && files && deletes)
+    let undoLine = $derived(hostKind === 'desktop' ? language.scheduledRuns.cardFilesUndo
+        : serverUndo === null ? '' : language.scheduledRuns.cardFilesUndoServer(serverUndo.changes, serverUndo.megabytes, serverUndo.days))
     // What a file says could leave the PC only while the run also reaches a server or starts a program (MC-17053,
     // MC-17331). A schedule's model formats offer no search of the provider's own.
     let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && servicesInput().length > 0)
@@ -264,6 +271,20 @@
     })
 
     $effect(() => {
+        if (!fullControls || !filesHost || hostKind !== 'node') {
+            serverUndo = null
+            return
+        }
+        let current = true
+        void serverUndoLimits().then((found) => {
+            if (current) {
+                serverUndo = found
+            }
+        })
+        return () => { current = false }
+    })
+
+    $effect(() => {
         const id = assistantId
         if (!fullControls || !filesHost || hostKind !== 'desktop' || id === null) {
             folders = null
@@ -322,7 +343,7 @@
         if (fullControls) {
             const services = servicesInput()
             const hours = onException === 'pause' && (!storedPause || hoursTouched) ? { pauseHours } : {}
-            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }), ...(tools && appData ? { appData: true as const } : {}) }
+            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }), ...(tools && appData ? { appData: true as const } : {}), ...(filesHost && deletesOn ? { deletes: true as const } : {}) }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -537,9 +558,32 @@
                 {/if}
                 {#if tools && files && filesLimits !== ''}
                     <span class="text-sm text-textcolor2" data-testid="schedule-run-files-limits">{filesLimits}</span>
+                    {#if !deletesOn}
+                        <span class="text-sm text-textcolor2" data-testid="schedule-run-files-never-deleted">{language.scheduledRuns.cardFilesNeverDeleted}</span>
+                        {#if hostKind === 'desktop'}
+                            <span class="text-sm text-textcolor2" data-testid="schedule-run-files-undo">{undoLine}</span>
+                        {/if}
+                    {/if}
                 {/if}
                 {#if filesOnline}
                     <p class="text-sm text-draculared" data-testid="schedule-run-files-online">{language.scheduledRuns.cardFilesOnlineWarning}</p>
+                {/if}
+            </div>
+        {/if}
+        {#if filesHost}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-deletes">
+                <CheckInput bind:check={deletes} name={language.scheduledRuns.cardDeletesLabel} disabled={!tools || !files} className="min-h-11" />
+                {#if deletesOn}
+                    <p class="text-sm text-draculared" data-testid="schedule-run-deletes-warning">{language.scheduledRuns.cardDeletesWarning}</p>
+                    {#if undoLine !== ''}
+                        <span class="text-sm text-textcolor2" data-testid="schedule-run-deletes-undo">{undoLine}</span>
+                    {/if}
+                    {#if fileLimits !== null}
+                        <p class="text-sm text-draculared" data-testid="schedule-run-deletes-large">{language.scheduledRuns.cardDeletesLarge(fileLimits.megabytes)}</p>
+                    {/if}
+                    {#if folders !== null && folders.names.length > 0 && !folders.deletable}
+                        <p class="text-sm text-textcolor2" data-testid="schedule-run-deletes-no-right">{language.scheduledRuns.cardDeletesNoRight}</p>
+                    {/if}
                 {/if}
             </div>
         {/if}

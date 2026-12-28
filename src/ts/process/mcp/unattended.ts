@@ -21,12 +21,12 @@ const IRIS_URL = 'internal:iris'
 /**
  * The gate of one call on the tool authority read for it: null lets the call go on to the rest of the decision, otherwise the
  * reason it is refused. With tools off every call is refused `tools-off`. The pure and delegation tools, the folder reads and
- * writes of an assistant folder (needing the folder switch), the app-data and suggestion tools (needing the app-data switch), and a tool of a picked server, online or a local program (the
+ * writes of an assistant folder (needing the folder switch), the deletes there (needing the delete switch with the folder switch, else `class`), the app-data and suggestion tools (needing the app-data switch), and a tool of a picked server, online or a local program (the
  * address names a pick's id and definition hash; any other `wsmcp:` server is `services-off`) go on; every other pair,
- * including a delete, an instruction write, another network or stdio address, code, data, memory, the checklist, reminders
+ * including an instruction write, another network or stdio address, code, data, memory, the checklist, reminders
  * and an unknown tool, is `class`.
  */
-export function unattendedGate(url: string, cap: CapabilityClass, snap: { readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[], readonly appData?: boolean }): UnattendedReason | null {
+export function unattendedGate(url: string, cap: CapabilityClass, snap: { readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[], readonly appData?: boolean, readonly deletes?: boolean }): UnattendedReason | null {
     if (!snap.tools) {
         return 'tools-off'
     }
@@ -39,6 +39,9 @@ export function unattendedGate(url: string, cap: CapabilityClass, snap: { readon
     }
     if (url === FOLDER_URL && (cap === 'folder-read' || cap === 'folder-write')) {
         return snap.files ? null : 'files-off'
+    }
+    if (url === FOLDER_URL && cap === 'folder-delete' && snap.files && snap.deletes === true) {
+        return null
     }
     if ((url === APPDATA_URL || url === IRIS_URL) && (cap === 'read' || cap === 'free') && snap.appData === true) {
         return null

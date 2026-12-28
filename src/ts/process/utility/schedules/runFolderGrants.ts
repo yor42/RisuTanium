@@ -69,8 +69,8 @@ export const openRunFolders: OpenRunFolders = async (assistantId) => {
     }
 }
 
-/** What the card says of the folders a run of this assistant would use: their names and the most new files a run may add without asking. */
-export async function permanentFoldersOf(assistantId: string): Promise<{ names: string[], newFiles: number } | null> {
+/** What the card says of the folders a run of this assistant would use: their names, the most new files a run may add without asking and whether any of them allows deleting. */
+export async function permanentFoldersOf(assistantId: string): Promise<{ names: string[], newFiles: number, deletable: boolean } | null> {
     const { grantAlias, listFolderGrants } = await import('../../mcp/folder/folderGrants')
     const listed = await listFolderGrants()
     if (listed.ok === false) {
@@ -79,5 +79,5 @@ export async function permanentFoldersOf(assistantId: string): Promise<{ names: 
     const views = listed.grants
         .filter((view) => view.subject.kind === 'assistant' && view.subject.id === assistantId && view.duration === 'remembered')
         .sort((a, b) => b.at - a.at)
-    return { names: views.map(grantAlias), newFiles: views.reduce((sum, view) => sum + (view.auto?.create ?? 0), 0) }
+    return { names: views.map(grantAlias), newFiles: views.reduce((sum, view) => sum + (view.auto?.create ?? 0), 0), deletable: views.some((view) => view.rights.includes('read') && view.rights.includes('delete')) }
 }

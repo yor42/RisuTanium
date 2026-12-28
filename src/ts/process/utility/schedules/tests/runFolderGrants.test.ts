@@ -213,6 +213,35 @@ describe('F4: a change needs what is saved for the folder', () => {
     })
 })
 
+describe('the delete switch (MC-17491)', () => {
+    const DELETES: ScheduleArmAuth = { tools: true, files: true, deletes: true }
+
+    test('deletes a file of a remembered folder, and the journal keeps it for Undo', async () => {
+        rig.fake.file('a.md', 'v0')
+        const loop = await loopOf({}, DELETES)
+
+        expect(await call(loop, 'folder_delete', { folder: 'docs', path: 'a.md' })).toBe(true)
+        expect(rig.fake.dump().files['a.md']).toBeUndefined()
+        expect(loop.report!().rows).toEqual([])
+        expect(await grantRunChanges(SUB, RUN_ID)).toMatchObject([{ alias: 'docs', state: 'available', done: 1, pending: 0 }])
+        loop.close!()
+    })
+
+    test('a folder without the delete right keeps its files', async () => {
+        const rights = ALL.filter((right) => right !== 'delete')
+        rows = [row(1, 'docs', { rights })]
+        rig.fake.grant(HANDLE, { rights: rights as never })
+        openAnswer = (grants) => ({ run: 'run-1', handles: grants.map((grant) => ({ grant, handle: HANDLE, rights, auto: null })), refused: [] })
+        rig.fake.file('a.md', 'v0')
+        const loop = await loopOf({}, DELETES)
+
+        expect(await call(loop, 'folder_delete', { folder: 'docs', path: 'a.md' })).toBe(false)
+        expect(rig.fake.dump().files['a.md']?.text).toBe('v0')
+        expect(reasons(loop)).toEqual([['folder_delete', 'refused', 'denied']])
+        loop.close!()
+    })
+})
+
 describe('F5: access that ends during a run', () => {
     test('the next change is refused and reported', async () => {
         rows = [row(1, 'docs', { always: { changes: true, delete: null } })]
@@ -258,7 +287,9 @@ describe('F6: the end of a run', () => {
 describe('what the card reads', () => {
     test('the names of the remembered folders and the sum of their allowances', async () => {
         rows = [row(1, 'docs', { auto: { create: 5 } }), row(2, 'session', { duration: 'session', auto: { create: 9 } }), row(3, 'notes', { name: 'Notes', auto: { create: 20 } })]
-        expect(await permanentFoldersOf('a1')).toEqual({ names: ['Notes', 'docs'], newFiles: 25 })
-        expect(await permanentFoldersOf('a2')).toEqual({ names: [], newFiles: 0 })
+        expect(await permanentFoldersOf('a1')).toEqual({ names: ['Notes', 'docs'], newFiles: 25, deletable: true })
+        expect(await permanentFoldersOf('a2')).toEqual({ names: [], newFiles: 0, deletable: false })
+        rows = [row(1, 'docs', { rights: ['discover', 'read'] })]
+        expect((await permanentFoldersOf('a1'))?.deletable).toBe(false)
     })
 })

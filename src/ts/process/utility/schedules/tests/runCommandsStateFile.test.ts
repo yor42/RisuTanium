@@ -260,6 +260,19 @@ describe('T3b-1 T3b-31 T3b-32 the authority a Save writes, through the real comm
         expect(armOf().auth).toEqual({ tools: true, files: false })
     })
 
+    test('a save with the delete switch writes it into the arm only; a list entry that carries it, and an edit without it, give nothing', async () => {
+        const authority = { tools: true, files: true, onException: 'deny' as const, deletes: true as const }
+        expect(await createRun({ ...BASE, authority }, DEPS)).toMatchObject({ ok: true })
+        expect(armOf().auth).toEqual({ tools: true, files: true, deletes: true })
+        expect(storedItem()).not.toHaveProperty('deletes')
+        expect((await editRun(viewOf(), { ...BASE, authority: { tools: true, files: false, onException: 'deny', deletes: true } }, DEPS)).ok).toBe(true)
+        expect(armOf().auth).toEqual({ tools: true, files: false })
+
+        Object.assign(storedItem(), { deletes: true, auth: { tools: true, files: true, deletes: true } })
+        expect((await editRun(viewOf(), { ...BASE, authority: { tools: true, files: true, onException: 'deny' } }, DEPS)).ok).toBe(true)
+        expect(armOf().auth).toEqual({ tools: true, files: true })
+    })
+
     test('T5 (RR) a create with picked servers writes them into the arm, reads them back and leaves the item and its hash unchanged', async () => {
         const services = [{ id: 'srv-1', hash: 'a'.repeat(64) }]
         expect(await createRun({ ...BASE, authority: { tools: true, files: false, onException: 'deny' } }, { ...DEPS, newId: () => 'plain' })).toMatchObject({ ok: true })
