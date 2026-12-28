@@ -1351,6 +1351,17 @@ describe('T21 waiting replies too long for the model together', () => {
     })
 })
 
+describe('T20 the server runner makes no summary', () => {
+    test('saved turns at 85% of the window that a summary would help are skipped with no claim', async () => {
+        const estimate: ScheduledRunSeams['estimate'] = async (messages) => (messages.some((message) => message.content === 'earlier question') ? 108_800 : 10)
+        const r = await nodeRig({}, { estimate })
+        await r.runner.trigger()
+        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'prompt-too-long' })
+        expect(r.claims).not.toHaveBeenCalled()
+        expect(rig.request).not.toHaveBeenCalled()
+    })
+})
+
 describe('the token cap counts waiting replies', () => {
     test('T22 saved usage under the cap and waiting usage that reaches it: skipped conversation-cap with no claim', async () => {
         const server = waitingServer([waitingRecord(1, 600)])
