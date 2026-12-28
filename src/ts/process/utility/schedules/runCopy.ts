@@ -79,7 +79,24 @@ export function capLabel(field: keyof ScheduleCaps): string {
         case 'runsPerDay': return language.scheduledRuns.capRunsPerDay
         case 'tokensPerDay': return language.scheduledRuns.capTokensPerDay
         case 'maxSchedules': return language.scheduledRuns.capMaxSchedules
+        case 'lateMinutes': return language.scheduledRuns.capLateMinutes
     }
+}
+
+/** A late-start time in days, hours and minutes, without the parts that are zero. */
+export function lateTimeText(minutes: number): string {
+    const text = language.scheduledRuns
+    const days = Math.floor(minutes / 1440)
+    const hours = Math.floor(minutes % 1440 / 60)
+    const rest = minutes % 60
+    return [days > 0 ? text.lateDays(days) : '', hours > 0 ? text.lateHours(hours) : '', rest > 0 ? text.lateMinutes(rest) : '']
+        .filter((part) => part !== '').join(' ')
+}
+
+/** What a run without a time limit means for the other runs; `lateMinutes` is the late-start limit, 0 for none. */
+export function minutesOffText(lateMinutes: number): string {
+    const text = language.scheduledRuns
+    return lateMinutes === 0 ? text.capMinutesOffNoLate : text.capMinutesOff(lateTimeText(lateMinutes))
 }
 
 /** The heading of a group in the list. */
@@ -365,17 +382,20 @@ export function nodeZoneLine(note: Extract<NodeRunnerNote, { kind: 'paired' }>, 
 }
 
 /**
- * The reason lines under the switch for a note. `no-runner` is not a line here: the section shows `nodeNoRunner` in place of its
+ * The reason lines under the switch for a note; `lateMinutes` is the late-start limit in force. `no-runner` is not a line here: the section shows `nodeNoRunner` in place of its
  * app-only note. `unknown` and `not-node` say nothing.
  */
-export function nodeRunnerLines(note: NodeRunnerNote, localZone: string): NodeRunnerLine[] {
+export function nodeRunnerLines(note: NodeRunnerNote, localZone: string, lateMinutes: number): NodeRunnerLine[] {
     switch (note.kind) {
         case 'unpaired': return [{ key: 'unpaired', text: language.scheduledRuns.nodeUnpairedReload, tone: 'warn' }]
         case 'not-holder': return [{ key: 'not-holder', text: language.scheduledRuns.nodeNotHolder, tone: 'warn' }]
         case 'paired': {
             const lines: NodeRunnerLine[] = []
             if (note.offline) {
-                lines.push({ key: 'offline', text: language.scheduledRuns.nodeRunnerOffline, tone: 'warn' })
+                const text = lateMinutes === 0
+                    ? language.scheduledRuns.nodeRunnerOfflineNoLate
+                    : language.scheduledRuns.nodeRunnerOffline(lateTimeText(lateMinutes))
+                lines.push({ key: 'offline', text, tone: 'warn' })
             }
             lines.push({ key: 'zone', text: nodeZoneLine(note, localZone), tone: 'info' })
             lines.push({ key: 'key-ref', text: language.scheduledRuns.nodeKeyRefNote, tone: 'info' })

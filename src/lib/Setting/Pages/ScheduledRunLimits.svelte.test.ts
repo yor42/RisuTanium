@@ -26,7 +26,7 @@ import { CAP_RANGES, type ScheduleCaps } from '../../../ts/process/utility/sched
 import ScheduledRunLimits from './ScheduledRunLimits.svelte'
 
 const text = language.scheduledRuns
-const caps: ScheduleCaps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const caps: ScheduleCaps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3, lateMinutes: 15 }
 const NAMES = Object.keys(CAP_RANGES) as (keyof ScheduleCaps)[]
 const mounted: Array<ReturnType<typeof mount>> = []
 
@@ -43,7 +43,7 @@ function okState(extra: Partial<Extract<RunStateRead, { ok: true }>> = {}): RunS
         ok: true,
         switchOn: false,
         caps,
-        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null },
+        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null, lateMinutes: null },
         capsShape: 'object',
         dayUnreadable: false,
         views: new Map(),
@@ -88,7 +88,7 @@ afterEach(() => {
 })
 
 describe('the fields', () => {
-    test('T-W3 the five fields show the stored values, their labels and their ranges, in a disclosure collapsed by default', async () => {
+    test('T-W3 the fields show the stored values, their labels and their ranges, in a disclosure collapsed by default', async () => {
         const { root } = await open(okState())
         expect(root.querySelector('details')?.hasAttribute('open')).toBe(false)
         expect(root.querySelector('summary')?.textContent).toBe(text.limitsTitle)
@@ -98,7 +98,7 @@ describe('the fields', () => {
             expect(input.min).toBe('0')
             expect(input.max).toBe('')
             expect(root.querySelector(`label[for="${input.id}"]`)?.textContent).toBe(
-                { replyTokens: text.capReplyTokens, minutes: text.capMinutes, runsPerDay: text.capRunsPerDay, tokensPerDay: text.capTokensPerDay, maxSchedules: text.capMaxSchedules }[name],
+                { replyTokens: text.capReplyTokens, minutes: text.capMinutes, runsPerDay: text.capRunsPerDay, tokensPerDay: text.capTokensPerDay, maxSchedules: text.capMaxSchedules, lateMinutes: text.capLateMinutes }[name],
             )
             const hint = root.querySelector(`#${input.getAttribute('aria-describedby')!.split(' ')[0]}`)!
             expect(hint.textContent).toContain(text.capRange(CAP_RANGES[name].min))
@@ -106,7 +106,7 @@ describe('the fields', () => {
     })
 
     test('T-W3 a stored value that is not a number or was clamped shows its note', async () => {
-        const { root } = await open(okState({ capNotes: { replyTokens: 'default', minutes: 'clamped' as CapNote, runsPerDay: null, tokensPerDay: null, maxSchedules: null } }))
+        const { root } = await open(okState({ capNotes: { replyTokens: 'default', minutes: 'clamped' as CapNote, runsPerDay: null, tokensPerDay: null, maxSchedules: null, lateMinutes: null } }))
         const hintOf = (name: keyof ScheduleCaps) => root.querySelector(`#${field(root, name).getAttribute('aria-describedby')!.split(' ')[0]}`)!.textContent
         expect(hintOf('replyTokens')).toContain(text.capStoredDefault)
         expect(hintOf('minutes')).toContain(text.capStoredClamped)
@@ -117,14 +117,29 @@ describe('the fields', () => {
         const { root } = await open(okState())
         const hintOf = (name: keyof ScheduleCaps) => root.querySelector(`#${field(root, name).getAttribute('aria-describedby')!.split(' ')[0]}`)!.textContent
         expect(root.querySelector('[data-testid="scheduled-runs-limits-note"]')?.textContent).toBe(text.limitsNote)
-        expect(hintOf('minutes')).not.toContain(text.capMinutesOff)
+        expect(hintOf('minutes')).not.toContain(text.capMinutesOff('15 minutes'))
         type(root, 'minutes', '0')
         type(root, 'replyTokens', '0')
-        expect(hintOf('minutes')).toContain(text.capMinutesOff)
+        expect(hintOf('minutes')).toContain(text.capMinutesOff('15 minutes'))
         expect(hintOf('minutes')).not.toContain(text.capMinutesAndroid)
         expect(hintOf('replyTokens')).toContain(text.capReplyTokensOff)
         type(root, 'minutes', '')
-        expect(hintOf('minutes')).not.toContain(text.capMinutesOff)
+        expect(hintOf('minutes')).not.toContain(text.capMinutesOff('15 minutes'))
+    })
+
+    test('the late start says what it means, shows a longer time in days and hours, and the texts beside it name the time in the field', async () => {
+        const { root } = await open(okState())
+        const hintOf = (name: keyof ScheduleCaps) => root.querySelector(`#${field(root, name).getAttribute('aria-describedby')!.split(' ')[0]}`)!.textContent
+        type(root, 'minutes', '0')
+        expect(hintOf('lateMinutes')).toContain(text.capLateNote)
+        expect(hintOf('lateMinutes')).not.toContain(' = ')
+        type(root, 'lateMinutes', '1500')
+        expect(hintOf('lateMinutes')).toContain(text.capLateTime(1500, '1 day 1 hour'))
+        expect(hintOf('minutes')).toContain(text.capMinutesOff('1 day 1 hour'))
+        type(root, 'lateMinutes', '0')
+        expect(hintOf('minutes')).toContain(text.capMinutesOffNoLate)
+        type(root, 'lateMinutes', '2.5')
+        expect(hintOf('minutes')).toContain(text.capMinutesOff('15 minutes'))
     })
 
     test('the reply length says the summary can be longer, while the limit is on', async () => {

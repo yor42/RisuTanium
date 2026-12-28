@@ -42,7 +42,19 @@ data class DueArm(val hv: Long, val hash: String, val at: Long)
 // A valid, readable entry. `raw` is the stored object, untouched.
 class DueEntry(val id: String, val rev: String, val arm: DueArm, val slots: List<SchedSlot>, val raw: JsonObj)
 
-data class SchedCaps(val replyTokens: Long, val minutes: Long, val runsPerDay: Long, val tokensPerDay: Long, val maxSchedules: Long)
+data class SchedCaps(
+  val replyTokens: Long,
+  val minutes: Long,
+  val runsPerDay: Long,
+  val tokensPerDay: Long,
+  val maxSchedules: Long,
+  val lateMinutes: Long
+) {
+  // Whether a slot at `slotAt` may no longer start at `now`; never with the limit off. The edge is inclusive.
+  // The minutes are cut before the multiplication, so a huge value cannot overflow.
+  fun tooLate(slotAt: Long, now: Long): Boolean =
+    lateMinutes != 0L && now > slotAt + Math.min(lateMinutes, SCHED_MAX_AT / 60_000L) * 60_000L
+}
 
 // Mirrors CAP_RANGES, capValue and capReached in scheduleLedger.ts: an absent, non-numeric or non-finite
 // value reads the fallback, exactly 0 means no limit, and any other value is floored and at least the
@@ -55,6 +67,7 @@ object SchedCapsReader {
   private val runsPerDay = Range(10, 1)
   private val tokensPerDay = Range(100000, 1000)
   private val maxSchedules = Range(20, 1)
+  private val lateMinutes = Range(15, 1)
 
   // Whether `used` has reached the limit; never for a limit that is off.
   fun reached(used: Double, cap: Long): Boolean = cap != 0L && used >= cap.toDouble()
@@ -71,7 +84,8 @@ object SchedCapsReader {
       read("minutes", minutes),
       read("runsPerDay", runsPerDay),
       read("tokensPerDay", tokensPerDay),
-      read("maxSchedules", maxSchedules)
+      read("maxSchedules", maxSchedules),
+      read("lateMinutes", lateMinutes)
     )
   }
 }

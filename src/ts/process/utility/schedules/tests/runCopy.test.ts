@@ -12,7 +12,7 @@ import type { PrepareRefusal } from '../scheduledRequestRest'
 import { isRunNowOutcome } from '../scheduleLedger'
 import {
     capLabel, limitsText, clockChangedSummary, clockChangedText, failureText, formatRunDate, formatRunTime, formatRunWhen, groupTitle, lastLine, lastReasonText, nextLine,
-    nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
+    lateTimeText, minutesOffText, nodeRunnerLines, nodeZoneLine, noticeName, outcomeHeadline, outcomeHeadlineFor, outcomesSummary, pausedStepText, pauseStateText, prepareGroupOf, prepareRefusedSummary, prepareRefusedText, repeatSummary,
     runnerStatusText, toolReasonText, weekdayLabel,
 } from '../runCopy'
 
@@ -180,8 +180,8 @@ describe('formatters', () => {
     test('group titles and limit labels are distinct', () => {
         const groups = (['active', 'paused', 'needs-confirmation', 'newer'] as const).map(groupTitle)
         expect(new Set(groups).size).toBe(4)
-        const caps = (['replyTokens', 'minutes', 'runsPerDay', 'tokensPerDay', 'maxSchedules'] as const).map(capLabel)
-        expect(new Set(caps).size).toBe(5)
+        const caps = (['replyTokens', 'minutes', 'runsPerDay', 'tokensPerDay', 'maxSchedules', 'lateMinutes'] as const).map(capLabel)
+        expect(new Set(caps).size).toBe(6)
     })
 
     test('the limits line of the card names a limit that is off', () => {
@@ -277,19 +277,26 @@ describe('T4-10 the Node runner lines', () => {
     })
 
     test('unpaired and not-holder each give their one line; the quiet kinds give none', () => {
-        expect(nodeRunnerLines({ kind: 'unpaired' }, 'UTC')).toEqual([{ key: 'unpaired', text: text.nodeUnpairedReload, tone: 'warn' }])
-        expect(nodeRunnerLines({ kind: 'not-holder' }, 'UTC')).toEqual([{ key: 'not-holder', text: text.nodeNotHolder, tone: 'warn' }])
+        expect(nodeRunnerLines({ kind: 'unpaired' }, 'UTC', 15)).toEqual([{ key: 'unpaired', text: text.nodeUnpairedReload, tone: 'warn' }])
+        expect(nodeRunnerLines({ kind: 'not-holder' }, 'UTC', 15)).toEqual([{ key: 'not-holder', text: text.nodeNotHolder, tone: 'warn' }])
         for (const kind of ['no-runner', 'unknown', 'not-node'] as const) {
-            expect(nodeRunnerLines({ kind }, 'UTC')).toEqual([])
+            expect(nodeRunnerLines({ kind }, 'UTC', 15)).toEqual([])
         }
     })
 
     test('a paired runner gives the offline line when offline, then the zone line and the key-reference line', () => {
-        expect(nodeRunnerLines(paired(), 'UTC').map((line) => line.key)).toEqual(['zone', 'key-ref'])
-        expect(nodeRunnerLines(paired({ offline: true }), 'UTC').map((line) => line.key)).toEqual(['offline', 'zone', 'key-ref'])
-        const lines = nodeRunnerLines(paired({ offline: true }), 'UTC')
-        expect(lines[0]).toEqual({ key: 'offline', text: text.nodeRunnerOffline, tone: 'warn' })
+        expect(nodeRunnerLines(paired(), 'UTC', 15).map((line) => line.key)).toEqual(['zone', 'key-ref'])
+        expect(nodeRunnerLines(paired({ offline: true }), 'UTC', 15).map((line) => line.key)).toEqual(['offline', 'zone', 'key-ref'])
+        const lines = nodeRunnerLines(paired({ offline: true }), 'UTC', 15)
+        expect(lines[0]).toEqual({ key: 'offline', text: text.nodeRunnerOffline('15 minutes'), tone: 'warn' })
         expect(lines[2]).toEqual({ key: 'key-ref', text: text.nodeKeyRefNote, tone: 'info' })
+    })
+
+    test('the texts that name the late start show the set time, and name none when it is off', () => {
+        expect([1, 15, 60, 90, 1440, 2880, 1501].map(lateTimeText)).toEqual(['1 minute', '15 minutes', '1 hour', '1 hour 30 minutes', '1 day', '2 days', '1 day 1 hour 1 minute'])
+        expect(nodeRunnerLines(paired({ offline: true }), 'UTC', 1440)[0].text).toBe(text.nodeRunnerOffline('1 day'))
+        expect(nodeRunnerLines(paired({ offline: true }), 'UTC', 0)[0].text).toBe(text.nodeRunnerOfflineNoLate)
+        expect([minutesOffText(60), minutesOffText(0)]).toEqual([text.capMinutesOff('1 hour'), text.capMinutesOffNoLate])
     })
 
     test('the zone line names the server zone, the device zone when the server zone is unknown, or both when this device cannot use it', () => {

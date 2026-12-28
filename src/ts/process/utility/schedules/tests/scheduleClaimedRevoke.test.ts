@@ -67,7 +67,7 @@ import { NOW, buildWorld, presetOf, putFile, runRaw, viewOf, type World } from '
 const OWNER: ScheduleOwner = { host: 'page', incarnation: 'a'.repeat(32), instance: 'page-instance' }
 const SLOT = '2026-12-19T11:55'
 const SLOT_AT = NOW - 5 * 60_000
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 type HostRow = { key: string, id: string, slot: string, slotAt: number, state: string, cancel: string | null }
 type SyncBody = { entries?: Record<string, unknown>, cancel?: string[] }

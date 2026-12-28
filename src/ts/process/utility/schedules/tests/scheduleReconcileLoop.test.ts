@@ -65,7 +65,7 @@ import { resetScheduleStateForTests, writeScheduleArm } from '../scheduleState'
 import { createSchedule } from '../scheduleStore'
 import { NOW, buildWorld, presetOf, putFile, runRaw, viewOf } from './runCommandsFixture'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 type Timer = { ms: number, fn: () => void, live: boolean }
 let timers: Timer[]

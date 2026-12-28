@@ -59,7 +59,7 @@ import { resetScheduleRunEventsForTests } from '../scheduleRunEvents'
 import { resetScheduleStateForTests } from '../scheduleState'
 import { startUtilityRun } from '../../utilityRuns.svelte'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 let fake: HostChannelFake
 let handlers: Record<string, (args: unknown[]) => Record<string, unknown>>

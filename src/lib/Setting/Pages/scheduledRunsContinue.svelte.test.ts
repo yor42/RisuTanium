@@ -63,7 +63,7 @@ const row: RunListEntry = {
 const listing: RunListing = {
     state: {
         ok: true, switchOn: true, caps: capsOf(undefined),
-        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null },
+        capNotes: { replyTokens: null, minutes: null, runsPerDay: null, tokensPerDay: null, maxSchedules: null, lateMinutes: null },
         capsShape: 'absent', dayUnreadable: false, views: new Map(),
     },
     listUnreadable: false,

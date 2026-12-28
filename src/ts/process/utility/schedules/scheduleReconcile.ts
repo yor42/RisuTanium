@@ -86,7 +86,7 @@ function defaultGate(): boolean {
 }
 
 /**
- * A port whose snapshot carries, for the three limits a preparer reads (reply tokens, runs per day, schedule count), the stricter of
+ * A port whose snapshot carries, for the four limits a preparer reads (reply tokens, runs per day, schedule count, late start), the stricter of
  * the host's value and the state file's value. The content patch of the same round sets the state file's limits, and an entry the
  * host holds is never built under looser ones than either.
  */
@@ -102,6 +102,7 @@ function clampedPort(port: Pick<ScheduleClaimPort, 'snapshot'>, stateCaps: Sched
                 replyTokens: stricterCap(read.caps.replyTokens, stateCaps.replyTokens),
                 runsPerDay: stricterCap(read.caps.runsPerDay, stateCaps.runsPerDay),
                 maxSchedules: stricterCap(read.caps.maxSchedules, stateCaps.maxSchedules),
+                lateMinutes: stricterCap(read.caps.lateMinutes, stateCaps.lateMinutes),
             }
             return { ...read, caps }
         },

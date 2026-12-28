@@ -179,6 +179,8 @@ describe('claim: refusals write nothing (AS2)', () => {
         ['the slot is before the arm', () => seed({ arms: { r1: { ...ARM, at: SLOT_AT + 1 } } }), {}, 'before-arm'],
         ['the slot is in the future', () => seed(), { slotAt: NOW + 1 }, 'future'],
         ['the slot is past the grace', () => seed(), { slotAt: NOW - 15 * 60 * 1000 - 1 }, 'late'],
+        ['the slot is past a longer stored limit', () => seed({ caps: { lateMinutes: 60 }, arms: { r1: { ...ARM, at: 0 } } }), { slotAt: NOW - 60 * 60_000 - 1 }, 'late'],
+        ['the slot is past a shorter stored limit', () => seed({ caps: { lateMinutes: 4 } }), { slotAt: NOW - 4 * 60_000 - 1 }, 'late'],
         ['the day is malformed', () => seed({ day: { date: 'bad', runs: 0, tokens: 0 } }), {}, 'day-unreadable'],
         ['the runs cap is reached', () => seed({ day: { date: '2026-12-19', runs: 10, tokens: 0 } }), {}, 'cap-runs'],
         ['the runs cap is lowered by the caps member', () => seed({ day: { date: '2026-12-19', runs: 3, tokens: 0 }, caps: { runsPerDay: 3 } }), {}, 'cap-runs'],
@@ -210,6 +212,12 @@ describe('claim: refusals write nothing (AS2)', () => {
     test('a claim at exactly the grace edge is granted', async () => {
         seed()
         expect((await port.claim({ ...args(), slotAt: NOW - 15 * 60 * 1000 })).ok).toBe(true)
+    })
+
+    test.each([[60, 60 * 60_000], [0, 4000 * 86_400_000], [Number.MAX_SAFE_INTEGER, 4000 * 86_400_000]])('a late start of %s minutes grants a slot %s ms old', async (lateMinutes, age) => {
+        seed({ caps: { lateMinutes }, arms: { r1: { ...ARM, at: 0 } } })
+        expect((await port.claim({ ...args(), slotAt: NOW - age })).ok).toBe(true)
+        expect(await port.claim({ ...args(), slotAt: NOW - age })).toMatchObject({ ok: false, reason: 'resolved' })
     })
 
     test('a claim at exactly now is granted and the day counters are the only other change', async () => {
@@ -1001,7 +1009,7 @@ describe('caps', () => {
     test('reads the clamped caps and writes nothing', async () => {
         seed({ caps: { runsPerDay: 500, minutes: 'x' } })
         const result = await port.caps()
-        expect(result).toEqual({ ok: true, caps: { replyTokens: 1000, minutes: 5, runsPerDay: 500, tokensPerDay: 100000, maxSchedules: 20 } })
+        expect(result).toEqual({ ok: true, caps: { replyTokens: 1000, minutes: 5, runsPerDay: 500, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 } })
         expect(store.writes).toEqual([])
     })
 

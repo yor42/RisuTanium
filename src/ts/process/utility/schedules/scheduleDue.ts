@@ -8,7 +8,7 @@
  * its first instance. Of several slots at or before `now` only the latest counts; an earlier one never runs.
  *
  * The floor is exclusive: no slot at or before `max(floorAt, last.slotAt)` is due. `clock-changed` means the stored last slot is
- * after the current slot's instant, or was recorded more than the grace in the future: the clock moved back and nothing is due
+ * after the current slot's instant, or was recorded more than `CLOCK_SKEW_MS` in the future: the clock moved back and nothing is due
  * until it catches up. An invalid `zone` makes the calculator throw (`RangeError`); the caller treats that as not due.
  */
 
@@ -29,7 +29,7 @@ export type DueResult =
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How far a recorded outcome may lie ahead of the clock before the clock counts as set back. */
 export const CLOCK_SKEW_MS = 15 * 60 * 1000
-/** How many local days before and after today are searched for a repeating trigger's slots. */
+/** How many local days before and after today are searched for a repeating trigger's slots: more than the longest repeat, a week. */
 const SEARCH_DAYS = 8
 
 type LocalFields = { y: number, mo: number, d: number, h: number, mi: number, s: number }
@@ -256,15 +256,26 @@ export function slotsWithin(trigger: WallTrigger, zone: string, from: number, to
     return out
 }
 
-export function dueSlot(input: DueInput): DueResult {
-    const { trigger, zone, now, floorAt, last } = input
-    const slots = slotsAround(trigger, zone, now)
+/** The latest of `slots` (earliest first) at or before `now`. */
+function latestOf(slots: readonly Slot[], now: number): Slot | null {
     let current: Slot | null = null
     for (const slot of slots) {
         if (slot.at <= now) {
             current = slot
         }
     }
+    return current
+}
+
+/** The latest slot of `trigger` at or before `now`, the one `dueSlot` can call due, or null. Throws on an invalid `zone`. */
+export function latestSlotAt(trigger: WallTrigger, zone: string, now: number): DueSlotEntry | null {
+    return latestOf(slotsAround(trigger, zone, now), now)
+}
+
+export function dueSlot(input: DueInput): DueResult {
+    const { trigger, zone, now, floorAt, last } = input
+    const slots = slotsAround(trigger, zone, now)
+    const current = latestOf(slots, now)
     if (last !== null) {
         const afterCurrent = current === null ? last.slotAt > now : last.slotAt > current.at
         if (afterCurrent || last.at > now + CLOCK_SKEW_MS) {

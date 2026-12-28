@@ -513,7 +513,7 @@ class SchedClaimsBridgeOpsTest {
     val replyCaps = reply.obj("caps")!!
     assertEquals(caps.runsPerDay, replyCaps.num("runsPerDay")!!.toLongOrNull())
     assertEquals(caps.tokensPerDay, replyCaps.num("tokensPerDay")!!.toLongOrNull())
-    assertEquals(listOf("replyTokens", "minutes", "runsPerDay", "tokensPerDay", "maxSchedules"), replyCaps.keys())
+    assertEquals(listOf("replyTokens", "minutes", "runsPerDay", "tokensPerDay", "maxSchedules", "lateMinutes"), replyCaps.keys())
     val views = (reply["views"] as JsonArr).items.map { it as JsonObj }
     assertEquals(listOf("a", "b", "c"), views.map { it.str("id") })
     assertEquals(T_ARM, views[0].obj("arm")!!.num("at")!!.toLongOrNull())

@@ -77,7 +77,7 @@ import { onScheduleRunEvent, resetScheduleRunEventsForTests, type ScheduleRunEve
 import { resetScheduleStateForTests } from '../scheduleState'
 import { NOW, buildWorld, fileOf, listOf, putFile, viewOf, type World } from './runCommandsFixture'
 
-const CAPS = { replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30 }
+const CAPS = { replyTokens: 2000, minutes: 7, runsPerDay: 12, tokensPerDay: 300000, maxSchedules: 30, lateMinutes: 15 }
 const INPUT = { conversationId: 'c1', text: 'Check the plants', h: 13, m: 0, repeat: { kind: 'daily' } as const }
 const FIELDS = { text: 'Check the plants', h: 13, m: 0, repeat: { kind: 'daily' } as const }
 
@@ -253,7 +253,7 @@ describe('A2-T26 limits, switch and Stop order', () => {
         await saveRunCaps(CAPS)
         sent.length = 0
         expect(await resetRunCaps()).toEqual({ ok: true })
-        expect(sent).toEqual([{ caps: { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 } }])
+        expect(sent).toEqual([{ caps: { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 } }])
     })
 
     test('switch off: the host first (the switch still on in the file), then the state, then the local abort', async () => {

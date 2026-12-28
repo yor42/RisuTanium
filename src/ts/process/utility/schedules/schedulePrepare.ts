@@ -25,9 +25,8 @@ import {
 import { runArmHashOf } from './runCommands'
 import { recallRunNotes, runMemoryNow, runPromptMessages, type RunNotes, type RunNotesRequest } from './runNotes'
 import { isArmed } from './scheduleArmHash'
-import { endOfLocalDay, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
-import { SCHEDULE_GRACE_MS } from './scheduleGrace'
-import { cappedReplyTokens, CAP_RANGES } from './scheduleLedger'
+import { endOfLocalDay, latestSlotAt, readWallTrigger, slotsWithin, startOfLocalDay, startOfNextLocalDay } from './scheduleDue'
+import { cappedReplyTokens, CAP_RANGES, tooLate } from './scheduleLedger'
 import { readSchedule, readSchedules } from './scheduleList'
 import { runToolsOf } from './scheduleRunRule'
 import { scheduleBoundAssistant, schedulePresetId } from './scheduleRunTarget'
@@ -549,14 +548,18 @@ async function prepareInner(item: PrepareItem, ctx: PrepareContext): Promise<Pre
     const now = ctx.now
     const caps = snapshot.caps
     const allowance = conversationAllowance(saved, now, ctx.zone, caps.runsPerDay)
-    let floor = Math.max(arm.at, now - SCHEDULE_GRACE_MS)
+    let floor = arm.at
     if (ledger !== null) {
         floor = Math.max(floor, ledger.slotAt + 1)
     }
     if (allowance === 0) {
         floor = Math.max(floor, startOfNextLocalDay(now, ctx.zone))
     }
-    const slots = slotsWithin(trigger, ctx.zone, floor, endOfLocalDay(now, ctx.zone) + SLOT_HORIZON_DAYS * DAY_MS)
+    // Of the past slots only the latest one can still run, so the entry lists no earlier one.
+    const latest = latestSlotAt(trigger, ctx.zone, now)
+    const missed = latest !== null && latest.at >= floor && !tooLate(latest.at, now, caps.lateMinutes) ? [latest] : []
+    const coming = slotsWithin(trigger, ctx.zone, Math.max(floor, now + 1), endOfLocalDay(now, ctx.zone) + SLOT_HORIZON_DAYS * DAY_MS)
+    const slots = [...missed, ...coming]
     if (slots.length === 0) {
         return refuse('no-slots')
     }

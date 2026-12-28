@@ -290,6 +290,29 @@ describe('A2-T12 the slot window', () => {
         expect(entry.slots[0].at).toBe(Date.UTC(2026, 11, 20, 11, 55))
     })
 
+    /** The stored late-start limit, with the arm three weeks back so that it hides no missed slot. */
+    async function readyLate(lateMinutes: number, itemExtra?: Record<string, unknown>): Promise<void> {
+        await ready({ seed: { caps: { lateMinutes } }, ...(itemExtra === undefined ? {} : { itemExtra }) })
+        const file = p.h.file()
+        ;(file.arms as Record<string, { at: number }>)[ITEM_ID].at = NOW - 21 * DAY
+        p.h.put(file)
+    }
+
+    test.each([0, 60 * 24 * 7])('with a late start of %s minutes the entry lists the latest missed slot and no earlier one', async (lateMinutes) => {
+        await readyLate(lateMinutes)
+        p.ctx = { ...p.ctx, now: NOW + 5 * 3_600_000 }
+        const { entry } = await entryOf()
+        expect((entry.slots as Array<{ at: number }>).slice(0, 2).map((slot) => slot.at)).toEqual([SLOT_AT, SLOT_AT + DAY])
+    })
+
+    test('a one-time slot of weeks ago is listed without a limit, and refused as no-slots past the limit', async () => {
+        const once = { trigger: { kind: 'wall', time: { h: 11, m: 55 }, repeat: { kind: 'once', date: '2026-12-01' } } }
+        await readyLate(0, once)
+        expect((await entryOf()).entry.slots).toEqual([{ key: '2026-12-01T11:55', at: SLOT_AT - 18 * DAY }])
+        await readyLate(60 * 24 * 17, once)
+        expect(await prepare()).toEqual({ ok: false, reason: 'no-slots' })
+    })
+
     test('a slot the state-file ledger resolved is never listed again (the flip boot)', async () => {
         await ready()
         const file = p.h.file()

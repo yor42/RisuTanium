@@ -72,7 +72,7 @@ import { createSchedule, deleteSchedule } from '../scheduleStore'
 import type { PrepareDueEntry, PrepareResult } from '../scheduledRequestRest'
 import { NOW, buildWorld, fileOf, presetOf, putFile, runRaw, viewOf, type RunRawOptions, type World } from './runCommandsFixture'
 
-const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+const CAPS = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
 
 type Timer = { ms: number, fn: () => void, live: boolean }
 let world: World
@@ -569,30 +569,30 @@ const capsReadingPrepare: PrepareDueEntry = async (item, ctx) => {
 
 describe('the entries are prepared under the limits the same patch leaves on the host', () => {
     test('host limits 1000 / 10 / 20 and state limits 500 / 3 / 7: the first patch carries entries built under 500 / 3 / 7', async () => {
-        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 500, runsPerDay: 3, maxSchedules: 7 } })
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 500, runsPerDay: 3, maxSchedules: 7, lateMinutes: 15 } })
         await storeRun('A')
         make({ prepare: capsReadingPrepare })
 
         await reconciler.reconcileContent('boot')
 
         expect(sent).toHaveLength(1)
-        expect(sent[0].caps).toMatchObject({ replyTokens: 500, runsPerDay: 3, maxSchedules: 7 })
+        expect(sent[0].caps).toMatchObject({ replyTokens: 500, runsPerDay: 3, maxSchedules: 7, lateMinutes: 15 })
         expect(sent[0].entries?.A).toMatchObject({ maxTokens: 500, convAllowance: 3, bound: 7 })
     })
 
     test('a limit that is off on one side takes the other side\'s value', async () => {
-        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 0, runsPerDay: 0, maxSchedules: 0 } })
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 0, runsPerDay: 0, maxSchedules: 0, lateMinutes: 15 } })
         await storeRun('A')
         make({ prepare: capsReadingPrepare })
 
         await reconciler.reconcileContent('boot')
 
         expect(sent[0].entries?.A).toMatchObject({ maxTokens: 1000, convAllowance: 10, bound: 20 })
-        expect(sent[0].caps).toMatchObject({ replyTokens: 0, runsPerDay: 0, maxSchedules: 0 })
+        expect(sent[0].caps).toMatchObject({ replyTokens: 0, runsPerDay: 0, maxSchedules: 0, lateMinutes: 15 })
     })
 
     test('host limits below the state limits stay: the entry is built under the stricter of the two', async () => {
-        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 5000, runsPerDay: 50, maxSchedules: 90 } })
+        putFile(world, { v: 1, runs: { on: true }, caps: { replyTokens: 5000, runsPerDay: 50, maxSchedules: 90, lateMinutes: 15 } })
         await storeRun('A')
         make({ prepare: capsReadingPrepare })
 

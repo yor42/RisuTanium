@@ -50,7 +50,7 @@ import { DBState } from '../../../ts/stores.svelte'
 import ScheduleRunCard from '../ScheduleRunCard.svelte'
 
 const text = language.scheduledRuns
-const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3 }
+const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 3, lateMinutes: 15 }
 const mounted: Array<ReturnType<typeof mount>> = []
 
 async function settle(): Promise<void> {

@@ -98,6 +98,7 @@ class SchedVectorsTest {
       assertEquals(name, want("runsPerDay"), caps.runsPerDay)
       assertEquals(name, want("tokensPerDay"), caps.tokensPerDay)
       assertEquals(name, want("maxSchedules"), caps.maxSchedules)
+      assertEquals(name, want("lateMinutes"), caps.lateMinutes)
     }
   }
 

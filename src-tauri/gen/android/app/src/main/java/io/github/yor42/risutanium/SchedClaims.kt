@@ -25,7 +25,6 @@ import kotlin.concurrent.withLock
 
 const val SCHED_HOST_JOB = "android-job"
 const val SCHED_HOST_PAGE = "page"
-const val SCHED_GRACE_MS = 15L * 60 * 1000
 const val SCHED_REPORTED_KEEP_MS = 8L * 24 * 60 * 60 * 1000
 
 // Fixed refusal codes of claim, noteAttempt and settle.
@@ -337,7 +336,7 @@ class SchedClaims(
   // Grants the occurrence (id, slotKey, slotAt) to `owner`. Checks in order: install, claims readable,
   // due readable, switch, entry present with equal rev and arm hash and the slot listed (unarmed), the
   // slot not before the arm, not in the future, no row of the id at or above slotAt (resolved), within
-  // the grace (inclusive), day readable, runs and tokens under the caps. A null `rev` skips the rev
+  // the late-start limit (inclusive), day readable, runs and tokens under the caps. A null `rev` skips the rev
   // comparison; the arm hash still has to match. The grant is on disk before this returns; an android-job
   // grant is live from that point on.
   fun claim(owner: SchedOwner, id: String, slotKey: String, slotAt: Long, rev: String?, armHash: String, now: Long): ClaimResult =
@@ -367,7 +366,7 @@ class SchedClaims(
         val at = SchedDue.integerAt(row["slotAt"])
         if (at == null || at >= slotAt) return ClaimResult.Refused(SCHED_CODE_RESOLVED)
       }
-      if (now > slotAt + SCHED_GRACE_MS) return ClaimResult.Refused(SCHED_CODE_LATE)
+      if (dueRead.caps.tooLate(slotAt, now)) return ClaimResult.Refused(SCHED_CODE_LATE)
       val dayRead = readDay(ready.doc["day"])
       if (dayRead is DayRead.Unreadable) return ClaimResult.Refused(SCHED_CODE_DAY_UNREADABLE)
       val day = rolled(dayRead, clock.dayKey(now))
@@ -630,8 +629,7 @@ class SchedClaims(
   // Two-phase sweep. Phase 1 (lock) snapshots abandoned claimed rows. Phase 2 (no lock) asks the
   // registered resolver, or reads OTHER when none is registered. Phase 3 (lock) converts only rows that
   // are still claimed, still abandoned and equal on attempt, record key and owner: SUCCESS becomes done
-  // (recovered), OTHER failed (interrupted), UNKNOWN stays. It also drops terminal rows reported more
-  // than SCHED_REPORTED_KEEP_MS ago. One write at most, none when nothing changed. Callers never hold the
+  // (recovered), OTHER failed (interrupted), UNKNOWN stays. It also prunes as `prune` does. One write at most, none when nothing changed. Callers never hold the
   // store lock.
   fun sweep(now: Long): SweepResult {
     val candidates = lock.withLock {
@@ -682,7 +680,8 @@ class SchedClaims(
   }
 
   // Drops terminal rows reported more than SCHED_REPORTED_KEEP_MS ago; unknown states and unreported
-  // rows stay.
+  // rows stay, and so does the newest row of every id: it is what says that an old slot was dealt with, and
+  // without it a slot that ran would count as missed and could run again.
   fun prune(now: Long): SweepResult = lock.withLock {
     val ready = load(false) as? Load.Ready ?: return SweepResult(0, 0, false)
     val pruned = pruneRows(ready.rows, now)
@@ -793,6 +792,13 @@ class SchedClaims(
   }
 
   private fun pruneRows(rows: JsonObj, now: Long): Int {
+    val newest = HashMap<String, Long>()
+    for ((_, value) in rows.members) {
+      val row = value as? JsonObj ?: continue
+      val id = row.str("id") ?: continue
+      val slotAt = SchedDue.integerAt(row["slotAt"]) ?: continue
+      newest[id] = maxOf(newest[id] ?: slotAt, slotAt)
+    }
     val drop = ArrayList<String>()
     for ((key, value) in rows.members) {
       val row = value as? JsonObj ?: continue
@@ -800,6 +806,8 @@ class SchedClaims(
       if (state !in SCHED_TERMINAL_STATES) continue
       if ((row["reported"] as? JsonBool)?.value != true) continue
       val at = row.num("at")?.toLongOrNull() ?: continue
+      val slotAt = SchedDue.integerAt(row["slotAt"])
+      if (slotAt != null && slotAt == newest[row.str("id")]) continue
       if (now - at > SCHED_REPORTED_KEEP_MS) drop.add(key)
     }
     for (key in drop) rows.members.remove(key)

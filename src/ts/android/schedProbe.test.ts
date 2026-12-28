@@ -193,7 +193,7 @@ describe('the claims wrappers', () => {
     test('snapshot reads the switch, the caps and the views of the host encoder', async () => {
         const pending = schedSnapshot([{ id: 'r1', armHash: 'H' }])
         expect(fake.postedTo('sched', 'snapshot')[0].args).toEqual([JSON.stringify([{ id: 'r1', armHash: 'H' }])])
-        const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20 }
+        const caps = { replyTokens: 1000, minutes: 5, runsPerDay: 10, tokensPerDay: 100000, maxSchedules: 20, lateMinutes: 15 }
         const entry = { slot: 'S', slotAt: 5, state: 'done', at: 6, owner: null }
         answerLast('snapshot', {
             ok: true, switchOn: true, caps,

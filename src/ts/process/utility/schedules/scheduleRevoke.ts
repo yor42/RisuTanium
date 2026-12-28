@@ -47,7 +47,7 @@ let sentCaps: string | null = null
 let seeded = false
 
 function capsKey(caps: ScheduleCaps): string {
-    return JSON.stringify([caps.replyTokens, caps.minutes, caps.runsPerDay, caps.tokensPerDay, caps.maxSchedules])
+    return JSON.stringify([caps.replyTokens, caps.minutes, caps.runsPerDay, caps.tokensPerDay, caps.maxSchedules, caps.lateMinutes])
 }
 
 /** Seeds every id in `ids` as unknown, once per page life, the first time a content round runs. */
