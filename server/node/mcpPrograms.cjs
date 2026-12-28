@@ -7,12 +7,19 @@
 // these arguments, this environment and this owner, not that a person pressed a
 // button. `start` alone spawns a program, after the setting and a yes.
 //
-// An owner is `ws:<workspace id>` or `mod:<module id>`; the prefix is always
-// present. A remembered yes is in `save/__mcp-programs.json`:
+// An owner is `ws:<workspace id>`, `mod:<module id>` or `run:<schedule id>`; the
+// prefix is always present. `run:` is a schedule's own yes. The schedule
+// runner's key starts programs for `run:` owners only, and reaches only the
+// programs started so; a page's key never reaches those. Only a key that is not
+// the runner's gives or takes such a yes (`setRun`). The yes stays in this file
+// and is never read from the schedule's confirmation: the runner's key can write
+// that file.
+//
+// A remembered yes is in `save/__mcp-programs.json`:
 // `{"v":1,"entries":[{owner,hash,at}]}`, with no command and no value. A file
 // that cannot be parsed, has another version or a wrong shape admits nothing and
-// is kept; the next Remember or restore clear renames it aside. An I/O error
-// admits nothing and the next call reads again.
+// is kept; the next Remember, yes of a schedule or restore clear renames it aside.
+// An I/O error admits nothing and the next call reads again.
 //
 // The names the user added besides the built-in ones are in
 // `save/__mcp-own-programs.json`: `{"v":1,"programs":[...]}`. It is read at
@@ -40,7 +47,8 @@ const OWN_FILE_LIMIT_BYTES = 256 * 1024;
 const OWN_LIST_LIMIT = 100;
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const HASH_RE = /^[0-9a-f]{64}$/;
-const OWNER_RE = /^(ws|mod):[\s\S]+$/;
+const OWNER_RE = /^(ws|mod|run):[\s\S]+$/;
+const RUN_PREFIX = 'run:';
 const ID_LIMIT = 1024;
 
 const ONCE_MS = 60 * 1000;
@@ -102,7 +110,7 @@ function isOwner(value) {
     return isId(value) && OWNER_RE.test(value);
 }
 
-// Exactly one workspace owner, or one or more module owners.
+// Exactly one workspace or schedule owner, or one or more module owners.
 function isOwnerList(value) {
     if (!Array.isArray(value) || value.length === 0 || !value.every(isOwner)) {
         return false;
@@ -138,8 +146,13 @@ function grantKey(page, owner, hash) {
     return JSON.stringify([page, owner, hash]);
 }
 
-// A workspace has its own process; modules that name one program share it.
-function programKey(owners, hash) {
+// A workspace has its own process; modules that name one program share it. Each
+// run of a schedule has its own too, because runs can overlap and the end of one
+// must not end another's program.
+function programKey(owners, hash, follower) {
+    if (owners[0].startsWith(RUN_PREFIX)) {
+        return JSON.stringify([owners[0], hash, follower]);
+    }
     return owners[0].startsWith('ws:') ? JSON.stringify([owners[0], hash]) : JSON.stringify(['mod', hash]);
 }
 
@@ -480,8 +493,10 @@ function createMcpPrograms(deps) {
         if (!enabled) {
             return refusal('off');
         }
-        if (!isPlainObject(body) || !isId(body.page) || !isOwner(body.owner) || !isHash(body.hash)
-            || !['once', 'session', 'remember'].includes(body.choice)) {
+        // A schedule's yes comes from `setRun` alone, so there is no single-use or
+        // session yes for a run.
+        if (!isPlainObject(body) || !isId(body.page) || !isOwner(body.owner) || body.owner.startsWith(RUN_PREFIX)
+            || !isHash(body.hash) || !['once', 'session', 'remember'].includes(body.choice)) {
             return refusal('bad-request');
         }
         const key = grantKey(body.page, body.owner, body.hash);
@@ -499,6 +514,42 @@ function createMcpPrograms(deps) {
         const entries = state.entries.filter((entry) => !(entry.owner === body.owner && entry.hash === body.hash));
         entries.push({ owner: body.owner, hash: body.hash, at: now() });
         return writeEntries(entries) ? ok() : refusal('io');
+    }
+
+    // Replaces the rows of one schedule in one write: rows of `hashes` stay with
+    // their time and the rest of that owner's go; `add` also stores the missing
+    // ones. A removal works while programs are off, as `revoke` does.
+    function setRun(body) {
+        if (!isPlainObject(body) || !isOwner(body.owner) || !body.owner.startsWith(RUN_PREFIX)
+            || !Array.isArray(body.hashes) || !body.hashes.every(isHash) || typeof body.add !== 'boolean') {
+            return refusal('bad-request');
+        }
+        if (body.add && !enabled) {
+            return refusal('off');
+        }
+        if (!ensureLoaded()) {
+            return refusal('io');
+        }
+        if (unreadable) {
+            // The file admits nothing, so there is nothing to take back.
+            if (!body.add) {
+                return ok();
+            }
+            if (!setAside()) {
+                return refusal('io');
+            }
+        }
+        const wanted = new Set(body.hashes);
+        const entries = state.entries.filter((entry) => entry.owner !== body.owner || wanted.has(entry.hash));
+        if (body.add) {
+            for (const hash of wanted) {
+                if (!entries.some((entry) => entry.owner === body.owner && entry.hash === hash)) {
+                    entries.push({ owner: body.owner, hash, at: now() });
+                }
+            }
+        }
+        const unchanged = entries.length === state.entries.length && entries.every((entry, index) => entry === state.entries[index]);
+        return unchanged || writeEntries(entries) ? ok() : refusal('io');
     }
 
     function list() {
@@ -557,11 +608,12 @@ function createMcpPrograms(deps) {
         return byKey.size;
     }
 
-    // The program unused longest that is not answering a call, or undefined.
+    // The program unused longest that is not answering a call, or undefined. A
+    // run's program is never ended for another start.
     function evictable() {
         let victim;
         for (const program of byKey.values()) {
-            if (program.pending.size === 0 && (victim === undefined || program.lastUse < victim.lastUse)) {
+            if (!program.forRun && program.pending.size === 0 && (victim === undefined || program.lastUse < victim.lastUse)) {
                 victim = program;
             }
         }
@@ -822,7 +874,7 @@ function createMcpPrograms(deps) {
 
     // The one place a program is spawned. Its callers have checked the setting
     // and a yes for the hash of exactly these values.
-    function spawnProgram(launch, pairs, key) {
+    function spawnProgram(launch, pairs, key, forRun) {
         let cwd = tmpdir;
         try {
             if (fs.statSync(homedir).isDirectory()) {
@@ -851,7 +903,7 @@ function createMcpPrograms(deps) {
             settle = resolve;
         });
         const program = {
-            id: randomBytes(16).toString('hex'), key, child, started, settle,
+            id: randomBytes(16).toString('hex'), key, forRun, child, started, settle,
             followers: new Map(), pending: new Map(),
             init: { result: undefined, sentKey: null, waiters: [], notified: false },
             spawnedAt: t, lastContact: t, lastUse: t,
@@ -908,7 +960,9 @@ function createMcpPrograms(deps) {
         program.lastContact = follower.lastHeard;
     }
 
-    async function start(body) {
+    // `runner` says the request carries the schedule runner's key. The route sets
+    // it from the verified key; the body is never asked.
+    async function start(body, { runner = false } = {}) {
         // Before the request is read: nothing of it matters while this is off.
         if (!enabled) {
             return refusal('off');
@@ -916,6 +970,11 @@ function createMcpPrograms(deps) {
         if (!isPlainObject(body) || !isId(body.page) || !isId(body.follower) || !isOwnerList(body.owners)
             || typeof body.command !== 'string' || !Array.isArray(body.args) || !body.args.every((arg) => typeof arg === 'string')
             || !isPairList(body.env)) {
+            return refusal('bad-request');
+        }
+        // The runner starts for a schedule, and only the runner does.
+        const forRun = body.owners[0].startsWith(RUN_PREFIX);
+        if (runner !== forRun) {
             return refusal('bad-request');
         }
         const args = [...body.args];
@@ -929,15 +988,17 @@ function createMcpPrograms(deps) {
         // No await from here to the spawn: a restore clear cannot come between a
         // yes and the program it admits.
         const hash = programHash(body.command, args, pairs);
-        const standing = isStanding(body.page, body.owners, hash);
-        const single = standing ? null : onceFor(body.page, body.owners, hash);
+        // A run has only the stored yes of its own schedule.
+        const standing = forRun ? isRemembered(body.owners[0], hash) : isStanding(body.page, body.owners, hash);
+        const single = standing || forRun ? null : onceFor(body.page, body.owners, hash);
         if (!standing && single === null) {
             return refusal('approval-needed');
         }
-        const key = programKey(body.owners, hash);
+        const key = programKey(body.owners, hash, body.follower);
         let program = byKey.get(key);
         if (program === undefined && runningCount() >= PROGRAM_LIMIT) {
-            const victim = evictable();
+            // Nobody is there to notice a program ended for an unattended run.
+            const victim = forRun ? undefined : evictable();
             if (victim === undefined) {
                 return refusal('too-many');
             }
@@ -947,7 +1008,7 @@ function createMcpPrograms(deps) {
             once.delete(single);
         }
         if (program === undefined) {
-            program = spawnProgram(launch, pairs, key);
+            program = spawnProgram(launch, pairs, key, forRun);
             if (program === null) {
                 return refusal('start-failed');
             }
@@ -959,18 +1020,19 @@ function createMcpPrograms(deps) {
         return ok({ program: program.id });
     }
 
-    // The program and follower of a request, when both are still known.
-    function followerOf(body) {
+    // The program and follower of a request, when both are still known. To a
+    // caller of the other kind the program is unknown.
+    function followerOf(body, runner) {
         const program = programs.get(body.program);
         const follower = program?.followers.get(body.follower);
-        return follower === undefined ? null : { program, follower };
+        return follower === undefined || program.forRun !== runner ? null : { program, follower };
     }
 
-    function send(body) {
+    function send(body, { runner = false } = {}) {
         if (!isPlainObject(body) || !Number.isSafeInteger(body.n) || body.n < 0 || !isPlainObject(body.message)) {
             return refusal('bad-request');
         }
-        const found = followerOf(body);
+        const found = followerOf(body, runner);
         if (found === null || found.program.ended) {
             return refusal('gone');
         }
@@ -1017,12 +1079,12 @@ function createMcpPrograms(deps) {
         return ok();
     }
 
-    async function follow(body) {
+    async function follow(body, { runner = false } = {}) {
         if (!isPlainObject(body) || !Number.isSafeInteger(body.after) || body.after < 0
             || !Number.isFinite(body.waitMs) || body.waitMs < 0) {
             return refusal('bad-request');
         }
-        const found = followerOf(body);
+        const found = followerOf(body, runner);
         if (found === null) {
             return refusal('gone');
         }
@@ -1059,13 +1121,16 @@ function createMcpPrograms(deps) {
     }
 
     // `now` ends the program for everybody; without it the follower only leaves.
-    function stop(body) {
+    function stop(body, { runner = false } = {}) {
         if (!isPlainObject(body) || typeof body.now !== 'boolean') {
             return refusal('bad-request');
         }
         const program = programs.get(body.program);
         if (program === undefined) {
             return ok();
+        }
+        if (program.forRun !== runner) {
+            return refusal('gone');
         }
         if (body.now) {
             end(program);
@@ -1079,7 +1144,7 @@ function createMcpPrograms(deps) {
         return ok();
     }
 
-    return { load, approved, approve, start, send, follow, stop, list, revoke, restoreClear, ownList, ownCheck, ownAdd, ownRemove, stopAll, sweep };
+    return { load, approved, approve, setRun, start, send, follow, stop, list, revoke, restoreClear, ownList, ownCheck, ownAdd, ownRemove, stopAll, sweep };
 }
 
 module.exports = { createMcpPrograms, FILE_NAME, OWN_FILE_NAME };

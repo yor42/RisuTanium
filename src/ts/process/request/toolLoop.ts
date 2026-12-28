@@ -140,7 +140,7 @@ export type ToolLoopState = {
 export type UnattendedFolderChange = { readonly op: 'create' | 'replace' | 'delete' | 'move', readonly rels: readonly string[] }
 
 /** What an unattended run's tool authority is, read fresh for each call; `ok: false` is a failed read. */
-export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[] } | { readonly ok: false }
+export type UnattendedSnapshot = { readonly ok: true, readonly tools: boolean, readonly files: boolean, readonly services?: readonly { readonly id: string, readonly hash: string }[], readonly appData?: boolean, readonly deletes?: boolean, readonly checklist?: boolean } | { readonly ok: false }
 
 /** What one call of a picked server came back with. `outcome` overrides how the loop counts it; without it the text decides. */
 export type UnattendedServiceResult = {
@@ -162,7 +162,7 @@ export type UnattendedServices = {
 export type UnattendedPolicy = 'deny' | 'notify' | 'skip'
 
 /** The closed set of reasons an unattended refusal can carry; the record's `exceptions` rows use exactly these. */
-export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused' | 'services-off' | 'folder-access'
+export type UnattendedReason = 'tools-off' | 'files-off' | 'class' | 'no-row' | 'change-limit' | 'no-undo-copy' | 'runnable-name' | 'log-unwritable' | 'workspace-full' | 'workspace-off' | 'folder-missing' | 'refused' | 'services-off' | 'folder-access' | 'checklist-changed'
 
 /** One refused call as the run reports it: the tool, its class (null when unclassified), what the record calls the outcome and why. */
 export type UnattendedException = {

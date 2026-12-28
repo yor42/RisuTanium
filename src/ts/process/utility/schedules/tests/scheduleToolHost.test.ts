@@ -42,6 +42,17 @@ vi.mock('../../../../network/untrustedFetch', () => ({
     },
 }))
 
+const undo = vi.hoisted(() => ({ limits: null as { changes: number, bytes: number, days: number } | 'default' | null, fail: false }))
+
+vi.mock('../../../../storage/nodeStorage', () => ({
+    nodeCaps: async (): Promise<{ workspaceUndo: typeof undo.limits }> => {
+        if (undo.fail) {
+            throw new Error('caps')
+        }
+        return { workspaceUndo: undo.limits }
+    },
+}))
+
 const waiting = vi.hoisted(() => ({ capable: false, fail: false, asked: 0 }))
 
 vi.mock('../nodeRunnerTransport', () => ({
@@ -55,7 +66,7 @@ vi.mock('../nodeRunnerTransport', () => ({
 }))
 
 import { setPageStorageMode } from '../../../../storage/pageStorageMode'
-import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from '../scheduleToolHost'
+import { fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost, serverUndoLimits } from '../scheduleToolHost'
 import { resetNodeRunnerGateForTests, setNodeRunnerGateForTests } from '../nodeRunnerGate'
 import { resetNodeScheduleForTests, setNodeCommandsOpenForTests } from '../scheduleStateNode'
 
@@ -67,6 +78,8 @@ beforeEach(() => {
     workspace.fail = false
     library.caps = null
     library.fail = false
+    undo.limits = null
+    undo.fail = false
     waiting.capable = false
     waiting.fail = false
     waiting.asked = 0
@@ -184,5 +197,17 @@ describe('scheduleToolHost', () => {
         library.fail = true
         expect(await libraryServersAvailable()).toBe(false)
         expect(await libraryPrivateAllowed()).toBe(false)
+    })
+
+    test('the Undo limits for the card are the server\'s own numbers in whole megabytes, and none when unknown', async () => {
+        undo.limits = { changes: 7, bytes: 80 * 2 ** 20 + 5, days: 3 }
+        expect(await serverUndoLimits()).toEqual({ changes: 7, megabytes: 80, days: 3 })
+        undo.limits = 'default'
+        expect(await serverUndoLimits()).toEqual({ changes: 50, megabytes: 50, days: 30 })
+        undo.limits = null
+        expect(await serverUndoLimits()).toBeNull()
+        undo.limits = 'default'
+        undo.fail = true
+        expect(await serverUndoLimits()).toBeNull()
     })
 })

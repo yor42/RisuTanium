@@ -92,7 +92,7 @@ export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: To
         const readOnlyTools: AdvertisedTool[] = input.workspace === null && input.pure === true ? PURE_TOOLS.map((tool) => ({ ...tool, mcpURL: PURE_URL })) : []
         return { tools: readOnlyTools, advertised: new Set(readOnlyTools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
     }
-    // `folderDelete: false` (an unattended run, which never deletes) leaves `folder_delete` out of every folder tool list below.
+    // `folderDelete: false` (an unattended run whose schedule may not delete) leaves `folder_delete` out of every folder tool list below.
     const deleteOffered = (tool: { name: string }): boolean => input.folderDelete !== false || tool.name !== 'folder_delete'
     // The grant tools of a run that holds assistant folder grants (never a read-only request, which returned above). Without a
     // workspace folder they follow the other tools; a workspace folder's own tools win and grants add none (they are never both held).

@@ -1,9 +1,10 @@
 // @vitest-environment node
 /**
  * The `/api/mcp-programs/*` routes of the real `server/node/server.cjs` with the synthetic MCP program of
- * `fixtures/syntheticMcpServer.cjs`. They protect: with the setting off nothing starts, no request without a signed-in
- * page (the schedule runner's key included) is read on any route, a program and everything it started end with the last
- * page or with the server, and the page's own code (`spawnStdioClient` with the Node link) reaches it.
+ * `fixtures/syntheticMcpServer.cjs`. They protect: with the setting off nothing starts, no request without a known key is
+ * read on any route, the schedule runner's key is read only on the four routes of a program and reaches only the programs
+ * of its scheduled runs, on a yes it cannot give itself, a program and everything it started end with the last page or
+ * with the server, and the page's own code (`spawnStdioClient` with the Node link) reaches it.
  *
  * L1 runs the real link, spawn body and `MCPClient`; platform, alert, language and network modules they import are mocked.
  */
@@ -35,7 +36,9 @@ const launch = requireModule(fileURLToPath(new URL('../../../../../server/node/m
 }
 
 const SERVER_PROGRAM = fileURLToPath(new URL('./fixtures/syntheticMcpServer.cjs', import.meta.url))
-const ROUTES = ['approved', 'approve', 'start', 'send', 'follow', 'stop', 'list', 'revoke', 'restore-clear', 'own-list', 'own-check', 'own-add', 'own-remove'] as const
+const ROUTES = ['approved', 'approve', 'run-approvals', 'start', 'send', 'follow', 'stop', 'list', 'revoke', 'restore-clear', 'own-list', 'own-check', 'own-add', 'own-remove'] as const
+/** The routes the schedule runner's key is read on. */
+const PROGRAM_ROUTES: readonly string[] = ['start', 'send', 'follow', 'stop']
 
 interface Reply {
     status: number
@@ -196,7 +199,7 @@ describe('L3: signed-in pages only', () => {
         await loginAndPair(fx.baseUrl, fx.saveDir, runner)
     }, 60_000)
 
-    test('no header, a bad token and the runner\'s key are refused on all thirteen routes before the body is read', async () => {
+    test('no header and a bad token are refused on every route, and the runner\'s key on all but the four program routes, before the body is read', async () => {
         const stranger = await createKeyPair()
         const callers: [string, () => Promise<string | undefined>, number][] = [
             ['no header', async () => undefined, 400],
@@ -205,6 +208,9 @@ describe('L3: signed-in pages only', () => {
         ]
         for (const [label, auth, status] of callers) {
             for (const route of ROUTES) {
+                if (status === 403 && PROGRAM_ROUTES.includes(route)) {
+                    continue
+                }
                 for (const list of owners) {
                     const answer = await stalled(route, await auth(), `{"page":"p","owners":${JSON.stringify(list)},"owner":${JSON.stringify(list[0])},`)
                     expect(answer.status, `${label} ${route} ${list[0]}`).toBe(status)
@@ -213,6 +219,44 @@ describe('L3: signed-in pages only', () => {
                     }
                 }
             }
+        }
+    }, 60_000)
+
+    test('on the four program routes the runner\'s key is refused for a workspace and a module after the body', async () => {
+        const auth: Caller = () => runner.token()
+        for (const list of owners) {
+            const start = { page: 'p', follower: 'f', owners: list, command: 'node', args: [SERVER_PROGRAM], env: [], runner: false }
+            const answer = await request(fx, 'start', start, auth)
+            expect([answer.status, answer.json.code], list[0]).toEqual([400, 'bad-request'])
+        }
+        const program = await startOn(fx, 'mod:a-module', 'page-follower')
+        const calls: [string, object][] = [
+            ['send', { program, follower: 'page-follower', n: 1, message: { jsonrpc: '2.0', id: 'x', method: 'ping' } }],
+            ['follow', { program, follower: 'page-follower', after: 0, waitMs: 0 }],
+            ['stop', { program, follower: 'page-follower', now: true }],
+        ]
+        for (const [route, body] of calls) {
+            const answer = await request(fx, route, { ...body, runner: false }, auth)
+            expect([answer.status, answer.json.code], route).toEqual([404, 'gone'])
+        }
+        expect((await request(fx, 'follow', { program, follower: 'page-follower', after: 0, waitMs: 0 })).status).toBe(200)
+        expect((await request(fx, 'stop', { program, follower: 'page-follower', now: true })).status).toBe(200)
+    }, 60_000)
+
+    test('a runner binding that cannot be read refuses the four program routes to everybody', async () => {
+        const binding = join(fx.saveDir, '__schedule-runner.json')
+        const saved = await readFile(binding, 'utf8')
+        await rm(binding, { force: true })
+        await mkdir(binding)
+        try {
+            for (const route of PROGRAM_ROUTES) {
+                const answer = await stalled(route, await fx.authHeader(), '{"page":"p",')
+                expect(answer.status, route).toBe(500)
+                expect(answer.body).toContain('schedule-runner-io')
+            }
+        } finally {
+            await rm(binding, { recursive: true })
+            await writeFile(binding, saved)
         }
     }, 60_000)
 
@@ -245,10 +289,10 @@ async function request(server: NodeServerFixture, route: string, body: unknown, 
 }
 
 /** The pids the `pids` tool of the synthetic program reports, asked as follower `follower`. */
-async function pidsOf(server: NodeServerFixture, program: string, follower: string, id: string, n: number): Promise<{ pid: number, childPid: number | null }> {
+async function pidsOf(server: NodeServerFixture, program: string, follower: string, id: string, n: number, auth?: Caller): Promise<{ pid: number, childPid: number | null }> {
     const message = { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'pids' } }
-    expect((await request(server, 'send', { program, follower, n, message })).status).toBe(200)
-    const answer = await request(server, 'follow', { program, follower, after: n - 1, waitMs: 15_000 })
+    expect((await request(server, 'send', { program, follower, n, message }, auth)).status).toBe(200)
+    const answer = await request(server, 'follow', { program, follower, after: n - 1, waitMs: 15_000 }, auth)
     const found = JSON.parse(JSON.parse(answer.json.messages![0].text).result.content[0].text) as { pid: number, childPid: number | null }
     pids.push(found.pid, ...(found.childPid === null ? [] : [found.childPid]))
     return found
@@ -500,4 +544,96 @@ describe('L5: the own programs', () => {
         expect((await request(server, 'start', { ...start, follower: 'g' })).json.code).toBe('not-allowed')
         await request(server, 'stop', { program: begun.json.program, follower: 'f', now: true })
     }, 60_000)
+})
+
+describe('L7: a scheduled run', () => {
+    let server: NodeServerFixture
+    let runner: TestKeyPair
+    const env: [string, string][] = [['SYN_K', 'v']]
+    const args = [SERVER_PROGRAM]
+    const hash = hashOf(args, env)
+    const FILE = '__mcp-programs.json'
+    const rows = async () => (JSON.parse(await readFile(join(server.saveDir, FILE), 'utf8')) as { entries: { owner: string }[] }).entries
+    const hidden: Caller = () => runner.token()
+    const run = (owner = 'run:s1') => ({ page: 'hidden', follower: 'r', owners: [owner], command: 'node', args, env })
+
+    beforeAll(async () => {
+        server = await startNodeServer({ env: ON })
+        runner = await createKeyPair()
+        await loginAndPair(server.baseUrl, server.saveDir, runner)
+        await writeFile(join(server.saveDir, FILE), JSON.stringify({ v: 1, entries: [{ owner: 'run:s1', hash, at: 1 }] }))
+        await server.restart()
+    }, 60_000)
+
+    afterAll(async () => {
+        await server?.stop()
+    })
+
+    test('the runner starts its ticked program beside a module\'s, and neither side reaches the other\'s', async () => {
+        const begun = await request(server, 'start', run(), hidden)
+        expect([begun.status, begun.json.code]).toEqual([200, undefined])
+        const own = begun.json.program!
+        const module = await startOn(server, 'mod:a', 'm', env)
+        expect(module).not.toBe(own)
+        const mine = await pidsOf(server, own, 'r', 'a', 1, hidden)
+        const theirs = await pidsOf(server, module, 'm', 'b', 1)
+        expect(theirs.pid).not.toBe(mine.pid)
+
+        // A page's key, whatever the body claims.
+        const claimed = await request(server, 'start', { ...run(), runner: true, forRun: true })
+        expect([claimed.status, claimed.json.code]).toEqual([400, 'bad-request'])
+        const message = { jsonrpc: '2.0', id: 'c', method: 'ping' }
+        for (const [route, body] of [
+            ['send', { program: own, follower: 'r', n: 5, message }],
+            ['follow', { program: own, follower: 'r', after: 0, waitMs: 0 }],
+            ['stop', { program: own, follower: 'r', now: true }],
+        ] as const) {
+            const answer = await request(server, route, { ...body, runner: true })
+            expect([answer.status, answer.json.code], route).toEqual([404, 'gone'])
+        }
+        expect(alive(mine.pid)).toBe(true)
+
+        const other = await request(server, 'start', run('run:s2'), hidden)
+        expect([other.status, other.json.code]).toEqual([403, 'approval-needed'])
+
+        expect((await request(server, 'stop', { program: own, follower: 'r', now: true }, hidden)).status).toBe(200)
+        await gone(mine.pid, mine.childPid)
+        await pidsOf(server, module, 'm', 'c', 2)
+        expect((await request(server, 'stop', { program: module, follower: 'm', now: true })).status).toBe(200)
+    }, 60_000)
+
+    test('only a page gives and takes the yes', async () => {
+        const body = { owner: 'run:s3', hashes: [hash], add: true }
+        const refused = await request(server, 'run-approvals', body, hidden)
+        expect([refused.status, refused.json.code]).toEqual([403, 'schedule-runner-refused'])
+        expect((await rows()).map((row) => row.owner)).not.toContain('run:s3')
+        expect((await request(server, 'start', run('run:s3'), hidden)).status).toBe(403)
+
+        expect((await request(server, 'run-approvals', body)).status).toBe(200)
+        const begun = await request(server, 'start', run('run:s3'), hidden)
+        expect(begun.status).toBe(200)
+        expect((await request(server, 'stop', { program: begun.json.program, follower: 'r', now: true }, hidden)).status).toBe(200)
+
+        expect((await request(server, 'run-approvals', { owner: 'run:s3', hashes: [], add: false })).status).toBe(200)
+        expect((await request(server, 'start', run('run:s3'), hidden)).status).toBe(403)
+    }, 60_000)
+
+    test('a restore clear takes the yes and ends the run\'s program', async () => {
+        const begun = await request(server, 'start', run(), hidden)
+        expect(begun.status).toBe(200)
+        const running = await pidsOf(server, begun.json.program!, 'r', 'd', 1, hidden)
+        expect((await request(server, 'restore-clear', {})).status).toBe(200)
+        await gone(running.pid, running.childPid)
+        expect(await rows()).toEqual([])
+        expect((await request(server, 'start', run(), hidden)).json.code).toBe('approval-needed')
+    }, 60_000)
+
+    test('with the programs off nothing is given or started, and a yes is still taken back', async () => {
+        expect((await request(server, 'run-approvals', { owner: 'run:s1', hashes: [hash], add: true })).status).toBe(200)
+        await server.restart({ env: { ...FAST_RUNNER_POLL, RISU_MCP_PROGRAMS: '' } })
+        expect((await request(server, 'start', run(), hidden)).json.code).toBe('off')
+        expect((await request(server, 'run-approvals', { owner: 'run:s4', hashes: [hash], add: true })).json.code).toBe('off')
+        expect((await request(server, 'run-approvals', { owner: 'run:s1', hashes: [], add: false })).status).toBe(200)
+        expect(await rows()).toEqual([])
+    }, 90_000)
 })

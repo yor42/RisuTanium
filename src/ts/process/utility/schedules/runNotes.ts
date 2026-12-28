@@ -5,6 +5,7 @@ import type { OpenAIChat } from '../../index.svelte'
 import { checklistPromptBlock, readChecklist } from '../conversations/checklist'
 import { overWindow } from '../conversations/compaction'
 import { readCompaction, type Conversation, type Turn } from '../conversations/conversationModel'
+import { readIrisCardShapes } from '../conversations/irisCards'
 import { usedMemoryMember, type UsedMemoryMember } from '../conversations/usedMemory'
 import { recallMemory, renderMemoryBlock, revalidate, storedRecallLimits, type RecalledItem } from '../memory/memoryRecall'
 import { itemCrossesPlace, type MemoryReader } from '../memory/memorySources'
@@ -13,25 +14,47 @@ import { assembleUtilityPrompt } from '../utilityPrompt'
 
 /**
  * What a scheduled run sends and reads: the messages of its request, and the remembered notes, past chats and checklist that
- * go with them. The page runner and the due-entry preparer both build their request here. Nothing here writes. A run only
- * reads the checklist, and a failure to read memory gives a request without notes.
+ * go with them. The page runner and the due-entry preparer both build their request here. Cards of earlier replies add their
+ * `[Note]` lines as in a normal send. Nothing here writes. A failure
+ * to read memory gives a request without notes.
  */
 
 /**
- * The messages a run on `copy` sends: the stored turns after the compaction point (and the summary), the Hybrid persona, the
- * preset's instructions, the checklist (read-only) and the memory block, with `extraUserText` as a last user turn where no
- * stored turn holds the schedule's message.
+ * The suggestion-card notes, loaded by `recallRunNotes` once a chat holds cards: its graph reaches Studio code, so a run
+ * without cards never loads it. A load that fails leaves the lines out.
  */
-export function runPromptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null, memoryBlock = ''): OpenAIChat[] {
+let cardNotes: typeof import('../conversations/irisCardNote') | null = null
+
+async function loadCardNotes(saved: Conversation): Promise<void> {
+    if (cardNotes !== null || !saved.turns.some((turn) => readIrisCardShapes(turn).kind === 'items')) {
+        return
+    }
+    try {
+        cardNotes = await import('../conversations/irisCardNote')
+    } catch (error) {
+        console.error(error)
+    }
+}
+
+/**
+ * The messages a run on `copy` sends: the stored turns after the compaction point (and the summary), the Hybrid persona, the
+ * preset's instructions, the checklist and the memory block, with `extraUserText` as a last user turn where no stored turn holds
+ * the schedule's message. `changesChecklist` is true only for a request that offers the checklist tool, which its introduction then names.
+ */
+export function runPromptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null, memoryBlock = '', changesChecklist = false): OpenAIChat[] {
     const shown = saved.turns.map(shownTurnOf).map(labelledTurn)
     const ids = saved.turns.map((turn) => turn.id)
     const compaction = readCompaction(saved)
-    const turns = promptTurnsAfter(shown, ids, compaction === undefined ? null : compaction.through)
+    const through = compaction === undefined ? null : compaction.through
+    const notes = cardNotes?.irisCardNotes({ conversationId: saved.id, priorIds: ids, through })
+    const turns = promptTurnsAfter(shown, ids, through, notes?.byTurn)
     if (extraUserText !== null) {
         turns.push({ role: 'user', content: extraUserText })
     }
-    const checklist = checklistPromptBlock(readChecklist(saved.record.checklist), false)
-    return assembleUtilityPrompt(copy, turns, '', compaction?.summary, copy.persona, checklist, memoryBlock)
+    const checklist = checklistPromptBlock(readChecklist(saved.record.checklist), changesChecklist)
+    const summary = compaction?.summary
+    const noted = summary !== undefined && notes !== undefined && notes.afterSummary !== '' ? `${summary}\n\n${notes.afterSummary}` : summary
+    return assembleUtilityPrompt(copy, turns, '', noted, copy.persona, checklist, memoryBlock)
 }
 
 /** The notes and past messages chosen for a run; each request checks them again. */
@@ -65,6 +88,7 @@ function isOwnMessage(turn: Turn, own: RunNotesRequest['own']): boolean {
 export async function recallRunNotes(input: RunNotesRequest): Promise<RunNotes | null> {
     try {
         const { copy, saved, extraUserText, conversationId } = input
+        await loadCardNotes(saved)
         const reader = memoryReaderFor({ assistantId: input.assistantId, workspaceId: null })
         if (reader === null) {
             return null

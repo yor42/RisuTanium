@@ -81,7 +81,7 @@ vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => hostState.tools,
     fileOperationsAvailable: async () => hostState.tools,
-    fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
+    fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }), serverUndoLimits: async () => null,
     libraryServersAvailable: async () => hostState.tools,
     scheduleHostKind: async () => null,
     libraryPrivateAllowed: async () => false,
@@ -360,6 +360,16 @@ describe('the rows', () => {
         expect(filled(items[1])).toHaveLength(7)
         expect(items[2].querySelector('[data-testid="week-strip"]')).toBeNull()
         expect(byId(items[2], 'scheduled-run-repeat')?.textContent).toContain('2027')
+    })
+
+    test.each<[string, WallRepeat, string]>([
+        ['every 4 hours', { kind: 'hours', every: 4 }, text.repeatHoursOn(4)],
+        ['monthly', { kind: 'monthly', day: 31 }, text.repeatMonthlyOn(31)],
+    ])('T18 a run that repeats %s shows its sentence and no week strip', async (_name, repeat, sentence) => {
+        const root = await render(listing([row('h1', 'active', { repeat })]))
+        const item = root.querySelector('[data-testid="scheduled-run-item"]')!
+        expect(item.querySelector('[data-testid="week-strip"]')).toBeNull()
+        expect(byId(item, 'scheduled-run-repeat')?.textContent?.trim()).toBe(sentence)
     })
 
     test('T-W2 a paused row says Paused and offers Resume', async () => {

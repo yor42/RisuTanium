@@ -11,6 +11,7 @@ import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
 import { getModelContextLimit } from '../../../model/modelData/modelDataService.svelte'
 import { getModelInfo } from '../../../model/modellist'
+import { isNodeProgramsPage } from '../../mcp/nodePrograms'
 import { isPluginModel } from '../../../model/pluginModel'
 import { memoryReaderFor, resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
@@ -20,7 +21,7 @@ import { lastNodeRunnerZone, readNodeRunnerNote } from './nodeRunnerNote'
 import { localZone, requestRescan } from './remindRuntime'
 import { isArmed, makeArm, scheduleArmHash } from './scheduleArmHash'
 import { abortScheduledRuns } from './scheduleClaimRegistry'
-import { dueSlot, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
+import { dueSlot, isHourStep, isMonthDay, readWallTrigger, type DueResult, type WallRepeat, type WallTrigger } from './scheduleDue'
 import {
     CAP_RANGES, capReached, capValue, capsOf, claimKey, copyRecord, dayOf, isDoneByYou, isRecord, ledgerOf, ownMember, readRunEntry, setMember,
     type ScheduleCaps, type ScheduleRunEntry,
@@ -77,6 +78,8 @@ export type RunRepeatInput =
     | { kind: 'daily' }
     | { kind: 'weekdays' }
     | { kind: 'weekly', days: number[] }
+    | { kind: 'hours', every: number }
+    | { kind: 'monthly', day: number }
 /**
  * What the person allowed a run to do with tools. `undefined` on an input means this page sets no authority: a create writes no
  * member, an edit keeps the item's members as they are. `files` counts only with `tools` on.
@@ -88,6 +91,10 @@ export type RunAuthorityInput = {
     /** How long a paused call waits, with `pause` only. Absent, an edit keeps whatever the item stores. */
     pauseHours?: number
     services?: readonly ScheduleServicePick[]
+    /** Whether the run may change characters and settings. Kept in the arm only, like `files`. */
+    appData?: true
+    /** Whether the run may delete files. Kept in the arm only, and only with `files` on. */
+    deletes?: true
 }
 export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
@@ -97,7 +104,7 @@ export type RunFailureReason =
     | 'conversation-gone' | 'no-preset' | 'assistant' | 'preset-refused' | 'no-model' | 'max-schedules'
     | 'state-unreadable' | 'sealed' | 'unsupported' | 'arm-failed'
     | 'list-refused' | 'absent' | 'not-editable' | 'edit-failed' | 'caps-invalid' | 'caps-unreadable' | 'store-refused' | 'native-refused'
-    | 'unpaired'
+    | 'unpaired' | 'programs-refused'
 export type RunFailure = {
     ok: false
     reason: RunFailureReason
@@ -383,6 +390,10 @@ function checkFields(text: string, h: number, m: number, repeat: RunRepeatInput,
             return null
         case 'weekly':
             return validDays(repeat.days) ? null : fail('invalid-days')
+        case 'hours':
+            return isHourStep(repeat.every) ? null : fail('invalid-time')
+        case 'monthly':
+            return isMonthDay(repeat.day) ? null : fail('invalid-time')
         default:
             return fail('invalid-time')
     }
@@ -393,9 +404,14 @@ function storedRepeat(repeat: RunRepeatInput): JsonObject {
     switch (repeat.kind) {
         case 'once': return { kind: 'once', date: repeat.date }
         case 'weekly': return { kind: 'weekly', days: [...repeat.days].sort((a, b) => a - b) }
+        case 'hours': return { kind: 'hours', every: repeat.every }
+        case 'monthly': return { kind: 'monthly', day: repeat.day }
         default: return { kind: repeat.kind }
     }
 }
+
+/** The member each repeat kind keeps beside `kind`; `daily` and `weekdays` have none. */
+const REPEAT_MEMBER: Readonly<Record<string, string>> = { once: 'date', weekly: 'days', hours: 'every', monthly: 'day' }
 
 export type RunEditValues = { text: string, h: number, m: number, repeat: RunRepeatInput, presetId: string, authority?: RunAuthorityInput }
 
@@ -403,7 +419,7 @@ export type RunEditValues = { text: string, h: number, m: number, repeat: RunRep
  * The assignments of an Edit, on a deep plain copy of the stored entry: text, time, repeat, preset and, when the page sets an
  * authority, the `tools`/`onException`/`pauseHours` members (tools off removes all; a choice other than `pause` removes
  * `pauseHours`; `pause` without hours keeps what is stored). The repeat is edited in place: its kind is set, the
- * member of the old kind (`date` or `days`) goes when the kind changes, and every other member stays. `files` is never written
+ * member of the old kind (`date`, `days`, `every` or `day`) goes when the kind changes, and every other member stays. `files` is never written
  * into the item: it lives only in the arm.
  */
 export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
@@ -412,12 +428,8 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     const repeat = plainObject(trigger.repeat)
     const run = plainObject(copy.run)
     const next = storedRepeat(values.repeat)
-    if (repeat.kind !== next.kind) {
-        if (repeat.kind === 'once') {
-            delete repeat.date
-        } else if (repeat.kind === 'weekly') {
-            delete repeat.days
-        }
+    if (repeat.kind !== next.kind && typeof repeat.kind === 'string' && Object.hasOwn(REPEAT_MEMBER, repeat.kind)) {
+        delete repeat[REPEAT_MEMBER[repeat.kind]]
     }
     for (const name of Object.keys(next)) {
         repeat[name] = next[name]
@@ -443,12 +455,12 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     }
 }
 
-/** The arm authority a save writes: `tools`, `files` and the picked servers only with tools on, otherwise none. */
+/** The arm authority a save writes: `tools`, `files`, the picked servers and `appData` only with tools on, `deletes` only with `files` on too, otherwise none. */
 function authorityAuth(authority: RunAuthorityInput | undefined): ScheduleArmAuth | undefined {
     if (authority?.tools !== true) {
         return undefined
     }
-    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }) }
+    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }), ...(authority.appData === true ? { appData: true as const } : {}), ...(authority.files && authority.deletes === true ? { deletes: true as const } : {}) }
 }
 
 /** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */
@@ -472,6 +484,42 @@ function buildRunItem(id: string, conversationId: string, values: RunEditValues,
         }
     }
     return item
+}
+
+// ---- The programs of a schedule on a Node server ----
+
+/**
+ * What the picks of a save that are local programs start with, as the server hashes it. A pick whose definition changed
+ * since its tick, or whose key is missing, gives no hash and so no yes. Empty on a page with no such server.
+ */
+async function programHashes(auth: ScheduleArmAuth | undefined): Promise<string[]> {
+    const picks = auth?.services ?? []
+    if (!isNodeProgramsPage() || picks.length === 0) {
+        return []
+    }
+    const [{ libraryProgram }, { connectionKey }] = await Promise.all([
+        import('../../mcp/stdioApprovalList'), import('../../../connections/keyAccess'),
+    ])
+    const hashes: string[] = []
+    for (const pick of picks) {
+        const found = await libraryProgram(pick.id, pick.hash, connectionKey)
+        if (found !== null) {
+            hashes.push(found.hash)
+        }
+    }
+    return hashes
+}
+
+/**
+ * The server's yes of a schedule: kept for `hashes`, taken back for the rest, and with `add` also stored. False when the
+ * server did not take it. It is never read from, or written to, the schedule's confirmation: the runner's key can write that file.
+ */
+async function setPrograms(id: string, hashes: readonly string[], add: boolean): Promise<boolean> {
+    if (!isNodeProgramsPage()) {
+        return true
+    }
+    const { setRunPrograms } = await import('../../mcp/stdioApproval')
+    return await setRunPrograms(id, hashes, add)
 }
 
 // ---- The list ----
@@ -538,8 +586,9 @@ async function preRead(): Promise<{ ok: true, supported: boolean, maxSchedules: 
 
 // ---- Commands ----
 
-export type CreateRunResult = { ok: true, id: string, armed: boolean } | RunFailure
-export type EditRunResult = { ok: true, armed: boolean } | RunFailure
+/** `programsNotAllowed`: the schedule is saved, but the server did not store the yes of its programs. */
+export type CreateRunResult = { ok: true, id: string, armed: boolean, programsNotAllowed?: true } | RunFailure
+export type EditRunResult = { ok: true, armed: boolean, programsNotAllowed?: true } | RunFailure
 export type RunDone = { ok: true } | RunFailure
 
 /**
@@ -594,6 +643,7 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
     if (derived.hash === null) {
         return fail('arm-failed')
     }
+    const programs = await programHashes(authorityAuth(values.authority))
     let armed = false
     if (pre.supported) {
         const written = await writeArm(id, derived.hash, deps.now(), authorityAuth(values.authority))
@@ -621,8 +671,10 @@ async function createRunInner(input: CreateRunInput, partial?: Partial<RunDeps>)
         }
         return fail('list-refused', { listReason: written.reason })
     }
+    // Given only once the schedule is written, so a failed save leaves no yes.
+    const allowed = programs.length === 0 || await setPrograms(id, programs, true)
     requestRescan()
-    return { ok: true, id, armed }
+    return { ok: true, id, armed, ...(allowed ? {} : { programsNotAllowed: true as const }) }
 }
 
 /**
@@ -683,9 +735,14 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
     if (pre.ok === false) {
         return pre
     }
+    const programs = await programHashes(authorityAuth(values.authority))
     const revoked = await revoke({ nulls: [fields.id] }, 'command')
     if (revoked.ok === false) {
         return fail('native-refused', { nativeCode: revoked.code })
+    }
+    // Taken back before the confirmation changes, so no half-saved state starts a program that is no longer ticked.
+    if (!await setPrograms(fields.id, programs, false)) {
+        return fail('programs-refused')
     }
     let armed = false
     if (pre.supported) {
@@ -708,8 +765,9 @@ async function editRunInner(view: ScheduleView, input: RunInput, partial?: Parti
         console.error('Scheduled runs: An Edit failed:', error)
         return fail('edit-failed')
     }
+    const allowed = programs.length === 0 || await setPrograms(fields.id, programs, true)
     requestRescan()
-    return { ok: true, armed }
+    return { ok: true, armed, ...(allowed ? {} : { programsNotAllowed: true as const }) }
 }
 
 /** Pauses or resumes a run. The arm is untouched: the hash ignores `paused`. A pause first revokes the host's entry. */
@@ -736,7 +794,10 @@ export async function setRunPaused(view: ScheduleView, paused: boolean): Promise
     }
 }
 
-/** Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). The host's entry is revoked first. */
+/**
+ * Deletes a run, then drops its arm best effort; its ledger entry is left (the claim port owns it). The host's entry is revoked
+ * first, and on a Node server the yes of its programs is taken back: without that the run stays.
+ */
 export async function deleteRun(view: ScheduleView): Promise<RunDone> {
     const command = beginCommand()
     try {
@@ -751,6 +812,9 @@ async function deleteRunInner(view: ScheduleView): Promise<RunDone> {
         const revoked = await revoke({ nulls: [view.envelope.id] }, 'command')
         if (revoked.ok === false) {
             return fail('native-refused', { nativeCode: revoked.code })
+        }
+        if (!await setPrograms(view.envelope.id, [], false)) {
+            return fail('programs-refused')
         }
     }
     const written = deleteSchedule(view)

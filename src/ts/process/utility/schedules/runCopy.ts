@@ -41,6 +41,7 @@ const FAILURE_TEXT: Readonly<Record<RunFailureReason, (failure: FailureInput) =>
     'store-refused': () => language.scheduledRuns.failStoreRefused,
     'native-refused': () => language.scheduledRuns.failNativeRefused,
     'unpaired': () => language.scheduledRuns.nodeUnpairedReload,
+    'programs-refused': () => language.scheduledRuns.failPrograms,
 }
 
 /**
@@ -131,6 +132,11 @@ export function weekdayLabel(day: number, width: 'narrow' | 'short' | 'long'): s
     return new Date(2023, 0, 1 + day).toLocaleDateString(undefined, { weekday: width })
 }
 
+/** The times of day `hours`, each at minute `m`, in the locale's list format. */
+export function runTimesText(hours: readonly number[], m: number): string {
+    return new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(hours.map((hour) => formatRunTime(hour, m)))
+}
+
 /** What a repeat reads as in one line: a date for once, otherwise the pattern; weekly lists its days in the locale's list format. */
 export function repeatSummary(repeat: WallRepeat): string {
     switch (repeat.kind) {
@@ -141,6 +147,8 @@ export function repeatSummary(repeat: WallRepeat): string {
             const days = [...repeat.days].sort((a, b) => a - b).map((day) => weekdayLabel(day, 'short'))
             return language.scheduledRuns.repeatWeeklyOn(new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(days))
         }
+        case 'hours': return language.scheduledRuns.repeatHoursOn(repeat.every)
+        case 'monthly': return language.scheduledRuns.repeatMonthlyOn(repeat.day)
     }
 }
 

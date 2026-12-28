@@ -102,6 +102,18 @@ describe('isArmed and makeArm', () => {
         expect(isArmed(makeArm('abc', 10, { tools: true, files: true }), 'abd')).toBe(false)
     })
 
+    test('makeArm writes appData only with tools on and only for true, outside the hash', () => {
+        expect(makeArm('abc', 10, { tools: true, files: false, appData: true })).toEqual({ hv: 1, hash: 'abc', at: 10, auth: { tools: true, files: false, appData: true } })
+        expect(makeArm('abc', 10, { tools: false, files: false, appData: true })).toEqual({ hv: 1, hash: 'abc', at: 10 })
+        expect(isArmed(makeArm('abc', 10, { tools: true, files: false, appData: true }), 'abc')).toBe(true)
+    })
+
+    test('makeArm writes deletes only with tools and files on and only for true, outside the hash', () => {
+        expect(makeArm('abc', 10, { tools: true, files: true, deletes: true })).toEqual({ hv: 1, hash: 'abc', at: 10, auth: { tools: true, files: true, deletes: true } })
+        expect(makeArm('abc', 10, { tools: true, files: false, deletes: true })).toEqual({ hv: 1, hash: 'abc', at: 10, auth: { tools: true, files: false } })
+        expect(makeArm('abc', 10, { tools: false, files: true, deletes: true })).toEqual({ hv: 1, hash: 'abc', at: 10 })
+    })
+
     test('T3b-1 the hash of a definition without the members is unchanged, and each member changes it', async () => {
         const base = { v: 1, id: 'r', action: 'run', text: 'hi' }
         const golden = '{"hv":1,"item":{"action":"run","id":"r","text":"hi","v":1}}'

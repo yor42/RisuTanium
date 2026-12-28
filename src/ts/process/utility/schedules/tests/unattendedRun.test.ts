@@ -107,6 +107,18 @@ describe('the loop of a tool run', () => {
         expect(loop.report!().undo).toEqual({ ws: 'assistant:a1', run: schedRunId('r1', '2026-12-19T11:55', 1797681300000) })
     })
 
+    test('folder_delete is offered only with the delete switch and files on, and the switch is read again for each call', async () => {
+        const offered = async (value: ScheduleArmAuth): Promise<boolean> => (await unattendedLoopFor(runWith({}, { value }).run))!.tools!.some((tool) => tool.name === 'folder_delete')
+        expect(await offered({ tools: true, files: true, deletes: true })).toBe(true)
+        expect(await offered({ tools: true, files: false, deletes: true })).toBe(false)
+
+        const made = runWith({}, { value: { tools: true, files: true, deletes: true } })
+        const unattended = unattendedOf((await unattendedLoopFor(made.run))!.state)!
+        expect(await unattended.snapshot()).toMatchObject({ ok: true, files: true, deletes: true })
+        made.auth.value = { tools: true, files: true }
+        expect(await unattended.snapshot()).not.toHaveProperty('deletes')
+    })
+
     test.each(['reverse_proxy', 'xcustom:::https://example.invalid/v1', 'no-such-model-id'])('model %s gets no pure or delegation tools, and the folder tools still follow the files authority', async (model) => {
         const made = runWith({ copy: { ...COPY, model } as PresetCopy })
         const names = (await unattendedLoopFor(made.run))!.tools!.map((tool) => tool.name)

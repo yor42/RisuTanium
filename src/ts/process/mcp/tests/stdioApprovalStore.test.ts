@@ -10,7 +10,7 @@
  * The byte store is the in-memory test store; nothing here touches a file system or says anything about
  * the native store.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore, ReadResult } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 import { nodeCreatableViolation, tauriCreatableViolation } from 'src/ts/storage/store/keyRules'
@@ -429,5 +429,93 @@ describe('workspace stdio approvals', () => {
         expect(h.prompts).toHaveLength(1)
         expect(store.writes).toEqual([])
         expect(h.errors).toHaveLength(1)
+    })
+})
+
+describe('the yes of a schedule on a Node server (T13)', () => {
+    const HASHES = ['a'.repeat(64)]
+    const nodeGlobal = globalThis as typeof globalThis & { __NODE__?: boolean }
+
+    afterEach(() => {
+        delete nodeGlobal.__NODE__
+    })
+
+    /** A Node page whose server answers `status`, holding the first request of `hold` until it is opened. */
+    async function nodePage(status: () => number = () => 200, hold?: { route: string, open: Promise<void> }) {
+        const page = await newPage(createMemoryByteStore())
+        const programs = await import('../nodePrograms')
+        const requests: Array<{ route: string, body: unknown }> = []
+        let held = false
+        programs.setNodeProgramsSourceForTests({
+            url: 'http://server',
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                const route = url.slice('http://server/'.length)
+                requests.push({ route, body: JSON.parse(String(init.body)) })
+                if (hold !== undefined && route === hold.route && !held) {
+                    held = true
+                    await hold.open
+                }
+                return new Response(JSON.stringify({ ok: true, removed: 0 }), { status: status() })
+            },
+        })
+        return { approval: page.approval, requests }
+    }
+
+    test('a page without a Node server sends nothing and answers true', async () => {
+        const { approval, requests } = await nodePage()
+        expect(await approval.setRunPrograms('s1', HASHES, true)).toBe(true)
+        expect(await approval.setRunPrograms('s1', [], false)).toBe(true)
+        expect(requests).toEqual([])
+    })
+
+    test('the request names the schedule as its owner; 404 counts as done and any other failure does not', async () => {
+        nodeGlobal.__NODE__ = true
+        let status = 200
+        const { approval, requests } = await nodePage(() => status)
+        expect(await approval.setRunPrograms('s1', HASHES, true)).toBe(true)
+        expect(requests).toEqual([{ route: 'run-approvals', body: { owner: 'run:s1', hashes: HASHES, add: true } }])
+        status = 404
+        expect(await approval.setRunPrograms('s1', [], false)).toBe(true)
+        status = 500
+        expect(await approval.setRunPrograms('s1', [], false)).toBe(false)
+        status = 403
+        expect(await approval.setRunPrograms('s1', HASHES, true)).toBe(false)
+    })
+
+    test('while the restore seal is set nothing is added and a removal is still sent', async () => {
+        nodeGlobal.__NODE__ = true
+        const { approval, requests } = await nodePage()
+        const cleared = await approval.clearWorkspaceStdioApprovalsForRestore()
+        expect(cleared.ok).toBe(true)
+        requests.length = 0
+
+        expect(await approval.setRunPrograms('s1', HASHES, true)).toBe(false)
+        expect(requests).toEqual([])
+        expect(await approval.setRunPrograms('s1', [], false)).toBe(true)
+        expect(requests.map((request) => request.route)).toEqual(['run-approvals'])
+
+        if (cleared.ok) {
+            cleared.release()
+        }
+        expect(await approval.setRunPrograms('s1', HASHES, true)).toBe(true)
+        expect(requests).toHaveLength(2)
+    })
+
+    test('a restore\'s clear is sent after a pending step', async () => {
+        nodeGlobal.__NODE__ = true
+        let open: () => void = () => { }
+        const gate = new Promise<void>((resolve) => { open = resolve })
+        const { approval, requests } = await nodePage(undefined, { route: 'run-approvals', open: gate })
+        const stored = approval.setRunPrograms('s1', HASHES, true)
+        const cleared = approval.clearWorkspaceStdioApprovalsForRestore()
+        await vi.waitFor(() => { expect(requests).toHaveLength(1) })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(requests.map((request) => request.route)).toEqual(['run-approvals'])
+
+        open()
+        expect(await stored).toBe(true)
+        expect((await cleared).ok).toBe(true)
+        expect(requests.map((request) => request.route)).toEqual(['run-approvals', 'restore-clear'])
     })
 })

@@ -11,7 +11,7 @@ import {
 } from './conversationModel'
 import { findSideChatIn } from './sideChat'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
-import { IRIS_CARDS_KEY, irisCardReserve, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
+import { IRIS_CARDS_KEY, irisCardReserve, readIrisCardShapes, type DecidedIrisItem, type IrisLeftReason } from './irisCards'
 import { REMINDER_CARDS_KEY, readReminderCards, reminderCardReserve } from './reminderCards'
 import { fitUsedMemory, readUsedMemory, USED_MEMORY_KEY, withoutUsedMemory } from './usedMemory'
 
@@ -399,16 +399,18 @@ export function appendUserTurn(id: string, turn: Turn, preset: RecordPreset | nu
     return { ok: true }
 }
 
-/** Mutation 3: the settled assistant turn is appended (never a streaming one), bounded and scrubbed, and a save is requested. */
-export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: number): WriteResult {
+/** Mutation 3: the settled assistant turn is appended (never a streaming one), bounded and scrubbed, and a save is requested. A `checklist` replaces the stored one in the same assignment, unless this build cannot read that one. */
+export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: number, checklist: readonly ChecklistItem[] | null = null): WriteResult {
     const index = indexOfReadable(id)
     if (index < 0) {
         return { ok: false, reason: 'absent' }
     }
     const held = currentList()[index] as Conversation
     const updatedAt = Date.now()
+    const before = readChecklist(held.record.checklist)
+    const listed = checklist === null || before.unreadable === true ? {} : { checklist: checklistJson(checklist, before.extra) }
     const attempt = (reply: Turn): WriteResult => {
-        const next: Conversation = { id: held.id, record: { ...held.record, updatedAt }, turns: [...held.turns, storedAssistantTurn(reply, turnBytesLimit)] }
+        const next: Conversation = { id: held.id, record: { ...held.record, updatedAt, ...listed }, turns: [...held.turns, storedAssistantTurn(reply, turnBytesLimit)] }
         if (entryGuardTripped(next)) {
             return { ok: false, reason: 'entry-full' }
         }
@@ -428,6 +430,39 @@ export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: numb
         requestSaveNow()
     }
     return result
+}
+
+/**
+ * The list of a scheduled run that waited on the server, stored over the chat's list in the same assignment as the steps of
+ * its reply turn `turnId` where `steps` is given; a save is the caller's. Refused with nothing assigned, as `absent`, for a
+ * chat or turn that is not there and for a stored list this build cannot read. `updatedAt` stays, so two pages that store one
+ * list write equal records.
+ */
+export function storeRunChecklist(id: string, items: readonly ChecklistItem[], turnId: string, steps: Step[] | undefined): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const stored = readChecklist(held.record.checklist)
+    const at = held.turns.findIndex((turn) => turn.id === turnId)
+    if (at < 0 || stored.unreadable === true) {
+        return { ok: false, reason: 'absent' }
+    }
+    const turns = [...held.turns]
+    if (steps !== undefined) {
+        turns[at] = { ...turns[at], steps }
+    }
+    const next: Conversation = { id: held.id, record: { ...held.record, checklist: checklistJson(items, stored.extra) }, turns }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
 }
 
 /**
@@ -563,10 +598,10 @@ type IrisDecisionPlan =
     | { ok: true, index: number, stored: JsonValue | undefined, next: Conversation, turn: Turn }
 
 /**
- * The conversation as it reads once item `n` holds `decided`: only that item is replaced, and every other item and member is
- * a plain JSON copy. `stored` is the item being replaced. Nothing is assigned.
+ * The conversation as it reads once the pending item `n` is replaced by `replace` of its stored form: only that item is
+ * replaced, and every other item and member is a plain JSON copy. `stored` is the item being replaced. Nothing is assigned.
  */
-function planIrisDecision(conversationId: string, turnId: string, n: number, decided: DecidedIrisItem): IrisDecisionPlan {
+function planIrisItem(conversationId: string, turnId: string, n: number, replace: (stored: Record<string, JsonValue>) => Record<string, JsonValue>): IrisDecisionPlan {
     const index = indexOfReadable(conversationId)
     if (index < 0) {
         return { ok: false, reason: 'absent' }
@@ -588,16 +623,24 @@ function planIrisDecision(conversationId: string, turnId: string, n: number, dec
     if (shape === undefined) {
         return { ok: false, reason: 'no-card' }
     }
-    if (shape.kind !== 'pending' || decided.n !== n) {
+    if (shape.kind !== 'pending') {
         return { ok: false, reason: 'not-pending' }
     }
     const member = JSON.parse(JSON.stringify(turn[IRIS_CARDS_KEY])) as { items: Array<Record<string, JsonValue>> }
     const stored = member.items.find(item => item.n === n)
-    member.items = member.items.map(item => item.n === n ? decided as unknown as Record<string, JsonValue> : item)
+    member.items = member.items.map(item => item.n === n ? replace(item) : item)
     const turns = [...held.turns]
     const nextTurn: Turn = { ...turn, [IRIS_CARDS_KEY]: member }
     turns[turnIndex] = nextTurn
     return { ok: true, index, stored, next: { id: held.id, record: held.record, turns }, turn: nextTurn }
+}
+
+/** The plan of item `n` holding the decision `decided`, which must be that item's. */
+function planIrisDecision(conversationId: string, turnId: string, n: number, decided: DecidedIrisItem): IrisDecisionPlan {
+    if (decided.n !== n) {
+        return { ok: false, reason: 'not-pending' }
+    }
+    return planIrisItem(conversationId, turnId, n, () => decided as unknown as Record<string, JsonValue>)
 }
 
 /**
@@ -638,6 +681,28 @@ export function writeIrisCardOutcome(
     expected: string,
 ): { ok: true } | { ok: false, reason: IrisOutcomeRefusal } {
     const plan = planIrisDecision(conversationId, turnId, n, decided)
+    if (plan.ok === false) {
+        return plan
+    }
+    if (canonicalJson(plan.stored) !== expected) {
+        return { ok: false, reason: 'not-expected' }
+    }
+    assign(replaceAt(plan.index, plan.next))
+    return { ok: true }
+}
+
+/**
+ * Records on a pending suggestion card why a schedule did not apply it. It is refused like `writeIrisCardOutcome`, and
+ * changes nothing but that item's `left`: the item stays pending and no turn mark is touched. No save is requested.
+ */
+export function noteIrisCardLeft(
+    conversationId: string,
+    turnId: string,
+    n: number,
+    reason: IrisLeftReason,
+    expected: string,
+): { ok: true } | { ok: false, reason: IrisOutcomeRefusal } {
+    const plan = planIrisItem(conversationId, turnId, n, (stored) => ({ ...stored, left: reason }))
     if (plan.ok === false) {
         return plan
     }

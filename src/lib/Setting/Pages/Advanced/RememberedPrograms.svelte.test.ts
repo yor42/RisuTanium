@@ -134,6 +134,20 @@ describe('RememberedPrograms', () => {
         expect(all(root, 'remembered-programs-row')).toHaveLength(1)
     })
 
+    test('C13: a schedule\'s group says it is a schedule, and one that is gone shows the unknown label with its id', async () => {
+        h.listing = { mode: 'loaded', groups: [
+            { ownerKey: 'run:s1', kind: 'schedule', ownerName: 'Check the plants', rows: [row({ ownerKey: 'run:s1' })] },
+            { ownerKey: 'run:gone', kind: 'schedule', ownerName: null, rows: [row({ ownerKey: 'run:gone', hash: 'b'.repeat(64) })] },
+        ] }
+        const target = await open()
+
+        const names = [...target.querySelectorAll('[data-testid="remembered-programs-owner-name"]')].map((node) => node.textContent)
+        expect(names[0]).toContain(text.kindSchedule)
+        expect(names[0]).toContain('Check the plants')
+        expect(names[1]).toContain(text.unknownSchedule)
+        expect(target.querySelector('[data-testid="remembered-programs-owner-id"]')!.textContent).toBe('gone')
+    })
+
     test('C12: the help says where the approvals are kept: on this device, or on the host on a Node server page', async () => {
         const app = await open()
         expect(app.textContent).toContain(text.help)

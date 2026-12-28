@@ -16,6 +16,7 @@ import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { checkSummary, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
+import { readChecklist, type ChecklistItem } from '../conversations/checklist'
 import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
@@ -58,7 +59,8 @@ import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './sc
 import { createRunServices, type RunServices } from './runServices'
 import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
-import { PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
+import { CHECKLIST_ATTEMPT, PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
+import { checklistHeader, listBasis } from './checklistRecord'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, RUN_ASKED_MAX, triedRead,
     type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
@@ -98,9 +100,14 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * summary. A page stores it later; until then it is read with the waiting replies. Its summary covers saved turns only, never a
  * waiting reply and never a last user turn without a reply, and the test of the window counts the waiting replies.
  *
- * A run reads what a typed send of the conversation would (`runNotes.ts`): the checklist, read-only, and where memory is on
+ * A run reads what a typed send of the conversation would (`runNotes.ts`): the checklist, and where memory is on
  * the notes and past chats that match the schedule's text, chosen once per part and checked again for every request. A reply
  * the page stores itself names what its request quoted; a record, a waiting call and a landing do not.
+ *
+ * A tool run may replace the checklist. In the desktop app the new list is stored in the same step as the reply, and only while the
+ * stored list is still the one the request carried; otherwise the stored one stays and the run's report says so. The Node runner
+ * posts the list as an outbox record of its own (`checklistRecord.ts`) after the server kept the reply; a page stores it later,
+ * and until then it is read with the waiting replies.
  *
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
@@ -237,10 +244,17 @@ export type RunLoop = {
     executedTool: () => boolean
     tools?: AdvertisedTool[]
     report?: () => ToolsReport
-    /** The steps of the loop's calls so far, as a turn stores them. */
-    steps?: () => RunSteps
+    /**
+     * The steps of the loop's calls so far, as a turn stores them. A change of the checklist reads as refused unless
+     * `checklistTaken` says that the list is stored with the turn.
+     */
+    steps?: (checklistTaken?: boolean) => RunSteps
+    /** Present when the run is offered the checklist tool: the list it last sent (null for none), and the report that the stored one was kept. */
+    checklist?: { items: () => ChecklistItem[] | null, kept: () => void }
     /** The request's running token total, for the day check between rounds. */
     usageProgress?: PresetRequestRest['usageProgress']
+    /** The members the reply turn gets for the run's suggestions; asked once, when the turn is built. */
+    cards?: () => JsonObject
 }
 
 /** The server's answer to one outbox append: the status and the error `code` of its JSON body (null when there is none). */
@@ -256,7 +270,7 @@ export interface PauseRunnerSeams {
     baselineStamp: () => BaselineStamp
     /** The host's waiting calls, asked for once per run of an entry that says `pause`; null when it holds none. */
     pauses?: () => Promise<NodePauseSeams | null>
-    /** The replies and summaries of a conversation that wait for a page to import them; null without a clear answer. */
+    /** The replies, summaries and checklists of a conversation that wait for a page to import them; null without a clear answer. */
     waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
     /**
      * Removes a paused run's own unanswered message; false when it could not, and then no step of that call is taken. Only the
@@ -283,7 +297,7 @@ export interface NodeRunnerSeams {
      */
     pauses?: () => Promise<NodePauseSeams | null>
     /**
-     * The replies and summaries of a conversation that wait for a page to import them; null without a clear answer. Without this
+     * The replies, summaries and checklists of a conversation that wait for a page to import them; null without a clear answer. Without this
      * member there are none.
      */
     waitingReplies?: (conversationId: string) => Promise<WaitingReply[] | null>
@@ -292,6 +306,11 @@ export interface NodeRunnerSeams {
      * allowed on the server answers the model. `later`: it cannot be told yet, so nothing is claimed.
      */
     plugins: (modelId: string | null) => Promise<'go' | 'refused' | 'later'>
+}
+
+/** The stored checklist as text, to tell whether it changed. */
+function checklistText(saved: Conversation): string {
+    return JSON.stringify(saved.record.checklist ?? null)
 }
 
 /** The usage a Node reply carries in its record: what the provider reported, summed over every attempt; null when nothing was reported. */
@@ -366,7 +385,7 @@ type RunContext = {
     /** What the run's tool loop reports, once the loop exists. */
     report: (() => ToolsReport) | null
     /** The steps of the run's tool loop, once the loop exists. */
-    steps: (() => RunSteps) | null
+    steps: ((checklistTaken?: boolean) => RunSteps) | null
     /** The run's server connections; kept here so a loop that cannot be built never loses them. */
     services: RunServices | null
     /** Whether a call of the run is being stored or is stored: at most one is, and such a run sends no `exception-report`. */
@@ -377,8 +396,10 @@ type RunContext = {
     loop: RecordingRunLoop | null
     /** What the provider reported so far, over the earlier parts and this one. */
     usage: (() => TokenUsage | null) | null
-    /** The waiting replies and summaries read before the claim, and the summary the run posted. */
+    /** The waiting replies, summaries and checklists read before the claim, and the summary the run posted. */
     waiting: WaitingReply[]
+    /** Node runner: the digest of the list the last request carried; set only where the run is offered the checklist tool. */
+    checklistBasis?: string
 }
 
 type Attempt =
@@ -2102,7 +2123,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         // tool-free loop, exhausted before the first round so a tool request ends the reply at once and sets `capped`.
         let runLoop: RecordingRunLoop | null = null
         if (item.tools && seams.loopFor !== undefined) {
-            const services = createRunServices(run.signal)
+            const services = createRunServices(run.signal, {}, item.id)
             ctx.services = services
             const readAuth = async (): Promise<ScheduleArmAuth | null> => {
                 const read = await port.snapshot([{ id: item.id, armHash: ctx.armHash }])
@@ -2180,6 +2201,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.loop = runLoop
 
         let usedMemory: UsedMemoryMember | null = null
+        /** The stored checklist the last request carried. */
+        let checklistSent = ''
 
         const attemptOnce = async (): Promise<Attempt> => {
             inFlight = null
@@ -2189,13 +2212,18 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (saved === undefined) {
                 return { kind: 'failed', reason: 'conversation changed', transient: false, tokens: 0 }
             }
+            checklistSent = checklistText(saved)
             const maxTokens = cappedReplyTokens(copy.maxTokens, caps.replyTokens)
             // Checked here, with no await before the request: the last attempt's member is what the reply's request quoted.
             const memory = runMemoryNow(notes, item.conversationId)
             usedMemory = memory.member
+            const carried = withWaiting(saved, sent)
+            if (node !== undefined && toolRun.checklist !== undefined) {
+                ctx.checklistBasis = listBasis(readChecklist(carried.record.checklist).items)
+            }
             const rest = scheduledRequestRest({
                 // Where no stored turn holds the schedule's message, the request adds it.
-                formated: runPromptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText, memory.block),
+                formated: runPromptMessages(copy, carried, part.deliver === null ? null : part.userText, memory.block, toolRun.checklist !== undefined),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
@@ -2380,27 +2408,34 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const limits = readUtilityLimits(db)
         const before = seams.commitDeps.getMarkCount()
+        const checklist = runLoop.checklist?.items() ?? null
+        const target = getSavedConversation(item.conversationId)
+        const checklistTaken = checklist !== null && target !== undefined && checklistText(target) === checklistSent
         // A tools reply carries its run's own key as the turn id, so Undo finds what the run changed.
         let reply: Turn = { id: item.tools ? pageReplyId(item.id, due.slot, due.slotAt) : randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }
         if (item.tools) {
             // The turn holds what an imported Node reply holds: the servers' report and the steps, the steps giving way to the text.
             const servers = ctx.services?.report() ?? null
             const external = servers === null ? null : fitExternalMember(servers)
-            const steps = ctx.steps?.() ?? NO_STEPS
+            const steps = ctx.steps?.(checklistTaken) ?? NO_STEPS
             reply = fitTurnSteps({
                 ...reply,
                 ...(external === null ? {} : { external }),
                 ...(steps.rows.length === 0 ? {} : { steps: steps.rows }),
                 ...(steps.omitted === 0 ? {} : { stepsOmitted: steps.omitted }),
+                ...(runLoop.cards?.() ?? {}),
             }, limits.turnBytes)
         }
         if (usedMemory !== null) {
             // Put on after the steps are fitted: the store fits this member into what room is left.
             reply = { ...reply, [USED_MEMORY_KEY]: usedMemory }
         }
-        const stored = settleAssistantTurn(item.conversationId, reply, limits.turnBytes)
+        const stored = settleAssistantTurn(item.conversationId, reply, limits.turnBytes, checklistTaken ? checklist : null)
         if (!stored.ok) {
             return { state: 'failed', reason: 'not-stored', tokens }
+        }
+        if (checklist !== null && !checklistTaken) {
+            runLoop.checklist?.kept()
         }
         ctx.replyHoldsServers = reply.external !== undefined
         reloadOpenConversation(item.conversationId)
@@ -2456,6 +2491,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.windowEnd = windowEnd
         const outcome = await postRecord(postSeams(node), headerLine, body64, windowEnd, () => ctx.cause === 'restore' || scheduleStateSealed())
         if (outcome === 'stored') {
+            // The reply is kept, so whatever becomes of the list the run is done.
+            await postChecklist(node, item, due, ctx, key, windowEnd)
             return { state: 'done', tokens }
         }
         return { state: 'failed', reason: outcome === 'stale' ? 'interrupted' : 'not-delivered', tokens }
@@ -2490,6 +2527,28 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const compaction = { summary, through: source.through, createdAt, modelKey }
         ctx.waiting = [...ctx.waiting, { key, slotAt: createdAt, usage, pair: null, summary: { compaction, source } }]
         return null
+    }
+
+    /**
+     * Posts the list the run sent as a record of its own, naming the reply the server kept. A list the server does not take is
+     * lost, and the reply's step stays refused. The tries are short of the window so that the settle keeps its own.
+     */
+    async function postChecklist(
+        node: NodeRunnerSeams, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, reply: string, windowEnd: number,
+    ): Promise<void> {
+        const items = ctx.loop?.checklist?.items() ?? null
+        if (items === null || ctx.checklistBasis === undefined) {
+            return
+        }
+        const key = schedRecordKey(item.id, due.slot, due.slotAt, CHECKLIST_ATTEMPT)
+        const createdAt = seams.now()
+        const header = checklistHeader({
+            key, restoreGen: ctx.restoreGen, at: createdAt,
+            blob: { conversationId: item.conversationId, reply, basis: ctx.checklistBasis, createdAt, policy: item.policy, items },
+        })
+        await postRecord(
+            postSeams(node), header, '', Math.min(windowEnd, seams.now() + 30_000), () => ctx.cause === 'restore' || scheduleStateSealed(),
+        )
     }
 
     /** The page's report of a claimed run of a tools item; does nothing where `pageReport` is not supplied. */

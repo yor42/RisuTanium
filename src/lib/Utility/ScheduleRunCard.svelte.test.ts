@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
-    fileOperationFolders: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
+    fileOperationFolders: vi.fn(), serverUndoLimits: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
     page: { isMobile: false, isTauri: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
@@ -58,7 +58,7 @@ vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
     libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed, pauseAvailable: mocks.pauseAvailable,
-    scheduleHostKind: mocks.scheduleHostKind, fileOperationFolders: mocks.fileOperationFolders,
+    scheduleHostKind: mocks.scheduleHostKind, fileOperationFolders: mocks.fileOperationFolders, serverUndoLimits: mocks.serverUndoLimits,
 }))
 vi.mock('../../ts/network/privateNetworkConsent', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/network/privateNetworkConsent')>()), getAllowPrivate: mocks.getAllowPrivate,
@@ -74,6 +74,7 @@ import { defHash } from '../../ts/process/mcp/library/mcpServerHash'
 import { addServerRecord, writeOAuthSlotValue, writeServerRecord } from '../../ts/process/mcp/library/mcpServerModel.svelte'
 import { addHttp, originOf, pickOf, recordOf } from '../../ts/process/utility/schedules/tests/runServicesRig'
 import { pauseNoticesPossible } from '../../ts/process/utility/schedules/pauseNotify'
+import { runTimesText } from '../../ts/process/utility/schedules/runCopy'
 import { DBState } from '../../ts/stores.svelte'
 import ScheduleRunCard from './ScheduleRunCard.svelte'
 
@@ -131,6 +132,7 @@ beforeEach(() => {
     mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: null })
     mocks.scheduleToolHost.mockResolvedValue(false)
     mocks.fileOperationsAvailable.mockResolvedValue(false)
+    mocks.serverUndoLimits.mockResolvedValue({ changes: 70, megabytes: 80, days: 9 })
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
     mocks.libraryServersAvailable.mockResolvedValue(false)
     mocks.libraryPrivateAllowed.mockResolvedValue(false)
@@ -210,10 +212,10 @@ describe('creating', () => {
         expect(mocks.createRun).not.toHaveBeenCalled()
     })
 
-    test('the repeat control is a radio group of the four kinds', async () => {
+    test('the repeat control is a radio group of the six kinds', async () => {
         const { root } = await open()
         const group = root.querySelector('[role="radiogroup"]')!
-        expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => radio.value)).toEqual(['once', 'daily', 'weekdays', 'weekly'])
+        expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => radio.value)).toEqual(['once', 'daily', 'weekdays', 'weekly', 'hours', 'monthly'])
         expect(group.querySelector<HTMLInputElement>('input[value="daily"]')!.checked).toBe(true)
     })
 
@@ -373,6 +375,96 @@ describe('editing', () => {
         const { root } = await open({ editing: { view, fields } })
         await save(root)
         expect(errorOf(root)).toBe(message)
+    })
+})
+
+describe('T17 the repeats of several times a day and of a month', () => {
+    const testid = (root: HTMLElement, id: string): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`)
+
+    async function choose(root: HTMLElement, id: string, value: number): Promise<void> {
+        const select = testid(root, id) as HTMLSelectElement
+        select.selectedIndex = [...select.options].findIndex((option) => option.textContent === (id === 'schedule-run-interval' ? text.cardIntervalOption(value) : String(value)))
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        await settle()
+    }
+
+    async function openHours(time: string, every = 4): Promise<HTMLElement> {
+        const { root } = await open()
+        fill(root, { text: 'x', time })
+        await pickRepeat(root, 'hours')
+        await choose(root, 'schedule-run-interval', every)
+        return root
+    }
+
+    test('saves both kinds, with a default interval of 4 hours', async () => {
+        const { root } = await open()
+        fill(root, { text: 'x', time: '08:05' })
+        await pickRepeat(root, 'hours')
+        await save(root)
+        expect(mocks.createRun.mock.calls[0][0].repeat).toEqual({ kind: 'hours', every: 4 })
+        await choose(root, 'schedule-run-interval', 12)
+        await save(root)
+        expect(mocks.createRun.mock.calls[1][0].repeat).toEqual({ kind: 'hours', every: 12 })
+        await pickRepeat(root, 'monthly')
+        await choose(root, 'schedule-run-month-day', 17)
+        await save(root)
+        expect(mocks.createRun.mock.calls[2][0].repeat).toEqual({ kind: 'monthly', day: 17 })
+    })
+
+    test.each<[RunFields['repeat'], string, string]>([
+        [{ kind: 'hours', every: 6 }, 'schedule-run-interval', text.cardIntervalOption(6)],
+        [{ kind: 'monthly', day: 30 }, 'schedule-run-month-day', '30'],
+    ])('an edit of %o starts from the stored value', async (repeat, id, shown) => {
+        const view = { status: 'readable', raw: {}, index: 4, envelope: {} } as unknown as ScheduleView
+        const fields: RunFields = { id: 'r9', conversationId: 'conv-1', presetId: 'p1', text: 'Old', h: 7, m: 0, repeat }
+        const { root } = await open({ editing: { view, fields } })
+        const select = testid(root, id) as HTMLSelectElement
+        expect(select.options[select.selectedIndex].textContent).toBe(shown)
+        await save(root)
+        expect(mocks.editRun.mock.calls[0][1].repeat).toEqual(repeat)
+    })
+
+    test('the times line follows the time and the interval', async () => {
+        const root = await openHours('08:00')
+        const line = () => testid(root, 'schedule-run-times')?.textContent
+        expect(line()).toBe(text.cardRunsAt(runTimesText([8, 12, 16, 20], 0)))
+        fill(root, { time: '09:30' })
+        await settle()
+        expect(line()).toBe(text.cardRunsAt(runTimesText([9, 13, 17, 21], 30)))
+        await choose(root, 'schedule-run-interval', 12)
+        expect(line()).toBe(text.cardRunsAt(runTimesText([9, 21], 30)))
+        fill(root, { time: '' })
+        await settle()
+        expect(testid(root, 'schedule-run-times')).toBeNull()
+    })
+
+    test.each<[string, string, number, number, number | null]>([
+        ['24 runs against a limit of 10', '00:00', 1, 10, 24],
+        ['4 runs against a limit of 10', '08:00', 4, 10, null],
+        ['10 runs against a limit of 10', '05:00', 2, 10, null],
+        ['24 runs with the limit off', '00:00', 1, 0, null],
+    ])('the limit line: %s', async (_name, time, every, runsPerDay, runs) => {
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps: { ...caps, runsPerDay }, assistantName: null })
+        const root = await openHours(time, every)
+        expect(testid(root, 'schedule-run-over-limit')?.textContent).toBe(runs === null ? undefined : text.cardOverDayLimit(runs, runsPerDay))
+    })
+
+    test('the server line shows on a server page with hours only', async () => {
+        const root = await openHours('08:00')
+        expect(testid(root, 'schedule-run-server-keeps')?.textContent).toBe(text.cardServerKeeps)
+        await pickRepeat(root, 'monthly')
+        expect(testid(root, 'schedule-run-server-keeps')).toBeNull()
+        mocks.scheduleHostKind.mockResolvedValue('desktop')
+        expect(testid(await openHours('08:00'), 'schedule-run-server-keeps')).toBeNull()
+    })
+
+    test('the shorter-month line shows from day 29', async () => {
+        const { root } = await open()
+        await pickRepeat(root, 'monthly')
+        await choose(root, 'schedule-run-month-day', 28)
+        expect(testid(root, 'schedule-run-month-short')).toBeNull()
+        await choose(root, 'schedule-run-month-day', 29)
+        expect(testid(root, 'schedule-run-month-short')?.textContent).toBe(text.cardMonthShort)
     })
 })
 
@@ -729,6 +821,30 @@ describe('T4-26 the runner zone', () => {
         expect(dateOf(root)).toBe('2026-06-02')
     })
 
+    test.each([
+        ['an untouched day of the month moves to the start date there', null, '2'],
+        ['a chosen day of the month stays', 17, '17'],
+    ])('a late answer: %s', async (_name, chosen, expected) => {
+        let answer: (note: PairedNote) => void = () => { }
+        mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
+        const { root } = await open()
+        await pickRepeat(root, 'monthly')
+        const select = root.querySelector('[data-testid="schedule-run-month-day"]') as HTMLSelectElement
+        const day = () => select.selectedOptions[0]?.textContent
+        expect(day()).toBe('1')
+        if (chosen !== null) {
+            select.selectedIndex = chosen - 1
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+            await settle()
+        }
+        const note = known('Pacific/Kiritimati')
+        mocks.lastNote.mockReturnValue(note)
+        mocks.lastZone.mockReturnValue(note.zone)
+        answer(note)
+        await settle()
+        expect(day()).toBe(expected)
+    })
+
     test('a time the person typed is not rewritten by a late answer; neither is a typed date', async () => {
         let answer: (note: PairedNote) => void = () => { }
         mocks.readNote.mockReturnValue(new Promise<PairedNote>((resolve) => { answer = resolve }))
@@ -833,7 +949,8 @@ describe('T35 the External services switch', () => {
         mocks.fileOperationsAvailable.mockResolvedValue(true)
         const root = await openFull()
 
-        expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
+        expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-deletes'))
+        expect(byId(root, 'schedule-run-deletes')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
         expect(byId(root, 'schedule-run-services')!.textContent).toContain(text.cardExternalLabel)
         expect(box(root, 'schedule-run-services').checked).toBe(false)
         expect(box(root, 'schedule-run-services').disabled).toBe(true)
@@ -1445,14 +1562,71 @@ describe('the desktop app (#3045)', () => {
         }
     })
 
+    describe('Change characters and settings', () => {
+        const appBox = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-appdata"] input[type="checkbox"]')!
+        async function openApp(auth: ScheduleArmAuth, readsAppData: boolean, kind: 'node' | 'desktop' = 'desktop'): Promise<HTMLElement> {
+            host(kind)
+            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'as-9' })
+            DBState.db = { utilityAssistants: [{ v: 1, id: 'as-9', name: 'Ada', presetId: 'p1', readsAppData, readsEpoch: 'e' }] } as unknown as Database
+            const { root } = await open({ editing: { view, fields, auth } })
+            await vi.waitFor(async () => {
+                await settle()
+                expect(byId(root, 'schedule-run-tools')).not.toBeNull()
+            })
+            return root
+        }
+
+        test('is off by default, shows its note and no warning, and a save sends no member', async () => {
+            const root = await openApp({ tools: true, files: false }, true)
+            expect(appBox(root).checked).toBe(false)
+            expect(appBox(root).getAttribute('aria-label')).toBe(text.cardAppDataLabel)
+            expect(lineOf(root, 'schedule-run-appdata')).toContain(text.cardAppDataNote)
+            expect(byId(root, 'schedule-run-appdata-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
+        })
+
+        test('a stored switch is shown ticked with its warning and survives an edit', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, true)
+            expect(appBox(root).checked).toBe(true)
+            expect(lineOf(root, 'schedule-run-appdata-warning')).toBe(text.cardAppDataWarning)
+            expect(byId(root, 'schedule-run-appdata-reading-off')).toBeNull()
+            fill(root, { text: 'New text' })
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).toMatchObject({ tools: true, appData: true })
+        })
+
+        test('an assistant that does not read app data gets a line, and Save still works', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, false)
+            expect(lineOf(root, 'schedule-run-appdata-reading-off')).toBe(text.cardAppDataReadingOff('Ada'))
+            await save(root)
+            expect(mocks.editRun).toHaveBeenCalledTimes(1)
+        })
+
+        test('with tools turned off it is disabled and saved as absent', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, true)
+            root.querySelector<HTMLInputElement>('[data-testid="schedule-run-tools"] input[type="checkbox"]')!.click()
+            await settle()
+            expect(appBox(root).disabled).toBe(true)
+            expect(byId(root, 'schedule-run-appdata-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
+        })
+
+        test('a server page does not offer it', async () => {
+            const root = await openApp({ tools: true, files: false }, true, 'node')
+            expect(byId(root, 'schedule-run-appdata')).toBeNull()
+        })
+    })
+
     describe('File operations (#2679)', () => {
-        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean } = {}): Promise<HTMLElement> {
+        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number, deletable?: boolean } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean, deletes?: true } = {}): Promise<HTMLElement> {
             host(kind)
             mocks.fileOperationsAvailable.mockResolvedValue(true)
             mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
             mocks.fileOperationFolders.mockResolvedValue(folders)
             mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', ...(over.autoApprove ? { autoApprove: true } : {}) })
-            const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.services ? { services: over.services } : {}) } } })
+            const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.deletes ? { deletes: true } : {}), ...(over.services ? { services: over.services } : {}) } } })
             await vi.waitFor(async () => {
                 await settle()
                 expect(byId(root, 'schedule-run-files')).not.toBeNull()
@@ -1483,6 +1657,56 @@ describe('the desktop app (#3045)', () => {
             addHttp('two', 'Notes server')
             expect(lineOf(await openFiles('desktop', null, { services: [pickOf('two')] }), 'schedule-run-files-online')).toBe(text.cardFilesOnlineWarning)
             expect(byId(await openFiles('desktop', null, { services: [pickOf('two')], files: false }), 'schedule-run-files-online')).toBeNull()
+        })
+
+        const deleteBox = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-deletes"] input[type="checkbox"]')!
+
+        test('Delete files is off by default, files are said never to be deleted, and a save sends no member', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true })
+            expect(deleteBox(root).checked).toBe(false)
+            expect(deleteBox(root).getAttribute('aria-label')).toBe(text.cardDeletesLabel)
+            expect(lineOf(root, 'schedule-run-files-never-deleted')).toBe(text.cardFilesNeverDeleted)
+            expect(lineOf(root, 'schedule-run-files-undo')).toBe(text.cardFilesUndo)
+            expect(byId(root, 'schedule-run-deletes-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).not.toHaveProperty('deletes')
+        })
+
+        test('ticked, it warns with the Undo limits, the sentence goes, and a save sends it', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true })
+            deleteBox(root).click()
+            await settle()
+            expect(byId(root, 'schedule-run-files-never-deleted')).toBeNull()
+            expect(lineOf(root, 'schedule-run-deletes-warning')).toBe(text.cardDeletesWarning)
+            expect(lineOf(root, 'schedule-run-deletes-undo')).toBe(text.cardFilesUndo)
+            expect(lineOf(root, 'schedule-run-deletes-large')).toBe(text.cardDeletesLarge(5))
+            expect(byId(root, 'schedule-run-deletes-no-right')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).toMatchObject({ tools: true, files: true, deletes: true })
+        })
+
+        test('it says when no folder allows deleting', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: false }, { deletes: true })
+            expect(lineOf(root, 'schedule-run-deletes-no-right')).toBe(text.cardDeletesNoRight)
+        })
+
+        test('with File operations turned off it is disabled and saved as absent', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true }, { deletes: true })
+            expect(deleteBox(root).checked).toBe(true)
+            root.querySelector<HTMLInputElement>('[data-testid="schedule-run-files"] input[type="checkbox"]')!.click()
+            await settle()
+            expect(deleteBox(root).disabled).toBe(true)
+            expect(byId(root, 'schedule-run-deletes-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).not.toHaveProperty('deletes')
+        })
+
+        test('a server page offers it with the server\'s own Undo limits, and without numbers when they are unknown', async () => {
+            expect(lineOf(await openFiles('node', null, { deletes: true }), 'schedule-run-deletes-undo')).toBe(text.cardFilesUndoServer(70, 80, 9))
+            mocks.serverUndoLimits.mockResolvedValue(null)
+            const root = await openFiles('node', null, { deletes: true })
+            expect(byId(root, 'schedule-run-deletes-undo')).toBeNull()
+            expect(lineOf(root, 'schedule-run-deletes-large')).toBe(text.cardDeletesLarge(5))
         })
 
         test('a Node page keeps its words, lists no folder and shows no warning', async () => {

@@ -11,7 +11,7 @@ import type { IrisAnyProposal } from './irisProposal'
 export type IrisProposalOrigin = { tool: string, args: unknown }
 
 /** What a lifecycle suggestion (a delete or a new character) is stored from: the tool, whom it is about and the model's arguments. */
-export type IrisLifecycleDraft = { tool: string, target: IrisCardTarget, args: unknown }
+export type IrisLifecycleDraft = { tool: string, target: IrisCardTarget, args: unknown, stamp?: string }
 
 /** How the sink answered a lifecycle suggestion: stored, or why not (the card limit, the tool's own limit, the turn's room). */
 export type IrisLifecycleStored = 'stored' | 'refused' | 'limit' | 'tool-limit' | 'size'

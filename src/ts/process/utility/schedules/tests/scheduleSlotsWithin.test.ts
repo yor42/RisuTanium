@@ -4,7 +4,7 @@
  * not sorted by instant" turn these red.
  */
 import { describe, expect, test } from 'vitest'
-import { endOfLocalDay, slotsWithin, startOfLocalDay, startOfNextLocalDay, type WallRepeat, type WallTrigger } from '../scheduleDue'
+import { dayHours, endOfLocalDay, slotsWithin, startOfLocalDay, startOfNextLocalDay, type WallRepeat, type WallTrigger } from '../scheduleDue'
 
 const utc = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi)
 const trigger = (h: number, m: number, repeat: WallRepeat): WallTrigger => ({ kind: 'wall', time: { h, m }, repeat })
@@ -88,5 +88,23 @@ describe('local day helpers', () => {
     test('a day with a spring-forward gap is 23 hours long', () => {
         const now = utc(2026, 3, 8, 12, 0)
         expect(startOfNextLocalDay(now, 'America/New_York') - startOfLocalDay(now, 'America/New_York')).toBe(23 * 60 * 60 * 1000)
+    })
+})
+
+describe('several times a day (T6)', () => {
+    test('T6 an hours repeat lists every step of each day and starts again at its time the next day', () => {
+        const slots = slotsWithin(trigger(8, 0, { kind: 'hours', every: 4 }), 'UTC', utc(2026, 12, 19, 0), utc(2026, 12, 20, 23, 59))
+        expect(slots.map((slot) => slot.key)).toEqual([
+            '2026-12-19T08:00', '2026-12-19T12:00', '2026-12-19T16:00', '2026-12-19T20:00',
+            '2026-12-20T08:00', '2026-12-20T12:00', '2026-12-20T16:00', '2026-12-20T20:00',
+        ])
+    })
+
+    test('T6 the hours of one day never go past midnight and begin at the start', () => {
+        expect(dayHours(0, { kind: 'hours', every: 1 })).toEqual(Array.from({ length: 24 }, (_, hour) => hour))
+        expect(dayHours(8, { kind: 'hours', every: 4 })).toEqual([8, 12, 16, 20])
+        expect(dayHours(23, { kind: 'hours', every: 2 })).toEqual([23])
+        expect(dayHours(7, { kind: 'daily' })).toEqual([7])
+        expect(dayHours(7, { kind: 'monthly', day: 3 })).toEqual([7])
     })
 })

@@ -81,7 +81,7 @@ let rig: Rig
 type Harness = { loop: ToolLoopState, rows: UnattendedException[], steps: ToolStep[], reads: { n: number } }
 
 /** An unattended loop over the rig's folder, advertising every folder tool and a network and a stdio tool. */
-function unattendedLoop(options: { policy?: UnattendedPolicy, tools?: boolean, files?: boolean, folder?: boolean } = {}): Harness {
+function unattendedLoop(options: { policy?: UnattendedPolicy, tools?: boolean, files?: boolean, folder?: boolean, deletes?: () => boolean } = {}): Harness {
     const rows: UnattendedException[] = []
     const steps: ToolStep[] = []
     const reads = { n: 0 }
@@ -103,7 +103,7 @@ function unattendedLoop(options: { policy?: UnattendedPolicy, tools?: boolean, f
     loop.unattended = {
         snapshot: async () => {
             reads.n += 1
-            return { ok: true, tools: options.tools ?? true, files: options.files ?? true }
+            return { ok: true, tools: options.tools ?? true, files: options.files ?? true, ...(options.deletes?.() === true ? { deletes: true } : {}) }
         },
         policy: options.policy ?? 'deny',
         onException: (row) => { rows.push(row) },
@@ -348,6 +348,84 @@ describe('T3b-24 a refusal in the domain takes the policy once with its reason',
         broken.loop.unattended = { snapshot: async () => { throw new RejectWith('io') }, policy: 'deny', onException: (row) => { broken.rows.push(row) } }
         await call(broken, FOLDER, 'folder_read', { path: 'a.txt' })
         expect(broken.rows.map((row) => row.reason)).toEqual(['tools-off'])
+    })
+})
+
+describe('the delete switch of a schedule (MC-17491)', () => {
+    const on = { deletes: () => true }
+
+    test('a delete runs without a question or a saved approval, and past the limit on changes', async () => {
+        const harness = unattendedLoop(on)
+        const limit = await readFolderChangeLimit()
+        for (let i = 0; i < limit; i++) {
+            expect(reserveFolderCover(harness.loop, limit)).toBe(true)
+        }
+        rig.fake.file('a.txt', 'old\n')
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+
+        expect(harness.rows).toEqual([])
+        expect(rig.fake.dump().files['a.txt']).toBeUndefined()
+        expect(harness.steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(h.asked).toHaveLength(0)
+        expect((await listAudit())[0]).toMatchObject({ dec: 'auto', src: 'settings', tool: 'folder_delete' })
+    })
+
+    test('it permits deletes only: a write without a saved approval and a delete of an instruction file stay refused', async () => {
+        rig.fake.file('a.txt', 'old\n')
+        rig.fake.file('AGENTS.md', 'rules\n')
+        const harness = unattendedLoop(on)
+        await call(harness, FOLDER, 'folder_write', { path: 'a.txt', text: 'new\n' })
+        await call(harness, FOLDER, 'folder_delete', { path: 'AGENTS.md' })
+
+        expect(harness.rows.map((row) => row.reason)).toEqual(['no-row', 'class'])
+        expect(rig.fake.dump().files['a.txt']?.text).toBe('old\n')
+        expect(rig.fake.dump().files['AGENTS.md']?.text).toBe('rules\n')
+    })
+
+    test('turned off during a run, the next delete is refused', async () => {
+        rig.fake.file('a.txt', 'a\n')
+        rig.fake.file('b.txt', 'b\n')
+        let held = true
+        const harness = unattendedLoop({ deletes: () => held })
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+        held = false
+        await call(harness, FOLDER, 'folder_delete', { path: 'b.txt' })
+
+        expect(Object.keys(rig.fake.dump().files)).toEqual(['b.txt'])
+        expect(harness.rows.map((row) => row.reason)).toEqual(['class'])
+    })
+
+    test('turned off while the log entry is written, the delete does not run and the log takes the approval back', async () => {
+        rig.fake.file('a.txt', 'a\n')
+        let reads = 0
+        const harness = unattendedLoop({ deletes: () => ++reads === 1 })
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+
+        expect(reads).toBe(2)
+        expect(rig.fake.dump().files['a.txt']?.text).toBe('a\n')
+        expect(harness.rows.map((row) => row.reason)).toEqual(['class'])
+        expect((await listAudit()).map((entry) => entry.dec).sort()).toEqual(['auto', 'revoked'])
+    })
+
+    test('a delete whose log entry cannot be saved does not run', async () => {
+        rig.fake.file('a.txt', 'a\n')
+        const harness = unattendedLoop(on)
+        h.auditFails = true
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+        expect(harness.rows.map((row) => row.reason)).toEqual(['log-unwritable'])
+        expect(rig.fake.dump().files['a.txt']?.text).toBe('a\n')
+    })
+
+    test('a delete the run\'s ceiling refuses never reaches the approver', async () => {
+        rig.fake.file('a.txt', 'a\n')
+        const harness = unattendedLoop(on)
+        const approve = vi.fn(async () => ({ decision: 'once' as const, by: 'user' as const }))
+        harness.loop.approve = approve
+        harness.loop.authorityCeiling = () => false
+        await call(harness, FOLDER, 'folder_delete', { path: 'a.txt' })
+        expect(approve).not.toHaveBeenCalled()
+        expect(harness.rows).toHaveLength(1)
+        expect(rig.fake.dump().files['a.txt']?.text).toBe('a\n')
     })
 })
 

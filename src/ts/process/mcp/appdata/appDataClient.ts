@@ -30,8 +30,9 @@ import { resolveCharacter, resolveModule, resolvePersona, resolvePreset } from '
 import {
     APPDATA_URL, CHAT_NOT_LOADED, FAILED, MODULE_PRIVATE, MODULE_SCOPE, NOT_LOADED, PRIVATE, REFUSAL, SCOPE, UNAVAILABLE,
     askerOf, auditAppData, auditRefusalOnce, canRemember, finishResult, grantForConversation, grantOnce, grantPrivateOnce, initialTargetOf, isAppDataRun, noteRememberedRead, privateGrantsOf, refreshReadGrants,
-    refusal, rememberReadGrant, scopeOf, stillAllowed, targetChaIdOf, type AppDataQuestion,
+    refusal, rememberReadGrant, reportRefusal, scopeOf, stillAllowed, targetChaIdOf, UNATTENDED_MODULE_PRIVATE, UNATTENDED_PRIVATE, UNATTENDED_SCOPE, type AppDataQuestion,
 } from './appDataRun'
+import { isModuleStub } from '../../../storage/moduleStub'
 
 export { APPDATA_URL }
 
@@ -251,7 +252,8 @@ export class AppDataClient extends MCPClientLike {
                 const asker = askerOf(loop)
                 if (asker === undefined) {
                     auditRefusalOnce(loop, tool, { kind: 'character', id: listed.chaId })
-                    return { answer: refusal(SCOPE) }
+                    reportRefusal(loop, tool)
+                    return { answer: refusal(loop.unattended === undefined ? SCOPE : UNATTENDED_SCOPE) }
                 }
                 // A character loaded and marked private is never offered "always"; a stub carries no licence to check.
                 const rememberable = canRemember(loop) && listed.slot.license !== 'private'
@@ -324,7 +326,12 @@ export class AppDataClient extends MCPClientLike {
     /** Asks whether the run may read the content of the private character `item`; with no asker, or on a no, it may not. */
     private async confirmPrivate(loop: ToolLoopState, tool: string, item: AdmittedItem): Promise<boolean> {
         const asker = askerOf(loop)
-        const answer = asker === undefined ? false : await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name })
+        if (asker === undefined) {
+            auditRefusalOnce(loop, tool, { kind: 'character', id: item.chaId })
+            reportRefusal(loop, tool)
+            return false
+        }
+        const answer = await this.ask(loop, tool, asker, { kind: 'private-character', id: item.chaId, name: item.name })
         if (answer !== 'run' && answer !== 'auto') {
             return false
         }
@@ -354,8 +361,11 @@ export class AppDataClient extends MCPClientLike {
         return typeof at === 'number' && Number.isInteger(at) ? at : -1
     }
 
-    /** Resolves `given` over the listable modules and the module scope of the run's targets; an unattached module is refused, never asked about. */
-    private async moduleSourceOf(loop: ToolLoopState, tool: string, given: unknown): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+    /**
+     * Resolves `given` over the listable modules and the module scope of the run's targets; an unattached module is refused,
+     * never asked about. A run nobody watches loads a module that is a store2 stub; `release` ends that hold.
+     */
+    private async moduleSourceOf(loop: ToolLoopState, tool: string, given: unknown): Promise<{ source: AdmittedSource, release?: () => void } | { answer: RPCToolCallContent[] }> {
         if (typeof given !== 'string' || given === '') {
             return { answer: refusal(REFUSAL) }
         }
@@ -371,10 +381,31 @@ export class AppDataClient extends MCPClientLike {
             case 'out-of-scope':
                 auditRefusalOnce(loop, tool, { kind: 'module', id: resolved.listed.id })
                 // An unconfirmed private target may hold this module; the answer never says whether it does.
-                return { answer: refusal(detail.privatePending ? MODULE_PRIVATE : MODULE_SCOPE) }
+                return { answer: refusal(detail.privatePending ? (loop.unattended === undefined ? MODULE_PRIVATE : UNATTENDED_MODULE_PRIVATE) : MODULE_SCOPE) }
             case 'in-scope': {
-                const loaded = loadAdmittedModule(resolved.item, this.loadOptions(loop))
-                return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
+                let item = resolved.item
+                let release: (() => void) | undefined
+                if (loop.unattended !== undefined && isModuleStub(item.module)) {
+                    const { acquireModule } = await import('../../../storage/store2/moduleAcquire')
+                    // A load that fails rejects and holds nothing; the call answers with the fixed failure text.
+                    const held = await acquireModule(item.id)
+                    if (held !== null) {
+                        item = { ...item, module: held.module }
+                        release = held.release
+                    }
+                }
+                let loaded: ReturnType<typeof loadAdmittedModule>
+                try {
+                    loaded = loadAdmittedModule(item, this.loadOptions(loop))
+                } catch (error) {
+                    release?.()
+                    throw error
+                }
+                if (loaded.status !== 'ok') {
+                    release?.()
+                    return { answer: loadFailure(loaded.status) }
+                }
+                return { source: loaded.source, release }
             }
         }
     }
@@ -418,6 +449,9 @@ export class AppDataClient extends MCPClientLike {
         let loaded = await loadAdmitted(item, part, { ...this.loadOptions(loop), chatOf })
         if (loaded.status === 'private' && await this.confirmPrivate(loop, tool, item)) {
             loaded = await loadAdmitted(item, part, { ...this.loadOptions(loop), chatOf })
+        }
+        if (loaded.status === 'private' && loop.unattended !== undefined) {
+            return { answer: refusal(UNATTENDED_PRIVATE) }
         }
         return loaded.status === 'ok' ? { source: loaded.source } : { answer: loadFailure(loaded.status) }
     }
@@ -551,14 +585,20 @@ export class AppDataClient extends MCPClientLike {
         if ('answer' in sourced) {
             return sourced.answer
         }
-        const source = sourced.source
-        const start = offset.value ?? 0
+        try {
+            return this.readPage(sourced.source, readPart, index.value, offset.value ?? 0)
+        } finally {
+            sourced.release?.()
+        }
+    }
+
+    private readPage(source: AdmittedSource, readPart: AppDataPart, index: number | undefined, start: number): RPCToolCallContent[] {
         const count = entryCount(source, readPart)
-        if (isTextPart(readPart) || index.value !== undefined) {
-            if (count !== null && (index.value ?? 0) >= count) {
+        if (isTextPart(readPart) || index !== undefined) {
+            if (count !== null && (index ?? 0) >= count) {
                 return refusal(NO_ENTRY)
             }
-            const page = takeWithinBytes(partText(source, readPart, index.value), start, PAGE_BUDGET)
+            const page = takeWithinBytes(partText(source, readPart, index), start, PAGE_BUDGET)
             return finishResult({ text: page.text, offset: page.offset, next: page.next, total: page.total })
         }
         const total = count ?? 0
@@ -573,7 +613,7 @@ export class AppDataClient extends MCPClientLike {
         return finishResult({ entries: page.taken, next, total })
     }
 
-    private async readSourceOf(loop: ToolLoopState, kind: AppDataKind, part: AppDataPart, given: unknown): Promise<{ source: AdmittedSource } | { answer: RPCToolCallContent[] }> {
+    private async readSourceOf(loop: ToolLoopState, kind: AppDataKind, part: AppDataPart, given: unknown): Promise<{ source: AdmittedSource, release?: () => void } | { answer: RPCToolCallContent[] }> {
         switch (kind) {
             case 'module': return await this.moduleSourceOf(loop, APPDATA_READ_TOOL, given)
             case 'preset': return await this.presetSourceOf(given)

@@ -66,6 +66,28 @@ describe('T3b-21 unattendedGate', () => {
         }
     })
 
+    test('a delete in a folder continues only with the delete switch, files and tools all on; the switch lets nothing else through', () => {
+        const all = { tools: true, files: true, deletes: true } as const
+        expect(unattendedGate('internal:folder', 'folder-delete', all)).toBeNull()
+        expect(unattendedGate('internal:folder', 'folder-delete', { ...all, deletes: false })).toBe('class')
+        expect(unattendedGate('internal:folder', 'folder-delete', { ...all, files: false })).toBe('class')
+        expect(unattendedGate('internal:folder', 'folder-delete', { ...all, tools: false })).toBe('tools-off')
+        expect(unattendedGate('internal:workspace', 'folder-delete', all)).toBe('class')
+        for (const cap of CAPABILITY_CLASSES) {
+            if (cap !== 'folder-delete') {
+                expect(unattendedGate('internal:folder', cap, all), cap).toBe(unattendedGate('internal:folder', cap, ON))
+            }
+        }
+        expect(unattendedGate('internal:folder', classifyCapability('internal:folder', 'folder_delete', { path: 'AGENTS.md' }), all)).toBe('class')
+    })
+
+    test('the checklist continues only for a run that was offered it, with tools on', () => {
+        const all = { tools: true, files: false, checklist: true } as const
+        expect(unattendedGate('internal:checklist', 'free', all)).toBeNull()
+        expect(unattendedGate('internal:checklist', 'free', { ...all, tools: false })).toBe('tools-off')
+        expect(unattendedGate('internal:remind', 'free', all)).toBe('class')
+    })
+
     test('only reasons of the closed set come out of the gate', () => {
         for (const snap of [ON, FILES_OFF, TOOLS_OFF]) {
             for (const cap of CAPABILITY_CLASSES) {
@@ -148,5 +170,32 @@ describe('T1 / T6 the server picks of a scheduled run at the gate', () => {
         for (const other of ['https://mcp.example.invalid/mcp', 'http://x.test/mcp', 'stdio:x', 'wsmcp:http/srv-1/short']) {
             expect(unattendedGate(other, 'network-mcp', { ...ON, services: picks }), other).toBe('class')
         }
+    })
+})
+
+describe('unattendedGate and the app-data switch', () => {
+    const urls = ['internal:appdata', 'internal:iris'] as const
+
+    test('without the switch, and with it off, the app-data and suggestion tools are class as before', () => {
+        for (const url of urls) {
+            for (const cap of ['read', 'free'] as const) {
+                expect(unattendedGate(url, cap, ON), `${url} ${cap}`).toBe('class')
+                expect(unattendedGate(url, cap, { ...ON, appData: false }), `${url} ${cap}`).toBe('class')
+            }
+        }
+    })
+
+    test('with it they continue, for reads and for suggestions, and nothing else of theirs does', () => {
+        for (const url of urls) {
+            expect(unattendedGate(url, 'read', { ...ON, appData: true })).toBeNull()
+            expect(unattendedGate(url, 'free', { ...ON, appData: true })).toBeNull()
+            for (const cap of CAPABILITY_CLASSES) {
+                if (cap !== 'read' && cap !== 'free') {
+                    expect(unattendedGate(url, cap, { ...ON, appData: true }), `${url} ${cap}`).toBe('class')
+                }
+            }
+        }
+        expect(unattendedGate('internal:appdata', 'read', { tools: false, files: false, appData: true })).toBe('tools-off')
+        expect(unattendedGate('internal:workspace', 'read', { ...ON, appData: true })).toBe('class')
     })
 })

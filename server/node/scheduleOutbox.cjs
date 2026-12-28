@@ -1,5 +1,5 @@
 // The schedule outbox, `save/__schedule-outbox/<key>.rec`: one file per reply,
-// report or conversation summary the runner page produced, never rewritten. A
+// report, conversation summary or checklist the runner page produced, never rewritten. A
 // record is three parts, `\n` separated: the server line
 // `{"v":1,"epoch":"...","storedAt":ms}`, the runner's header line exactly as
 // posted, and the body as raw UTF-8. Every mutation is one synchronous JS turn,
@@ -36,7 +36,7 @@ const MAX_RECORD_BYTES = OUTBOX_LIMITS.headMax + OUTBOX_LIMITS.bodyBytes;
 const REQUEST_LIMIT = 6 * 1024 * 1024;
 // Header `needs` tokens this build understands; a record naming any other is
 // kept unread (an additive path for later record kinds).
-const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer', 'paused-call', 'paused-run', 'summary'];
+const KNOWN_NEEDS = ['tool-outcomes', 'external-transfer', 'paused-call', 'paused-run', 'summary', 'checklist'];
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -78,8 +78,9 @@ function validNeeds(needs) {
 }
 
 // A record kind this build reads: a reply, an exception report that carries only
-// the tool outcomes (no body), or the summary of a long conversation (its text as
-// the body). The last two name the token that says so.
+// the tool outcomes (no body), the summary of a long conversation (its text as
+// the body), or a checklist a run changed (the list in the header, no body). The
+// last three name the token that says so.
 function validKind(header) {
     if (header.kind === 'reply') {
         return true;
@@ -88,6 +89,11 @@ function validKind(header) {
         return Array.isArray(header.needs)
             && header.needs.includes('summary')
             && header.bodyBytes > 0;
+    }
+    if (header.kind === 'checklist') {
+        return Array.isArray(header.needs)
+            && header.needs.includes('checklist')
+            && header.bodyBytes === 0;
     }
     return header.kind === 'exception-report'
         && Array.isArray(header.needs)
@@ -450,8 +456,8 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
         if (typeof header.key !== 'string' || !KEY_PATTERN.test(header.key)) {
             return { ok: false, answer: failure(400, 'schedule-outbox-key', 'The record key is malformed.') };
         }
-        if (header.v !== 1 || (header.kind !== 'reply' && header.kind !== 'exception-report' && header.kind !== 'summary')) {
-            return bad('header v must be 1 and kind reply, exception-report or summary.');
+        if (header.v !== 1 || (header.kind !== 'reply' && header.kind !== 'exception-report' && header.kind !== 'summary' && header.kind !== 'checklist')) {
+            return bad('header v must be 1 and kind reply, exception-report, summary or checklist.');
         }
         for (const member of ['restoreGen', 'at', 'bodyBytes']) {
             if (!Number.isSafeInteger(header[member]) || header[member] < 0) {
@@ -465,7 +471,7 @@ function createScheduleOutbox({ fs, saveDir, lease, state, log = () => {}, rando
             return bad('header needs names a token this build does not know.');
         }
         if (!validKind(header)) {
-            return bad('An exception-report needs tool-outcomes and no body; a summary needs summary and a body.');
+            return bad('An exception-report needs tool-outcomes and no body; a summary needs summary and a body; a checklist needs checklist and no body.');
         }
         if (header.bodyBytes > limits.bodyBytes) {
             return { ok: false, answer: failure(413, 'schedule-outbox-too-large', 'The reply is too large for the outbox.') };

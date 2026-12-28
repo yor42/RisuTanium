@@ -160,6 +160,9 @@
             case 'daily': return ALL_DAYS
             case 'weekdays': return WEEKDAYS
             case 'weekly': return repeat.days
+            // A week strip would read as once a day or every week, so these rows show the sentence.
+            case 'hours':
+            case 'monthly': return null
         }
     }
 

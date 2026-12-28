@@ -465,7 +465,7 @@ type UnattendedAsk = { readonly reason: UnattendedReason, readonly binding: Fold
 
 /**
  * Lets the call an unattended run's approver said `once` to go, only with its `once` entry on disk; with `auto` (the arguments
- * snapshot) the user's auto-approve choice answered instead, and the entry says so. A stop during the write
+ * snapshot) the user's auto-approve choice or the schedule's delete switch answered instead, and the entry says so. A stop during the write
  * takes the entry out of the queue. The arguments and the authority are judged again after the write; a call that does not go
  * then leaves a `revoked` entry, so the log never shows an approval alone for a call that did not go. Both entries name the
  * previewed value, which is what was approved.
@@ -1056,7 +1056,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
     // The user's auto-approve choice (MC-17070) answers in place of the question, after every refusal and cover above, read fresh for
     // each call. It creates no permission and has no count (MC-17072). In an unattended run it answers for a folder write only, within
     // the run's own ceiling. In an attended run nothing awaits between the checks below and the recording.
-    if(classifiedSnapshot !== null && (unattendedRun === undefined || isFolderWrite) && autoApproves(await runAutoApprove(info.toolLoop, info.subject), cap)) {
+    // A delete that got this far in an unattended run passed the gate, so the schedule's own delete switch is on and is its
+    // permission (MC-17491), whatever the auto-approve choice says.
+    const switchedDelete = unattendedRun !== undefined && isFolderWrite && cap === 'folder-delete'
+    if(classifiedSnapshot !== null && (unattendedRun === undefined || isFolderWrite) && (switchedDelete || autoApproves(await runAutoApprove(info.toolLoop, info.subject), cap))) {
         if(stopped()) {
             return stoppedBefore(name, cap)
         }
@@ -1086,13 +1089,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo, f
         }
     }
     // An unattended run never reaches the dialog: a folder write no saved row covered is refused with the tier's own
-    // miss, unless the root has an approver and the miss may be put to it.
+    // miss, unless the root has an approver and the miss may be put to it. A delete never is: a waiting question can't hold one.
     let unattendedAsk: UnattendedAsk | null = null
     if(unattendedRun !== undefined && isFolderWrite) {
         const kept = folderPlan?.ok === true && folderPlan.binding.undo === 'keep'
         const runnable = folderPlan?.ok === true && folderRunnable(folderPlan.binding)
         const reason = tierMissReason({ undoKept: kept, runnable, spent: tierSpent, auditBroken })
-        if(approverOf(info.toolLoop) === undefined || folderPlan?.ok !== true || !isPausableReason(reason)) {
+        if(switchedDelete || approverOf(info.toolLoop) === undefined || folderPlan?.ok !== true || !isPausableReason(reason)) {
             return unattendedRefusal(name, cap, reason)
         }
         unattendedAsk = { reason, binding: folderPlan.binding }

@@ -153,7 +153,7 @@ Read [SIZING-L46-L50.md](SIZING-L46-L50.md) first; [check-L46-L50.md](check-L46-
 
 | Order | PR | Starts when |
 |---|---|---|
-| 1 | L46: every few hours, monthly | #3123 (L49) is merged |
+| 1 | L46: every few hours, monthly (done, part 7) | #3123 (L49) is merged |
 | 2 | L50: delete switch, desktop and server | #2461's schedule switch is merged |
 | 3 | L50: ticked programs on a server | 2 is merged |
 | 4 | Checklist, desktop | 2 is merged |
@@ -195,6 +195,163 @@ Date 2026-12-28. Session schedlate, branch `claude/schedlate`, PR #3123. Plan: `
 - Shared limit vectors (`caps-vectors.json`) for page and Kotlin; `scheduledRunLate.test.ts` for the page's runs; the claim, preparer, reconcile and Kotlin claim, rearm and pruning tests.
 - Phone check on a Note 9 (Android 10, 2026-12-28): a debug build of a0c2f35c8 with the later edit of S/scheduledRun.ts and a scratch patch that sends every background request to a fake provider on the PC. It is older than the merge of #3124, which changes no Android code. Late start 5, network back 9 minutes after the slot: no request, "missed". Late start 60, network back 17 minutes after the slot, app hidden: one request, one reply, "done". Late start 0 after a restart: neither ran again.
 - Not tested: a real provider, a phone that changes its time zone, several missed runs of one schedule on a phone.
+
+## Known limits
+
+They are in the PR body.
+
+# Part 7: a run repeats every few hours or monthly (L46)
+
+Date 2026-12-29. S = `src/ts/process/utility/schedules`. Session schedrepeat, branch `claude/schedrepeat`, PR #3130. Plan: `PLAN-repeat.md` with `CHECKLIST-repeat.md` (wins), reviews: `g1-repeat.md`, `g2-repeat.md`. Ruling: MC-17490 (`Agents/mc/schedsize2.md`).
+
+## Completed
+
+- `{kind:'hours', every}` with 1, 2, 3, 4, 6, 8 or 12: from the chosen time until midnight, the same times every day.
+- `{kind:'monthly', day}` with 1 to 31: on the last day of a shorter month.
+- The card, the list row and 11 texts in 8 languages.
+- An ordinary edit no longer shows "The clock was set back".
+
+## Decisions in the code
+
+- **One list of steps.** `isHourStep` and `isMonthDay` in S/scheduleDue.ts serve both readers (`repeatReadable`, `readWallTrigger`) and the commands. A step outside the list must never reach `dayHours`: 0 would loop forever.
+- **One run per instant.** When clocks change, two times of a day can fall on one instant. `distinctSlots` keeps the earliest key, for `dueSlot`, `latestSlotAt` and `slotsWithin` alike, so page and Android name a run the same way.
+- **Search window per kind** (`searchDays`): 1 day for hours, 32 for monthly, 8 for the rest. The Android list covers 93 days for monthly, 31 for the rest.
+- **Clock set back** means that the last run lies after now, or was recorded more than 15 minutes ahead. A last run between the current rule's latest time and now is an edit.
+- **No week strip** for the new kinds: seven filled days would read as once a day.
+- S/scheduleLedger.ts is unchanged. `lateMinutesFor` knows only the last key, so after a move west an hourly schedule with a long late start can repeat times of that day. Gate 1 accepted this as a known limit.
+
+## For the next parts
+
+- A new repeat kind needs: both readers, `searchDays`, `onDate` or `dayHours`, `REPEAT_MEMBER` in S/runCommands.ts, `repeatSummary`, `daysOf` in the section, the horizon in S/schedulePrepare.ts.
+- `S/tests/fixtures/reader016/` is 0.1.6's reader, byte for byte; the test checks the blob ids. Don't edit or format it. Entries of a later kind can go through the same test.
+
+## Tests
+
+- `scheduleDue`, `scheduleSlotsWithin`, `scheduledRunRepeat`, `olderReader016`, and new rows in the rule, commands, preparer, texts, card and section tests.
+- Phone check: Note 9 (Android 10, 2026-12-29), made-up data and a fake provider, a debug build of a7cc56e53 with a scratch patch that sends every background request to the PC. App hidden: an hourly run and a monthly run on day 29 each sent one request within a minute of the set time and added one reply. The next hourly run came an hour later without the app being opened. After an edit to every 4 hours and to every day, both rows showed the next time, no clock notice, and nothing ran again. Preparing an hourly schedule costs about 60 to 180 ms there (measured as the date calls alone).
+- Not tested: a real provider, a clock change or a zone move on a phone, a separate run of the server runner (it shares the page's code).
+
+# Part 8: a schedule may delete files (L50, first part)
+
+Date 2026-12-29. Session scheddel, branch `claude/scheddel`, PR #3132, base d5da38c6f. Design: section 2 of `SIZING-L46-L50.md`. Review: `g2-deletes.md`. Rows in the running apps: `ROWS-deletes.md`. No new ruling; MC-17540 to 17549 are unused. M = `src/ts/process/mcp`.
+
+## Decisions in the code
+
+- **The permission** is `deletes: true` beside `tools` and `files` in the schedule's confirmation. It is outside the hash, so a schedule saved before stays confirmed. Only the card's save writes it. `makeArm`, `armAuthOf`, `authorityAuth` and the card each drop it when File operations are off.
+- **One gate.** `unattendedGate` in M/unattended.ts lets only the class `folder-delete` pass. An instruction file has the class `instruction-write` and a protected file is refused by the floor, both with the switch on.
+- **Read twice per call.** `letApprovedUnattended` in M/toolAuthorize.ts writes the log entry first and then reads the confirmation again.
+- **Never asked.** A delete never reaches the approver of "Pause and ask me", with the switch on or off.
+- **No limit.** These deletes don't count toward the changes per run.
+
+## For the next part (ticked programs on a server)
+
+- The yes for a program doesn't go into the confirmation as `deletes` does: the hidden browser's key can write that file (section 4, step 3). For deletes this gives that key no right it lacks: it can delete in the folder already.
+- `serverUndoLimits` in S/scheduleToolHost.ts shows how the card reads a number from `/api/caps`. The card's server and desktop texts are chosen by `hostKind`.
+- In the card the switch sits between File operations and External services; a test fixes that order.
+- A server check needs a paired hidden browser. After the user's page saves, that browser reloads by itself and starts due runs some seconds late.
+
+## Known limits
+
+They are in the PR body.
+
+# Part 9: a schedule changes the checklist, desktop (rest of L47)
+
+Date 2026-12-29. Session schedcheck, branch `claude/schedcheck`, PR #3133, base cfe725860. Rulings: MC-17411, MC-17494; no new one, MC-17560 to 17569 are unused. Review: `g2-checklist.md`, on 87c0831ec. After it only a comment, one test assertion and one Japanese string changed. S and M as above.
+
+## Decisions in the code
+
+- **The list waits in the loop.** The sink in S/unattendedRun.ts only keeps the last list. `settleAssistantTurn` stores it in one assignment with the reply.
+- **Conflict.** S/scheduledRun.ts compares the stored list with the one its last request carried. A different one stays; the step reads `refused` and the report gets the reason `checklist-changed`.
+- **Steps are refused until taken.** `steps()` gives a list's step as `refused` unless the caller says that the list is stored. So a paused run needs no code of its own.
+- **Offer.** The tool needs a model that gets the built-in tools (`pureToolsAllowed`), the desktop's `openFolders`, a first part and a list this build can read. The snapshot's `checklist` lets it through `unattendedGate`; the server runner sets none of this.
+- **No new stored form.** `checklist-changed` never reaches a stored record: an older page drops a whole report with a reason it does not know.
+
+## For the server part
+
+- Tier 2: the list needs a record of its own (section 5 of `SIZING-L46-L50.md`). A run starts from the newest list that waits, and the record names its start by a hash.
+- `changesChecklist` in S/unattendedRun.ts is off while `serverFolder` is true. `runLoop.checklist` gives the list; `deliverNode` ignores it today.
+- `deliverNode` builds its steps without `checklistTaken`, so they would read `refused`. Decide what the step says while the list still waits.
+- Don't put `checklist-changed` into a record's `tools` member without a `needs` token.
+- `runPromptMessages` reads the saved list. With waiting replies it needs the waiting one (`withWaiting`).
+
+## Known limits
+
+- A run that stops to ask drops the list it sent before, and the part that goes on is not offered the tool. The step in the landed reply says so.
+- The Custom API and custom models get no built-in tools in schedules, so no checklist either.
+
+## Checks
+
+- Unit tests: S/tests/scheduleChecklist.test.ts, rows in M/tests/unattendedGate.test.ts and SavedToolSteps.svelte.test.ts. The review caught all 11 of its mutants.
+- Desktop app, debug build with its own app id and profile, a fake model and made-up data (exe sha256 215d3dfd...56c6). The build was a scratch copy with the code of edf08f551; its one change was the OpenAI chat address, which pointed to the fake.
+
+| Row | Result |
+|---|---|
+| A run changes the list | New list and reply saved, step `ran` |
+| The user edits the list during the run | The user's list stays, step `refused`, the notice names the reason, the chat shows "checklist not changed" |
+| Schedule without tools | Tool not offered, the text says read only, list unchanged |
+| Run stops to ask, allowed once in the window | Before the answer no reply and the old list; afterwards the file changed, the old list stayed, step `refused`, tool not offered to the second part |
+| App restarted | All four lists and replies still there |
+
+The first try of the last two schedule rows was skipped by the default cap of 10 runs a day, which earlier rows had used up. They ran after the cap was raised in the test profile.
+
+# Part 10: ticked local programs on a server (L50, second part)
+
+Date 2026-12-29. Session schedprogsrv, branch `claude/schedprogsrv`, PR #3134, base cfe725860. Plan: `PLAN-programs-server.md`, corrected by `CHECKLIST-programs-server.md`. Reviews: `g1-programs-server.md`, `g2-programs-server.md`. Rows on a running server: `ROWS-programs-server.md`. Rulings: MC-17492, MC-17054; no new one, MC-17550 to 17559 are unused. N = `server/node`, M and S as above.
+
+## Decisions in the code
+
+- **The yes** is a row `run:<schedule id>` plus the program's hash in `save/__mcp-programs.json`. It must never move into the schedule's confirmation: the hidden browser's key can write that file.
+- **One writer.** `setRun` in N/mcpPrograms.cjs behind the route `run-approvals`, which refuses that key. `approve` refuses `run:` owners, so there is no "Once" for a run.
+- **Four open routes.** `start`, `send`, `follow` and `stop` use `checkKnownKey`. The route tells the module whether the key is the hidden browser's; the body is never asked. A program carries `forRun`, and each kind of key reaches only its own kind.
+- **Order.** A save takes away first, then writes confirmation and schedule, and gives last. A delete takes away first.
+- **Own process per run,** not per schedule: runs of one schedule can overlap.
+- Derived from the ticket's requirements, not asked: a run at the limit of 16 ends no other program and goes on without its own; a delete stops when the server can't take the yes back.
+- `/api/caps` still tells the hidden browser that there are no programs, so modules and workspaces stay closed there.
+
+## Left of #3058
+
+- L50 is done with this part (no switch for scripts, MC-17493).
+- The checklist on a server (rest of L47), see Part 9.
+
+## Known limits
+
+They are in the PR body.
+
+# Part 11: a schedule changes the checklist on a server (rest of L47)
+
+Date 2026-12-29. Session schedchecksrv, branch `claude/schedchecksrv`, PR #3135, base 1efd663ae. Plan: `PLAN-checklist-server.md`, corrected by `CHECKLIST-checklist-server.md`, which wins. Reviews: `g1-checklist-server.md`, `g2-checklist-server.md`. Rulings: MC-17411, MC-17494; no new one, MC-17570 to 17579 are unused. The review was on e0f847578; after it only one test row was added. S as above. The checklist on a server, which Parts 9 and 10 list as open, is done with this part.
+
+## Decisions in the code
+
+- **Two records.** The runner posts the reply first, then a `checklist` record with key attempt 10 and `needs: checklist` (S/checklistRecord.ts). The list sits in the header; it names its reply's key and, as `basis`, a hash of the list that the run's last request carried.
+- **Import order:** replies, then summaries, then lists (`importInOrder` in S/summaryIntake.ts). S/checklistIntake.ts stores a list only if the chat holds the reply and still has the basis list.
+- **The step is the proof.** The reply's step reads `refused` until a page stores the list; `storeRunChecklist` changes list and step to `ran` in one assignment. A step that reads `ran` therefore also means "already stored", so a second page or a repeated import changes nothing.
+- **Runs without a visit.** S/waitingReplies.ts gives a run the newest list that waits and still fits.
+- **Conflict.** The chat's list stays, the step stays `refused`, and the page warns with the reason `checklist-changed` (not under "skip"). The reason is made on the page and never stands in a record.
+- **Deleted schedule or chat:** the list goes with its reply. **Pause:** the list sent before the question is dropped, as on the desktop.
+
+## For the next parts
+
+- Every row of #3058 that this file lists is done. Check the issue before it is closed.
+- A new kind of record needs its own key attempt and `needs` token, and a place in `importInOrder`.
+- The checklist panel is view only (MC-12982). A conflict comes from a later reply, a restore or sync, never from a direct edit.
+
+## Tests
+
+S/tests/checklistRecord.test.ts, S/tests/nodeChecklistIntake.test.ts and src/ts/storage/tests/nodeOutboxChecklist.test.ts, with rows added to the runner, waiting-reply and conversation-store tests. The rows for the new behaviour fail on the base; 31 mutants were caught. The server and import code of 0.1.6 and of 865f25d6f ran against the new record: the server keeps it as unreadable, the page imports the reply and leaves the record.
+
+## Checks in a running app
+
+A server started from this branch on 127.0.0.1 with its own save folder, a paired hidden browser, a fake model and made-up data. Four chats started with list A.
+
+| Row | Result |
+|---|---|
+| Two runs without a visit, then a page opens | The second run's request had the first run's list B. The page then had list C, both steps `ran`, nothing left in the outbox |
+| The user's own message changes the list to X while a run works | List X stays, the run's step is `refused`, one warning: "the checklist changed after the run started, so the run's version wasn't saved" |
+| Schedule without tools | Tool neither offered nor named, the request shows list A, the list is unchanged |
+| The server restarts while list D waits, then another run and a visit | All waiting records were still there, the next run started from D, and the page had list E with both steps `ran` |
+
+After another reload all four lists were still there. The browser answered the model requests from the fake model, and no other outside host was asked. In the second row the change came through a message to the model, because the checklist panel can't be edited (MC-12982).
 
 ## Known limits
 

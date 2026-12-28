@@ -1,18 +1,20 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
+    import { nodeProgramState } from 'src/ts/process/mcp/nodePrograms'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
-    import { failureText, limitsText, nodeZoneLine } from 'src/ts/process/utility/schedules/runCopy'
+    import { failureText, limitsText, nodeZoneLine, runTimesText } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
     import { localZone } from 'src/ts/process/utility/schedules/remindRuntime'
     import { pauseNoticesPossible } from 'src/ts/process/utility/schedules/pauseNotify'
-    import { wallFieldsAt } from 'src/ts/process/utility/schedules/scheduleDue'
+    import { dayHours, HOUR_STEPS, wallFieldsAt, type HourStep, type WallRepeat } from 'src/ts/process/utility/schedules/scheduleDue'
     import { SCHEDULE_TEXT_MAX_CODE_POINTS, type ScheduleView } from 'src/ts/process/utility/schedules/scheduleList'
     import type { ScheduleOnException } from 'src/ts/process/utility/schedules/scheduleRunRule'
     import type { ScheduleArmAuth, ScheduleServicePick } from 'src/ts/process/utility/schedules/scheduleState'
-    import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
+    import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost, serverUndoLimits } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
+    import { findAssistant } from 'src/ts/process/utility/assistants/assistantModel'
     import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
@@ -34,7 +36,9 @@
 
     const uid = $props.id()
     type RepeatKind = RunRepeatInput['kind']
-    const REPEAT_KINDS: RepeatKind[] = ['once', 'daily', 'weekdays', 'weekly']
+    const REPEAT_KINDS: RepeatKind[] = ['once', 'daily', 'weekdays', 'weekly', 'hours', 'monthly']
+    const MONTH_DAYS = Array.from({ length: 31 }, (_, index) => index + 1)
+    const DEFAULT_STEP: HourStep = 4
 
     function pad(value: number): string {
         return String(value).padStart(2, '0')
@@ -45,8 +49,12 @@
         return wallFieldsAt(Date.now() + 60 * 60 * 1000, lastNodeRunnerZone() ?? localZone())
     }
 
+    function dayOfMonth(date: string): number {
+        return Number(date.slice(8))
+    }
+
     /** A new run starts daily at the time one hour ahead on the page's zone; an edit starts from what the run says now. */
-    function startValues(): { text: string, time: string, kind: RepeatKind, date: string, days: number[] } {
+    function startValues(): { text: string, time: string, kind: RepeatKind, date: string, days: number[], every: HourStep, monthDay: number } {
         const ahead = aheadFields()
         const fallbackDate = ahead.date
         if (editing !== undefined) {
@@ -55,9 +63,14 @@
                 text, time: `${pad(h)}:${pad(m)}`, kind: repeat.kind,
                 date: repeat.kind === 'once' ? repeat.date : fallbackDate,
                 days: repeat.kind === 'weekly' ? [...repeat.days] : [],
+                every: repeat.kind === 'hours' ? repeat.every : DEFAULT_STEP,
+                monthDay: repeat.kind === 'monthly' ? repeat.day : dayOfMonth(repeat.kind === 'once' ? repeat.date : fallbackDate),
             }
         }
-        return { text: '', time: `${pad(ahead.h)}:${pad(ahead.m)}`, kind: 'daily', date: fallbackDate, days: [] }
+        return {
+            text: '', time: `${pad(ahead.h)}:${pad(ahead.m)}`, kind: 'daily', date: fallbackDate, days: [],
+            every: DEFAULT_STEP, monthDay: dayOfMonth(fallbackDate),
+        }
     }
 
     const start = startValues()
@@ -66,6 +79,20 @@
     let kind = $state<RepeatKind>(start.kind)
     let date = $state(start.date)
     let days = $state<number[]>(start.days)
+    let every = $state(start.every)
+    let monthDay = $state(start.monthDay)
+    let monthDayTouched = false
+    /** The daily run limit in force; 0 until the preview answered, and while the limit is off. */
+    let runsPerDay = $state(0)
+    /** The hours of one day the chosen interval runs at; empty without a whole time. */
+    let dayTimes = $derived.by(() => {
+        const match = /^(\d{2}):(\d{2})$/.exec(time)
+        if (match === null) {
+            return { hours: [] as number[], minute: 0 }
+        }
+        const repeat: WallRepeat = { kind: 'hours', every }
+        return { hours: dayHours(Number(match[1]), repeat), minute: Number(match[2]) }
+    })
     // A field the person typed in is never rewritten by a later answer of the server's zone.
     let timeTouched = false
     let dateTouched = false
@@ -96,6 +123,9 @@
             if (!dateTouched && (editing === undefined || editing.fields.repeat.kind !== 'once')) {
                 date = ahead.date
             }
+            if (editing === undefined && !dateTouched && !monthDayTouched) {
+                monthDay = dayOfMonth(ahead.date)
+            }
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the runner zone:', caught)
         })
@@ -105,9 +135,9 @@
     // Tool authority. `toolHost` is null until the seam has answered; Save waits for it. The full controls need a tool host and a
     // conversation with an assistant; elsewhere an item already marked `tools` shows one switch that can only be turned off.
     type ExceptionChoice = ScheduleOnException | 'pause'
-    function startAuthority(): { tools: boolean, files: boolean, onException: ExceptionChoice, pauseHours: number } {
+    function startAuthority(): { tools: boolean, files: boolean, deletes: boolean, appData: boolean, onException: ExceptionChoice, pauseHours: number } {
         return {
-            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, onException: editing?.fields.onException ?? 'deny',
+            tools: editing?.fields.tools ?? false, files: editing?.auth?.files ?? false, deletes: editing?.auth?.deletes === true, appData: editing?.auth?.appData === true, onException: editing?.fields.onException ?? 'deny',
             pauseHours: editing?.fields.pauseHours ?? 24,
         }
     }
@@ -124,12 +154,18 @@
     let assistantName = $state<string | null>(null)
     let assistantId = $state<string | null>(null)
     // The folders a desktop run would use; null until they are listed, and where they cannot be.
-    let folders = $state<{ names: string[], newFiles: number } | null>(null)
+    let folders = $state<{ names: string[], newFiles: number, deletable: boolean } | null>(null)
     let previewOk = $state(false)
     let tools = $state(authorityStart.tools)
     let files = $state(authorityStart.files)
+    // May delete files; off unless the person ticks it, and only with file operations.
+    let deletes = $state(authorityStart.deletes)
+    // May change characters and settings; off unless the person ticks it.
+    let appData = $state(authorityStart.appData)
     let onException = $state<ExceptionChoice>(authorityStart.onException)
     let fileLimits = $state<{ changes: number, megabytes: number } | null>(null)
+    /** What Undo keeps on this page's server; null on the desktop, whose limits are fixed, and while unknown. */
+    let serverUndo = $state<{ changes: number, megabytes: number, days: number } | null>(null)
     // Whether this page can offer file operations. It is assigned from the seam's answer no later than `toolHost`, so Save cannot be pressed before it is known.
     let filesHost = $state(false)
     // The picks start as the arm stores them, each with the definition hash it was ticked with.
@@ -137,9 +173,11 @@
         return (editing?.auth?.services ?? []).map(({ id, hash }) => ({ id, hash }))
     }
     let picks = $state(startPicks())
-    // One switch per kind of server. Until the page is known to be the desktop app, the online switch stands for every pick.
+    // One switch per kind of server. Until programs are known to be startable here, the online switch stands for every pick.
     let external = $state(startPicks().length > 0)
     let programs = $state(false)
+    /** Whether a run can start local programs: the desktop app, or a server with programs on. Set before `toolHost`. */
+    let programsHost = $state(false)
     // The switches are split by kind once, so a later answer never changes what the person chose.
     let switchesSplit = false
     // Whether this page can list servers, and whether its server reaches private addresses; both are set before `toolHost`.
@@ -172,10 +210,14 @@
         : hostKind === 'desktop' ? language.scheduledRuns.cardFilesLimitsDesktop(fileLimits.changes, folders?.newFiles ?? 0, fileLimits.megabytes)
         : pauseInForce ? language.scheduledRuns.cardFilesLimitsPause(fileLimits.changes, fileLimits.megabytes)
             : language.scheduledRuns.cardFilesLimits(fileLimits.changes, fileLimits.megabytes))
+    let deletesOn = $derived(tools && files && deletes)
+    let undoLine = $derived(hostKind === 'desktop' ? language.scheduledRuns.cardFilesUndo
+        : serverUndo === null ? '' : language.scheduledRuns.cardFilesUndoServer(serverUndo.changes, serverUndo.megabytes, serverUndo.days))
     // What a file says could leave the PC only while the run also reaches a server or starts a program (MC-17053,
     // MC-17331). A schedule's model formats offer no search of the provider's own.
     let filesOnline = $derived(hostKind === 'desktop' && tools && files && servicesHost && servicesInput().length > 0)
     let fullControls = $derived(toolHost === true && assistantName !== null)
+    let appDataReadingOff = $derived(assistantId !== null && findAssistant(assistantId)?.readsAppData !== true)
     let offSwitch = $derived(toolHost !== null && !fullControls && markedAtOpen)
 
     // The preset line is what Save will store now, so it is read for a new run, an edit and Turn on again alike.
@@ -189,6 +231,7 @@
         const privateAnswer = libraryPrivateAllowed().catch(() => false)
         // Asked only where there are file operations to pause for.
         const pauseAnswer = filesAnswer.then((ok) => ok ? pauseAvailable() : false).catch(() => false)
+        const programsAnswer = kindAnswer.then(async (found) => found === 'desktop' || (found === 'node' && await nodeProgramState() === 'on')).catch(() => false)
         void prepareRun(id).then((prepared) => {
             if (!current) {
                 return
@@ -199,6 +242,7 @@
                 assistantName = null
                 assistantId = null
                 previewOk = false
+                runsPerDay = 0
                 usesMemory = false
                 knownWindow = false
                 error = failureText(prepared)
@@ -206,6 +250,7 @@
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = limitsText(prepared.caps)
+            runsPerDay = prepared.caps.runsPerDay
             usesMemory = prepared.usesMemory
             knownWindow = prepared.knownWindow === true
             assistantName = prepared.assistantName ?? null
@@ -224,8 +269,9 @@
             const privateOk = await privateAnswer
             const pauseOk = await pauseAnswer
             const kindFound = await kindAnswer
+            const programsOk = await programsAnswer
             if (current) {
-                if (kindFound === 'desktop' && !switchesSplit) {
+                if (programsOk && !switchesSplit) {
                     switchesSplit = true
                     const stored = DBState.db.utilityMcpServers
                     external = picks.some((pick) => !isProgramPick(stored, pick))
@@ -237,6 +283,7 @@
                 noticesPossible = pauseOk && pauseNoticesPossible()
                 servicesHost = servicesOk
                 privateAllowed = privateOk
+                programsHost = programsOk
                 toolHost = host
             }
         })
@@ -255,6 +302,20 @@
             }
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the file limits:', caught)
+        })
+        return () => { current = false }
+    })
+
+    $effect(() => {
+        if (!fullControls || !filesHost || hostKind !== 'node') {
+            serverUndo = null
+            return
+        }
+        let current = true
+        void serverUndoLimits().then((found) => {
+            if (current) {
+                serverUndo = found
+            }
         })
         return () => { current = false }
     })
@@ -299,9 +360,9 @@
     }
 
     /**
-     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. On the desktop app
-     * a local program's pick follows the Local programs switch and every other pick the External services switch; elsewhere
-     * the one switch stands for all. A hash is never computed here: a server edited since its tick stays refused by the run.
+     * The picks a save writes. Where this page cannot list the servers, the stored picks go back unchanged. Where programs can
+     * start, a local program's pick follows the Local programs switch and every other pick the External services switch;
+     * elsewhere the one switch stands for all. A hash is never computed here: a server edited since its tick stays refused by the run.
      */
     function servicesInput(): ScheduleServicePick[] {
         if (!tools) {
@@ -309,7 +370,7 @@
         }
         const stored = DBState.db.utilityMcpServers
         const kept = !servicesHost ? picks : keptPicks(stored, picks).filter((pick) =>
-            hostKind === 'desktop' && isProgramPick(stored, pick) ? programs : external)
+            programsHost && isProgramPick(stored, pick) ? programs : external)
         return kept.map(({ id, hash }) => ({ id, hash }))
     }
 
@@ -318,7 +379,7 @@
         if (fullControls) {
             const services = servicesInput()
             const hours = onException === 'pause' && (!storedPause || hoursTouched) ? { pauseHours } : {}
-            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }) }
+            return { tools, files: tools && files && filesHost, onException, ...hours, ...(services.length === 0 ? {} : { services }), ...(tools && appData ? { appData: true as const } : {}), ...(filesHost && deletesOn ? { deletes: true as const } : {}) }
         }
         if (offSwitch && !tools) {
             return { tools: false, files: false, onException: 'deny' }
@@ -336,6 +397,8 @@
             case 'daily': return language.scheduledRuns.repeatDaily
             case 'weekdays': return language.scheduledRuns.repeatWeekdays
             case 'weekly': return language.scheduledRuns.repeatWeekly
+            case 'hours': return language.scheduledRuns.repeatHours
+            case 'monthly': return language.scheduledRuns.repeatMonthly
         }
     }
 
@@ -345,6 +408,8 @@
             case 'weekly': return { kind: 'weekly', days: [...days].sort((a, b) => a - b) }
             case 'daily': return { kind: 'daily' }
             case 'weekdays': return { kind: 'weekdays' }
+            case 'hours': return { kind: 'hours', every }
+            case 'monthly': return { kind: 'monthly', day: monthDay }
         }
     }
 
@@ -377,7 +442,7 @@
                 error = failureText(result)
                 return
             }
-            alertToast(result.armed ? language.scheduledRuns.saved : language.scheduledRuns.savedNotArmed)
+            alertToast(!result.armed ? language.scheduledRuns.savedNotArmed : result.programsNotAllowed ? language.scheduledRuns.savedProgramsNotAllowed : language.scheduledRuns.saved)
             onsaved?.()
             onclose()
         } catch (caught) {
@@ -447,6 +512,49 @@
         <div class="flex flex-col gap-1">
             <span class="text-textcolor2">{language.scheduledRuns.cardDays}</span>
             <WeekStrip {days} onToggle={toggleDay} label={language.scheduledRuns.cardDays} />
+        </div>
+    {:else if kind === 'hours'}
+        <div class="flex flex-col gap-1">
+            <label class="flex min-w-40 flex-col gap-1">
+                <span class="text-textcolor2">{language.scheduledRuns.cardInterval}</span>
+                <select
+                    class="min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                    data-testid="schedule-run-interval"
+                    bind:value={every}
+                >
+                    {#each HOUR_STEPS as step (step)}
+                        <option value={step}>{language.scheduledRuns.cardIntervalOption(step)}</option>
+                    {/each}
+                </select>
+            </label>
+            {#if dayTimes.hours.length > 0}
+                <span class="text-sm text-textcolor2 [overflow-wrap:anywhere]" data-testid="schedule-run-times">{language.scheduledRuns.cardRunsAt(runTimesText(dayTimes.hours, dayTimes.minute))}</span>
+            {/if}
+            {#if runsPerDay > 0 && dayTimes.hours.length > runsPerDay}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-over-limit">{language.scheduledRuns.cardOverDayLimit(dayTimes.hours.length, runsPerDay)}</span>
+            {/if}
+            {#if hostKind === 'node'}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-server-keeps">{language.scheduledRuns.cardServerKeeps}</span>
+            {/if}
+        </div>
+    {:else if kind === 'monthly'}
+        <div class="flex flex-col gap-1">
+            <label class="flex min-w-40 flex-col gap-1">
+                <span class="text-textcolor2">{language.scheduledRuns.cardMonthDay}</span>
+                <select
+                    class="min-h-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                    data-testid="schedule-run-month-day"
+                    onchange={() => { monthDayTouched = true }}
+                    bind:value={monthDay}
+                >
+                    {#each MONTH_DAYS as day (day)}
+                        <option value={day}>{day}</option>
+                    {/each}
+                </select>
+            </label>
+            {#if monthDay >= 29}
+                <span class="text-sm text-textcolor2" data-testid="schedule-run-month-short">{language.scheduledRuns.cardMonthShort}</span>
+            {/if}
         </div>
     {/if}
     {#if runsWith !== ''}
@@ -533,9 +641,48 @@
                 {/if}
                 {#if tools && files && filesLimits !== ''}
                     <span class="text-sm text-textcolor2" data-testid="schedule-run-files-limits">{filesLimits}</span>
+                    {#if !deletesOn}
+                        <span class="text-sm text-textcolor2" data-testid="schedule-run-files-never-deleted">{language.scheduledRuns.cardFilesNeverDeleted}</span>
+                        {#if hostKind === 'desktop'}
+                            <span class="text-sm text-textcolor2" data-testid="schedule-run-files-undo">{undoLine}</span>
+                        {/if}
+                    {/if}
                 {/if}
                 {#if filesOnline}
                     <p class="text-sm text-draculared" data-testid="schedule-run-files-online">{language.scheduledRuns.cardFilesOnlineWarning}</p>
+                {/if}
+            </div>
+        {/if}
+        {#if filesHost}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-deletes">
+                <CheckInput bind:check={deletes} name={language.scheduledRuns.cardDeletesLabel} disabled={!tools || !files} className="min-h-11" />
+                {#if deletesOn}
+                    <p class="text-sm text-draculared" data-testid="schedule-run-deletes-warning">{language.scheduledRuns.cardDeletesWarning}</p>
+                    {#if undoLine !== ''}
+                        <span class="text-sm text-textcolor2" data-testid="schedule-run-deletes-undo">{undoLine}</span>
+                    {/if}
+                    {#if fileLimits !== null}
+                        <p class="text-sm text-draculared" data-testid="schedule-run-deletes-large">{language.scheduledRuns.cardDeletesLarge(fileLimits.megabytes)}</p>
+                    {/if}
+                    {#if folders !== null && folders.names.length > 0 && !folders.deletable}
+                        <p class="text-sm text-textcolor2" data-testid="schedule-run-deletes-no-right">{language.scheduledRuns.cardDeletesNoRight}</p>
+                    {/if}
+                {/if}
+            </div>
+        {/if}
+        <!-- The desktop app's switches for what a run may change in the app itself. -->
+        {#if hostKind === 'desktop'}
+            <div class="flex flex-col gap-1" data-testid="schedule-run-appdata">
+                <CheckInput bind:check={appData} name={language.scheduledRuns.cardAppDataLabel} disabled={!tools} className="min-h-11" />
+                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
+                {#if pauseInForce}
+                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{language.scheduledRuns.cardAppDataPauseNote}</span>
+                {/if}
+                {#if tools && appData}
+                    <p class="text-sm text-draculared" data-testid="schedule-run-appdata-warning">{language.scheduledRuns.cardAppDataWarning}</p>
+                    {#if appDataReadingOff}
+                        <p class="text-sm text-textcolor2" data-testid="schedule-run-appdata-reading-off">{language.scheduledRuns.cardAppDataReadingOff(assistantName ?? '')}</p>
+                    {/if}
                 {/if}
             </div>
         {/if}
@@ -545,17 +692,17 @@
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardExternalNote}</span>
                 {#if tools && external}
                     <p id="{uid}-external-warning" class="text-sm text-draculared" data-testid="schedule-run-services-warning">{language.scheduledRuns.cardExternalWarning}</p>
-                    <ScheduleRunServices kind="http" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} describedBy="{uid}-external-warning" />
+                    <ScheduleRunServices kind="http" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} split={programsHost} describedBy="{uid}-external-warning" />
                 {/if}
             </div>
         {/if}
-        {#if servicesHost && hostKind === 'desktop'}
+        {#if servicesHost && programsHost}
             <div class="flex flex-col gap-1" data-testid="schedule-run-programs">
                 <CheckInput bind:check={programs} name={language.scheduledRuns.cardProgramsLabel} disabled={!tools} className="min-h-11" />
-                <span class="text-sm text-textcolor2">{language.scheduledRuns.cardProgramsNote}</span>
+                <span class="text-sm text-textcolor2">{hostKind === 'node' ? language.scheduledRuns.cardProgramsNoteServer : language.scheduledRuns.cardProgramsNote}</span>
                 {#if tools && programs}
-                    <p id="{uid}-programs-warning" class="text-sm text-draculared" data-testid="schedule-run-programs-warning">{language.scheduledRuns.cardProgramsWarning}</p>
-                    <ScheduleRunServices kind="stdio" bind:picks {privateAllowed} desktop describedBy="{uid}-programs-warning" />
+                    <p id="{uid}-programs-warning" class="text-sm text-draculared" data-testid="schedule-run-programs-warning">{hostKind === 'node' ? language.scheduledRuns.cardProgramsWarningServer : language.scheduledRuns.cardProgramsWarning}</p>
+                    <ScheduleRunServices kind="stdio" bind:picks {privateAllowed} desktop={hostKind === 'desktop'} split describedBy="{uid}-programs-warning" />
                 {/if}
             </div>
         {/if}

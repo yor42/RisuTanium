@@ -19,9 +19,14 @@ import type { ScheduleView } from '../../../ts/process/utility/schedules/schedul
 const mocks = vi.hoisted(() => ({
     createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(), scheduleToolHost: vi.fn(), scheduleHostKind: vi.fn(),
     fileOperationsAvailable: vi.fn(), libraryServersAvailable: vi.fn(), programListed: vi.fn(),
+    nodeProgramState: vi.fn(), nodeListOwnPrograms: vi.fn(),
 }))
 vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
     readNodeRunnerNote: vi.fn(async () => ({ kind: 'not-node' })), lastNodeRunnerNote: () => null, lastNodeRunnerZone: () => null,
+}))
+vi.mock('../../../ts/process/mcp/nodePrograms', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../ts/process/mcp/nodePrograms')>()),
+    nodeProgramState: mocks.nodeProgramState, nodeListOwnPrograms: mocks.nodeListOwnPrograms,
 }))
 vi.mock('../../../ts/alert', () => ({
     alertToast: vi.fn(), alertInput: vi.fn(async () => ''), alertError: vi.fn(), alertConfirm: vi.fn(async () => false),
@@ -45,7 +50,7 @@ vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, scheduleHostKind: mocks.scheduleHostKind,
     fileOperationsAvailable: mocks.fileOperationsAvailable, libraryServersAvailable: mocks.libraryServersAvailable,
     fileOperationLimits: vi.fn(async () => ({ changes: 20, megabytes: 5 })), fileOperationFolders: vi.fn(async () => null),
-    libraryPrivateAllowed: vi.fn(async () => false), pauseAvailable: vi.fn(async () => false),
+    libraryPrivateAllowed: vi.fn(async () => false), pauseAvailable: vi.fn(async () => false), serverUndoLimits: vi.fn(async () => null),
 }))
 vi.mock('../../../ts/process/mcp/ownPrograms', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../ts/process/mcp/ownPrograms')>()), programListed: mocks.programListed,
@@ -53,6 +58,7 @@ vi.mock('../../../ts/process/mcp/ownPrograms', async (importOriginal) => ({
 vi.mock('../../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
 import { language } from '../../../lang'
+import { alertToast } from '../../../ts/alert'
 import { resetVaultStoreForTest } from '../../../ts/connections/keyVaultStore.svelte'
 import { writeServerRecord } from '../../../ts/process/mcp/library/mcpServerModel.svelte'
 import { addHttp, addStdio, pickOf } from '../../../ts/process/utility/schedules/tests/runServicesRig'
@@ -125,6 +131,8 @@ beforeEach(() => {
     mocks.scheduleToolHost.mockResolvedValue(true)
     mocks.libraryServersAvailable.mockResolvedValue(true)
     mocks.programListed.mockResolvedValue(true)
+    mocks.nodeProgramState.mockResolvedValue('absent')
+    mocks.nodeListOwnPrograms.mockResolvedValue({ state: 'loaded', programs: [] })
     resetVaultStoreForTest()
     DBState.db = {} as unknown as Database
 })
@@ -346,5 +354,84 @@ describe('T22 the file warning (G*)', () => {
         expect(byId(root, 'schedule-run-files-online')).not.toBeNull()
         await toggle(box(root, 'schedule-run-programs'))
         expect(byId(root, 'schedule-run-files-online')).toBeNull()
+    })
+})
+
+/** The mutants "the block stays desktop only" and "a failed last step reads as a plain save" turn these red. */
+describe('T14 local programs on a Node page', () => {
+    const serverOpen = async (picks?: Pick[], options: { files?: boolean } = {}) => {
+        mocks.nodeProgramState.mockResolvedValue('on')
+        return await open(picks, { kind: 'node', ...options })
+    }
+
+    test('with programs on: the block has the server\'s note and warning, and each list its own kind', async () => {
+        library()
+        const root = await serverOpen()
+        await toggle(box(root, 'schedule-run-tools'))
+
+        expect(byId(root, 'schedule-run-programs')!.textContent).toContain(text.cardProgramsNoteServer)
+        expect(byId(root, 'schedule-run-programs')!.textContent).not.toContain(text.cardProgramsNote)
+        await toggle(box(root, 'schedule-run-programs'))
+        await toggle(box(root, 'schedule-run-services'))
+        expect(byId(root, 'schedule-run-programs-warning')!.textContent).toBe(text.cardProgramsWarningServer)
+        expect(names(root, 'program')).toEqual(['Local tool'])
+        expect(names(root, 'server')).toEqual(['Online'])
+    })
+
+    test('the two switches split the picks of a stored schedule, and a save writes only what is on', async () => {
+        library()
+        const root = await serverOpen([pickOf('web'), pickOf('prog')])
+        expect(box(root, 'schedule-run-services').checked).toBe(true)
+        expect(box(root, 'schedule-run-programs').checked).toBe(true)
+        expect(byId(root, 'schedule-run-services-hidden')).toBeNull()
+
+        await toggle(box(root, 'schedule-run-services'))
+
+        expect(await save(root)).toEqual([pickOf('prog')])
+    })
+
+    test('a program not among the server\'s own programs says so, and the device\'s own list is not read', async () => {
+        library()
+        addStdio('runner', 'Runner', { command: 'npx' })
+        const root = await serverOpen([pickOf('prog'), pickOf('runner')])
+
+        await vi.waitFor(async () => {
+            await settle()
+            expect(root.querySelectorAll('[data-testid="schedule-run-program-unlisted"]')).toHaveLength(1)
+        })
+        expect(described(tickBox(root, 'Local tool'))).toContain(text.cardProgramsNotListed)
+        expect(mocks.programListed).not.toHaveBeenCalled()
+        expect(mocks.nodeListOwnPrograms).toHaveBeenCalledTimes(1)
+    })
+
+    test('a program the server lists carries no such line', async () => {
+        library()
+        mocks.nodeListOwnPrograms.mockResolvedValue({ state: 'loaded', programs: ['my-tool'] })
+        const root = await serverOpen([pickOf('prog')])
+        await vi.waitFor(() => expect(mocks.nodeListOwnPrograms).toHaveBeenCalled())
+        await settle()
+        expect(byId(root, 'schedule-run-program-unlisted')).toBeNull()
+    })
+
+    test('with programs off the card stays as before: no block, and a stored program pick is kept', async () => {
+        library()
+        mocks.nodeProgramState.mockResolvedValue('off')
+        const root = await open([pickOf('prog')], { kind: 'node' })
+        expect(byId(root, 'schedule-run-programs')).toBeNull()
+        expect(byId(root, 'schedule-run-services-hidden')!.textContent).toBe(text.cardExternalHidden(1))
+        expect(await save(root)).toEqual([pickOf('prog')])
+    })
+
+    test.each([
+        ['a failed last step', { ok: true, armed: true, programsNotAllowed: true }, 'savedProgramsNotAllowed'],
+        ['a plain save', { ok: true, armed: true }, 'saved'],
+    ] as const)('%s has its own words', async (_name, result, key) => {
+        library()
+        mocks.editRun.mockResolvedValue(result)
+        const root = await serverOpen([pickOf('prog')])
+
+        await save(root)
+
+        expect(alertToast).toHaveBeenCalledWith(text[key])
     })
 })

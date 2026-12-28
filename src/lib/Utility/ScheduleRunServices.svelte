@@ -36,6 +36,7 @@
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
     import { defHash } from 'src/ts/process/mcp/library/mcpServerHash'
     import { oauthBoundShape, readServerList, vaultCarriers, type McpServerRecord } from 'src/ts/process/mcp/library/mcpServerRecord'
+    import type { NodeOwnList } from 'src/ts/process/mcp/nodePrograms'
     import { programDetailLines } from 'src/ts/process/mcp/stdioSpec'
     import { DBState } from 'src/ts/stores.svelte'
     import { rowRunState } from './mcpServerRows'
@@ -49,10 +50,12 @@
         privateAllowed: boolean
         /** On the desktop app a private address is judged per server, and `privateAllowed` is not read. */
         desktop?: boolean
+        /** Whether this list is one of two, so it counts only the picks of its own kind. */
+        split?: boolean
         /** The id of the text that says what a ticked server may do. */
         describedBy: string
     }
-    let { kind, picks = $bindable(), privateAllowed, desktop = false, describedBy }: Props = $props()
+    let { kind, picks = $bindable(), privateAllowed, desktop = false, split = false, describedBy }: Props = $props()
 
     const uid = $props.id()
     // The test ids of a list and of its rows name the kind it shows.
@@ -136,8 +139,20 @@
             : [])
         : [])
 
-    // Whether each program is built in or in "Own programs", as a run asks before it starts one.
+    // Whether each program is built in or in "Own programs", as a run asks before it starts one. A server has its own list.
     let listedAnswers = $state<Record<string, boolean>>({})
+    // The server's list is read once for the life of the list.
+    let serverOwn: Promise<NodeOwnList> | null = null
+
+    async function serverListed(commands: readonly string[]): Promise<Array<readonly [string, boolean]>> {
+        const [{ nodeListOwnPrograms }, { isBuiltinProgram }] = await Promise.all([
+            import('src/ts/process/mcp/nodePrograms'), import('src/ts/process/mcp/ownPrograms'),
+        ])
+        serverOwn ??= nodeListOwnPrograms()
+        const own = await serverOwn
+        const programs = own.state === 'loaded' ? own.programs : []
+        return commands.map((command) => [command, isBuiltinProgram(command) || programs.includes(command)] as const)
+    }
 
     $effect(() => {
         const asked = [...new Set(rows.flatMap((row) => row.program === null ? [] : [row.program.command]))]
@@ -145,9 +160,12 @@
             return
         }
         let current = true
-        void import('src/ts/process/mcp/ownPrograms')
-            .then(async ({ programListed }) => {
-                const found = await Promise.all(asked.map(async (command) => [command, await programListed(command)] as const))
+        const answers = desktop
+            ? import('src/ts/process/mcp/ownPrograms')
+                .then(async ({ programListed }) => await Promise.all(asked.map(async (command) => [command, await programListed(command)] as const)))
+            : serverListed(asked)
+        void answers
+            .then((found) => {
                 if (current) {
                     listedAnswers = Object.fromEntries(found)
                 }
@@ -191,9 +209,9 @@
     const isTicked = (row: ServerRow): boolean => pickOf(row.id)?.hash === row.hash
     const isChanged = (row: ServerRow): boolean => pickOf(row.id) !== undefined && pickOf(row.id)?.hash !== row.hash
 
-    // On the desktop app each list counts the picks of its own kind, and a deleted server's pick counts among the online ones.
-    // Elsewhere the one list counts every pick.
-    const ownPicks = $derived(desktop
+    // Where there are two lists each counts the picks of its own kind, and a deleted server's pick counts among the online ones.
+    // A single list counts every pick.
+    const ownPicks = $derived(split
         ? picks.filter((pick) => isProgramPick(DBState.db.utilityMcpServers, pick) === (kind === 'stdio'))
         : picks)
     const deletedCount = $derived(ownPicks.length - keptPicks(DBState.db.utilityMcpServers, ownPicks).length)

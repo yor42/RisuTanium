@@ -7,15 +7,20 @@
  * the wire, the assistant folder's resolution, the clock and the sleeps, and, per test, single answers or held requests on the
  * way to the server.
  */
+import { spawn as realSpawn, spawnSync as realSpawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import * as nodeFs from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
+import { fileURLToPath, URL as NodeUrl } from 'node:url'
 import type { ToolLoopState } from '../../../request/toolLoop'
 import { rig as runRig } from './scheduledRunRig'
 
-const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
+const h = vi.hoisted(() => ({ store: null as ByteStore | null, runner: false }))
 // The real server fixture needs the node environment, where the page modules and the folder wire still need a DOM.
 await vi.hoisted(async () => {
     const { Window } = await import('happy-dom')
@@ -48,6 +53,9 @@ vi.mock('src/ts/storage/store/appStore', () => {
         getAppStoreKind: async () => runRig.kind,
     }
 })
+vi.mock('../runnerPage', async (importOriginal) => ({ ...(await importOriginal<typeof import('../runnerPage')>()), isRunnerPage: () => h.runner }))
+// Whether this page is a Node server's is read at each call; the folder wire of this rig is the desktop's.
+vi.mock('../../../mcp/nodePrograms', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../mcp/nodePrograms')>()), isNodeProgramsPage: () => h.runner }))
 vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
 vi.mock('../../../request/request', () => ({ requestChatDataMain: runRig.request, requestChatData: runRig.outer }))
 vi.mock('../../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../../storage/tauriByteTransport')>()), isDesktopTransport: () => true }))
@@ -130,6 +138,8 @@ import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarn
 import {
     ASSISTANT, MARK, createPauseRig, isClaim, isFinish, keyOf, pass, reply, write, type Hook,
 } from './nodeRunnerPauseRig'
+import { setNodeProgramsSourceForTests } from '../../../mcp/nodePrograms'
+import { addStdio, pickOf } from './runServicesRig'
 
 const rig = createPauseRig(h, folders)
 
@@ -1278,5 +1288,90 @@ describe('R20: many approved entries that cannot run, and a due schedule', () =>
         for (const id of ids) {
             expect(calls.get(keyOf(id))).toMatchObject({ outcome: 'refused', reason: 'unavailable' })
         }
+    }, 60_000)
+})
+
+/**
+ * A run with a picked program that stops at a file change, asks, goes on and replies. FAKE besides the rig: whether the page is
+ * the runner's, and the request sender of the programs, which calls the server's program module directly.
+ */
+describe('R16: a run with a program that pauses and goes on', () => {
+    const requireModule = createRequire(import.meta.url)
+    const serverDir = fileURLToPath(new NodeUrl('../../../../../../server/node', import.meta.url))
+    const SERVER_PROGRAM = fileURLToPath(new NodeUrl('../../../mcp/tests/fixtures/syntheticMcpServer.cjs', import.meta.url))
+    type Answer = { status: number, body: unknown }
+    type Route = (body: unknown, from: { runner: boolean }) => Answer | Promise<Answer>
+    type Programs = { setRun: Route, start: Route, send: Route, follow: Route, stop: Route, stopAll: () => void }
+    const { createMcpPrograms } = requireModule(join(serverDir, 'mcpPrograms.cjs')) as { createMcpPrograms: (deps: object) => Programs }
+    const launch = requireModule(join(serverDir, 'mcpProgramLaunch.cjs')) as { programHash: (command: string, args: string[], pairs: [string, string][]) => string }
+
+    let programs: Programs
+    let dir: string
+    let children: number[]
+
+    beforeEach(async () => {
+        h.runner = true
+        children = []
+        dir = nodeFs.mkdtempSync(join(tmpdir(), 'risu-run-resume-'))
+        programs = createMcpPrograms({
+            enabled: true, saveDir: dir, fs: nodeFs,
+            spawn: (file: string, args: string[], options: object) => {
+                const child = realSpawn(file, args, options)
+                // The server also spawns the tools it ends a tree with.
+                if (args.includes(SERVER_PROGRAM)) {
+                    children.push(child.pid!)
+                }
+                return child
+            },
+            spawnSync: realSpawnSync, kill: (pid: number, signal: string) => process.kill(pid, signal), env: process.env,
+            platform: process.platform, execPath: process.execPath, homedir: dir, tmpdir: dir, log: () => {},
+        })
+        const hash = launch.programHash('node', [SERVER_PROGRAM], [['SYN_NO_CHILD', '1']])
+        expect(await programs.setRun({ owner: `run:${ITEM_ID}`, hashes: [hash], add: true }, { runner: false })).toMatchObject({ status: 200 })
+        const handlers: Record<string, Route> = { start: programs.start, send: programs.send, follow: programs.follow, stop: programs.stop }
+        setNodeProgramsSourceForTests({
+            authHeader: async () => 'auth',
+            fetch: async (url, init) => {
+                const answer = await handlers[url.slice(url.lastIndexOf('/') + 1)](JSON.parse(String(init.body)), { runner: true })
+                return new Response(JSON.stringify(answer.body), { status: answer.status })
+            },
+        })
+    })
+
+    afterEach(() => {
+        programs.stopAll()
+        nodeFs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+        setNodeProgramsSourceForTests()
+        h.runner = false
+    })
+
+    const gone = (pid: number): boolean => {
+        try {
+            process.kill(pid, 0)
+            return false
+        } catch {
+            return true
+        }
+    }
+
+    test('each part starts its own process, and the part that goes on replies', async () => {
+        await rig.start({ goesOn: true })
+        addStdio('one', 'Prog', { command: 'node', args: [SERVER_PROGRAM], env: [['SYN_NO_CHILD', '1']] })
+        const file = rig.harness.file() as { arms: Record<string, { auth: { services?: unknown[] } }> }
+        file.arms[ITEM_ID].auth.services = [pickOf('one')]
+        rig.harness.put(file)
+
+        await approved()
+        expect(children).toHaveLength(1)
+
+        await rig.runner!.trigger()
+
+        expect(rig.writes()).toHaveLength(1)
+        expect(rig.providerRequests()).toBe(2)
+        expect(children).toHaveLength(2)
+        expect(children[1]).not.toBe(children[0])
+        await vi.waitFor(() => expect(children.every(gone)).toBe(true), { timeout: 10_000 })
+        const header = await onlyRecord()
+        expect(JSON.stringify(header)).not.toContain('"why":"program"')
     }, 60_000)
 })
