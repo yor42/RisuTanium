@@ -43,8 +43,10 @@ export type ToolLoopState = {
      * its own; `rootOf` follows exactly one link, and a state whose parent has a parent is capped.
      */
     readonly parent?: ToolLoopState
-    /** Set on a sub-task's state by `applyTurnScope`: only side-effect-free tools may run, whatever else is advertised. */
+    /** Set by `applyTurnScope` on a loop that may run only side-effect-free tools, whatever else is advertised. */
     readOnly?: boolean
+    /** Set by `applyTurnScope` on a sub-task's state: only side-effect-free tools and the folder tools may run, whatever else is advertised. */
+    helper?: boolean
     /** Set on a sub-task's state when its round ceiling was passed; the root is not capped by it. */
     childCapped?: boolean
     /** Set on a sub-task's state once its last round is charged: every call is refused and the follow-up answers without tools. */
@@ -280,6 +282,8 @@ export type ToolStep = {
     readonly via?: ToolStepVia
     /** Set on a `ran` folder write whose undo entry is settled: the entry the step list's Undo acts on. Live only; never stored. */
     readonly undo?: ToolStepUndo
+    /** Set on a `ran` write under an assistant folder grant: the name the call addressed the folder by. Live only; never stored. */
+    readonly folder?: string
 }
 
 /** The settled folder-journal entry of a workspace step: its id, the workspace it belongs to and the run id the reply's entries share. */
@@ -307,11 +311,12 @@ export type ToolStepGrantUndo = {
 /** The settled folder-journal entry of a step. A workspace ref and a grant ref never stand in for each other. */
 export type ToolStepUndo = ToolStepWorkspaceUndo | ToolStepGrantUndo
 
-/** How a client says a result ended when its text alone would not: the outcome, the reason of a `refused` one and the undo of a `ran` one. */
+/** How a client says a result ended when its text alone would not: the outcome, the reason of a `refused` one and the undo and folder of a `ran` one. */
 export type StepTag = {
     readonly outcome: ToolStepOutcome
     readonly reason?: ToolRefusalReason
     readonly undo?: ToolStepUndo
+    readonly folder?: string
     /** The native code a folder refusal answered with; memory only, read by the unattended mapping and never stored. */
     readonly code?: FolderCode
 }
@@ -391,7 +396,7 @@ export function redactedStepSummary(url: string | undefined, name: string, args:
  * only counts, and a hook that throws never reaches the loop. `url` is the server of the call; without it the step's
  * `redacted` text is empty.
  */
-export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string, extra?: { undo?: ToolStepUndo }): void {
+export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string, extra?: { undo?: ToolStepUndo, folder?: string }): void {
     if(state){
         // A sub-task's errors count on the root: the turn has one run of consecutive errors.
         const root = rootOf(state)
@@ -411,7 +416,7 @@ export function reportToolStep(state: ToolLoopState | undefined, name: string, a
         return
     }
     try{
-        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), redacted: redactedStepSummary(url, name, args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }), ...(extra?.undo === undefined || outcome !== 'ran' ? {} : { undo: extra.undo }) })
+        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), redacted: redactedStepSummary(url, name, args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }), ...(extra?.undo === undefined || outcome !== 'ran' ? {} : { undo: extra.undo }), ...(extra?.folder === undefined || outcome !== 'ran' ? {} : { folder: extra.folder }) })
     }
     catch{
         // A display hook must not change what the run does.

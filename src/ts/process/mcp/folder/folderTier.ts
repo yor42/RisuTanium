@@ -1,4 +1,4 @@
-import type { ToolLoopGrantEntry, ToolLoopState, UnattendedFolderChange } from '../../request/toolLoop'
+import { rootOf, type ToolLoopGrantEntry, type ToolLoopState, type UnattendedFolderChange } from '../../request/toolLoop'
 import { allowanceKey, type AllowanceKey } from '../toolAllowance.svelte'
 import type { CapabilityClass } from '../toolCapability'
 import type { FolderBinding, FolderTarget } from './folderApproval'
@@ -126,7 +126,8 @@ export function folderRunnable(binding: FolderBinding): boolean {
  * remove a cover or an offer: a false answer, or a throw, is a no, and a true answer adds nothing.
  */
 export function ceilingAllows(state: ToolLoopState | undefined, request: { cap: CapabilityClass, url: string, ws: string, change?: UnattendedFolderChange }): boolean {
-    const ceiling = state?.authorityCeiling
+    // Read from the turn's root, so a sub-task is held to the ceiling of its run.
+    const ceiling = state === undefined ? undefined : rootOf(state).authorityCeiling
     if (ceiling === undefined) {
         return true
     }
@@ -171,22 +172,24 @@ const covers = new WeakMap<ToolLoopState, number>()
  * run at the same time cannot pass the limit together. A taken cover is never given back, even when the change then fails.
  */
 export function reserveFolderCover(state: ToolLoopState, limit: number): boolean {
-    const used = covers.get(state) ?? 0
+    // Counted on the turn's root: a reply and its sub-tasks share one limit.
+    const root = rootOf(state)
+    const used = covers.get(root) ?? 0
     if (used >= limit) {
         return false
     }
-    covers.set(state, used + 1)
+    covers.set(root, used + 1)
     return true
 }
 
 /** The covers this reply has used so far. */
 export function folderCoversUsed(state: ToolLoopState): number {
-    return covers.get(state) ?? 0
+    return covers.get(rootOf(state)) ?? 0
 }
 
 /** Starts a reply that goes on with the covers its earlier parts used. It only raises the count, so it never gives a cover back. */
 export function seedFolderCovers(state: ToolLoopState, used: number): void {
-    covers.set(state, Math.max(folderCoversUsed(state), used))
+    covers.set(rootOf(state), Math.max(folderCoversUsed(state), used))
 }
 
 /** The per-reply limit as a stored value reads: a whole number clamped to the range, and the default for anything else. */

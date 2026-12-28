@@ -6,7 +6,7 @@ import { DBState } from "src/ts/stores.svelte";
 import { attachResultImages, type ResultImage } from "../request/toolResultImages";
 import { pdfHeaderAt, pictureMaxPixels, sniffPicture } from "../dynamicutils/pictureFile";
 import { NO_SIGHT_TEXT, PICTURE_ONCE_NOTE, pictureResult, stoppedRefusal } from "./pictureAnswer";
-import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, tagStepResult, type StepTag, type ToolLoopGrantEntry, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
+import { denyListedToolContent, folderPolicyWorkspaceIdOf, refusedToolContent, rootOf, tagStepResult, type StepTag, type ToolLoopGrantEntry, type ToolLoopState, type ToolStepUndo } from "../request/toolLoop";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
@@ -597,6 +597,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
         }
         const { auditRunId } = await import("./toolAudit");
         const run = auditRunId(toolLoop);
+        const conv = rootOf(toolLoop).conversation?.key ?? null;
         const [rel, to] = binding.rels;
         const op = binding.op === 'create'
             ? { op: 'create' as const, rel, bytes: binding.afterBytes as Uint8Array }
@@ -610,7 +611,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
         if (target.kind === 'root') {
             result = await journaledWrite({
                 ws: target.folder.workspaceId,
-                conv: toolLoop.conversation?.key ?? null,
+                conv,
                 run,
                 canon: target.folder.canon,
                 op,
@@ -624,7 +625,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
                 handle: entry.handle,
                 rootKey: entry.rootKey,
                 sub: entry.sub,
-                conv: toolLoop.conversation?.key ?? null,
+                conv,
                 run,
                 op,
                 undo: binding.undo,
@@ -639,7 +640,7 @@ async function writeTool(target: FolderTarget, name: string, args: unknown, tool
                 : target.kind === 'root'
                     ? { id: result.entryId, ws: target.folder.workspaceId, run }
                     : { kind: 'grant', id: result.entryId, sub: { kind: target.entry.sub.kind, id: target.entry.sub.id }, rootKey: target.entry.rootKey, run, alias: target.entry.alias };
-            const tag: StepTag = undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo };
+            const tag: StepTag = { outcome: 'ran', ...(undo === undefined ? {} : { undo }), ...(target.kind === 'root' ? {} : { folder: target.entry.alias }) };
             if (result.verified === false) {
                 // The write landed but its read-back could not be confirmed: its step keeps the undo id, and the user is told.
                 const { queueNotice } = await import("src/ts/alertPrompts");

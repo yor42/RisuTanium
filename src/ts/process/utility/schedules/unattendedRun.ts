@@ -22,8 +22,8 @@ import { clipToolName, schedRunId, TOOL_ROWS_MAX, type ToolExceptionRow, type To
  * In the desktop app the files authority stands for the assistant's permanently allowed folders instead (`openFolders`, which only
  * that page passes). They are open until the loop's `close`, which the runner calls on every end.
  *
- * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; a sub-task's own
- * calls stay with the sub-task.
+ * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; of a
+ * sub-task's own calls the folder calls are among them and the pure ones stay with the sub-task.
  *
  * A run that may hold a call (`approve`) or that goes on (`earlier`) also records what it did: its folder changes that ran and
  * its calls to picked servers, readable through `rows`, and it refuses a change its earlier parts forbid.

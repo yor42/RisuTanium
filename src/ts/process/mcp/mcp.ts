@@ -635,7 +635,7 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
             }
         }
     }
-    reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag?.undo !== undefined ? { undo: tag.undo } : undefined);
+    reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag !== undefined ? { undo: tag.undo, folder: tag.folder } : undefined);
     return carryResultImages(result, withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome));
 }
 

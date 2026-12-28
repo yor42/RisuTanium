@@ -1,5 +1,5 @@
 /**
- * The read-only sub-task (`delegate_task`) and the round limit it shares with its parent, driven through the real
+ * The sub-task (`delegate_task`) of a turn without folders and the round limit it shares with its parent, driven through the real
  * `requestChatDataMain`, the Anthropic and OpenAI loops, `mcp.ts`, the gate, `PureClient`, `DelegateClient` and `runSubTask`. The network,
  * the other MCP clients and the prompt are recording fakes; nothing here says anything about a live reply. Every test is a
  * new-rule guard: on a base without the sub-task it fails on the missing module, and its evidence is the mutants that break
@@ -585,7 +585,7 @@ describe('A-T8 Stop reaches a running sub-task through the root signal alone', (
     })
 })
 
-describe('A-T1 a read-only sub-task runs only the side-effect-free tools', () => {
+describe('A-T1 a read-only loop runs only the side-effect-free tools', () => {
     const ADVERTISED = [
         ['internal:workspace', 'write_file'], ['internal:checklist', 'update_checklist'], ['internal:aiaccess', 'runLLM'],
         ['internal:delegate', 'delegate_task'], ['internal:folder', 'folder_read'], ['internal:googlesearch', 'google_search'],
