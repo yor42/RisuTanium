@@ -257,3 +257,50 @@ export async function until(condition: () => boolean, limit = 200): Promise<void
     }
     throw new Error('condition never held')
 }
+
+export const PAST_CHAT = 'every morning I always want zebra facts'
+export const NOTE_TEXT = 'Say something good in pirate speech.'
+export const MEMORY_MARK = '<assistant_memory>'
+export const ASSISTANT_ID = 'a1'
+
+/**
+ * Real memory over the harness's database: a past chat of the conversation's owner and, for an assistant, one note. With
+ * `assistant` the harness conversation must be bound to `ASSISTANT_ID` (`conversationExtra.assistantId`); without it the
+ * past chat is unbound and the casual switch is turned on.
+ */
+export async function seedMemory(options: { assistant?: boolean, memory?: boolean, note?: string, past?: string, mode?: string } = {}): Promise<{ noteId: string | null }> {
+    const assistant = options.assistant !== false
+    const memory = options.memory !== false
+    const { createNote, setCasualMemory, setLegacyChoice } = await import('../../assistants/memoryStore')
+    if (assistant) {
+        ;(DBState.db.utilityAssistants as unknown[]).push({ v: 1, id: ASSISTANT_ID, name: 'A', presetId: 'p1', memory })
+    }
+    // Chats stored without the marker are sources only once the person chose to include them.
+    if (!setLegacyChoice('include', 1).ok) {
+        throw new Error('legacy choice not set')
+    }
+    const past = options.past ?? PAST_CHAT
+    const record = newConversationRecord({
+        mode: options.mode ?? 'utility', workspaceId: null, preset: null, firstText: past, at: NOW - 3 * 86_400_000,
+        ...(assistant ? { assistantId: ASSISTANT_ID } : {}),
+    })
+    if (!createConversation({ id: 'past', record, turns: [] }).ok) {
+        throw new Error('past conversation not created')
+    }
+    appendUserTurn('past', { id: 'past-u', role: 'user', content: past, at: NOW - 3 * 86_400_000 }, null)
+    settleAssistantTurn('past', { id: 'past-a', role: 'assistant', content: 'Understood.', at: NOW - 3 * 86_400_000, state: 'done' }, 100_000)
+    if (!assistant) {
+        if (memory && !setCasualMemory(true, 1).ok) {
+            throw new Error('casual memory not set')
+        }
+        return { noteId: null }
+    }
+    if (!memory) {
+        return { noteId: null }
+    }
+    const made = createNote(ASSISTANT_ID, options.note ?? NOTE_TEXT)
+    if (!made.ok) {
+        throw new Error('note not created')
+    }
+    return { noteId: made.id }
+}

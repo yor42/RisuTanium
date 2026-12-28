@@ -1091,6 +1091,19 @@ describe('the listing (A1, A14, A15, E1)', () => {
         }
     })
 
+    test('prepareRun says whether a run sends remembered notes or past messages', async () => {
+        const db = DBState.db as unknown as { utilityAssistants: Array<{ memory?: boolean }>, utilityMemory?: unknown }
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: false })
+        expect(await prepareRun('c3')).toMatchObject({ ok: true, usesMemory: false })
+
+        db.utilityAssistants[0].memory = true
+        expect(await prepareRun('c3')).toMatchObject({ ok: true, usesMemory: true })
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: false })
+
+        db.utilityMemory = { v: 1, casualChats: { v: 1, on: true, at: 1 } }
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, usesMemory: true })
+    })
+
     test('prepareRun names the preset and the limits a run would use; a refusal names its reason; it writes nothing', async () => {
         putFile(world, { v: 1, caps: { minutes: 3 } })
 
