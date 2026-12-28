@@ -14,7 +14,7 @@ import { matchesModuleRef } from '../process/moduleRefs'
 import { listable, listableModules, moduleRefsOf } from '../process/mcp/appdata/appDataAdmit'
 import { moduleScopeDetail } from '../process/mcp/appdata/appDataModules'
 import { resolveModule } from '../process/mcp/appdata/appDataResolve'
-import { MODULE_PRIVATE, MODULE_SCOPE, REFUSAL, privateGrantsOf } from '../process/mcp/appdata/appDataRun'
+import { MODULE_PRIVATE, MODULE_SCOPE, REFUSAL, UNATTENDED_MODULE_PRIVATE, privateGrantsOf } from '../process/mcp/appdata/appDataRun'
 import type { ToolLoopState } from '../process/request/toolLoop'
 import { createModuleLiveReader } from '../studio/edit/studioSetters'
 import {
@@ -273,7 +273,7 @@ export async function draftModuleCard(tool: string, args: unknown, loop: ToolLoo
         case 'ambiguous-listed':
             return refuse(`Several modules match that name; use the id of one of: ${resolved.ids.slice(0, 20).join(', ')}`)
         case 'out-of-scope':
-            return refuse(bare(detail.privatePending ? MODULE_PRIVATE : MODULE_SCOPE))
+            return refuse(bare(detail.privatePending ? (loop.unattended === undefined ? MODULE_PRIVATE : UNATTENDED_MODULE_PRIVATE) : MODULE_SCOPE))
         case 'in-scope':
             break
     }

@@ -10,10 +10,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync } from 'svelte'
 import { writable } from 'svelte/store'
 
-const h = vi.hoisted(() => ({ marks: 0, lock: { current: true, judged: 0 } }))
+const h = vi.hoisted(() => ({ marks: 0, lock: { current: true, judged: 0 }, grants: null as import('src/ts/storage/store/contract').ByteStore | null }))
 
 //#region module mocks
 
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.grants }))
+vi.mock('src/ts/connections/keyVaultStore.svelte', () => ({ vaultKnownPlaintexts: () => [] }))
 vi.mock('localforage', () => ({
     default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) },
 }))
@@ -95,7 +97,7 @@ vi.mock(import('src/ts/observer.svelte'), () => ({ startObserveDom: vi.fn() }) a
 vi.mock(import('src/ts/gui/guisize'), () => ({ updateGuisize: vi.fn() }) as unknown as typeof import('src/ts/gui/guisize'))
 vi.mock(import('src/ts/hotkey'), () => ({ initMobileGesture: vi.fn() }) as unknown as typeof import('src/ts/hotkey'))
 vi.mock(import('src/ts/process/modules'), () => ({ moduleUpdate: vi.fn(async () => {}) }) as unknown as typeof import('src/ts/process/modules'))
-vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({ getColdStorageItem: vi.fn() }) as unknown as typeof import('src/ts/process/coldstorage.svelte'))
+vi.mock(import('src/ts/process/coldstorage.svelte'), async (importOriginal) => ({ ...(await importOriginal()), getColdStorageItem: vi.fn() }))
 vi.mock(import('src/ts/media'), () => ({ getImageType: vi.fn() }) as unknown as typeof import('src/ts/media'))
 vi.mock(import('src/ts/process/inlayScreen'), () => ({ updateInlayScreen: vi.fn() }) as unknown as typeof import('src/ts/process/inlayScreen'))
 vi.mock(import('src/ts/translator/translator'), () => ({ translateHTML: vi.fn() }) as unknown as typeof import('src/ts/translator/translator'))
@@ -148,6 +150,12 @@ import type { IrisListName } from '../irisListKind'
 import { parsePersonaArgs, snapshotPersona } from '../irisPersonaProposal'
 import { parseSettingsArgs, snapshotSettings } from '../irisSettingsProposal'
 import { ownedFpOf } from '../irisCardFacts'
+import { restoreArchivedForWriteQuiet } from 'src/ts/process/coldCharacterAccess'
+import { resetResidencyForTest } from 'src/ts/storage/store2/residencyActive'
+import { addReadGrant } from 'src/ts/process/mcp/appdata/appDataReadGrants'
+import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
+import { readIrisCard } from '../irisCardLive'
+import { ASSISTANT, EPOCH, putBackCharacters, unattendedRun } from './unattendedKit.test-helpers'
 
 //#region fixtures
 
@@ -317,6 +325,7 @@ beforeEach(() => {
     store = createMemoryStudioStore({ pageSession: 'p1' })
     service = build()
     install([mk('O'), mk('C')], 0)
+    h.grants = createMemoryByteStore()
     evictIrisCards('c1')
 })
 
@@ -325,6 +334,7 @@ afterEach(() => {
     evictIrisCards('c1')
     resetCharacterSaveMarksForTest()
     resetStudioScreenForTests()
+    resetResidencyForTest()
     studioSwitch.enabled = false
 })
 
@@ -590,5 +600,71 @@ describe('T18 a delete', () => {
         select(1)
         expect(await applyHybridCard('c1', 'a1', 1, { requestSave: () => {} })).toMatchObject({ kind: 'decided', decision: 'applied' })
         expect(at(1).trashTime).toBeTypeOf('number')
+    })
+})
+
+/** A run nobody watches that may read `chaIds`, over placeholders: what a schedule meets after a restart. */
+async function scheduledRun(...chaIds: string[]) {
+    await putBackCharacters()
+    for (const chaId of chaIds) {
+        expect(await addReadGrant(ASSISTANT, chaId, EPOCH)).toBe(true)
+    }
+    return unattendedRun()
+}
+
+const isPlaceholder = (chaId: string): boolean => typeof named(chaId).coldstorage === 'string'
+
+describe('T8 the card made from the copy of a placeholder reads live after the load for the apply', () => {
+    const cases: Array<[string, string, Row, string]> = [
+        ['fields', 'iris-propose-character-edit', { description: 'new desc' }, 'live'],
+        ['a field the stored character lacks', 'iris-propose-character-edit', { replaceGlobalNote: 'new note' }, 'live'],
+        ['a field a load fills that the stored character lacks', 'iris-propose-character-edit', { description: 'new desc' }, 'live'],
+        ['lorebook', 'iris-propose-lorebook-edit', { changes: [{ op: 'change', index: 0, name: 'E0', content: 'new lore' }] }, 'live'],
+        ['regex', 'iris-propose-regex-edit', { changes: [{ op: 'change', index: 0, name: 'S0', out: 'new out' }] }, 'live'],
+        ['greetings', 'iris-propose-greeting-edit', { changes: [{ op: 'change', index: 0, text: 'new greeting' }] }, 'live'],
+        ['scripts', 'iris-propose-script-edit', { lua: 'y = 2' }, 'live'],
+        ['delete', IRIS_DELETE_TOOL, {}, 'live-delete'],
+    ]
+
+    test.each(cases)('%s', async (name, tool, args, kind) => {
+        if (name === 'a field a load fills that the stored character lacks') {
+            delete named('C').desc
+        }
+        const run = await scheduledRun('C')
+        expect(await run.call('app_open_character', { id: 'C' })).toContain('"opened"')
+        const answer = await run.call(tool, args)
+        expect(answer).toContain('Shown to the user')
+        expect(isPlaceholder('C')).toBe(true)
+        seed(...run.held.items())
+
+        expect((await restoreArchivedForWriteQuiet('C')).status).toBe('ready')
+        evictIrisCards('c1')
+        expect((await readIrisCard('c1', 'a1', 1)).kind).toBe(kind)
+        expect(await apply()).toMatchObject({ kind: 'decided', decision: 'applied' })
+    })
+})
+
+describe('T18 (a) a delete of a placeholder named by id and never opened, while another character is the current target', () => {
+    test('is trashed when it is unchanged, and the list was not changed by the suggestion', async () => {
+        install([mk('O'), mk('C'), mk('D')], 0)
+        const run = await scheduledRun('C', 'D')
+        await run.call('app_open_character', { id: 'D' })
+        expect(await run.call(IRIS_DELETE_TOOL, { id: 'C' })).toContain('Shown to the user')
+        expect(isPlaceholder('C')).toBe(true)
+        seed(...run.held.items())
+        expect((await restoreArchivedForWriteQuiet('C')).status).toBe('ready')
+        expect(await apply()).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect(named('C').trashTime).toBeTypeOf('number')
+        expect(named('D').trashTime).toBeUndefined()
+    })
+
+    test('is left as changed when the character was edited after the suggestion', async () => {
+        const run = await scheduledRun('C')
+        expect(await run.call(IRIS_DELETE_TOOL, { id: 'C' })).toContain('Shown to the user')
+        seed(...run.held.items())
+        expect((await restoreArchivedForWriteQuiet('C')).status).toBe('ready')
+        named('C').desc = 'mine'
+        expect(await apply()).toEqual({ kind: 'left', reason: 'changed' })
+        expect(named('C').trashTime).toBeUndefined()
     })
 })

@@ -67,6 +67,10 @@ import { IRIS_MODULE_FIELDS, type IrisOwnedProposal } from '../irisOwnedKind'
 import { callOwnedTool } from '../irisOwnedTools'
 import { draftModuleCard, moduleOpenState, moduleRefused, parseModuleFieldArgs } from '../irisModuleProposal'
 import { registerModuleLoader, unregisterModuleLoader, acquireModule } from 'src/ts/storage/store2/moduleAcquire'
+import { moduleHeld, resetModuleHoldsForTest } from 'src/ts/storage/store2/moduleHolds'
+import { suppressInterceptorsFor } from 'src/ts/process/request/interceptorSuppression'
+import { AppDataClient } from 'src/ts/process/mcp/appdata/appDataClient'
+import { NOT_LOADED, FAILED } from 'src/ts/process/mcp/appdata/appDataRun'
 import { createReview, markFullOpened, needsReview, reviewReady, setTicked } from '../irisReview.svelte'
 import { IRIS_CARD_COLLAPSE_OVER } from '../irisCardClip'
 
@@ -418,7 +422,52 @@ describe('T11 an unattended module card through a character that is not open', (
     })
     const unattendedDeps = () => deps({ unattended: { check: () => null } })
 
-    afterEach(() => unregisterModuleLoader())
+    afterEach(() => {
+        unregisterModuleLoader()
+        resetModuleHoldsForTest()
+    })
+
+    const read = async (unattended: boolean) => {
+        const loop = runFor('A')
+        suppressInterceptorsFor(loop.signal)
+        if (unattended) {
+            loop.unattended = {} as NonNullable<ToolLoopState['unattended']>
+        }
+        const out = await new AppDataClient().callTool('app_read', { kind: 'module', id: 'M1', part: 'info' }, { toolLoop: loop })
+        return out.map((part) => (part.type === 'text' ? part.text : '')).join('')
+    }
+
+    test('an unattended module read loads a stub for the call and lets it go; an attended one does not load it', async () => {
+        const resident = modules()[0]
+        modules()[0] = stubOf(resident)
+        loaderFor(resident)
+        expect(await read(false)).toBe(NOT_LOADED)
+        expect(await read(true)).toContain('d0')
+        expect(moduleHeld('M1')).toBe(false)
+    })
+
+    test('a read that throws after the load still lets the module go', async () => {
+        const resident = modules()[0]
+        modules()[0] = stubOf(resident)
+        const broken = { ...resident }
+        Object.defineProperty(broken, 'description', { enumerable: true, get: () => { throw new Error('broken') } })
+        loaderFor(broken)
+        expect(await read(true)).toBe(FAILED)
+        expect(moduleHeld('M1')).toBe(false)
+    })
+
+    test('the draft of a stub lets the module go, also when the draft is refused', async () => {
+        const resident = modules()[0]
+        modules()[0] = stubOf(resident)
+        const loop = runFor('A')
+        loop.unattended = {} as NonNullable<ToolLoopState['unattended']>
+        loaderFor(resident)
+        expect((await draftModuleCard(MODULE, { module: 'M1', name: 'Renamed' }, loop)).ok).toBe(true)
+        expect(moduleHeld('M1')).toBe(false)
+        modules()[0] = stubOf(resident)
+        expect((await draftModuleCard(MODULE, { module: 'M1' }, loop)).ok).toBe(false)
+        expect(moduleHeld('M1')).toBe(false)
+    })
 
     test('the character the card is made through is judged, not the selected one', async () => {
         seed(await draftOf({ module: 'M1', name: 'Renamed' }))

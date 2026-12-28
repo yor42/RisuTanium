@@ -14,7 +14,9 @@ import { callIrisListTool, IRIS_LIST_PROPOSE_TOOLS, IRIS_READ_LORE_TOOL, irisLis
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
 import { interceptorsSuppressed } from '../request/interceptorSuppression'
-import { currentTargetOf, isAppDataRun, refreshReadGrants, stillAllowed } from './appdata/appDataRun'
+import { auditRefusalOnce, currentTargetOf, isAppDataRun, refreshReadGrants, refusal as fixedRefusal, reportRefusal, stillAllowed, targetChaIdOf, UNATTENDED_PRIVATE } from './appdata/appDataRun'
+import type { TargetCopy } from './appdata/appDataOwner'
+import { unattendedSchema, unattendedText } from '../../iris/irisUnattendedText'
 
 export const IRIS_URL = 'internal:iris'
 
@@ -98,16 +100,21 @@ function hybridWording(value: unknown): unknown {
 /**
  * Fresh copies of the tools a Hybrid app-data run offers (synchronous; never loads the risuaccess client, so no
  * `internal:risuai` tool is reachable). Every "read X first" sentence names only `app_read` parts or the two fallback reads
- * that are offered with them; the skill tool's description carries the skill index.
+ * that are offered with them; the skill tool's description carries the skill index. With `unattended` the sentences that
+ * expect a person to answer a card are replaced (`UNATTENDED_WORDING`).
  */
-export function hybridIrisTools(): MCPTool[] {
+export function hybridIrisTools(options: { unattended?: boolean } = {}): MCPTool[] {
     const skill: MCPTool = JSON.parse(JSON.stringify(SKILL_TOOL))
     const listing = irisSkillIndex().map((entry) => `${entry.name}: ${entry.description}`).join('; ')
     skill.description = `${skill.description} Skills: ${listing}.`
-    return [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
+    const tools: MCPTool[] = [skill, ...[PROPOSE_TOOL, ...irisListToolDefs(), PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL].map((tool): MCPTool => {
         const copy: MCPTool = JSON.parse(JSON.stringify(tool))
         return { ...copy, description: String(hybridWording(copy.description)), inputSchema: hybridWording(copy.inputSchema) }
     }), ...[DELETE_TOOL, CREATE_TOOL, SETTINGS_TOOL, PERSONA_TOOL].map((tool): MCPTool => JSON.parse(JSON.stringify(tool))), ...ownedStudioToolDefs()]
+    if (options.unattended !== true) {
+        return tools
+    }
+    return tools.map((tool): MCPTool => ({ ...tool, description: unattendedText(tool.description), inputSchema: unattendedSchema(tool.inputSchema) }))
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -116,6 +123,9 @@ function refusal(text: string): RPCToolCallContent[] {
 
 /** The loops whose character lookup is registered; one registration per loop. */
 const lookupsRegistered = new WeakSet<ToolLoopState>()
+
+/** The copy of the placeholder target of each run nobody watches: the current target's only. */
+const targetCopies = new WeakMap<ToolLoopState, TargetCopy>()
 
 /**
  * The client of the Iris assistant. A call reaches `internal:risuai` only through the run's target: the model's
@@ -155,7 +165,7 @@ export class IrisClient extends MCPClientLike {
 
     /**
      * Hands one suggestion to the run's sink, which shows it as a card. Nothing is written here: this method never
-     * assigns to the character and never loads the apply module, so the user's Apply tap is the only write.
+     * assigns to the character and never loads the apply module, so applying the card is the only write.
      */
     private async propose(args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         const target = irisTargetOf(ctx)
@@ -193,6 +203,7 @@ export class IrisClient extends MCPClientLike {
      * interceptors and the run still be allowed, and the tool must be one a Hybrid run is offered (so `risu-get-*` and the creator-notes read are refused).
      * The run's target is read through its latch once, and the run's character lookup is registered, before the tool runs.
      * The text of the reads and the propose results passes through the run's redactor; a private character is not read.
+     * A run nobody watches reads a placeholder target as a copy, so it can suggest for a character that is not loaded.
      */
     private async callOnAppData(loop: ToolLoopState, toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         const owners = await import('./appdata/appDataOwner')
@@ -202,7 +213,19 @@ export class IrisClient extends MCPClientLike {
         const target = currentTargetOf(loop)
         if (!lookupsRegistered.has(loop)) {
             lookupsRegistered.add(loop)
-            registerIrisCharacterLookup(loop, owners.characterIdLookup(loop))
+            registerIrisCharacterLookup(loop, owners.characterIdLookup(loop, (slot) => {
+                const held = targetCopies.get(loop)
+                return owners.copyHolds(held, slot) ? held.character : null
+            }))
+        }
+        const unattended = loop.unattended !== undefined
+        if (unattended && target?.kind === 'character-id') {
+            const copy = await owners.loadTargetCopy(loop, target.chaId, targetCopies.get(loop))
+            if (copy === null) {
+                targetCopies.delete(loop)
+            } else {
+                targetCopies.set(loop, copy)
+            }
         }
         const owner = target === null ? null : resolveIrisTargetCharacter(target, ctx)
         if (toolName === IRIS_SKILL_TOOL) {
@@ -210,7 +233,22 @@ export class IrisClient extends MCPClientLike {
         }
         if (isIrisLifecycleTool(toolName)) {
             // A delete may name a private character (the card says what it moves), so the private refusal of the reads does not apply.
-            const made = await callLifecycleTool(toolName, args, { loop, sink: irisProposalSinkOf(loop), runOwner: owner, deletable: owners.deletableLookup(loop, toolName) })
+            const made = await callLifecycleTool(toolName, args, {
+                loop,
+                sink: irisProposalSinkOf(loop),
+                runOwner: owner,
+                deletable: owners.deletableLookup(loop, toolName),
+                ...(unattended ? {
+                    unattended: {
+                        targetChaId: targetChaIdOf(target),
+                        named: (chaId: string) => owners.namedCharacterCopy(loop, chaId),
+                        refusedPrivate: (chaId: string) => {
+                            auditRefusalOnce(loop, toolName, { kind: 'character', id: chaId })
+                            reportRefusal(loop, toolName)
+                        },
+                    },
+                } : {}),
+            })
             const hide = owners.appDataRedactorFor(owner)
             return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
         }
@@ -220,6 +258,14 @@ export class IrisClient extends MCPClientLike {
             const made = await callOwnedTool(toolName, args, { sink: irisProposalSinkOf(loop), loop })
             const hide = owners.appDataRedactorFor(owner)
             return made.map((part) => (part.type === 'text' ? { ...part, text: hide(part.text) } : part))
+        }
+        // Every remaining tool works on the target's content. Nobody can confirm a private one in a run nobody watches.
+        const held = targetCopies.get(loop)
+        const chaId = targetChaIdOf(target)
+        if (unattended && chaId !== null && (owner?.license === 'private' || (owner === null && held?.chaId === chaId && held.character === null))) {
+            auditRefusalOnce(loop, toolName, { kind: 'character', id: chaId })
+            reportRefusal(loop, toolName)
+            return fixedRefusal(UNATTENDED_PRIVATE)
         }
         if ((toolName === IRIS_READ_LORE_TOOL || toolName === IRIS_READ_TRIGGERS_TOOL) && owner?.license === 'private') {
             return refusal('This character cannot be read from Iris.')
@@ -232,7 +278,12 @@ export class IrisClient extends MCPClientLike {
     async callTool(toolName: string, args: unknown, ctx?: { subject?: RunSubject, toolLoop?: ToolLoopState }): Promise<RPCToolCallContent[]> {
         const loop = ctx?.toolLoop
         if (isAppDataRun(loop)) {
-            return await this.callOnAppData(loop, toolName, args, ctx)
+            const made = await this.callOnAppData(loop, toolName, args, ctx)
+            // Only the propose answers are reworded: a read holds the user's own text, which stays as it is.
+            if (loop.unattended === undefined || !toolName.startsWith('iris-propose-')) {
+                return made
+            }
+            return made.map((part) => (part.type === 'text' ? { ...part, text: unattendedText(part.text) } : part))
         }
         return await this.dispatch(toolName, args, ctx)
     }

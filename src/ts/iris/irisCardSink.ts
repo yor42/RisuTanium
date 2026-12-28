@@ -28,6 +28,8 @@ export interface IrisCardSink {
     sink: IrisProposalSink
     /** The drafts this run has stored so far, in order. */
     items: () => IrisCardDraft[]
+    /** Whether the person's card limit, or a lifecycle tool's own limit, refused a suggestion of this run. */
+    full: () => boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,6 +64,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
     const held: IrisCardDraft[] = []
     let heldBytes = 0
     let sizeRefused = false
+    let full = false
     const refuse = (size = false): false => {
         sizeRefused = size
         return false
@@ -72,6 +75,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
             return false
         }
         if (input.storedPending + held.length >= input.limit) {
+            full = true
             return false
         }
         const args = argsWithoutId(origin.args)
@@ -95,12 +99,14 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
             return 'refused'
         }
         if (input.storedPending + held.length >= input.limit) {
+            full = true
             return 'limit'
         }
         const isDelete = lifecycle.tool === IRIS_DELETE_TOOL
         const toolLimit = (isDelete ? input.toolLimits?.delete : input.toolLimits?.create) ?? 1
         const stored = (isDelete ? input.storedByTool?.delete : input.storedByTool?.create) ?? 0
         if (stored + held.filter((draft) => draft.tool === lifecycle.tool).length >= toolLimit) {
+            full = true
             return 'tool-limit'
         }
         const args = argsWithoutId(lifecycle.args)
@@ -108,7 +114,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
         if (args === null || !kindFits) {
             return 'refused'
         }
-        const draft: IrisCardDraft = { tool: lifecycle.tool, target: lifecycle.target, args, fp: LIFECYCLE_FP }
+        const draft: IrisCardDraft = { tool: lifecycle.tool, target: lifecycle.target, args, fp: LIFECYCLE_FP, ...(lifecycle.stamp === undefined ? {} : { stamp: lifecycle.stamp }) }
         const bytes = irisCardBytes(draft)
         if (heldBytes + bytes > Math.floor(turnBudget(input.turnBytesLimit) / 2)) {
             sizeRefused = true
@@ -124,6 +130,7 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
             return 'refused'
         }
         if (input.storedPending + held.length >= input.limit) {
+            full = true
             return 'limit'
         }
         const args = argsWithoutId(owned.args)
@@ -141,5 +148,5 @@ export function createIrisCardSink(input: IrisCardSinkInput): IrisCardSink {
         heldBytes += bytes
         return 'stored'
     }
-    return { sink, items: () => held.map((draft) => ({ ...draft })) }
+    return { sink, items: () => held.map((draft) => ({ ...draft })), full: () => full }
 }
