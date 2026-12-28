@@ -5318,7 +5318,7 @@ export const languageKorean = {
         "capRange": (min: number) => `${min} 이상. 0이면 제한 없음.`,
         "capInvalid": (min: number) => `0 또는 ${min} 이상의 정수를 입력하세요.`,
         "capReplyTokensOff": "프리셋이나 설정에 지정된 길이가 적용됩니다.",
-        "capMinutesOff": "멈춘 실행은 직접 중지할 때까지 계속되며, 다른 예약 실행은 그동안 대기합니다.",
+        "capMinutesOff": "멈춘 실행은 직접 중지할 때까지 계속됩니다. 다른 예약 실행은 그동안 대기하며, 15분 넘게 늦어진 실행은 누락됩니다.",
         "capMinutesAndroid": "Android에서 백그라운드 상태일 때는 여기에 무엇을 입력하든 실행이 몇 분 후 종료됩니다.",
         "capStoredDefault": "저장된 값이 올바르지 않습니다. 기본값을 표시합니다.",
         "capStoredClamped": "저장된 값이 범위를 벗어났습니다. 실제로 사용되는 값을 표시합니다.",

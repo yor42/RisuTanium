@@ -5365,7 +5365,7 @@ export const languageChineseTraditional = {
         "capRange": (min: number) => `至少 ${min}，0 表示不限制。`,
         "capInvalid": (min: number) => `請輸入 0 或不小於 ${min} 的整數。`,
         "capReplyTokensOff": "將使用預設集或設定中指定的長度。",
-        "capMinutesOff": "卡住的執行會一直持續到你停止它，其他排程執行會一直等待。",
+        "capMinutesOff": "卡住的執行會一直持續到你停止它。其他排程執行會一直等待，遲到超過 15 分鐘的執行將被錯過。",
         "capMinutesAndroid": "在 Android 上處於背景時，無論此處填入多少，執行都會在幾分鐘後結束。",
         "capStoredDefault": "已儲存的值無效。顯示的是預設值。",
         "capStoredClamped": "已儲存的值超出範圍。顯示的是實際使用的值。",

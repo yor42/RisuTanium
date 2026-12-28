@@ -42,7 +42,7 @@ Large values: a timer takes at most 2^31-1 ms (a longer one would fire at once),
 ## What older versions do (read from the code of each release)
 
 - 0.1.3 (e69ebe03e) has no scheduled runs and never reads the file.
-- 0.1.4 (5c72b686f), 0.1.5 (038304591) and 0.1.6 (85fd31b75), page and Android: a value above their range counts as their maximum (8,000 tokens, 15 minutes, 50 runs, 2,000,000 tokens, 50 schedules), and 0 counts as their smallest value (100 tokens, 1 minute, 1 run, 1,000 tokens, 1 schedule). They change nothing on disk until the user saves or resets the limits there. The count is checked only when a schedule is created, so existing schedules all stay and run. After going back to such a version, a limit of 0 therefore means short replies and one run a day until the limits are set again.
+- 0.1.4 (5c72b686f), 0.1.5 (038304591) and 0.1.6 (85fd31b75), page and Android: a value above their range counts as their maximum (8,000 tokens, 15 minutes, 50 runs, 2,000,000 tokens, 50 schedules), and 0 counts as their smallest value (100 tokens, 1 minute, 1 run, 1,000 tokens, 1 schedule). They change nothing on disk until the user saves or resets the limits there. The count is checked only when a schedule is created, so existing schedules all stay and run. One exception: with more than 256 schedules their Android code answers an error and runs none of them in the background; all stay stored. After going back to such a version, a limit of 0 therefore means short replies and one run a day until the limits are set again.
 
 ## L44
 
@@ -50,7 +50,7 @@ Large values: a timer takes at most 2^31-1 ms (a longer one would fire at once),
 
 ## Texts
 
-One line above the limits says that runs can cost money unnoticed. The minutes field says at 0 that a hung run goes on until Stop and that other runs wait; this answers the question from #3047. On Android it names the background bound.
+One line above the limits says that runs can cost money unnoticed. The minutes field says at 0 that a hung run goes on until Stop, that other runs wait and that a run more than 15 minutes late is missed; this answers the question from #3047. On Android it names the background bound.
 
 ## Tests
 

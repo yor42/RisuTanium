@@ -5325,7 +5325,7 @@ export const languageGerman = {
         "capRange": (min: number) => `Mindestens ${min}, oder 0 für kein Limit.`,
         "capInvalid": (min: number) => `Geben Sie 0 oder eine ganze Zahl ab ${min} ein.`,
         "capReplyTokensOff": "Es gilt die in der Voreinstellung oder in den Einstellungen festgelegte Länge.",
-        "capMinutesOff": "Eine hängende Ausführung läuft weiter, bis Sie sie stoppen, und andere geplante Ausführungen warten darauf.",
+        "capMinutesOff": "Eine hängende Ausführung läuft weiter, bis Sie sie stoppen. Andere geplante Ausführungen warten darauf, und eine Ausführung, die mehr als 15 Minuten verspätet ist, wird verpasst.",
         "capMinutesAndroid": "Im Hintergrund unter Android endet eine Ausführung nach wenigen Minuten, egal was Sie hier eingeben.",
         "capStoredDefault": "Der gespeicherte Wert ist ungültig. Der Standardwert wird angezeigt.",
         "capStoredClamped": "Der gespeicherte Wert liegt außerhalb des Bereichs. Der verwendete Wert wird angezeigt.",

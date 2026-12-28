@@ -5319,7 +5319,7 @@ export const languageVietnamese = {
         "capRange": (min: number) => `Tối thiểu ${min}, hoặc 0 để không giới hạn.`,
         "capInvalid": (min: number) => `Hãy nhập 0 hoặc một số nguyên từ ${min} trở lên.`,
         "capReplyTokensOff": "Áp dụng độ dài đặt trong cài đặt trước hoặc trong Cài đặt.",
-        "capMinutesOff": "Lượt chạy bị treo sẽ tiếp tục cho đến khi bạn dừng nó, và các lượt chạy theo lịch khác phải chờ.",
+        "capMinutesOff": "Lượt chạy bị treo sẽ tiếp tục cho đến khi bạn dừng nó. Các lượt chạy theo lịch khác phải chờ, và lượt chạy trễ hơn 15 phút sẽ bị bỏ lỡ.",
         "capMinutesAndroid": "Khi chạy nền trên Android, lượt chạy sẽ kết thúc sau vài phút dù bạn nhập gì ở đây.",
         "capStoredDefault": "Giá trị đã lưu không hợp lệ. Đang hiển thị giá trị mặc định.",
         "capStoredClamped": "Giá trị đã lưu nằm ngoài phạm vi. Đang hiển thị giá trị được sử dụng.",

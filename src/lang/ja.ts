@@ -5459,7 +5459,7 @@ export const languageJapanese = {
         capRange: (min: number) => `${min} 以上、または 0 で無制限。`,
         capInvalid: (min: number) => `0、または ${min} 以上の整数を入力してください。`,
         capReplyTokensOff: "プリセットまたは設定で指定した長さが適用されます。",
-        capMinutesOff: "応答が止まった実行は停止するまで続き、他のスケジュール実行はそれを待ちます。",
+        capMinutesOff: "応答が止まった実行は停止するまで続きます。他のスケジュール実行はそれを待ち、15分以上遅れた実行は実行されずに終わります。",
         capMinutesAndroid: "Android のバックグラウンドでは、ここに何を入力しても、実行は数分後に終了します。",
         capStoredDefault: "保存された値が無効です。デフォルト値を表示しています。",
         capStoredClamped: "保存された値が範囲外です。実際に使われる値を表示しています。",

@@ -5325,7 +5325,7 @@ export const languageSpanish = {
         "capRange": (min: number) => `Como mínimo ${min}, o 0 para no poner límite.`,
         "capInvalid": (min: number) => `Introduce 0 o un número entero de al menos ${min}.`,
         "capReplyTokensOff": "Se aplica la longitud definida en el preset o en Configuración.",
-        "capMinutesOff": "Una ejecución bloqueada continúa hasta que la detengas, y las demás ejecuciones programadas la esperan.",
+        "capMinutesOff": "Una ejecución bloqueada continúa hasta que la detengas. Las demás ejecuciones programadas la esperan, y una ejecución con más de 15 minutos de retraso se pierde.",
         "capMinutesAndroid": "En segundo plano en Android, una ejecución termina a los pocos minutos, sea cual sea el valor que pongas aquí.",
         "capStoredDefault": "El valor guardado no es válido. Se muestra el valor predeterminado.",
         "capStoredClamped": "El valor guardado está fuera de rango. Se muestra el valor que se usa.",

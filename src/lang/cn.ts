@@ -5319,7 +5319,7 @@ export const languageChinese = {
         "capRange": (min: number) => `至少 ${min}，0 表示不限制。`,
         "capInvalid": (min: number) => `请输入 0 或不小于 ${min} 的整数。`,
         "capReplyTokensOff": "将使用预设或设置中设定的长度。",
-        "capMinutesOff": "卡住的运行会一直持续到你停止它，其他定时运行会一直等待。",
+        "capMinutesOff": "卡住的运行会一直持续到你停止它。其他定时运行会一直等待，迟到超过 15 分钟的运行将被错过。",
         "capMinutesAndroid": "在 Android 上处于后台时，无论这里填写多少，运行都会在几分钟后结束。",
         "capStoredDefault": "已保存的值无效。显示的是默认值。",
         "capStoredClamped": "已保存的值超出范围。显示的是实际使用的值。",

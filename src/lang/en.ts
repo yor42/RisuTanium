@@ -5479,7 +5479,7 @@ export const languageEnglish = {
         capRange: (min: number) => `At least ${min}, or 0 for no limit.`,
         capInvalid: (min: number) => `Enter 0 or a whole number of at least ${min}.`,
         capReplyTokensOff: 'The length set in the preset or in Settings applies.',
-        capMinutesOff: 'A run that hangs goes on until you stop it, and other scheduled runs wait for it.',
+        capMinutesOff: 'A run that hangs goes on until you stop it. Other scheduled runs wait for it, and a run more than 15 minutes late is missed.',
         capMinutesAndroid: 'In the background on Android, a run ends after a few minutes whatever you enter here.',
         capStoredDefault: 'The saved value is not valid. Showing the default.',
         capStoredClamped: 'The saved value is out of range. Showing the value that is used.',

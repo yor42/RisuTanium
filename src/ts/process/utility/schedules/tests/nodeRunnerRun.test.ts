@@ -261,6 +261,17 @@ describe('T3-15: append, then settle', () => {
         expect(new Set(r.appends.map((a) => a.headerLine)).size).toBe(1)
     })
 
+    test('with no time limit a failed append is tried again, and neither the preview nor the run asks for a length of 0', async () => {
+        const r = await nodeRig({ seed: { caps: { minutes: 0, replyTokens: 0 } } })
+        r.answers.push({ status: 503, code: null }, { status: 503, code: null })
+        await r.runner.trigger()
+        expect(r.appends).toHaveLength(3)
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+        const asked = r.request.mock.calls.map((call) => call[1] as { previewBody?: boolean, maxTokens?: number })
+        expect(asked.map((rest) => rest.previewBody === true)).toEqual([true, false])
+        expect(asked.map((rest) => rest.maxTokens)).toEqual([undefined, undefined])
+    })
+
     test('stale ends interrupted; unreadable, full, conflict and 413 end not-delivered', async () => {
         for (const [answer, reason] of [
             [{ status: 409, code: 'schedule-outbox-stale' }, 'interrupted'],
