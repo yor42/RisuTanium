@@ -6,6 +6,10 @@
  * 30 s ahead", "an unreadable arm store is treated as missing", "Turn on again accepts a past item", "Turn on again or an arm
  * write raises `updatedAt`" and "the Edit wrap is removed" turn these red.
  */
+import { createRequire } from 'node:module'
+import * as nodeFs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { FakeLockManagerCore, FakeTabLockManagerView } from '../../../../storage/tests/fakeWebLocks'
@@ -15,6 +19,8 @@ const rig = vi.hoisted(() => ({
     store: null as unknown,
     can: { ok: true } as { ok: true, denied?: boolean } | { ok: false, reason: 'host' | 'app' },
     editThrows: false,
+    pushCheck: 'on' as 'on' | 'later',
+    pushChecks: 0,
 }))
 
 vi.mock('src/ts/storage/store/appStore', () => {
@@ -32,6 +38,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
 })
 
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('src/ts/push/pushClient', () => ({ checkPush: async () => { rig.pushChecks += 1; return rig.pushCheck } }))
 vi.mock('../pageCanNotify', () => ({
     canNotify: () => rig.can,
     markNotificationThrew: () => { rig.can = { ok: false, reason: 'app' } },
@@ -61,6 +68,10 @@ import {
     cleanupNotified, countMissed, createRemind, deleteRemind, dismissAllMissed, dismissRemind, editRemind, listRemind, setSwitch,
     turnOnAgain, type RemindDeps,
 } from '../remindCommands'
+import { writePushMark } from 'src/ts/push/pushMark'
+import { setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { putServerReminder, resetRemindServerForTests, type ServerItem } from '../remindServer'
+import { remindPutOf, resetRemindSyncForTests } from '../remindServerSync'
 import { REMIND_MISSED_REASONS } from '../remindLedger'
 import { resetRemindRuntimeForTests, setPageLifeStart } from '../remindRuntime'
 import { readRemindSnapshot, writeRemindArm } from '../remindStore'
@@ -691,5 +702,480 @@ describe('the listing', () => {
         mergeState({ ledger: { a: { ...stale, slot: '2026-12-18T07:00' } } })
 
         expect((await listRemind(deps())).entries[0].derived.kind).toBe('missed')
+    })
+})
+
+type Answer = { status: number, body: Record<string, unknown> }
+type Server = { list(): Answer, write(body: unknown): Answer, clear(): Answer, tick(): void }
+type Push = { add(body: unknown, keyHash: string): Answer, publicKey(): Answer, reminderDevices(): unknown, hasStore(): boolean }
+
+const requireCjs = createRequire(import.meta.url)
+const SERVER_DIR = '../../../../../../server/node'
+const { createPush } = requireCjs(`${SERVER_DIR}/push.cjs`) as { createPush(options: Record<string, unknown>): Push }
+const { createPushReminders } = requireCjs(`${SERVER_DIR}/pushReminders.cjs`) as {
+    createPushReminders(options: Record<string, unknown>): Server
+}
+const { createBrowser } = requireCjs('../../../../storage/tests/nodePushFake.cjs') as { createBrowser(): { p256dh: string, authText: string } }
+const KEY = 'a'.repeat(64)
+
+/**
+ * A Node page over the server's real push and reminder modules. The mutants "Edit writes the store or the list before the put",
+ * "delete goes on without asking", "delete anyway does not keep the id", "Edit uses the item's updatedAt plus 1 only", "only a
+ * waiting entry counts as confirmed", "Edit judges on a view from before Save or falls back to the last one", "another
+ * baseline counts as confirmed" and "a refusing store stops an Edit the server took" turn these red.
+ */
+describe('a Node page whose server sends reminders', () => {
+    let dir: string
+    let push: Push
+    let server: Server
+    let serverNow: number
+    let sending: boolean
+    let outcome: 'accepted' | 'off'
+    let memory: FakeStorage
+    let net: 'ok' | 'down' | 'read-down' | 'write-500'
+    let onWrite: (body: { gone: string[], put: { id: string }[] }) => void
+    let writes: { gone: string[], put: { id: string, rev: number }[] }[]
+
+    const routeFetch = async (_path: string, init: RequestInit): Promise<Response> => {
+        const read = init.method === 'GET'
+        if (net === 'down' || (read && net === 'read-down')) {
+            throw new TypeError('offline')
+        }
+        let answer: Answer
+        if (read) {
+            answer = server.list()
+        } else if (net === 'write-500') {
+            answer = { status: 500, body: { code: 'push-reminders-write-failed' } }
+        } else {
+            const body = JSON.parse(String(init.body)) as (typeof writes)[number]
+            writes.push(body)
+            onWrite(body)
+            answer = server.write(body)
+        }
+        return { status: answer.status, text: async () => JSON.stringify(answer.body) } as unknown as Response
+    }
+
+    function addDevice(reminders = true, name = 'phone'): void {
+        const browser = createBrowser()
+        expect(push.add({
+            key: push.publicKey().body.publicKey, endpoint: `https://push.test/send/${name}`, p256dh: browser.p256dh,
+            auth: browser.authText, name, texts: { waiting: 'w', blocked: 'b' }, reminders,
+        }, KEY).status).toBe(200)
+    }
+
+    const entries = (): Record<string, ServerItem> => Object.fromEntries(
+        (server.list().body.items as ServerItem[]).map((item) => [item.id, item]))
+
+    /** What another page of this server stored for `raw`. */
+    async function serverHas(raw: JsonObject, more: { rev?: number, base?: string | null } = {}): Promise<void> {
+        const put = remindPutOf(raw, await remindArmHash(raw), 'UTC')!
+        const doc = server.list().body as { epoch: string }
+        const answer = server.write({ epoch: doc.epoch, base: more.base === undefined ? null : more.base, put: [{ ...put, rev: more.rev ?? put.rev }] })
+        expect(answer.status).toBe(200)
+    }
+
+    /** The server's timer at `at`, sending what is due with the given answer of the push services. */
+    async function serverSends(answer: 'accepted' | 'off', at: number): Promise<void> {
+        serverNow = at
+        sending = true
+        outcome = answer
+        server.tick()
+        await Promise.resolve()
+        await Promise.resolve()
+        sending = false
+        serverNow = NOW
+    }
+
+    /** The listing once the server's last answer is no longer reused. */
+    async function listed(extra: Partial<RemindDeps> = {}) {
+        vi.advanceTimersByTime(11_000)
+        return await listRemind(deps(extra))
+    }
+    const derived = async (id: string) => (await listed()).entries.find((entry) => entry.fields?.id === id)?.derived
+    const item = (id: string) => viewOf(id).raw as JsonObject
+    const http = () => installLocks(undefined)
+    const keptKey = (id: string) => `risutanium.remind.gone.v1:${id}`
+    const later = (id: string, text = `text ${id}`) => remindRaw(id, '2026-12-19', 9, 0, { text })
+    const change = { text: 'changed', date: '2026-12-19', h: 11, m: 0 }
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        vi.setSystemTime(NOW)
+        dir = nodeFs.mkdtempSync(join(tmpdir(), 'risu-remind-press-'))
+        serverNow = NOW
+        sending = false
+        outcome = 'accepted'
+        push = createPush({
+            fs: nodeFs, saveDir: dir, requestChecked: async () => { throw new Error('no network') },
+            isKnownKey: (hash: string) => hash === KEY, log: () => { }, wallNow: () => serverNow,
+            timers: { setTimeout: () => ({ unref() { } }) },
+        })
+        server = createPushReminders({
+            fs: nodeFs, saveDir: dir,
+            push: { reminderDevices: () => push.reminderDevices(), hasStore: () => push.hasStore(), remind: async () => outcome },
+            lease: { ensure: () => undefined, isHolder: () => sending }, log: () => { },
+            wallNow: () => serverNow, timers: { setTimeout: () => 1, clearTimeout: () => { } },
+        })
+        memory = new FakeStorage()
+        Object.defineProperty(globalThis, 'localStorage', { value: memory, configurable: true, writable: true })
+        installLocks(new FakeTabLockManagerView(new FakeLockManagerCore(), 'A'))
+        vi.stubGlobal('__NODE__', true)
+        rig.kind = 'node'
+        rig.pushCheck = 'on'
+        rig.pushChecks = 0
+        net = 'ok'
+        onWrite = () => { }
+        writes = []
+        setNodeRunnerTransportForTests({ fetch: routeFetch, authHeader: async () => 'auth' })
+        resetRemindServerForTests()
+        resetRemindSyncForTests()
+        activateStore2Save({ session: { kind: 'node', committer: {} }, lineage: { base: { line: 'l', stamp: null, seq: 1 } } } as unknown as Store2SaveContext)
+    })
+
+    afterEach(() => {
+        resetRemindSyncForTests()
+        resetRemindServerForTests()
+        setNodeRunnerTransportForTests(null)
+        vi.unstubAllGlobals()
+        vi.useRealTimers()
+        nodeFs.rmSync(dir, { recursive: true, force: true })
+    })
+
+    test('a page that cannot notify lists a reminder the server waits for as Upcoming', async () => {
+        rig.can = { ok: false, reason: 'host' }
+        addDevice()
+        const view = await seed(later('a'), false)
+        await serverHas(view.raw as JsonObject)
+
+        expect(await derived('a')).toMatchObject({ kind: 'upcoming' })
+    })
+
+    test('a page without locks or subtle crypto confirms with the hash an https page computes, and keeps nothing here', async () => {
+        addDevice()
+        http()
+        const subtle = globalThis.crypto.subtle
+        Object.defineProperty(globalThis.crypto, 'subtle', { value: undefined, configurable: true })
+        try {
+            expect(await createRemind(INPUT, deps())).toEqual({ ok: true, id: 'id1', armed: false, duplicate: false })
+        } finally {
+            Object.defineProperty(globalThis.crypto, 'subtle', { value: subtle, configurable: true })
+        }
+
+        expect(entries().id1).toMatchObject({ state: 'waiting' })
+        expect(entries().id1.hash).toBe(await remindArmHash(item('id1')))
+        expect(memory.getItem(REMIND_NODE_KEY)).toBeNull()
+    })
+
+    test('an Edit puts first: the list and the arm are still the old ones while the server takes it', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        const armBefore = memory.getItem(REMIND_NODE_KEY)
+        const seen: { text: unknown, arm: string | null }[] = []
+        onWrite = () => { seen.push({ text: item('a').text, arm: memory.getItem(REMIND_NODE_KEY) }) }
+
+        expect(await editRemind(view, change, deps())).toEqual({ ok: true, armed: true, duplicate: false })
+
+        expect(seen).toEqual([{ text: 'text a', arm: armBefore }])
+        expect(item('a').text).toBe('changed')
+        expect(memory.getItem(REMIND_NODE_KEY)).not.toBe(armBefore)
+        expect(entries().a).toMatchObject({ rev: item('a').updatedAt, state: 'waiting' })
+    })
+
+    test('a put the server does not take leaves the list and the arm untouched and says so', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        const armBefore = memory.getItem(REMIND_NODE_KEY)
+        net = 'write-500'
+
+        expect(await editRemind(view, change, deps())).toEqual({ ok: false, reason: 'server-failed' })
+
+        expect(item('a').text).toBe('text a')
+        expect(memory.getItem(REMIND_NODE_KEY)).toBe(armBefore)
+    })
+
+    test('an Edit of a reminder nobody confirmed changes the list only, and is refused while the server does not answer', async () => {
+        addDevice()
+        const view = await seed(later('a'), false)
+
+        expect(await editRemind(view, change, deps())).toEqual({ ok: true, armed: false, duplicate: false })
+        expect(writes).toEqual([])
+        expect(item('a').text).toBe('changed')
+
+        net = 'down'
+        expect(await editRemind(viewOf('a'), { ...change, text: 'again' }, deps())).toEqual({ ok: false, reason: 'server-failed' })
+        expect(item('a').text).toBe('changed')
+    })
+
+    test('a browser store that refuses after the accepted put does not stop the Edit', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        onWrite = () => { memory.failSet = new Error('quota') }
+
+        expect(await editRemind(view, change, deps())).toMatchObject({ ok: true, armed: false })
+
+        expect(item('a').text).toBe('changed')
+        expect(entries().a.rev).toBe(item('a').updatedAt)
+    })
+
+    test('an Edit is refused after a restore emptied the server list', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        await listed()
+        expect(server.clear().status).toBe(200)
+
+        expect(await editRemind(view, change, deps())).toEqual({ ok: false, reason: 'server-replaced' })
+        expect(item('a').text).toBe('text a')
+    })
+
+    test('Delete tells the server first; unreachable or failing, it asks and changes nothing', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        await serverHas(view.raw as JsonObject)
+        const armBefore = memory.getItem(REMIND_NODE_KEY)
+        for (const failure of ['down', 'write-500'] as const) {
+            await listed()
+            net = failure
+            expect(await deleteRemind(view)).toEqual({ ok: false, reason: 'server-not-told' })
+            expect(list()).toHaveLength(1)
+            expect(memory.getItem(REMIND_NODE_KEY)).toBe(armBefore)
+            net = 'ok'
+        }
+        let listedThen = 0
+        onWrite = () => { listedThen = list().length }
+
+        expect(await deleteRemind(view)).toEqual({ ok: true })
+
+        expect(listedThen).toBe(1)
+        expect(list()).toEqual([])
+        expect(entries().a.state).toBe('gone')
+        expect(memory.getItem(keptKey('a'))).toBeNull()
+    })
+
+    test('Dismiss all tells the server first and asks as Delete does', async () => {
+        addDevice()
+        await seed(remindRaw('a', '2026-12-18', 9, 0), false)
+        await seed(remindRaw('b', '2026-12-18', 10, 0), false)
+        await listed()
+        net = 'write-500'
+
+        expect(await dismissAllMissed(2, deps())).toEqual({ ok: false, reason: 'server-not-told' })
+        expect(list()).toHaveLength(2)
+        net = 'ok'
+        expect(await dismissAllMissed(2, deps())).toEqual({ ok: true, deleted: 2 })
+        expect([entries().a.state, entries().b.state]).toEqual(['gone', 'gone'])
+    })
+
+    test('a creation the server does not take stays in the list and says so, and Turn on again sends it', async () => {
+        addDevice()
+        http()
+        net = 'write-500'
+
+        expect(await createRemind(INPUT, deps())).toEqual({ ok: true, id: 'id1', armed: false, duplicate: false, notSent: true })
+        expect(list()).toHaveLength(1)
+        expect(await derived('id1')).toMatchObject({ kind: 'needs-confirmation' })
+        expect(await turnOnAgain(viewOf('id1'), deps())).toEqual({ ok: false, reason: 'server-failed' })
+
+        net = 'ok'
+        expect(await turnOnAgain(viewOf('id1'), deps())).toEqual({ ok: true })
+        expect(entries().id1).toMatchObject({ state: 'waiting', rev: item('id1').updatedAt })
+        expect(await derived('id1')).toMatchObject({ kind: 'upcoming' })
+    })
+
+    test('a creation while the server does not answer is not put and says so', async () => {
+        addDevice()
+        await listed()
+        net = 'down'
+        vi.advanceTimersByTime(11_000)
+
+        expect(await createRemind(INPUT, deps())).toMatchObject({ ok: true, armed: true, notSent: true })
+        expect(writes).toEqual([])
+    })
+
+    test('a server with no device and no entry: nothing is put, and a failed read leaves the states as they were', async () => {
+        await seed(remindRaw('old', '2026-12-18', 9, 0), false)
+        await seed(later('a'), false)
+        rig.can = { ok: false, reason: 'host' }
+        expect(await createRemind({ ...INPUT, h: 10 }, deps())).not.toHaveProperty('notSent')
+        const before = (await listed()).entries.map((entry) => entry.derived)
+        net = 'down'
+
+        const after = await listed()
+
+        expect(writes).toEqual([])
+        expect(after.entries.map((entry) => entry.derived)).toEqual(before)
+        expect(after.server).toEqual({ devices: [], push: false, unreadable: false })
+    })
+
+    test('the listing names the devices with reminders on, also after a failed read', async () => {
+        addDevice(true, 'phone')
+        addDevice(false, 'tablet')
+        expect((await listed()).server).toEqual({ devices: ['phone'], push: true, unreadable: false })
+        net = 'down'
+
+        expect((await listed()).server).toEqual({ devices: ['phone'], push: true, unreadable: false })
+    })
+
+    test('a reminder the server sent is removed 30 days later, on a page without a browser store too', async () => {
+        addDevice()
+        http()
+        const view = await seed(later('a'), false)
+        await serverHas(view.raw as JsonObject)
+        await serverSends('accepted', utc('2026-12-19T09:00:05Z'))
+        const sentAt = entries().a.at
+        clock.now = sentAt + 29 * DAY_MS
+        expect(await cleanupNotified(deps())).toBe(0)
+
+        clock.now = sentAt + 31 * DAY_MS
+        vi.advanceTimersByTime(11_000)
+        expect(await cleanupNotified(deps())).toBe(1)
+
+        expect(list()).toEqual([])
+        expect(entries().a.state).toBe('gone')
+    })
+
+    test('delete anyway removes, keeps the id and tells the server once it is back', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        await serverHas(view.raw as JsonObject)
+        net = 'down'
+        expect(await deleteRemind(view)).toEqual({ ok: false, reason: 'server-not-told' })
+
+        expect(await deleteRemind(view, { anyway: true })).toEqual({ ok: true })
+
+        expect(list()).toEqual([])
+        expect(memory.getItem(keptKey('a'))).not.toBeNull()
+        await vi.advanceTimersByTimeAsync(1000)
+        net = 'ok'
+        await vi.advanceTimersByTimeAsync(61_000)
+        await vi.waitFor(() => { expect(entries().a.state).toBe('gone') })
+        expect(memory.getItem(keptKey('a'))).toBeNull()
+    })
+
+    test('with no good answer yet a delete asks; after one without devices it does not, and is kept all the same', async () => {
+        const first = await seed(later('a'), true)
+        net = 'down'
+        expect(await deleteRemind(first)).toEqual({ ok: false, reason: 'server-not-told' })
+        net = 'ok'
+        await listed()
+        net = 'down'
+
+        expect(await deleteRemind(first)).toEqual({ ok: true })
+        expect(memory.getItem(keptKey('a'))).not.toBeNull()
+    })
+
+    test('an Edit of an item the server has a newer version of makes the newest one, stored with the same updatedAt', async () => {
+        addDevice()
+        const view = await seed(later('a'), false)
+        const newer = NOW + 100_000
+        await serverHas(view.raw as JsonObject, { rev: newer })
+        expect(await derived('a')).toMatchObject({ kind: 'listed', reason: 'changed' })
+
+        expect(await editRemind(view, { text: 'text a', date: '2026-12-19', h: 9, m: 0 }, deps())).toMatchObject({ ok: true })
+
+        expect(entries().a.rev).toBe(newer + 1)
+        expect(item('a').updatedAt).toBe(newer + 1)
+        expect(await derived('a')).toMatchObject({ kind: 'upcoming' })
+    })
+
+    test('a delete on the server is final: Edit is refused, Delete removes, no version is taken again', async () => {
+        addDevice()
+        const view = await seed(later('a'), true)
+        await serverHas(view.raw as JsonObject)
+        expect(server.write({ epoch: '', base: null, gone: ['a'] }).status).toBe(200)
+        expect(await derived('a')).toMatchObject({ kind: 'listed', reason: 'deleted' })
+
+        expect(await editRemind(view, change, deps())).toEqual({ ok: false, reason: 'server-deleted' })
+        const put = remindPutOf(view.raw as JsonObject, await remindArmHash(view.raw), 'UTC')!
+        expect(await putServerReminder({ ...put, rev: NOW * 2 })).toEqual({ ok: false, reason: 'gone' })
+        expect(await deleteRemind(view)).toEqual({ ok: true })
+        expect(list()).toEqual([])
+    })
+
+    test('a miss the server recorded stays Missed when the read fails, and Dismiss asks and then removes it', async () => {
+        addDevice()
+        const view = await seed(later('a'), false)
+        await serverHas(view.raw as JsonObject)
+        await serverSends('off', utc('2026-12-19T09:00:05Z'))
+        clock.now = utc('2026-12-19T09:30:00Z')
+        expect(await derived('a')).toMatchObject({ kind: 'missed', cause: 'server', reason: 'off' })
+        net = 'down'
+        expect(await derived('a')).toMatchObject({ kind: 'missed', cause: 'server' })
+
+        expect(await dismissRemind(viewOf('a'), deps())).toEqual({ ok: false, reason: 'server-not-told' })
+        expect(await dismissRemind(viewOf('a'), deps(), { anyway: true })).toEqual({ ok: true })
+        expect(list()).toEqual([])
+    })
+
+    describe('Edit judges at Save, on a page without a browser store', () => {
+        beforeEach(() => {
+            addDevice()
+            http()
+        })
+
+        async function editsInto(view: ScheduleView): Promise<void> {
+            const before = entries().a.rev!
+            expect(await editRemind(view, change, deps())).toEqual({ ok: true, armed: false, duplicate: false })
+            expect(entries().a).toMatchObject({ state: 'waiting' })
+            expect(entries().a.rev).toBeGreaterThan(before)
+            expect(item('a').updatedAt).toBe(entries().a.rev)
+        }
+
+        test('a reminder the server holds as missed is put again', async () => {
+            const view = await seed(later('a'), false)
+            await serverHas(view.raw as JsonObject)
+            await serverSends('off', utc('2026-12-19T09:00:05Z'))
+
+            await editsInto(view)
+        })
+
+        test('one that was sent while the editor was open is put again', async () => {
+            const view = await seed(later('a'), false)
+            await serverHas(view.raw as JsonObject)
+            expect(await derived('a')).toMatchObject({ kind: 'upcoming' })
+            await serverSends('accepted', utc('2026-12-19T09:00:05Z'))
+
+            await editsInto(view)
+        })
+
+        test('one confirmed on another page since the last answer is put', async () => {
+            const view = await seed(later('a'), false)
+            await listed()
+            await serverHas(view.raw as JsonObject)
+
+            await editsInto(view)
+        })
+
+        test('an entry of another baseline confirms nothing', async () => {
+            const view = await seed(later('a'), false)
+            await serverHas(view.raw as JsonObject, { base: 'before' })
+
+            expect(await editRemind(view, change, deps())).toMatchObject({ ok: true })
+
+            expect(writes).toEqual([])
+            expect(item('a').text).toBe('changed')
+        })
+
+        test('with no answer at Save, an old view does not decide: refused, nothing put or written', async () => {
+            const view = await seed(later('a'), false)
+            await listed()
+            net = 'read-down'
+
+            expect(await editRemind(view, change, deps())).toEqual({ ok: false, reason: 'server-failed' })
+
+            expect(writes).toEqual([])
+            expect(item('a').text).toBe('text a')
+        })
+    })
+
+    test('the switch stays as set when the server cannot be told, and says so', async () => {
+        writePushMark({ id: 'd', key: 'k' })
+        rig.pushCheck = 'later'
+
+        expect(await setSwitch(false)).toEqual({ ok: false, reason: 'switch-not-told' })
+        expect((await listed()).switchOn).toBe(false)
+
+        rig.pushCheck = 'on'
+        expect(await setSwitch(true)).toEqual({ ok: true })
+        expect(rig.pushChecks).toBe(2)
     })
 })

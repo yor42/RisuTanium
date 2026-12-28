@@ -74,6 +74,9 @@ import { readReminderCards, type ReminderCard } from '../../conversations/remind
 import {
     cardConfirmInFlight, confirmReminderCard, dismissReminderCard, readCardView, resetCardCommandsForTests, type CardRef,
 } from '../remindCardCommands'
+import { activateStore2Save } from 'src/ts/storage/store2/saveActive'
+import { setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { resetRemindServerForTests } from '../remindServer'
 import { remindArmHash } from '../remindArm'
 import type { RemindDeps } from '../remindCommands'
 import { resetRemindRuntimeForTests, setPageLifeStart } from '../remindRuntime'
@@ -433,5 +436,29 @@ describe('R-T48 a restored profile', () => {
 
         rig.can = { ok: true }
         expect((await readCardView(storedCards()[0], deps())).listedOnly).toBe(false)
+    })
+})
+
+describe('Confirm on a Node page whose server does not take the put', () => {
+    afterEach(() => {
+        setNodeRunnerTransportForTests(null)
+        resetRemindServerForTests()
+        vi.unstubAllGlobals()
+    })
+
+    test('the card is confirmed, the result says the server did not confirm it', async () => {
+        vi.stubGlobal('__NODE__', true)
+        activateStore2Save({ session: { kind: 'node', committer: {} }, lineage: { base: { line: 'l', stamp: null, seq: 1 } } } as never)
+        const view = { state: 'ok', epoch: '', devices: [{ id: 'd', name: 'phone', reminders: true }], items: [] }
+        setNodeRunnerTransportForTests({
+            authHeader: async () => 'auth',
+            fetch: async (_path, init) => ({
+                status: init.method === 'GET' ? 200 : 500, text: async () => JSON.stringify(init.method === 'GET' ? view : {}),
+            }) as unknown as Response,
+        })
+
+        expect(await confirmReminderCard(ref(), undefined, deps())).toMatchObject({ ok: true, outcomeWritten: true, notSent: true })
+        expect(states()).toEqual(['confirmed'])
+        expect(itemIds()).toEqual(['rid-1'])
     })
 })

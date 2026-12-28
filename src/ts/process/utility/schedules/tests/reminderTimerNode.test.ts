@@ -6,6 +6,10 @@
  * seal", "no re-derive on the `storage` event", "deliver skips on a matched `missed: the app wasn't open`", "deliver upgrades a
  * matched `missed: reminders off`" and "the timer runs where `canNotify()` is false" turn these red.
  */
+import { createRequire } from 'node:module'
+import * as nodeFs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createMemoryByteStore } from '../../../files/tests/memoryByteStore'
 import { FakeLockManagerCore, FakeTabLockManagerView } from '../../../../storage/tests/fakeWebLocks'
@@ -19,6 +23,7 @@ vi.mock('src/ts/storage/store/appStore', () => {
     return { AppStoreUnavailableError, getAppStore: async () => rig.store, getAppStoreKind: async () => 'node' }
 })
 vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('src/ts/alert', () => ({ alertToast: () => { }, alertPausedCall: async () => 'later' }))
 vi.mock('../pageCanNotify', () => ({ canNotify: () => ({ ok: true }), markNotificationThrew: () => { } }))
 
 import type { Database } from 'src/ts/storage/database.svelte'
@@ -344,5 +349,299 @@ describe('two tabs of one browser', () => {
         expect(posts()).toEqual([])
         expect(memory.getItem(REMIND_NODE_KEY)).toBe('{nope')
         a.timer.stopReminderTimer()
+    })
+})
+
+type Answer = { status: number, body: Record<string, unknown> }
+type Server = { list(): Answer, write(body: unknown): Answer, tick(): void }
+type Push = { add(body: unknown, keyHash: string): Answer, publicKey(): Answer, reminderDevices(): unknown, hasStore(): boolean }
+
+const requireCjs = createRequire(import.meta.url)
+const SERVER_DIR = '../../../../../../server/node'
+const { createPush } = requireCjs(`${SERVER_DIR}/push.cjs`) as { createPush(options: Record<string, unknown>): Push }
+const { createPushReminders } = requireCjs(`${SERVER_DIR}/pushReminders.cjs`) as {
+    createPushReminders(options: Record<string, unknown>): Server
+}
+const { createBrowser } = requireCjs('../../../../storage/tests/nodePushFake.cjs') as { createBrowser(): { p256dh: string, authText: string } }
+const KEY = 'a'.repeat(64)
+
+type Notice = { tag: string, data: { open: string } }
+
+/**
+ * A Node page over the server's real push and reminder modules. The mutants "the scan ignores a sent reminder", "a failed read
+ * counts as no entry", "the post goes under another tag or past the worker", "the page posts over a newer version or a delete",
+ * "a changed or deleted entry becomes unknown when a read fails" and "only the scan has the read limit" turn these red.
+ */
+describe('a Node page whose server sends reminders', () => {
+    let dir: string
+    let push: Push
+    let server: Server
+    let serverNow: number
+    let outcome: 'accepted' | 'off'
+    let sending: boolean
+    let net: 'ok' | 'down' | 'hang'
+    let shown: Notice[]
+    let refuses: boolean
+
+    const registration = {
+        showNotification: async (title: string, options: { tag: string, data: Notice['data'] }) => {
+            if (refuses) {
+                throw new Error('refused')
+            }
+            shown = [...shown.filter((each) => each.tag !== options.tag), { tag: options.tag, data: options.data }]
+        },
+        getNotifications: async () => shown,
+    }
+
+    const routeFetch = async (_path: string, init: RequestInit): Promise<Response> => {
+        if (net === 'down') {
+            throw new TypeError('offline')
+        }
+        if (net === 'hang' && init.method === 'GET') {
+            return await new Promise<Response>(() => { })
+        }
+        const answer = init.method === 'GET' ? server.list() : server.write(JSON.parse(String(init.body)))
+        return { status: answer.status, text: async () => JSON.stringify(answer.body) } as unknown as Response
+    }
+
+    async function page(name = 'A', can: { value: Can } = { value: { ok: true } }) {
+        const tab = await loadTab(name, can)
+        const transport = await import('../nodeRunnerTransport')
+        transport.setNodeRunnerTransportForTests({ fetch: routeFetch, authHeader: async () => 'auth' })
+        const remote = await import('../remindServer')
+        const sync = await import('../remindServerSync')
+        return { ...tab, remote, sync }
+    }
+    type Page = Awaited<ReturnType<typeof page>>
+
+    const entries = (): Record<string, { state: string, rev: number }> => Object.fromEntries(
+        (server.list().body.items as { id: string, state: string, rev: number }[]).map((item) => [item.id, item]))
+
+    /** What another page of this server stored for the item `id` of `tab`. */
+    async function serverHas(tab: Page, id: string, more: { rev?: number, text?: string } = {}): Promise<void> {
+        const raw = tab.viewOf(id).raw
+        const put = tab.sync.remindPutOf(raw as JsonObject, await tab.arm.remindArmHash(raw), 'UTC')!
+        expect(server.write({ epoch: '', base: null, put: [{ ...put, ...more, ...(more.text === undefined ? {} : { hash: 'f'.repeat(64) }) }] }).status).toBe(200)
+    }
+
+    async function serverSends(answer: 'accepted' | 'off', at: number): Promise<void> {
+        serverNow = at
+        sending = true
+        outcome = answer
+        server.tick()
+        await idle()
+        sending = false
+    }
+
+    function addDevice(): void {
+        const browser = createBrowser()
+        expect(push.add({
+            key: push.publicKey().body.publicKey, endpoint: 'https://push.test/send/1', p256dh: browser.p256dh, auth: browser.authText,
+            name: 'phone', texts: { waiting: 'w', blocked: 'b' }, reminders: true,
+        }, KEY).status).toBe(200)
+    }
+
+    beforeEach(() => {
+        dir = nodeFs.mkdtempSync(join(tmpdir(), 'risu-remind-timer-'))
+        serverNow = utc('2026-12-19T08:00:00Z')
+        outcome = 'accepted'
+        sending = false
+        net = 'ok'
+        shown = []
+        refuses = false
+        push = createPush({
+            fs: nodeFs, saveDir: dir, requestChecked: async () => { throw new Error('no network') },
+            isKnownKey: (hash: string) => hash === KEY, log: () => { }, wallNow: () => serverNow,
+            timers: { setTimeout: () => ({ unref() { } }) },
+        })
+        server = createPushReminders({
+            fs: nodeFs, saveDir: dir,
+            push: { reminderDevices: () => push.reminderDevices(), hasStore: () => push.hasStore(), remind: async () => outcome },
+            lease: { ensure: () => undefined, isHolder: () => sending }, log: () => { },
+            wallNow: () => serverNow, timers: { setTimeout: () => 1, clearTimeout: () => { } },
+        })
+        vi.stubGlobal('__NODE__', true)
+        Object.defineProperty(navigator, 'serviceWorker', { value: { getRegistration: async () => registration }, configurable: true })
+    })
+
+    afterEach(() => {
+        Reflect.deleteProperty(navigator, 'serviceWorker')
+        nodeFs.rmSync(dir, { recursive: true, force: true })
+    })
+
+    /** A page with the armed item `x`, due 09:00, opened after the due time. */
+    async function openedLate(): Promise<Page> {
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        at('2026-12-19T09:30:00Z')
+        return tab
+    }
+
+    async function start(tab: Page, lifeStart?: string): Promise<void> {
+        tab.timer.startReminderTimer(tab.deps(), lifeStart === undefined ? undefined : utc(lifeStart))
+        await idle()
+    }
+
+    test('a page opened after the due time records Notified for a reminder the server sent', async () => {
+        const tab = await openedLate()
+        await serverHas(tab, 'x')
+        await serverSends('accepted', utc('2026-12-19T09:00:05Z'))
+
+        await start(tab)
+
+        expect(ledger().x).toMatchObject({ state: 'notified' })
+        expect(toast).not.toHaveBeenCalled()
+        tab.timer.stopReminderTimer()
+    })
+
+    test.each(['waiting', 'no answer'] as const)('a page opened after the due time records nothing: %s', async (kind) => {
+        const tab = await openedLate()
+        if (kind === 'waiting') {
+            await serverHas(tab, 'x')
+        } else {
+            net = 'down'
+        }
+
+        await start(tab)
+        await tab.timer.rescanReminders()
+
+        expect(ledger().x).toBeUndefined()
+        expect(toast).not.toHaveBeenCalled()
+        tab.timer.stopReminderTimer()
+    })
+
+    test('a miss the server recorded is recorded here', async () => {
+        const tab = await openedLate()
+        await serverHas(tab, 'x')
+        await serverSends('off', utc('2026-12-19T09:00:05Z'))
+
+        await start(tab)
+
+        expect(ledger().x).toMatchObject({ state: 'missed' })
+        tab.timer.stopReminderTimer()
+    })
+
+    test('with push on here the page posts through the worker under the tag of the push, which then replaces it', async () => {
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        memory.setItem('risu-push', JSON.stringify({ v: 1, id: 'd', key: 'k' }))
+        await serverHas(tab, 'x')
+        at('2026-12-19T09:00:05Z')
+
+        await start(tab, '2026-12-19T08:59:00Z')
+
+        const tag = `rem:x:2026-12-19T09:00:${(tab.viewOf('x').raw as JsonObject).updatedAt as number}`
+        await vi.waitFor(() => { expect(shown).toHaveLength(1) })
+        expect(shown[0]).toMatchObject({ tag, data: { open: 'remind:conv-1' } })
+        expect(posts()).toEqual([])
+        await registration.showNotification('Reminder', { tag, data: { open: 'remind:conv-1' } })
+        expect(shown).toHaveLength(1)
+        tab.timer.stopReminderTimer()
+    })
+
+    test('where the registration refuses, the page posts as it does without push', async () => {
+        refuses = true
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        memory.setItem('risu-push', JSON.stringify({ v: 1, id: 'd', key: 'k' }))
+        at('2026-12-19T09:00:05Z')
+
+        await start(tab, '2026-12-19T08:59:00Z')
+
+        await vi.waitFor(() => { expect(posts()).toHaveLength(1) })
+        tab.timer.stopReminderTimer()
+    })
+
+    test('a read that hangs delays no post, list or card by more than 5 seconds', async () => {
+        net = 'hang'
+        const tab = await page()
+        const cards = await import('../remindCardCommands')
+        await addItem(tab, 'x', 9, 0, true)
+        at('2026-12-19T09:00:05Z')
+        tab.timer.startReminderTimer(tab.deps(), utc('2026-12-19T08:59:00Z'))
+        let listed = false
+        let carded = false
+        void tab.commands.listRemind(tab.deps()).then(() => { listed = true })
+        void cards.readCardView({ n: 1, reminderId: 'x', date: '2026-12-19', h: 9, m: 0, zone: 'UTC', text: 'text x', state: 'confirmed' } as never, tab.deps())
+            .then(() => { carded = true })
+        await idle()
+        expect(posts()).toEqual([])
+
+        await vi.advanceTimersByTimeAsync(5000)
+        await idle()
+
+        expect(posts()).toHaveLength(1)
+        expect([listed, carded]).toEqual([true, true])
+        tab.timer.stopReminderTimer()
+    })
+
+    test.each(['a newer version', 'a delete', 'a newer version, then a failed read', 'a delete, then a failed read'] as const)(
+        'an old tab posts nothing over %s', async (kind) => {
+            const tab = await page()
+            await addItem(tab, 'x', 9, 0, true)
+            await serverHas(tab, 'x', kind.startsWith('a newer') ? { rev: utc('2026-12-19T00:00:00Z'), text: 'other' } : {})
+            if (kind.startsWith('a delete')) {
+                expect(server.write({ epoch: '', base: null, gone: ['x'] }).status).toBe(200)
+            }
+            at('2026-12-19T08:59:00Z')
+            if (kind.endsWith('failed read')) {
+                await tab.commands.listRemind(tab.deps())
+                net = 'down'
+            }
+            at('2026-12-19T09:00:05Z')
+
+            await start(tab, '2026-12-19T08:59:00Z')
+
+            expect(posts()).toEqual([])
+            expect(ledger().x).toBeUndefined()
+            tab.timer.stopReminderTimer()
+        })
+
+    test('the switch off here records nothing for a reminder the server waits for, and Notified once it was sent', async () => {
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        expect((await tab.commands.setSwitch(false)).ok).toBe(true)
+        await serverHas(tab, 'x')
+        at('2026-12-19T09:00:05Z')
+        await start(tab, '2026-12-19T08:59:00Z')
+        expect(ledger().x).toBeUndefined()
+
+        await serverSends('accepted', utc('2026-12-19T09:00:05Z'))
+        at('2026-12-19T09:00:30Z')
+        await tab.timer.rescanReminders()
+
+        expect(ledger().x).toMatchObject({ state: 'notified' })
+        expect(posts()).toEqual([])
+        tab.timer.stopReminderTimer()
+    })
+
+    test('a reminder the server waits for is posted as usual by a page open at the due time', async () => {
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        await serverHas(tab, 'x')
+        at('2026-12-19T09:00:05Z')
+
+        await start(tab, '2026-12-19T08:59:00Z')
+
+        expect(posts()).toHaveLength(1)
+        expect(ledger().x).toMatchObject({ state: 'notified' })
+        tab.timer.stopReminderTimer()
+    })
+
+    test('the start and each showing of the page send what this browser confirmed', async () => {
+        addDevice()
+        // The pass reads the machine's zone, so the items are a day ahead in any zone.
+        at('2026-12-17T08:00:00Z')
+        const tab = await page()
+        await addItem(tab, 'x', 9, 0, true)
+        memory.setItem('risu-push', JSON.stringify({ v: 1, id: 'd', key: 'k' }))
+
+        await tab.timer.startReminders(tab.deps())
+        await vi.waitFor(() => { expect(entries().x).toMatchObject({ state: 'waiting' }) })
+
+        await addItem(tab, 'y', 10, 0, true)
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.waitFor(() => { expect(entries().y).toMatchObject({ state: 'waiting' }) })
+        tab.timer.stopReminderTimer()
     })
 })

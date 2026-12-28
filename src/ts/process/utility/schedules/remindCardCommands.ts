@@ -19,7 +19,7 @@ export type CardValues = { text: string, date: string, h: number, m: number }
 export interface CardRef { conversationId: string, turnId: string, n: number }
 export type CardDeps = Partial<RemindDeps> & { requestSave?: () => void }
 export type ConfirmCardResult =
-    | { ok: true, id: string, armed: boolean, duplicate: boolean, outcomeWritten: boolean }
+    | { ok: true, id: string, armed: boolean, duplicate: boolean, outcomeWritten: boolean, notSent?: boolean }
     | CardFailure
 export type DismissCardResult = { ok: true } | CardFailure
 
@@ -133,7 +133,10 @@ export async function confirmReminderCard(ref: CardRef, values?: CardValues, par
         if (result.ok === false) {
             return changed ? refuse('not-pending') : result
         }
-        return { ok: true, id: result.id, armed: result.armed, duplicate: result.duplicate, outcomeWritten }
+        return {
+            ok: true, id: result.id, armed: result.armed, duplicate: result.duplicate, outcomeWritten,
+            ...(result.notSent ? { notSent: true } : {}),
+        }
     } finally {
         inFlight.delete(card.reminderId)
     }
