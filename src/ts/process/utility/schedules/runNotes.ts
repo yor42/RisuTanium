@@ -15,8 +15,8 @@ import { assembleUtilityPrompt } from '../utilityPrompt'
 /**
  * What a scheduled run sends and reads: the messages of its request, and the remembered notes, past chats and checklist that
  * go with them. The page runner and the due-entry preparer both build their request here. Cards of earlier replies add their
- * `[Note]` lines as in a normal send. Nothing here writes. A run only
- * reads the checklist, and a failure to read memory gives a request without notes.
+ * `[Note]` lines as in a normal send. Nothing here writes. A failure
+ * to read memory gives a request without notes.
  */
 
 /**
@@ -38,10 +38,10 @@ async function loadCardNotes(saved: Conversation): Promise<void> {
 
 /**
  * The messages a run on `copy` sends: the stored turns after the compaction point (and the summary), the Hybrid persona, the
- * preset's instructions, the checklist (read-only) and the memory block, with `extraUserText` as a last user turn where no
- * stored turn holds the schedule's message.
+ * preset's instructions, the checklist and the memory block, with `extraUserText` as a last user turn where no stored turn holds
+ * the schedule's message. `changesChecklist` is true only for a request that offers the checklist tool, which its introduction then names.
  */
-export function runPromptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null, memoryBlock = ''): OpenAIChat[] {
+export function runPromptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null, memoryBlock = '', changesChecklist = false): OpenAIChat[] {
     const shown = saved.turns.map(shownTurnOf).map(labelledTurn)
     const ids = saved.turns.map((turn) => turn.id)
     const compaction = readCompaction(saved)
@@ -51,7 +51,7 @@ export function runPromptMessages(copy: PresetCopy, saved: Conversation, extraUs
     if (extraUserText !== null) {
         turns.push({ role: 'user', content: extraUserText })
     }
-    const checklist = checklistPromptBlock(readChecklist(saved.record.checklist), false)
+    const checklist = checklistPromptBlock(readChecklist(saved.record.checklist), changesChecklist)
     const summary = compaction?.summary
     const noted = summary !== undefined && notes !== undefined && notes.afterSummary !== '' ? `${summary}\n\n${notes.afterSummary}` : summary
     return assembleUtilityPrompt(copy, turns, '', noted, copy.persona, checklist, memoryBlock)
