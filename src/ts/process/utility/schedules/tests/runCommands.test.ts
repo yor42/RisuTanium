@@ -1074,10 +1074,11 @@ describe('the listing (A1, A14, A15, E1)', () => {
     test('prepareRun says a plugin answers the preset only when one does', async () => {
         const preset = (world.db as unknown as { taskPresets: { model: string }[] }).taskPresets[0]
         expect(await prepareRun('c1')).not.toHaveProperty('pluginModel')
+        expect(await prepareRun('c1')).not.toHaveProperty('pluginModelId')
 
         preset.model = 'custom'
 
-        expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true })
+        expect(await prepareRun('c1')).toMatchObject({ ok: true, pluginModel: true, pluginModelId: 'custom' })
     })
 
     test('prepareRun says when the chat\'s or the assistant\'s auto-approve choice holds for its runs (#2679)', async () => {

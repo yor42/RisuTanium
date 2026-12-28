@@ -27,6 +27,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { checkRisuUpdate } from "./update";
 import { botMakerMode, selectedCharID, loadedStore, DBState, LoadingStatusState } from "./stores.svelte";
 import { loadPlugins } from "./plugins/plugins.svelte";
+import { loadRunnerPlugins } from "./plugins/apiV3/runnerPluginConsent.svelte";
 import { askAboutPluginsFromLastStart } from "./plugins/pluginBootAsk";
 import { alertError, alertMd, alertStaleAccountNotice, waitAlert, alertInput, alertToast } from "./alert";
 import { queueNotice, noticesSettled, askPrompt } from "./alertPrompts";
@@ -488,6 +489,10 @@ export async function loadData() {
                 console.error(error)
             }
             if (MEASURE) bootMark('pluginAsk-end')
+            // The runner's permission answers come from this file, so it is read before any plugin starts.
+            if (isRunnerPage()) {
+                await loadRunnerPlugins()
+            }
             try {
                 await loadPlugins()
             } catch (error) { }

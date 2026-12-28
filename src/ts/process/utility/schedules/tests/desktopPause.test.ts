@@ -75,9 +75,10 @@ import { getSavedConversation } from '../../conversations/conversationStore'
 import { showReport, type ScheduleRunEvent } from '../scheduleRunEvents'
 import { resetScheduledRunBootForTests, scheduledRunsAtBoot } from '../scheduledRunBoot'
 import { scheduledReplyFolders, pageReplyRun } from '../scheduleToolReport'
+import { flushAudit, listAudit } from '../../../mcp/toolAudit'
 import { schedRunId } from '../schedTools'
 import { CONVERSATION_ID, ITEM_ID, NOW, SLOT, SLOT_AT } from './scheduledRunHarness'
-import { ASSISTANT, createDesktopRig, HOUR, MESSAGE_ID, PAIR_IDS, SCHEDULE_TEXT, write, type DesktopRig } from './desktopPauseRig'
+import { ASSISTANT, createDesktopRig, FOLDER, HOUR, MESSAGE_ID, PAIR_IDS, SCHEDULE_TEXT, write, type DesktopRig } from './desktopPauseRig'
 
 const desk: DesktopRig = createDesktopRig(h)
 
@@ -172,6 +173,15 @@ describe('T7: an allowed change is made once and the message and reply land once
 })
 
 describe('T8: a denial and questions that run out of time', () => {
+    const answers = async () => {
+        await flushAudit()
+        return (await listAudit()).filter((entry) => entry.dec === 'deny' || entry.dec === 'unanswered')
+    }
+    const logged = (dec: 'deny' | 'unanswered') => [expect.objectContaining({
+        dec, src: dec === 'deny' ? 'dialog' : null, tool: 'folder_write', srv: FOLDER, mode: 'utility',
+        conv: `utility:${CONVERSATION_ID}`, run: schedRunId(ITEM_ID, SLOT, SLOT_AT),
+    })]
+
     test('a Deny makes no change and the run goes on and replies', async () => {
         await desk.start({ reply: 'Fine.' })
 
@@ -183,6 +193,7 @@ describe('T8: a denial and questions that run out of time', () => {
         expect(last().content).toBe('Fine.')
         expect(last().steps).toMatchObject([{ name: 'folder_write', outcome: 'denied' }])
         expect(desk.entry()).toBeUndefined()
+        expect(await answers()).toEqual(logged('deny'))
     })
 
     test('a first question that expires leaves a line and no toast or failure notice', async () => {
@@ -198,6 +209,7 @@ describe('T8: a denial and questions that run out of time', () => {
         expect(last().steps).toMatchObject([{ outcome: 'denied', reason: 'expired' }])
         expect(posted.toasts).toEqual([])
         expect(desk.entry()).toBeUndefined()
+        expect(await answers()).toEqual(logged('unanswered'))
     })
 
     test('a refused call before the question is reported once, by the landing', async () => {

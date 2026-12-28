@@ -17,7 +17,7 @@ const CHECKED_REMOVE = { ...CHECKED, 'retire-count': '0' }
 const UPLOAD_ID = 'a'.repeat(32)
 
 const FAMILY_KEYS = ['consent/tool-audit.json', 'consent/folder-undo/index.json', 'consent/folder-undo/blobs/0123']
-const OTHER_KEYS = ['consent/tool-audit.json.bak', 'consent/folder-undo', 'consent/folder-undo/', 'consent/folder-undox/a', 'consent/other.json', 'assets/a.bin', 'database/database.bin', 'consent\\folder-undo\\a']
+const OTHER_KEYS = ['consent/tool-audit.json.bak', 'consent/folder-undo', 'consent/folder-undo/', 'consent/folder-undox/a', 'consent/other.json', 'consent/runner-plugins.json', 'assets/a.bin', 'database/database.bin', 'consent\\folder-undo\\a']
 
 let fx: NodeServerFixture
 let runner: TestKeyPair

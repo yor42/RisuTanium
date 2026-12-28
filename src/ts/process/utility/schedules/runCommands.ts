@@ -805,7 +805,7 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 // ---- The preview of the card ----
 
 /** `usesMemory`: a run sends matching notes and past messages with its request. `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `knownWindow`: the context size of the run's model is known, without which no run makes a summary. `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, usesMemory: boolean, pluginModel?: true, autoApprove?: true, knownWindow?: true } | RunFailure
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, usesMemory: boolean, pluginModel?: true, pluginModelId?: string, autoApprove?: true, knownWindow?: true } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -837,7 +837,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
         ...(typeof assistant?.id === 'string' ? { assistantId: assistant.id } : {}),
         goesOn: derived.goesOn === true,
         usesMemory: memoryReaderFor({ assistantId: assistant?.id ?? null, workspaceId: null }) !== null,
-        ...(derived.pluginModel === true ? { pluginModel: true as const } : {}),
+        ...(derived.pluginModel === true ? { pluginModel: true as const, pluginModelId: derived.model } : {}),
         ...(approves === 'ask' ? {} : { autoApprove: true as const }),
         ...(window !== undefined && window > 0 ? { knownWindow: true as const } : {}),
     }

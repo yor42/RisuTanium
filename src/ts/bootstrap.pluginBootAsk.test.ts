@@ -17,6 +17,17 @@ const MAIN_KEY = 'database/database.bin'
 const RECORD_KEY = 'derived/plugin-boot/loading.json'
 
 const platformState = vi.hoisted(() => ({ isTauri: false, isNodeServer: false }))
+const runnerState = vi.hoisted(() => ({ isRunner: false }))
+
+vi.mock('src/ts/process/utility/schedules/runnerPage', async (original) => ({
+    ...(await original<typeof import('src/ts/process/utility/schedules/runnerPage')>()),
+    isRunnerPage: () => runnerState.isRunner,
+}))
+vi.mock('src/ts/plugins/apiV3/runnerPluginConsent.svelte', () => ({
+    loadRunnerPlugins: vi.fn(async () => { world.events.push('loadRunnerPlugins') }),
+    runnerPluginHas: () => false,
+    runnerPluginEdits: () => false,
+}))
 
 const dbState = vi.hoisted(() => ({
     current: {} as Record<string, unknown>,
@@ -404,5 +415,21 @@ describe('the question after the app died while plugins were loading', () => {
 
         expect(prompts.shown).toHaveLength(0)
         expect(world.events).toContain('loadPlugins')
+    })
+})
+
+describe('the plugins allowed on the server', () => {
+    afterEach(() => { runnerState.isRunner = false })
+
+    test.each([[true], [false]])('are read before the plugins load on the runner page only (runner page: %s)', async (isRunner) => {
+        runnerState.isRunner = isRunner
+
+        await boot(baseDb({ plugins: [] }), '')
+
+        expect(world.events).toContain('loadPlugins')
+        expect(world.events.includes('loadRunnerPlugins')).toBe(isRunner)
+        if (isRunner) {
+            expect(world.events.indexOf('loadRunnerPlugins')).toBeLessThan(world.events.indexOf('loadPlugins'))
+        }
     })
 })

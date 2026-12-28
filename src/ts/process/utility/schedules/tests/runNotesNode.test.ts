@@ -86,6 +86,7 @@ async function nodeRun(memory: boolean, waiting: WaitingReply[] = [], checklist:
         append: async (headerLine) => { headers.push(headerLine); return { status: 200, code: null } },
         outboxFull: async () => false,
         restoreGen: async () => 0,
+        plugins: async () => 'go',
         baselineStamp: () => ({ known: true, stamp: 'stamp-1' }),
         waitingReplies: async () => waiting,
     }

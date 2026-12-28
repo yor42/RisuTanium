@@ -17,6 +17,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
+    import ScheduleRunPlugin from './ScheduleRunPlugin.svelte'
     import ScheduleRunServices, { isProgramPick, keptPicks } from './ScheduleRunServices.svelte'
     import WeekStrip from './WeekStrip.svelte'
 
@@ -117,6 +118,7 @@
     let hostKind = $state<'node' | 'desktop' | null>(null)
     /** Whether a plugin answers the preset's model, so a run on it gets no tools. */
     let pluginModel = $state(false)
+    let pluginModelId = $state<string | null>(null)
     /** Whether the chat's or assistant's auto-approve choice lets the run change files without a saved approval. */
     let autoApprove = $state(false)
     let assistantName = $state<string | null>(null)
@@ -211,6 +213,7 @@
             autoApprove = prepared.autoApprove === true
             goesOn = prepared.goesOn === true
             pluginModel = prepared.pluginModel === true
+            pluginModelId = prepared.pluginModelId ?? null
             previewOk = true
         }).catch((caught) => {
             console.error('Scheduled runs: The card could not read the preset:', caught)
@@ -452,6 +455,9 @@
             <span>{limits}</span>
         </div>
     {/if}
+    {#if hostKind === 'node' && pluginModelId !== null}
+        <ScheduleRunPlugin modelId={pluginModelId} />
+    {/if}
     {#if knownWindow && (hostKind === 'desktop' || android)}
         <div class="flex flex-col gap-1">
             <span class="text-textcolor2" data-testid="schedule-run-summary">{language.scheduledRuns.cardSummaryNote}</span>
@@ -475,7 +481,7 @@
         <div class="flex flex-col gap-1" data-testid="schedule-run-tools">
             <CheckInput bind:check={tools} name={language.scheduledRuns.cardToolsLabel} />
             <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-note">{hostKind === 'desktop' ? language.scheduledRuns.cardToolsNoteDesktop : language.scheduledRuns.cardToolsNote(assistantName ?? '')}</span>
-            {#if hostKind === 'desktop' && tools && pluginModel}
+            {#if tools && pluginModel}
                 <span class="text-sm text-textcolor2" data-testid="schedule-run-tools-plugin">{language.scheduledRuns.cardToolsPluginModel}</span>
             {/if}
         </div>

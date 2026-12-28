@@ -34,6 +34,8 @@ vi.mock('../../ts/process/utility/schedules/nodeRunnerNote', () => ({
 vi.mock('../../ts/process/utility/schedules/remindRuntime', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/process/utility/schedules/remindRuntime')>()), localZone: () => 'UTC',
 }))
+// The plugin part has its own suite; here a model nobody registered shows its line, so only its place in the card is checked.
+vi.mock('../../ts/plugins/apiV3/v3.svelte', () => ({ pluginOfModel: () => null, allowPluginOnServer: vi.fn() }))
 vi.mock('../../ts/alert', () => ({
     alertToast: mocks.alertToast, alertInput: vi.fn(async () => ''), alertError: vi.fn(), alertConfirm: vi.fn(async () => false),
     waitUnreadNotice: vi.fn(async () => {}),
@@ -1418,13 +1420,29 @@ describe('the desktop app (#3045)', () => {
         expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
     })
 
-    test('a Node page keeps its words and shows neither desktop line', async () => {
+    test('a Node page keeps its words and shows the plugin line but no desktop line', async () => {
         host('node', true)
         const root = await openStored({ ...fields, onException: 'pause', pauseHours: 6 })
 
         expect(lineOf(root, 'schedule-run-tools-note')).toBe(text.cardToolsNote('Ada'))
         expect(byId(root, 'schedule-run-pause-unavailable')).toBeNull()
-        expect(byId(root, 'schedule-run-tools-plugin')).toBeNull()
+        expect(lineOf(root, 'schedule-run-tools-plugin')).toBe(text.cardToolsPluginModel)
+    })
+
+    test.each(['node', 'desktop'] as const)('the plugin part of a plugin preset shows on a Node page only (%s)', async (kind) => {
+        host(kind)
+        mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', pluginModel: true, pluginModelId: 'pluginmodel:::x' })
+        const root = await openStored()
+
+        if (kind === 'node') {
+            await vi.waitFor(async () => {
+                await settle()
+                expect(byId(root, 'schedule-run-plugin')).not.toBeNull()
+            })
+        } else {
+            await settle()
+            expect(byId(root, 'schedule-run-plugin')).toBeNull()
+        }
     })
 
     describe('File operations (#2679)', () => {
