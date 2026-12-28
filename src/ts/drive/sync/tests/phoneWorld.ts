@@ -9,8 +9,11 @@ import { committerOf, createClock } from 'src/ts/storage/tests/store2/commitFixt
 import { cloned, WRITER_SHAPED } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 import type { FolderKeys } from '../portable'
 import { clearLandedPageForTests } from '../pullCommit'
+import type { OmittedItem } from '../snapshotRoot'
+import type { SyncAnswer } from '../syncAsk'
 import type { PullDeps, PullResult } from '../syncPull'
 import type { PhoneUpload } from '../syncPush'
+import type { SyncResult } from '../syncRun'
 import { cheapKdf, PUSH_PASSWORD, type PullWorld, type RunWorld } from './syncNativeFake'
 
 export const CONN_KEY = 'made-up-key-one'
@@ -43,7 +46,12 @@ export interface FakePhone {
     /** Envelope to plain; an envelope that is not here can never be read. */
     readonly vault: Map<string, string>
     locked: boolean
+    /** Every question and vault call, in order. */
     readonly calls: string[]
+    /** What the two questions answer. */
+    readonly answers: { keys: 'continue' | 'cancel', left: 'continue' | 'cancel' }
+    /** The items each question about left-out items named. */
+    readonly left: OmittedItem[][]
     readonly keys: FolderKeys
     readonly phone: PhoneUpload
 }
@@ -51,6 +59,8 @@ export interface FakePhone {
 export function fakePhone(): FakePhone {
     const vault = new Map<string, string>()
     const calls: string[] = []
+    const answers: FakePhone['answers'] = { keys: 'continue', left: 'continue' }
+    const left: OmittedItem[][] = []
     const keys: FolderKeys = {
         async unlock(body) {
             const copy = structuredClone(body)
@@ -74,11 +84,11 @@ export function fakePhone(): FakePhone {
         },
     }
     const world: FakePhone = {
-        vault, calls, locked: false, keys,
+        vault, calls, answers, left, locked: false, keys,
         phone: {
             keys,
-            onLostKeys: async names => { calls.push(`keys:${names.join()}`); return 'continue' },
-            onLeftOut: async items => { calls.push(`left:${items.length}`); return 'continue' },
+            onLostKeys: async names => { calls.push(`keys:${names.join()}`); return answers.keys },
+            onLeftOut: async items => { calls.push(`left:${items.length}`); left.push([...items]); return answers.left },
         },
     }
     return world
@@ -116,6 +126,15 @@ async function currentManifest(backend: MemoryBackend): Promise<{ from: string, 
     return { from, body: unit.value.body as Manifest }
 }
 
+/** The key of this phone's connection `id` can never be read again. */
+export async function killKey(backend: MemoryBackend, phone: FakePhone, id: string): Promise<void> {
+    const { f } = await configOf(backend)
+    const carrier = f.connections!.find(found => found.id === id)
+    if (!phone.vault.delete(carrier?.keyWrapped as string)) {
+        throw new Error(`The connection ${id} holds no envelope of this vault.`)
+    }
+}
+
 /** The settings unit: the Ref the current manifest names, the Ref of the stored frame, and its parsed fields. */
 export async function configOf(backend: MemoryBackend): Promise<{ ref: Ref, stored: Ref, f: ConfigFields }> {
     const { body } = await currentManifest(backend)
@@ -149,6 +168,25 @@ export async function commitConfigFrame(backend: MemoryBackend, frameOf: (stored
     if (result.status !== 'committed') {
         throw new Error(`The settings edit ended ${result.status}.`)
     }
+}
+
+/** Commits the manifest of the store as `change` leaves it, as an ordinary save that deletes does. */
+export async function editManifest(backend: MemoryBackend, change: (body: Manifest) => Manifest): Promise<void> {
+    const { from, body } = await currentManifest(backend)
+    const committer = committerOf(backend, createClock(), ++commitSeed)
+    const result = await committer.commit(await committer.readCommit(), {
+        newUnits: 1, carry: { from, units: 0 },
+        build: context => ({ units: [], manifest: { key: context.mint.manifest(), body: { ...change(body), seq: context.seq, createdAt: context.now } } }),
+    })
+    if (result.status !== 'committed') {
+        throw new Error(`The manifest edit ended ${result.status}.`)
+    }
+}
+
+/** The store key of the first task preset the current manifest names. */
+export async function firstPresetKey(backend: MemoryBackend): Promise<string> {
+    const { body } = await currentManifest(backend)
+    return keyOfTail((body.fixed.taskPresets ?? [])[0][0])
 }
 
 export async function editConfig(backend: MemoryBackend, change: (f: ConfigFields) => void): Promise<void> {
@@ -187,12 +225,20 @@ export async function pullOnB(world: PullWorld, snapId: string): Promise<void> {
 }
 
 /** A Sync of the phone, with the landed page of an earlier pull forgotten as a reload would. */
-export async function syncPhone(world: RunWorld, phone: FakePhone): Promise<string> {
-    const result = await world.sync(undefined, { phone: phone.phone })
+export async function runPhone(world: RunWorld, phone: FakePhone, answer?: SyncAnswer): Promise<SyncResult> {
+    const result = await world.sync(answer, { phone: phone.phone })
     clearLandedPageForTests()
+    return result
+}
+
+export function summaryOf(result: SyncResult): string {
     return result.kind === 'done' ? `done:${result.did.action}`
         : result.kind === 'ask' ? `ask:${result.ask.case}`
             : result.kind === 'stopped' ? `stop:${result.stop.code}` : result.kind
+}
+
+export async function syncPhone(world: RunWorld, phone: FakePhone, answer?: SyncAnswer): Promise<string> {
+    return summaryOf(await runPhone(world, phone, answer))
 }
 
 /** B pushes a connection and a server key in plain, and the phone takes it and wraps them. */

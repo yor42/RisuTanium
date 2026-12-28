@@ -15,6 +15,7 @@ import {
 import { inlayOid, inlayPlainOf, KIND_INLAY } from './inlayPlain'
 import { localState, baseState as baseStateOf, type CarriedState, type PermanentOmissions } from './localState'
 import { id32FromText, id32ToText, oidOf } from './objectIds'
+import { leftOutToName, lostKeysToName } from './phoneUpload'
 import { KIND_LEAF, KIND_PARENT, PortableError, buildPortable, type FolderKeys, type PortableResult } from './portable'
 import { pageHoldsLandedPull } from './pullCommit'
 import {
@@ -291,7 +292,7 @@ export type PushedInSession = Unchanged | Published
 export type PushResult =
     | { readonly kind: 'unlock', readonly result: NotOpened }
     | { readonly kind: 'stopped', readonly stop: PushStop }
-    /** The person declined at the low-space question: nothing was written. */
+    /** The person declined at the low-space question, or at a phone's question about lost keys: nothing was written. */
     | { readonly kind: 'declined' }
     | Unchanged
     | Published
@@ -530,7 +531,7 @@ export async function pushInSession(session: SyncSession, deps: PushDeps): Promi
             if (restoreSignal({ table: base === null ? null : table, eligible: build.eligible, hits: build.hits })) {
                 return stopped('needs-choice', 'restore')
             }
-            return await publishBuild(run, common, verifyFailed, { kind: 'plain' })
+            return await publishBuild(run, common, verifyFailed, { kind: 'plain' }, untrusted.size > 0)
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -1244,7 +1245,7 @@ export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan,
     let attempt = plan
     for (;;) {
         try {
-            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt)
+            return await publishBuild(run, { ...common, build }, common.record?.verifyFailed ?? [], attempt, untrusted.size > 0)
         } catch (error) {
             if (!(error instanceof RebuildSignal)) {
                 throw error
@@ -1266,11 +1267,22 @@ export async function publishAs(run: Run, common: PushCommon, plan: PublishPlan,
     }
 }
 
-async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan): Promise<PushResult> {
+/** `rebuilt` marks the second build of one publish, which does not ask about lost keys again. */
+async function publishBuild(
+    run: Run, common: PushCommon, verifyFailed: readonly string[], plan: PublishPlan, rebuilt: boolean,
+): Promise<PushResult> {
     const { deps, native, token, kId } = run
     const { build, view, base, session } = common
     const startedAt = deps.now()
     const portable = build.portable
+
+    // Before anything is written, so that cancel leaves the folder and the record as they were.
+    if (deps.phone !== undefined && !rebuilt) {
+        const names = await lostKeysToName(run, view, base, plan.kind === 'choice', portable.lost)
+        if (names.length > 0 && await deps.phone.onLostKeys(names) === 'cancel') {
+            return { kind: 'declined' }
+        }
+    }
 
     // D4.6 dedupe over the objects of the first phase.
     // Presence and space are questions about content: one answer per oid. What each ref ends up naming is the sealer's per-ref outcome.
@@ -1411,6 +1423,14 @@ async function publishBuild(run: Run, common: PushCommon, verifyFailed: readonly
             } else {
                 sides.set(side.id, carried)
             }
+        }
+    }
+
+    // Asked once the list is complete and before the buckets and the tree are sealed; the finished packs stay.
+    if (deps.phone !== undefined) {
+        const items = await leftOutToName(run, view, base, plan.kind === 'choice', omitted)
+        if (items.length > 0 && await deps.phone.onLeftOut(items) === 'cancel') {
+            throw new PushError('canceled', 'The upload was canceled.')
         }
     }
 
