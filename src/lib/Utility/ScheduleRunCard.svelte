@@ -13,6 +13,7 @@
     import { fileOperationFolders, fileOperationLimits, fileOperationsAvailable, libraryPrivateAllowed, libraryServersAvailable, pauseAvailable, scheduleHostKind, scheduleToolHost } from 'src/ts/process/utility/schedules/scheduleToolHost'
     import { requestNotifications } from 'src/ts/gui/notificationPermission'
     import { isMobile } from 'src/ts/platform'
+    import { isAndroidTransport } from 'src/ts/storage/tauriByteTransport'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
@@ -73,6 +74,8 @@
     let busy = $state(false)
     let runsWith = $state('')
     let limits = $state('')
+    let usesMemory = $state(false)
+    const android = isAndroidTransport()
     let count = $derived([...text].length)
 
     // On a Node page the times are the server runner's: read its zone on open, show the line, and move the untouched defaults.
@@ -193,11 +196,13 @@
                 assistantName = null
                 assistantId = null
                 previewOk = false
+                usesMemory = false
                 error = failureText(prepared)
                 return
             }
             runsWith = language.scheduledRuns.runsWith(prepared.presetName)
             limits = limitsText(prepared.caps)
+            usesMemory = prepared.usesMemory
             assistantName = prepared.assistantName ?? null
             assistantId = prepared.assistantId ?? null
             autoApprove = prepared.autoApprove === true
@@ -442,6 +447,17 @@
         <div class="flex flex-col text-textcolor2" data-testid="schedule-run-runs-with">
             <span>{runsWith}</span>
             <span>{limits}</span>
+        </div>
+    {/if}
+    {#if usesMemory}
+        <div class="flex flex-col gap-1">
+            <span class="text-textcolor2" data-testid="schedule-run-memory">{assistantName === null ? language.scheduledRuns.cardMemoryNoteCasual : language.scheduledRuns.cardMemoryNote}</span>
+            {#if android}
+                <span class="text-textcolor2" data-testid="schedule-run-memory-android">{language.scheduledRuns.cardMemoryNoteAndroid}</span>
+            {/if}
+            {#if tools && servicesInput().length > 0}
+                <p class="text-sm text-draculared" data-testid="schedule-run-memory-online">{language.scheduledRuns.cardMemoryOnlineWarning}</p>
+            {/if}
         </div>
     {/if}
     {#if fullControls}

@@ -22,7 +22,7 @@ Path keys: S = `src/ts/process/utility/schedules`, K = `src-tauri/gen/android/ap
 - **L49 (how late a missed run may start).** The 15 minutes are in three places: S/scheduleGrace.ts, and `SCHED_GRACE_MS` in K/SchedClaims.kt, used by the claim there and by K/SchedRearm.kt. With a longer time several missed runs of one schedule can still be in time: the page takes the latest one, `SchedTarget.pick` on Android the earliest. Both must choose the same one, or a schedule catches up on every missed run on Android and on one on the page. Also check `CLOCK_SKEW_MS`, the guard in `slotsWithin` and the 8-day search in S/scheduleDue.ts against a long time. The setting needs a stored value that 0.1.4 to 0.1.6 ignore without losing it; that part is a Tier 2 question.
 - **L45 (provider's own web search on Android).** The refusal `needs-tools` now comes only from `bodyCarriesTools` in S/schedulePrepare.ts, which also refuses the provider's own search. Tools of the app must stay refused there: the background sender cannot run them. The phone check named in the issue comes first.
 - **L46 (new repeat types).** Not looked at in detail. The list of schedules and reminders has a size limit of 96 KiB (`SCHEDULE_LIST_MAX_BYTES` in S/scheduleList.ts), and an entry lists its slots for 31 days, so a schedule every few hours makes entries larger. All entries share one file of 8 MiB (`entryShare` in S/schedulePrepare.ts).
-- **L47, L48, L50.** Not looked at. With the minutes limit off, a local program that hangs in a call ends only by Stop or Quit, and other runs wait and are missed after 15 minutes; the Limits card says so. With L49 that text (`capMinutesOff`) must name the set time. L50 brings such programs to servers.
+- **L47** is built, see "Part 2" below. **L48** has its findings there. **L50.** Not looked at. With the minutes limit off, a local program that hangs in a call ends only by Stop or Quit, and other runs wait and are missed after 15 minutes; the Limits card says so. With L49 that text (`capMinutesOff`) must name the set time. L50 brings such programs to servers.
 
 ## Tests
 
@@ -31,3 +31,28 @@ Targeted page tests ran locally; the full suite, the type check and the Kotlin t
 ## Unresolved
 
 None in part 1. The known limitations are in the PR body.
+
+# Part 2: notes and the checklist in scheduled replies (L47)
+
+Date 2026-12-28. Session schedctx, branch `claude/schedctx`, base d495346ee. Plan: `PLAN-notes.md`. Rulings: MC-17410 to MC-17412 (`Agents/mc/schedctx.md`).
+
+Path keys as above, and U = `src/ts/process/utility`.
+
+## Decisions in the code
+
+- **One builder.** `runPromptMessages` in S/runNotes.ts builds the messages for the page, the Node runner and the prepared Android entry. A new part of the prompt goes in there, never in one of the callers.
+- **Notes are read late and checked again.** The recall runs once per part of a run, after the length check. Every try checks the items against the live data in the same step as the request.
+- **The checklist is only read** (MC-17411). Its introduction in a run names no tool.
+- **No new saved member.** A reply that the page stores carries `usedMemory`, as a normal reply does. Records of the Node outbox, paused calls and Android replies do not.
+
+## For the next parts
+
+- **L48 (summarise a chat that is too long), Tier 2.**
+  - Today `staticReason` in S/scheduledRun.ts skips such a run as `prompt-too-long` before the claim. The summary is a paid request, so it belongs after the claim, under the run's minutes, Stop and token counts. `noteAttempt` and the settle must count its tokens.
+  - The step of a normal send is `runCompaction` with `storeCompaction` in U/utilityConversation.svelte.ts. It stores only the member `compaction` (`{summary, through, createdAt, modelKey}`) and never touches a turn. A failed summary there still sends the request; the ticket wants a scheduled run to say so and to leave the chat as it was.
+  - `compactionTarget` covers everything before the newest user turn. On the page the schedule's message is already stored then; on Node and in a run that goes on it is not, so the caller must add it, or the last real message is left out of the summary.
+  - For a conversation that is open on the page, `storeCompaction` writes without comparing with a newer stored summary. Only a conversation that is not open gets the check of `through` and `createdAt`.
+  - The Node runner never writes the saved data. Without a new kind of outbox record, it could only use a summary for the one request and pay for it again at every run. The import must then check that `through` still exists and that no newer summary is stored.
+  - On Android in the background nothing can summarise. The entry would have to be prepared from a chat that is summarised while the app is open. `prepareInner` has no check for `prompt-too-long` today.
+  - A desktop run that pauses takes its message back out. `withdrawScheduledTurn` already moves a stored summary that ends at that message to the turn before it.
+- **Changing the checklist from a schedule (MC-17411).** `unattendedGate` in `src/ts/process/mcp/unattended.ts` refuses the tool as `class`, and `checklistAllowed: false` in S/unattendedRun.ts keeps it off the list. The desktop needs a sink (`registerChecklistSink`); Node needs a way for the change to reach the saved chat. The introduction must then name the tool again.

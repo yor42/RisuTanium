@@ -16,16 +16,16 @@ import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { shouldAutoCompact } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
-import { boundAssistantTurn, readCompaction, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
+import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'
 import { addUsage, capLimit, capReached, emptyUsage, readCap, readUsage, usedTokens } from '../conversations/conversationUsage'
-import { assembleUtilityPrompt } from '../utilityPrompt'
+import { USED_MEMORY_KEY, type UsedMemoryMember } from '../conversations/usedMemory'
 import { applyTurnScope, buildTurnScope } from '../turnScope'
 import {
-    addUsageTo, createPageRunKeepAlive, estimatePrompt, labelledTurn, newToolFreeLoop, promptTurnsAfter, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
-    guardsRequests, shownTurnOf, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
+    addUsageTo, createPageRunKeepAlive, estimatePrompt, newToolFreeLoop, reloadOpenConversation, requestWithPreset, resolvePresetCopy,
+    guardsRequests, utilityCannotSave, utilityConversation, type PresetCopy, type PresetRequestArg, type UtilityMode,
 } from '../utilityConversation.svelte'
 import { abortUtilityRun, onUtilityRunEnded, startUtilityRun, utilityRunLive, type UtilityRun } from '../utilityRuns.svelte'
 import { randomUuid } from '../../../util/randomUuid'
@@ -41,6 +41,7 @@ import { fitWaiting, waitingTokens, withWaiting, type WaitingReply } from './wai
 import { addSteps, fitTurnSteps, NO_STEPS, readStepsMember, withSteps, type RunSteps } from './schedSteps'
 import { noticeName } from './runCopy'
 import type { ScheduleClaimTicket } from './scheduleClaimRegistry'
+import { recallRunNotes, runMemoryNow, runPromptMessages } from './runNotes'
 import { dueSlot, readWallTrigger, type DueResult, type WallTrigger } from './scheduleDue'
 import { SCHEDULE_GRACE_MS } from './scheduleGrace'
 import { cappedReplyTokens, capMinutesMs, type ScheduleAbortCause, type ScheduleCaps, type ScheduleOutcomeReport, type ScheduleRunEntry, type ScheduleRunState } from './scheduleLedger'
@@ -79,6 +80,10 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * the waits (the conversation is busy, a restore is under way, saving is parked), the claim, then one synchronous stretch that
  * re-checks everything the claim could not and starts the run and appends the turn. The reply is stored, its commit confirmed
  * by the save loop and only then is the ledger written `done`, so a `done` entry never precedes a committed reply.
+ *
+ * A run reads what a typed send of the conversation would (`runNotes.ts`): the checklist, read-only, and where memory is on
+ * the notes and past chats that match the schedule's text, chosen once per part and checked again for every request. A reply
+ * the page stores itself names what its request quoted; a record, a waiting call and a landing do not.
  *
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
@@ -543,18 +548,6 @@ function readItem(db: Database, view: ScheduleView): Item | null {
         tools: runToolsOf(raw),
         policy: runOnExceptionOf(raw),
     }
-}
-
-/** The messages a run on `copy` sends: the stored turns after the compaction point (and the summary), the Hybrid persona and the preset's instructions. */
-function promptMessages(copy: PresetCopy, saved: Conversation, extraUserText: string | null): OpenAIChat[] {
-    const shown = saved.turns.map(shownTurnOf).map(labelledTurn)
-    const ids = saved.turns.map((turn) => turn.id)
-    const compaction = readCompaction(saved)
-    const turns = promptTurnsAfter(shown, ids, compaction === undefined ? null : compaction.through)
-    if (extraUserText !== null) {
-        turns.push({ role: 'user', content: extraUserText })
-    }
-    return assembleUtilityPrompt(copy, turns, '', compaction?.summary, copy.persona)
 }
 
 function attemptTokens(entries: readonly UsageSinkEntry[]): number {
@@ -1504,7 +1497,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             return full
         }
         const window = getModelContextLimit(getModelInfo(copy.model), DBState.db)
-        if (window !== undefined && shouldAutoCompact(await seams.estimate(promptMessages(copy, saved, item.text), copy.connectionPin !== null), window)) {
+        if (window !== undefined && shouldAutoCompact(await seams.estimate(runPromptMessages(copy, saved, item.text), copy.connectionPin !== null), window)) {
             return 'prompt-too-long'
         }
         return null
@@ -1556,7 +1549,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         try {
             response = await seams.request(
                 copy,
-                { ...scheduledRequestRest({ formated: promptMessages(copy, saved, item.text), maxTokens: cappedReplyTokens(copy.maxTokens, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
+                { ...scheduledRequestRest({ formated: runPromptMessages(copy, saved, item.text), maxTokens: cappedReplyTokens(copy.maxTokens, replyTokens), temperature: copy.temperature, toolLoop: loop, usagePurpose: item.mode }), previewBody: true },
                 controller.signal,
             )
         } catch {
@@ -1957,6 +1950,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         ctx.steps = runLoop.steps ?? null
         ctx.loop = runLoop
 
+        let usedMemory: UsedMemoryMember | null = null
+
         const attemptOnce = async (): Promise<Attempt> => {
             inFlight = null
             const entries: UsageSinkEntry[] = []
@@ -1966,9 +1961,12 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return { kind: 'failed', reason: 'conversation changed', transient: false, tokens: 0 }
             }
             const maxTokens = cappedReplyTokens(copy.maxTokens, caps.replyTokens)
+            // Checked here, with no await before the request: the last attempt's member is what the reply's request quoted.
+            const memory = runMemoryNow(notes, item.conversationId)
+            usedMemory = memory.member
             const rest = scheduledRequestRest({
                 // Where no stored turn holds the schedule's message, the request adds it.
-                formated: promptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText),
+                formated: runPromptMessages(copy, withWaiting(saved, sent), part.deliver === null ? null : part.userText, memory.block),
                 maxTokens,
                 temperature: copy.temperature,
                 toolLoop,
@@ -2067,7 +2065,20 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (held !== undefined) {
             const window = getModelContextLimit(getModelInfo(copy.model), db)
             sent = await fitWaiting(held, ctx.waiting, async (candidate) => window !== undefined
-                && shouldAutoCompact(await seams.estimate(promptMessages(copy, candidate, part.userText), copy.connectionPin !== null), window))
+                && shouldAutoCompact(await seams.estimate(runPromptMessages(copy, candidate, part.userText), copy.connectionPin !== null), window))
+        }
+
+        // The notes are chosen once per part, for the conversation with the waiting replies the request carries.
+        const asked = getSavedConversation(item.conversationId)
+        const notes = asked === undefined ? null : await recallRunNotes({
+            copy, assistantId: item.assistantId, conversationId: item.conversationId, saved: withWaiting(asked, sent),
+            scheduleText: item.text, extraUserText: part.deliver === null ? null : part.userText,
+            own: { id: item.id, slot: due.slot }, estimate: seams.estimate,
+        })
+        // A run ended while its notes were read sends nothing.
+        const ended = interruptedCause()
+        if (ended !== null) {
+            return { state: 'failed', reason: ended, tokens: 0 }
         }
 
         // The attempts: at most MAX_ATTEMPTS, the claim, the turn and the run reused by every one.
@@ -2153,6 +2164,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 ...(steps.rows.length === 0 ? {} : { steps: steps.rows }),
                 ...(steps.omitted === 0 ? {} : { stepsOmitted: steps.omitted }),
             }, limits.turnBytes)
+        }
+        if (usedMemory !== null) {
+            // Put on after the steps are fitted: the store fits this member into what room is left.
+            reply = { ...reply, [USED_MEMORY_KEY]: usedMemory }
         }
         const stored = settleAssistantTurn(item.conversationId, reply, limits.turnBytes)
         if (!stored.ok) {

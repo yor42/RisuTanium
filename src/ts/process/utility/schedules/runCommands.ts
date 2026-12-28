@@ -10,7 +10,7 @@ import { readAssistantBinding, type ConversationRecord } from '../conversations/
 import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
 import { isPluginModel } from '../../../model/pluginModel'
-import { resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
+import { memoryReaderFor, resolvePresetCopy, type SendResult, type UtilityMode } from '../utilityConversation.svelte'
 import { checkLeadTime, remindInstant } from './remindDue'
 import { isCalendarDate, isWallTime } from './remindRule'
 import { nodeRunnerGateOpen } from './nodeRunnerGate'
@@ -799,8 +799,8 @@ export async function disarmConversationRuns(conversationId: string): Promise<Ru
 
 // ---- The preview of the card ----
 
-/** `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
-export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, pluginModel?: true, autoApprove?: true } | RunFailure
+/** `usesMemory`: a run sends matching notes and past messages with its request. `autoApprove`: the chat's or assistant's choice lets a run change files without a saved approval (MC-17071). `assistantName` is the conversation's bound assistant as the app labels it (never empty), or null with no assistant. */
+export type PrepareRunResult = { ok: true, presetName: string, caps: ScheduleCaps, assistantName: string | null, assistantId?: string, goesOn: boolean, usesMemory: boolean, pluginModel?: true, autoApprove?: true } | RunFailure
 
 /** What the set-time card shows before Save: the preset a run would use now, the assistant and the limits in force. Writes nothing. */
 export async function prepareRun(conversationId: string): Promise<PrepareRunResult> {
@@ -830,6 +830,7 @@ export async function prepareRun(conversationId: string): Promise<PrepareRunResu
         assistantName: assistant === undefined ? null : assistantLabel(assistant),
         ...(typeof assistant?.id === 'string' ? { assistantId: assistant.id } : {}),
         goesOn: derived.goesOn === true,
+        usesMemory: memoryReaderFor({ assistantId: assistant?.id ?? null, workspaceId: null }) !== null,
         ...(derived.pluginModel === true ? { pluginModel: true as const } : {}),
         ...(approves === 'ask' ? {} : { autoApprove: true as const }),
     }
