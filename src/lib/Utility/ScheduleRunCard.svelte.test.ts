@@ -1560,6 +1560,63 @@ describe('the desktop app (#3045)', () => {
         }
     })
 
+    describe('Change characters and settings', () => {
+        const appBox = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-appdata"] input[type="checkbox"]')!
+        async function openApp(auth: ScheduleArmAuth, readsAppData: boolean, kind: 'node' | 'desktop' = 'desktop'): Promise<HTMLElement> {
+            host(kind)
+            mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'as-9' })
+            DBState.db = { utilityAssistants: [{ v: 1, id: 'as-9', name: 'Ada', presetId: 'p1', readsAppData, readsEpoch: 'e' }] } as unknown as Database
+            const { root } = await open({ editing: { view, fields, auth } })
+            await vi.waitFor(async () => {
+                await settle()
+                expect(byId(root, 'schedule-run-tools')).not.toBeNull()
+            })
+            return root
+        }
+
+        test('is off by default, shows its note and no warning, and a save sends no member', async () => {
+            const root = await openApp({ tools: true, files: false }, true)
+            expect(appBox(root).checked).toBe(false)
+            expect(appBox(root).getAttribute('aria-label')).toBe(text.cardAppDataLabel)
+            expect(lineOf(root, 'schedule-run-appdata')).toContain(text.cardAppDataNote)
+            expect(byId(root, 'schedule-run-appdata-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
+        })
+
+        test('a stored switch is shown ticked with its warning and survives an edit', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, true)
+            expect(appBox(root).checked).toBe(true)
+            expect(lineOf(root, 'schedule-run-appdata-warning')).toBe(text.cardAppDataWarning)
+            expect(byId(root, 'schedule-run-appdata-reading-off')).toBeNull()
+            fill(root, { text: 'New text' })
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).toMatchObject({ tools: true, appData: true })
+        })
+
+        test('an assistant that does not read app data gets a line, and Save still works', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, false)
+            expect(lineOf(root, 'schedule-run-appdata-reading-off')).toBe(text.cardAppDataReadingOff('Ada'))
+            await save(root)
+            expect(mocks.editRun).toHaveBeenCalledTimes(1)
+        })
+
+        test('with tools turned off it is disabled and saved as absent', async () => {
+            const root = await openApp({ tools: true, files: false, appData: true }, true)
+            root.querySelector<HTMLInputElement>('[data-testid="schedule-run-tools"] input[type="checkbox"]')!.click()
+            await settle()
+            expect(appBox(root).disabled).toBe(true)
+            expect(byId(root, 'schedule-run-appdata-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls[0][1].authority).not.toHaveProperty('appData')
+        })
+
+        test('a server page does not offer it', async () => {
+            const root = await openApp({ tools: true, files: false }, true, 'node')
+            expect(byId(root, 'schedule-run-appdata')).toBeNull()
+        })
+    })
+
     describe('File operations (#2679)', () => {
         async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean } = {}): Promise<HTMLElement> {
             host(kind)

@@ -247,6 +247,19 @@ describe('T3b-1 T3b-31 T3b-32 the authority a Save writes, through the real comm
         expect(runner).not.toBe(await hashOf({ onException: 'notify' }))
     })
 
+    test('a save with the app-data switch writes it into the arm, outside the item and its hash, and an edit keeps it', async () => {
+        const authority = { tools: true, files: false, onException: 'deny' as const, appData: true as const }
+        expect(await createRun({ ...BASE, authority }, DEPS)).toMatchObject({ ok: true })
+        expect(armOf().auth).toEqual({ tools: true, files: false, appData: true })
+        expect(storedItem()).not.toHaveProperty('appData')
+        const hash = armOf().hash
+        expect((await editRun(viewOf(), { ...BASE, authority }, DEPS)).ok).toBe(true)
+        expect(armOf().auth).toEqual({ tools: true, files: false, appData: true })
+        expect(armOf().hash).toBe(hash)
+        expect((await editRun(viewOf(), { ...BASE, authority: { tools: true, files: false, onException: 'deny' } }, DEPS)).ok).toBe(true)
+        expect(armOf().auth).toEqual({ tools: true, files: false })
+    })
+
     test('T5 (RR) a create with picked servers writes them into the arm, reads them back and leaves the item and its hash unchanged', async () => {
         const services = [{ id: 'srv-1', hash: 'a'.repeat(64) }]
         expect(await createRun({ ...BASE, authority: { tools: true, files: false, onException: 'deny' } }, { ...DEPS, newId: () => 'plain' })).toMatchObject({ ok: true })

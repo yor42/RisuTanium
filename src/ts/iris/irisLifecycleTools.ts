@@ -1,8 +1,10 @@
 /**
  * The tools of the two character lifecycle suggestions: one proposes moving a character to the trash, one proposes a new
  * character. A handler writes nothing and never loads `characters.ts`: it hands one draft to the run's sink, which stores it
- * as a card, and the person's Apply tap is the only write. A leaf: only types and the proposal sink are imported; the parse
- * and the safe-line helper load by dynamic import so the Studio graph stays out of the static Iris and MCP graph.
+ * as a card, and the card is applied later: by the person's Apply tap, or by a run nobody watches. A delete of such a run
+ * names whom it is about from a copy of that character and keeps a stamp of it. A leaf: only types and the proposal sink are
+ * imported; the parse, the safe-line helper and the stamp load by dynamic import so the Studio graph stays out of the static
+ * Iris and MCP graph.
  */
 import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'
 import type { ToolLoopState } from '../process/request/toolLoop'
@@ -73,12 +75,26 @@ export interface DeletableLookup {
     owner: (slot: character) => boolean
 }
 
+/** A character read for a delete of a run nobody watches, as plain JSON: a placeholder as a copy, a loaded one as it is. */
+export type NamedCharacter = { status: 'ok', character: character } | { status: 'private' | 'not-loaded' }
+
+/** What a delete of a run nobody watches needs beyond the run's own character. */
+export interface UnattendedDelete {
+    /** The chaId of the run's current target, or null; the target may be a private placeholder that resolves to no character. */
+    targetChaId: string | null
+    named: (chaId: string) => Promise<NamedCharacter>
+    /** Told that a private character was refused. */
+    refusedPrivate: (chaId: string) => void
+}
+
 export interface LifecycleEnv {
     loop: ToolLoopState
     sink: IrisProposalSink | undefined
     /** The character the run is bound to, or null. */
     runOwner: character | null
     deletable: DeletableLookup
+    /** Set for a run nobody watches. */
+    unattended?: UnattendedDelete
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -88,6 +104,28 @@ function refusal(text: string): RPCToolCallContent[] {
 const WAITING_TEXT: Record<'limit' | 'tool-limit', (tool: string) => string> = {
     'limit': () => 'too many suggestions are already waiting for the user, so nothing is pending. Wait for the user to decide on them.',
     'tool-limit': (tool) => `${tool === IRIS_PROPOSE_DELETE_TOOL ? 'a delete' : 'a new character'} is already waiting for the user's decision, so nothing more is pending. Wait for the user to decide on it.`,
+}
+
+/**
+ * The stamp of the character a delete of a run nobody watches names, from the one copy the private check reads too. A
+ * private, unreadable or unstampable character refuses the suggestion: without a stamp it would never be applied.
+ */
+async function stampNamed(unwatched: UnattendedDelete, chaId: string): Promise<{ stamp: string } | { error: string }> {
+    try {
+        const named = await unwatched.named(chaId)
+        if (named.status === 'private') {
+            unwatched.refusedPrivate(chaId)
+            return { error: 'That character is private, so a scheduled run cannot move it to the trash.' }
+        }
+        if (named.status !== 'ok') {
+            return { error: 'That character could not be loaded, so it cannot be moved to the trash.' }
+        }
+        const { characterStamp } = await import('./irisDeleteStamp')
+        return { stamp: characterStamp(named.character) }
+    } catch (error) {
+        console.error('Iris: A delete suggestion could not be stamped:', error)
+        return { error: 'That character could not be read completely, so a scheduled run cannot move it to the trash.' }
+    }
 }
 
 /** Runs one lifecycle propose tool: parses, hands one draft to the sink and answers; nothing is written. */
@@ -100,6 +138,7 @@ export async function callLifecycleTool(name: string, args: unknown, env: Lifecy
     const { noteName } = await import('./irisListProposal')
     let draft: { target: { k: 'character', id: string } | { k: 'new-character' }, args: unknown }
     let shownName: string
+    let stamp: string | undefined
     if (name === IRIS_PROPOSE_CREATE_TOOL) {
         const parsed = parseCreateArgs(args)
         if ('error' in parsed) {
@@ -113,19 +152,31 @@ export async function callLifecycleTool(name: string, args: unknown, env: Lifecy
             return refusal(parsed.error)
         }
         const runOwner = env.runOwner
+        const unwatched = env.unattended
         let slot: character | null
         if (parsed.id === '' || (runOwner !== null && irisIdNamesTarget(parsed.id, runOwner))) {
-            slot = runOwner !== null && env.deletable.owner(runOwner) ? runOwner : null
+            if (runOwner !== null) {
+                slot = env.deletable.owner(runOwner) ? runOwner : null
+            } else {
+                slot = unwatched !== undefined && unwatched.targetChaId !== null ? env.deletable.byId(unwatched.targetChaId) : null
+            }
         } else {
             slot = env.deletable.byId(parsed.id)
         }
         if (slot === null) {
             return refusal('That character cannot be moved to the trash from this conversation.')
         }
+        if (unwatched !== undefined) {
+            const made = await stampNamed(unwatched, slot.chaId)
+            if ('error' in made) {
+                return refusal(made.error)
+            }
+            stamp = made.stamp
+        }
         draft = { target: { k: 'character', id: slot.chaId }, args: {} }
         shownName = noteName(typeof slot.name === 'string' ? slot.name : '', 'a character without a name')
     }
-    const stored = sink.storeLifecycle({ tool: name, target: draft.target, args: draft.args })
+    const stored = sink.storeLifecycle({ tool: name, target: draft.target, args: draft.args, ...(stamp === undefined ? {} : { stamp }) })
     if (stored === 'stored') {
         return [{
             type: 'text',

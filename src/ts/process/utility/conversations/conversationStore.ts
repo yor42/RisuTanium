@@ -11,7 +11,7 @@ import {
 } from './conversationModel'
 import { findSideChatIn } from './sideChat'
 import { checklistJson, readChecklist, type ChecklistItem } from './checklist'
-import { IRIS_CARDS_KEY, irisCardReserve, readIrisCardShapes, type DecidedIrisItem } from './irisCards'
+import { IRIS_CARDS_KEY, irisCardReserve, readIrisCardShapes, type DecidedIrisItem, type IrisLeftReason } from './irisCards'
 import { REMINDER_CARDS_KEY, readReminderCards, reminderCardReserve } from './reminderCards'
 import { fitUsedMemory, readUsedMemory, USED_MEMORY_KEY, withoutUsedMemory } from './usedMemory'
 
@@ -563,10 +563,10 @@ type IrisDecisionPlan =
     | { ok: true, index: number, stored: JsonValue | undefined, next: Conversation, turn: Turn }
 
 /**
- * The conversation as it reads once item `n` holds `decided`: only that item is replaced, and every other item and member is
- * a plain JSON copy. `stored` is the item being replaced. Nothing is assigned.
+ * The conversation as it reads once the pending item `n` is replaced by `replace` of its stored form: only that item is
+ * replaced, and every other item and member is a plain JSON copy. `stored` is the item being replaced. Nothing is assigned.
  */
-function planIrisDecision(conversationId: string, turnId: string, n: number, decided: DecidedIrisItem): IrisDecisionPlan {
+function planIrisItem(conversationId: string, turnId: string, n: number, replace: (stored: Record<string, JsonValue>) => Record<string, JsonValue>): IrisDecisionPlan {
     const index = indexOfReadable(conversationId)
     if (index < 0) {
         return { ok: false, reason: 'absent' }
@@ -588,16 +588,24 @@ function planIrisDecision(conversationId: string, turnId: string, n: number, dec
     if (shape === undefined) {
         return { ok: false, reason: 'no-card' }
     }
-    if (shape.kind !== 'pending' || decided.n !== n) {
+    if (shape.kind !== 'pending') {
         return { ok: false, reason: 'not-pending' }
     }
     const member = JSON.parse(JSON.stringify(turn[IRIS_CARDS_KEY])) as { items: Array<Record<string, JsonValue>> }
     const stored = member.items.find(item => item.n === n)
-    member.items = member.items.map(item => item.n === n ? decided as unknown as Record<string, JsonValue> : item)
+    member.items = member.items.map(item => item.n === n ? replace(item) : item)
     const turns = [...held.turns]
     const nextTurn: Turn = { ...turn, [IRIS_CARDS_KEY]: member }
     turns[turnIndex] = nextTurn
     return { ok: true, index, stored, next: { id: held.id, record: held.record, turns }, turn: nextTurn }
+}
+
+/** The plan of item `n` holding the decision `decided`, which must be that item's. */
+function planIrisDecision(conversationId: string, turnId: string, n: number, decided: DecidedIrisItem): IrisDecisionPlan {
+    if (decided.n !== n) {
+        return { ok: false, reason: 'not-pending' }
+    }
+    return planIrisItem(conversationId, turnId, n, () => decided as unknown as Record<string, JsonValue>)
 }
 
 /**
@@ -638,6 +646,28 @@ export function writeIrisCardOutcome(
     expected: string,
 ): { ok: true } | { ok: false, reason: IrisOutcomeRefusal } {
     const plan = planIrisDecision(conversationId, turnId, n, decided)
+    if (plan.ok === false) {
+        return plan
+    }
+    if (canonicalJson(plan.stored) !== expected) {
+        return { ok: false, reason: 'not-expected' }
+    }
+    assign(replaceAt(plan.index, plan.next))
+    return { ok: true }
+}
+
+/**
+ * Records on a pending suggestion card why a schedule did not apply it. It is refused like `writeIrisCardOutcome`, and
+ * changes nothing but that item's `left`: the item stays pending and no turn mark is touched. No save is requested.
+ */
+export function noteIrisCardLeft(
+    conversationId: string,
+    turnId: string,
+    n: number,
+    reason: IrisLeftReason,
+    expected: string,
+): { ok: true } | { ok: false, reason: IrisOutcomeRefusal } {
+    const plan = planIrisItem(conversationId, turnId, n, (stored) => ({ ...stored, left: reason }))
     if (plan.ok === false) {
         return plan
     }

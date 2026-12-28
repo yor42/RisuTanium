@@ -6,6 +6,7 @@
  * Loaded only by dynamic import.
  */
 import { DBState, selIdState } from '../stores.svelte'
+import { withCharacterWriteGrant } from '../studio/edit/characterWriteGrant'
 import { createLiveReader, resolveLiveTarget } from '../studio/edit/studioSetters'
 import { creatorNotesEditable, IRIS_NAME_MAX, IRIS_PROPOSAL_FIELDS, type IrisAnyProposal, type IrisChange, type IrisProposal } from './irisProposal'
 import { isListProposal } from './irisListKind'
@@ -33,6 +34,12 @@ export type IrisApplyOutcome =
     | { kind: 'applied', labels: string[], studioReachable: boolean, banner: string | null }
 
 export type IrisApplyDeps = { loadService: () => Promise<OwnerHistoryService> }
+
+/**
+ * Runs `write` in one save together with whatever the caller does with its outcome, and answers that outcome. Given only
+ * for an apply that nobody watches, which also writes its target without the target being open.
+ */
+export type IrisInOneSave = (write: () => IrisApplyOutcome) => Promise<IrisApplyOutcome>
 
 type PreparedWrite = { label: string, path: SetPath, value: string, liveBefore: FieldValue }
 
@@ -158,7 +165,12 @@ function holdersOf(chaId: string): number {
  * Whether the card's target is the open entry, with exactly one holder of its id. Studio History writes only the
  * selected character, so a card whose target is not the open one is refused rather than written elsewhere.
  */
-function cardTargetIsOpenAndSole(target: { chaId: string }): boolean {
+function cardTargetIsOpenAndSole(target: { chaId: string }, unattended: boolean): boolean {
+    if (unattended) {
+        // Under the write grant the target need not be open, and nothing is bound: only its own state counts.
+        const holders = (DBState.db.characters ?? []).filter((candidate) => candidate?.chaId === target.chaId)
+        return holders.length === 1 && holders[0].type !== 'group' && !holders[0].coldstorage
+    }
     const open = DBState.db.characters?.[selIdState.selId]
     if (!open || open.type === 'group' || open.coldstorage || open.chaId !== target.chaId || holdersOf(target.chaId) !== 1) {
         return false
@@ -188,34 +200,27 @@ function readBack(
 }
 
 /**
- * Applies `p` to the open character as one Studio History step per field, all or nothing. `isLive` says whether the
- * card is still waiting on this apply; it is read in the synchronous block before the first write. Never rejects.
+ * The synchronous half of `applyIrisProposal`: every check and write, with no await between them. `unattended` writes a
+ * target that is not open, and only one whose Studio History survives a restart, so the change keeps its Undo.
  */
-export async function applyIrisProposal(
+function writeProposal(
     p: IrisAnyProposal,
     isLive: () => boolean,
-    deps: IrisApplyDeps = { loadService: loadStudioHistoryService },
-): Promise<IrisApplyOutcome> {
-    let attempted: { reader: ReturnType<typeof createLiveReader>, writes: PreparedWrite[], studioReachable: boolean } | null = null
-    let service: OwnerHistoryService
-    let owner: OwnerKey
+    service: OwnerHistoryService,
+    owner: OwnerKey,
+    unattended: boolean,
+): IrisApplyOutcome {
     const target = irisCardTarget(p)
-    try {
-        service = await deps.loadService()
-        owner = characterOwnerKey(target.chaId)
-        await service.whenReady(owner)
-    } catch {
-        return { kind: 'failed' }
-    }
+    let attempted: { reader: ReturnType<typeof createLiveReader>, writes: PreparedWrite[], studioReachable: boolean } | null = null
     try {
         if (!isLive()) {
             return { kind: 'discarded' }
         }
-        if (!cardTargetIsOpenAndSole(target)) {
+        if (!cardTargetIsOpenAndSole(target, unattended)) {
             return { kind: 'wrong-character' }
         }
         const resolved = resolveLiveTarget(owner)
-        if (!resolved.ok || !service.view(owner).editable) {
+        if (!resolved.ok || !service.view(owner).editable || (unattended && !service.view(owner).persisted)) {
             return { kind: 'failed' }
         }
         const reader = createLiveReader(resolved.target)
@@ -268,4 +273,39 @@ export async function applyIrisProposal(
             return { kind: 'partial', labels: attempted.writes.map((write) => write.label), studioReachable: attempted.studioReachable }
         }
     }
+}
+
+/**
+ * Applies `p` to the open character as one Studio History step per field, all or nothing. `isLive` says whether the
+ * card is still waiting on this apply; it is read in the synchronous block before the first write. With `inOneSave` that
+ * block runs through it, under the write grant of the target, which then need not be open. Never rejects, unless
+ * `inOneSave` does.
+ */
+export async function applyIrisProposal(
+    p: IrisAnyProposal,
+    isLive: () => boolean,
+    deps: IrisApplyDeps = { loadService: loadStudioHistoryService },
+    inOneSave?: IrisInOneSave,
+): Promise<IrisApplyOutcome> {
+    let service: OwnerHistoryService
+    let owner: OwnerKey
+    const target = irisCardTarget(p)
+    try {
+        service = await deps.loadService()
+        owner = characterOwnerKey(target.chaId)
+        await service.whenReady(owner)
+    } catch {
+        return { kind: 'failed' }
+    }
+    if (inOneSave === undefined) {
+        return writeProposal(p, isLive, service, owner, false)
+    }
+    return await inOneSave(() => {
+        let outcome: IrisApplyOutcome = { kind: 'failed' }
+        // The grant covers the whole block, so a refused write is rolled back under it too.
+        withCharacterWriteGrant(target.chaId, () => {
+            outcome = writeProposal(p, isLive, service, owner, true)
+        })
+        return outcome
+    })
 }

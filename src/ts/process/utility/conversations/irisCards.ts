@@ -9,10 +9,12 @@ import type { Conversation, Turn } from './conversationModel'
  * turn extra `irisCards: { v: 1, items: [...] }`.
  *
  * A pending item holds the tool, its target, the model's arguments (without `id`) and `fp`, the fingerprint of the facts the
- * suggestion was made against. A decided item holds `parts` and `outcome` (labels and outcome), never the arguments. An applied
- * settings, persona or preset item may also hold `undo`, the values it replaced, which the card's Undo writes back (read and
- * checked by `readUndo`). Only the person's tap, or their "auto-approve everything", decides a pending item, through
- * `writeIrisCardOutcome`.
+ * suggestion was made against. A pending delete may also hold `stamp`, the stamp of the whole character it was suggested
+ * for, and `left`, why a schedule did not apply the card. A decided item holds `parts` and `outcome` (labels and outcome),
+ * never the arguments. An applied settings, persona or preset item may also hold `undo`, the values it replaced, which the
+ * card's Undo writes back (read and checked by `readUndo`). Only the person's tap, their "auto-approve everything", or a
+ * schedule they switched on to change app data decides a pending item, through `writeIrisCardOutcome`. The member holds
+ * `full: true` when a limit refused a suggestion of that reply.
  *
  * Read rule: absent reads as no cards. A member that is not `v: 1`, whose items are not a list, or whose items carry a
  * missing, non-integer or repeated `n` reads as `newer`: shown read-only, never written, so no writer can address an
@@ -96,17 +98,24 @@ function copyTarget(target: IrisCardTarget): IrisCardTarget {
     }
 }
 
+/** Why a schedule left a card pending; a closed set, so an unknown code reads as no reason. */
+export const IRIS_LEFT_REASONS = ['changed', 'editor', 'busy', 'private', 'permission', 'undo', 'failed'] as const
+export type IrisLeftReason = (typeof IRIS_LEFT_REASONS)[number]
+
 /** What a run stores for one suggestion. */
 export interface IrisCardDraft {
     tool: string
     target: IrisCardTarget
     args: JsonObject
     fp: string
+    /** The stamp of the character an unattended delete was suggested for (`characterStamp`). */
+    stamp?: string
 }
 
 export interface PendingIrisItem extends IrisCardDraft {
     n: number
     state: 'pending'
+    left?: IrisLeftReason
 }
 
 export type IrisDecidedState = 'applied' | 'partial' | 'refused' | 'stale' | 'discarded'
@@ -147,7 +156,7 @@ export type IrisCardShape =
     | { kind: 'decided', n: number, item: DecidedIrisItem }
     | { kind: 'unknown', n: number }
 
-export type IrisCardsRead = { kind: 'none' } | { kind: 'newer' } | { kind: 'items', items: IrisCardShape[] }
+export type IrisCardsRead = { kind: 'none' } | { kind: 'newer' } | { kind: 'items', items: IrisCardShape[], full?: true }
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -184,7 +193,16 @@ function readShape(value: Record<string, unknown>, n: number): IrisCardShape {
         if (!isObject(value.args) || typeof value.fp !== 'string' || value.fp === '') {
             return { kind: 'unknown', n }
         }
-        return { kind: 'pending', n, item: { n, state: 'pending', tool: value.tool, target, args: value.args as JsonObject, fp: value.fp } }
+        const left = IRIS_LEFT_REASONS.find((reason) => reason === value.left)
+        return {
+            kind: 'pending',
+            n,
+            item: {
+                n, state: 'pending', tool: value.tool, target, args: value.args as JsonObject, fp: value.fp,
+                ...(typeof value.stamp === 'string' && value.stamp !== '' ? { stamp: value.stamp } : {}),
+                ...(left === undefined ? {} : { left }),
+            },
+        }
     }
     if (typeof value.state === 'string' && DECIDED_STATES.includes(value.state)) {
         if (typeof value.at !== 'number' || !Number.isFinite(value.at) || !isObject(value.parts) || typeof value.outcome !== 'string' || !ITEM_OUTCOMES.includes(value.outcome)) {
@@ -225,25 +243,30 @@ export function readIrisCardShapes(turn: Turn): IrisCardsRead {
             seen.add(n)
             items.push(readShape(raw, n))
         }
-        return { kind: 'items', items }
+        return { kind: 'items', items, ...(member.full === true ? { full: true as const } : {}) }
     } catch {
         return { kind: 'newer' }
     }
 }
 
-/** The member a run stores: every draft numbered 1..k and written `pending`, whatever the run's own copy says. */
-export function irisCardsMember(drafts: readonly IrisCardDraft[]): JsonObject {
+/**
+ * The member a run stores: every draft numbered 1..k and written `pending`, whatever the run's own copy says. `full` marks
+ * a reply in which a limit refused a suggestion.
+ */
+export function irisCardsMember(drafts: readonly IrisCardDraft[], full = false): JsonObject {
     return {
         v: 1,
         items: drafts.map((draft, index): JsonObject => ({
             n: index + 1, state: 'pending', tool: draft.tool, target: copyTarget(draft.target), args: draft.args, fp: draft.fp,
+            ...(draft.stamp === undefined ? {} : { stamp: draft.stamp }),
         })),
+        ...(full ? { full: true } : {}),
     }
 }
 
 /** The canonical bytes one draft takes in a turn. */
 export function irisCardBytes(draft: IrisCardDraft): number {
-    return utf8Length(canonicalJson({ n: 1, state: 'pending', tool: draft.tool, target: draft.target, args: draft.args, fp: draft.fp }))
+    return utf8Length(canonicalJson({ n: 1, state: 'pending', tool: draft.tool, target: draft.target, args: draft.args, fp: draft.fp, ...(draft.stamp === undefined ? {} : { stamp: draft.stamp }) }))
 }
 
 /** The reserve a turn's items hold back from its budget; zero for a turn without readable items. */

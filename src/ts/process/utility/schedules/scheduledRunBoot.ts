@@ -40,8 +40,8 @@ import type { PauseRunnerSeams, ScheduledRunner, ScheduledRunSeams } from './sch
  * through the intake; the state-file part of the drain covers the ledger the page wrote before the host took over.
  *
  * The desktop app (the Tauri store off Android) takes the state-file path with tool seams: its runner builds the tool loop of a
- * tool item through `unattendedRun`, reports on the page through `scheduleToolReport` and holds paused calls through
- * `desktopPauses`. Android gets none of them, whatever its host answers.
+ * tool item through `unattendedRun`, reports on the page through `scheduleToolReport`, applies a reply's suggestion cards through `runCardApply` and holds
+ * paused calls through `desktopPauses`. Android gets none of them, whatever its host answers.
  *
  * A Node page takes the viewer boot (`bootNodeViewer`) instead: it never loads the runner or a claim port. That boot also
  * takes a press on a push notice (a worker's message, or the address it opened) and, with push on, checks this device; it
@@ -683,7 +683,13 @@ async function bootPage(): Promise<void> {
                 const [{ unattendedLoopFor }, { openRunFolders }] = await Promise.all([import('./unattendedRun'), import('./runFolderGrants')])
                 return unattendedLoopFor(run, openRunFolders)
             },
-            pageReport: async (report) => (await import('./scheduleToolReport')).reportPageRun(report),
+            pageReport: async (report) => {
+                // Not awaited: the run's slot settles while its cards are applied.
+                void import('./runCardApply').then((cards) => cards.applyRunCards(report)).catch((error: unknown) => {
+                    console.error('Schedules: The suggestions of a run could not be applied:', error)
+                })
+                await (await import('./scheduleToolReport')).reportPageRun(report)
+            },
         }
         pagePauseOf = async () => (await import('./desktopPauses')).createDesktopPagePause(owner)
         // Before the boot, whose first pass may run a due slot for a long time: a question of an earlier session shows meanwhile.

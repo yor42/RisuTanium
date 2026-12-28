@@ -31,7 +31,7 @@ import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { assembled, conversation as codecConversation, dbWith, turn as codecTurn } from 'src/ts/storage/tests/store2/conversationFixtures'
 import { roundTrip } from 'src/ts/storage/tests/store2/codecFixtures'
-import { getSavedConversation, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { getSavedConversation, noteIrisCardLeft, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
 import { registerWork } from 'src/ts/process/chatOrigin'
 import { stubFromEntry } from 'src/ts/storage/store2/codec/stub'
 import type { ShardEntry } from 'src/ts/storage/store2/format'
@@ -42,7 +42,7 @@ import type { JsonObject } from 'src/ts/storage/blockFrame'
 import { moduleEntryFields } from 'src/ts/storage/store2/codec/modules'
 import { moduleStubOf } from 'src/ts/storage/store2/moduleStubMatch'
 import { createIrisCardSink } from 'src/ts/iris/irisCardSink'
-import { evictIrisCards } from 'src/ts/iris/irisCardLive'
+import { evictIrisCards, storedItemJson } from 'src/ts/iris/irisCardLive'
 import { irisFieldLabel, parseProposalArgs, snapshotProposal } from 'src/ts/iris/irisProposal'
 import { callOwnedTool } from 'src/ts/iris/irisOwnedTools'
 import IrisTurnCards from './IrisTurnCards.svelte'
@@ -537,5 +537,35 @@ describe('UI2 the lifecycle cards: escaped text, labelled fields, destructive Ap
         characters()[0].coldstorage = 'unit-1'
         const root = await show(textShown(language.iris.hybridCardNotResident), 'the not-resident line')
         expect(root.textContent).not.toContain(fillLang(language.iris.hybridCardDeleteTitle, { name: 'Alice' }))
+    })
+})
+describe('what a schedule left on a card', () => {
+    const leftLine = (root: HTMLElement) => [...part(root, 'utility-iris-card-left')].map((node) => node.textContent)
+    const fullLine = (root: HTMLElement) => part(root, 'utility-iris-cards-full')
+
+    test('a card without a reason and a reply without a limit show neither line', async () => {
+        seed(field({ description: 'new desc' }))
+        const root = await show()
+        expect(leftLine(root)).toEqual([])
+        expect(fullLine(root)).toHaveLength(0)
+    })
+
+    test.each([
+        ['changed', 'cardLeftChanged'], ['editor', 'cardLeftEditor'], ['busy', 'cardLeftBusy'], ['private', 'cardLeftPrivate'],
+        ['permission', 'cardLeftPermission'], ['undo', 'cardLeftUndo'], ['failed', 'cardLeftFailed'],
+    ] as const)('the reason %s shows its own line under the card', async (reason, key) => {
+        seed(field({ description: 'new desc' }))
+        expect(noteIrisCardLeft('c1', 'a1', 1, reason, storedItemJson('c1', 'a1', 1)!).ok).toBe(true)
+        const root = await show((node) => part(node, 'utility-iris-card-left').length > 0)
+        expect(leftLine(root)).toEqual([language.iris[key]])
+    })
+
+    test('a reply that hit the limit says so once', async () => {
+        const turns = [codecTurn('u1', 'user', 'suggest'), codecTurn('a1', 'assistant', 'proposed', { irisCards: irisCardsMember([field({ description: 'new desc' })], true) })]
+        const read = assembled(roundTrip(dbWith([codecConversation('c1', turns)])).first)
+        ;(DBState.db as unknown as { utilityConversations: unknown }).utilityConversations = read as unknown as Conversation[]
+        const root = await show((node) => fullLine(node).length > 0)
+        expect(fullLine(root)).toHaveLength(1)
+        expect(fullLine(root)[0].textContent).toBe(language.iris.cardsFull)
     })
 })

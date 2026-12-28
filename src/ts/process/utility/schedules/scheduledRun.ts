@@ -241,6 +241,8 @@ export type RunLoop = {
     steps?: () => RunSteps
     /** The request's running token total, for the day check between rounds. */
     usageProgress?: PresetRequestRest['usageProgress']
+    /** The members the reply turn gets for the run's suggestions; asked once, when the turn is built. */
+    cards?: () => JsonObject
 }
 
 /** The server's answer to one outbox append: the status and the error `code` of its JSON body (null when there is none). */
@@ -2392,6 +2394,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 ...(external === null ? {} : { external }),
                 ...(steps.rows.length === 0 ? {} : { steps: steps.rows }),
                 ...(steps.omitted === 0 ? {} : { stepsOmitted: steps.omitted }),
+                ...(runLoop.cards?.() ?? {}),
             }, limits.turnBytes)
         }
         if (usedMemory !== null) {

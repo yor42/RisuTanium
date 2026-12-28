@@ -2,7 +2,8 @@
  * The tools of an Iris list suggestion: three propose tools (lorebook, regex scripts, alternate greetings) that hand one
  * card to the run's sink, and one read tool for the lorebook entries. A propose handler writes nothing and never loads the
  * apply module; it loads the proposal module by dynamic import only, so the Studio list-op graph stays out of the static
- * Iris and MCP graph. Every read is bound to the run's target.
+ * Iris and MCP graph. Every read is bound to the run's target. A card is written only when it is applied: by the person's tap,
+ * their auto-approve choice, or a schedule they switched on.
  */
 import type { MCPTool, RPCToolCallContent } from '../process/mcp/mcplib'
 import type { RunSubject } from '../process/chatOrigin'

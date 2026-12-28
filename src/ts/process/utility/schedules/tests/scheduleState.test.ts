@@ -286,6 +286,24 @@ describe('T3b-9 the arm auth', () => {
         expect((await readScheduleArms()).arms.get('e')).toEqual({ hv: 1, hash: 'h2', at: 9, auth: { tools: true, files: false } })
     })
 
+    test.each<[string, unknown, boolean]>([
+        ['exactly true with tools on', { tools: true, appData: true }, true],
+        ['the string true', { tools: true, appData: 'true' }, false],
+        ['the number 1', { tools: true, appData: 1 }, false],
+        ['false', { tools: true, appData: false }, false],
+        ['tools off', { tools: false, appData: true }, false],
+    ])('appData is carried for %s: %j', (_name, auth, carried) => {
+        expect(armAuthOf({ hv: 1, hash: 'h', at: 1, auth }).appData).toBe(carried ? true : undefined)
+    })
+
+    test('a write with appData passes the record guard, keeps it, and a restore clear drops it', async () => {
+        put(JSON.stringify({ v: 1 }))
+        expect(await writeScheduleArm('e', makeArm('h2', 9, { tools: true, files: false, appData: true }))).toEqual({ ok: true })
+        expect((await readScheduleArms()).arms.get('e')?.auth).toEqual({ tools: true, files: false, appData: true })
+        expect((await clearScheduleArmsForRestore()).ok).toBe(true)
+        expect(JSON.stringify(parsed())).not.toContain('appData')
+    })
+
     test('a restore clear removes the auth with the arms', async () => {
         put(JSON.stringify({ v: 1, arms: { a: { ...ARM, auth: { tools: true, files: true } } } }))
         expect((await clearScheduleArmsForRestore()).ok).toBe(true)
