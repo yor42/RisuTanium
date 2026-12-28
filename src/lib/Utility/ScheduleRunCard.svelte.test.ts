@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
-    fileOperationFolders: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
+    fileOperationFolders: vi.fn(), serverUndoLimits: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
     page: { isMobile: false, isTauri: false },
     readNote: vi.fn(), lastNote: vi.fn(), lastZone: vi.fn(),
 }))
@@ -58,7 +58,7 @@ vi.mock('../../ts/storage/tauriByteTransport', async (importOriginal) => ({
 vi.mock('../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: mocks.scheduleToolHost, fileOperationsAvailable: mocks.fileOperationsAvailable, fileOperationLimits: mocks.fileOperationLimits,
     libraryServersAvailable: mocks.libraryServersAvailable, libraryPrivateAllowed: mocks.libraryPrivateAllowed, pauseAvailable: mocks.pauseAvailable,
-    scheduleHostKind: mocks.scheduleHostKind, fileOperationFolders: mocks.fileOperationFolders,
+    scheduleHostKind: mocks.scheduleHostKind, fileOperationFolders: mocks.fileOperationFolders, serverUndoLimits: mocks.serverUndoLimits,
 }))
 vi.mock('../../ts/network/privateNetworkConsent', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/network/privateNetworkConsent')>()), getAllowPrivate: mocks.getAllowPrivate,
@@ -132,6 +132,7 @@ beforeEach(() => {
     mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: null })
     mocks.scheduleToolHost.mockResolvedValue(false)
     mocks.fileOperationsAvailable.mockResolvedValue(false)
+    mocks.serverUndoLimits.mockResolvedValue({ changes: 70, megabytes: 80, days: 9 })
     mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
     mocks.libraryServersAvailable.mockResolvedValue(false)
     mocks.libraryPrivateAllowed.mockResolvedValue(false)
@@ -948,7 +949,8 @@ describe('T35 the External services switch', () => {
         mocks.fileOperationsAvailable.mockResolvedValue(true)
         const root = await openFull()
 
-        expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
+        expect(byId(root, 'schedule-run-files')!.nextElementSibling).toBe(byId(root, 'schedule-run-deletes'))
+        expect(byId(root, 'schedule-run-deletes')!.nextElementSibling).toBe(byId(root, 'schedule-run-services'))
         expect(byId(root, 'schedule-run-services')!.textContent).toContain(text.cardExternalLabel)
         expect(box(root, 'schedule-run-services').checked).toBe(false)
         expect(box(root, 'schedule-run-services').disabled).toBe(true)
@@ -1618,13 +1620,13 @@ describe('the desktop app (#3045)', () => {
     })
 
     describe('File operations (#2679)', () => {
-        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean } = {}): Promise<HTMLElement> {
+        async function openFiles(kind: 'node' | 'desktop', folders: { names: string[], newFiles: number, deletable?: boolean } | null, over: { services?: ReturnType<typeof pickOf>[], autoApprove?: true, files?: boolean, deletes?: true } = {}): Promise<HTMLElement> {
             host(kind)
             mocks.fileOperationsAvailable.mockResolvedValue(true)
             mocks.fileOperationLimits.mockResolvedValue({ changes: 20, megabytes: 5 })
             mocks.fileOperationFolders.mockResolvedValue(folders)
             mocks.prepareRun.mockResolvedValue({ ok: true, presetName: 'Alpha', caps, assistantName: 'Ada', assistantId: 'a1', ...(over.autoApprove ? { autoApprove: true } : {}) })
-            const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.services ? { services: over.services } : {}) } } })
+            const { root } = await open({ editing: { view, fields, auth: { tools: true, files: over.files ?? true, ...(over.deletes ? { deletes: true } : {}), ...(over.services ? { services: over.services } : {}) } } })
             await vi.waitFor(async () => {
                 await settle()
                 expect(byId(root, 'schedule-run-files')).not.toBeNull()
@@ -1655,6 +1657,56 @@ describe('the desktop app (#3045)', () => {
             addHttp('two', 'Notes server')
             expect(lineOf(await openFiles('desktop', null, { services: [pickOf('two')] }), 'schedule-run-files-online')).toBe(text.cardFilesOnlineWarning)
             expect(byId(await openFiles('desktop', null, { services: [pickOf('two')], files: false }), 'schedule-run-files-online')).toBeNull()
+        })
+
+        const deleteBox = (root: HTMLElement): HTMLInputElement => root.querySelector<HTMLInputElement>('[data-testid="schedule-run-deletes"] input[type="checkbox"]')!
+
+        test('Delete files is off by default, files are said never to be deleted, and a save sends no member', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true })
+            expect(deleteBox(root).checked).toBe(false)
+            expect(deleteBox(root).getAttribute('aria-label')).toBe(text.cardDeletesLabel)
+            expect(lineOf(root, 'schedule-run-files-never-deleted')).toBe(text.cardFilesNeverDeleted)
+            expect(lineOf(root, 'schedule-run-files-undo')).toBe(text.cardFilesUndo)
+            expect(byId(root, 'schedule-run-deletes-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).not.toHaveProperty('deletes')
+        })
+
+        test('ticked, it warns with the Undo limits, the sentence goes, and a save sends it', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true })
+            deleteBox(root).click()
+            await settle()
+            expect(byId(root, 'schedule-run-files-never-deleted')).toBeNull()
+            expect(lineOf(root, 'schedule-run-deletes-warning')).toBe(text.cardDeletesWarning)
+            expect(lineOf(root, 'schedule-run-deletes-undo')).toBe(text.cardFilesUndo)
+            expect(lineOf(root, 'schedule-run-deletes-large')).toBe(text.cardDeletesLarge(5))
+            expect(byId(root, 'schedule-run-deletes-no-right')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).toMatchObject({ tools: true, files: true, deletes: true })
+        })
+
+        test('it says when no folder allows deleting', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: false }, { deletes: true })
+            expect(lineOf(root, 'schedule-run-deletes-no-right')).toBe(text.cardDeletesNoRight)
+        })
+
+        test('with File operations turned off it is disabled and saved as absent', async () => {
+            const root = await openFiles('desktop', { names: ['docs'], newFiles: 1, deletable: true }, { deletes: true })
+            expect(deleteBox(root).checked).toBe(true)
+            root.querySelector<HTMLInputElement>('[data-testid="schedule-run-files"] input[type="checkbox"]')!.click()
+            await settle()
+            expect(deleteBox(root).disabled).toBe(true)
+            expect(byId(root, 'schedule-run-deletes-warning')).toBeNull()
+            await save(root)
+            expect(mocks.editRun.mock.calls.at(-1)![1].authority).not.toHaveProperty('deletes')
+        })
+
+        test('a server page offers it with the server\'s own Undo limits, and without numbers when they are unknown', async () => {
+            expect(lineOf(await openFiles('node', null, { deletes: true }), 'schedule-run-deletes-undo')).toBe(text.cardFilesUndoServer(70, 80, 9))
+            mocks.serverUndoLimits.mockResolvedValue(null)
+            const root = await openFiles('node', null, { deletes: true })
+            expect(byId(root, 'schedule-run-deletes-undo')).toBeNull()
+            expect(lineOf(root, 'schedule-run-deletes-large')).toBe(text.cardDeletesLarge(5))
         })
 
         test('a Node page keeps its words, lists no folder and shows no warning', async () => {

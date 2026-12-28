@@ -103,10 +103,10 @@ export async function libraryPrivateAllowed(): Promise<boolean> {
 }
 
 /**
- * The folders a run of this assistant would use in the desktop app, for the card: their names and the most new files a run may add
- * without a saved approval. Null when they cannot be listed.
+ * The folders a run of this assistant would use in the desktop app, for the card: their names, the most new files a run may add
+ * without a saved approval and whether any of them allows deleting. Null when they cannot be listed.
  */
-export async function fileOperationFolders(assistantId: string): Promise<{ names: string[], newFiles: number } | null> {
+export async function fileOperationFolders(assistantId: string): Promise<{ names: string[], newFiles: number, deletable: boolean } | null> {
     return await (await import('./runFolderGrants')).permanentFoldersOf(assistantId)
 }
 
@@ -115,4 +115,20 @@ export async function fileOperationLimits(): Promise<{ changes: number, megabyte
     const { readFolderChangeLimit } = await import('../../mcp/folder/folderTier')
     const { FOLDER_UNDO_BLOB_MAX } = await import('../../mcp/folder/folderUndoPlan')
     return { changes: await readFolderChangeLimit(), megabytes: FOLDER_UNDO_BLOB_MAX / 2 ** 20 }
+}
+
+/** What the server keeps for Undo in each assistant's workspace, for the card. Null when the page does not know it. */
+export async function serverUndoLimits(): Promise<{ changes: number, megabytes: number, days: number } | null> {
+    try {
+        const { nodeCaps } = await import('../../../storage/nodeStorage')
+        const { FOLDER_UNDO_CAPS } = await import('../../mcp/folder/folderUndoPlan')
+        const limits = (await nodeCaps()).workspaceUndo
+        if (limits === null) {
+            return null
+        }
+        const { changes, bytes, days } = limits === 'default' ? { changes: FOLDER_UNDO_CAPS.entries, bytes: FOLDER_UNDO_CAPS.bytes, days: FOLDER_UNDO_CAPS.days } : limits
+        return { changes, megabytes: Math.floor(bytes / 2 ** 20), days }
+    } catch {
+        return null
+    }
 }

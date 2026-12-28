@@ -92,6 +92,8 @@ export type RunAuthorityInput = {
     services?: readonly ScheduleServicePick[]
     /** Whether the run may change characters and settings. Kept in the arm only, like `files`. */
     appData?: true
+    /** Whether the run may delete files. Kept in the arm only, and only with `files` on. */
+    deletes?: true
 }
 export type RunInput = { text: string, h: number, m: number, repeat: RunRepeatInput, authority?: RunAuthorityInput }
 export type CreateRunInput = RunInput & { conversationId: string }
@@ -452,12 +454,12 @@ export function applyRunEdit(copy: JsonObject, values: RunEditValues): void {
     }
 }
 
-/** The arm authority a save writes: `tools`, `files`, the picked servers and `appData` only with tools on, otherwise none. */
+/** The arm authority a save writes: `tools`, `files`, the picked servers and `appData` only with tools on, `deletes` only with `files` on too, otherwise none. */
 function authorityAuth(authority: RunAuthorityInput | undefined): ScheduleArmAuth | undefined {
     if (authority?.tools !== true) {
         return undefined
     }
-    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }), ...(authority.appData === true ? { appData: true as const } : {}) }
+    return { tools: true, files: authority.files, ...(authority.services === undefined ? {} : { services: [...authority.services] }), ...(authority.appData === true ? { appData: true as const } : {}), ...(authority.files && authority.deletes === true ? { deletes: true as const } : {}) }
 }
 
 /** A new raw `run` entry with the rule's members only (MC-13207): never a grant, handle, approval or alias. */

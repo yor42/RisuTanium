@@ -8,7 +8,7 @@ import { ScheduleRecordGuardError, introducedForbidden } from './scheduleRecordG
 /**
  * The device-local schedule state file (`consent/schedule-state.json`), never in the database, a `.bin` or a `.rtb`.
  *
- * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files, services?, appData?}`, the device-local tool authority of a run; `appData: true` lets a run change characters and settings; `services` = `[{id, hash}]`, the picked servers, online or local programs; the hash fixes the kind) plus members later features add (a ledger, a day, caps, reminder data). This
+ * File v1: `{v:1, arms:{id:{hv:1, hash, at, auth?}}}` (`auth` = `{tools:true, files, services?, appData?, deletes?}`, the device-local tool authority of a run; `appData: true` lets a run change characters and settings; `deletes: true` lets it delete files where `files` lets it change them; `services` = `[{id, hash}]`, the picked servers, online or local programs; the hash fixes the kind) plus members later features add (a ledger, a day, caps, reminder data). This
  * module reads and writes `arms` itself; every other member is an opaque value that only a caller's step may change: the
  * scheduled-run claim port through `updateScheduleState` (the ledger entry and the day counters it owns) and the reminders
  * through `patchScheduleState` (one patch at a time); every other write keeps them. An arm is the person's confirmation of one
@@ -32,7 +32,7 @@ const ARM_HASH_VERSION = 1
 /** One HTTP server a run may use: the library record's id and the definition hash the person ticked. */
 export type ScheduleServicePick = { id: string, hash: string }
 /** What the person allowed a tool-using run on this device; never part of the hash and never in the schedule record. */
-export type ScheduleArmAuth = { tools: boolean, files: boolean, services?: ScheduleServicePick[], appData?: true }
+export type ScheduleArmAuth = { tools: boolean, files: boolean, services?: ScheduleServicePick[], appData?: true, deletes?: true }
 export const ARM_AUTH_OFF: ScheduleArmAuth = { tools: false, files: false }
 export type ScheduleArm = { hv: 1, hash: string, at: number, auth?: ScheduleArmAuth }
 export type ScheduleArmsRead = { mode: 'absent' | 'loaded' | 'unreadable', arms: ReadonlyMap<string, ScheduleArm> }
@@ -143,7 +143,7 @@ function servicePicksOf(value: unknown): ScheduleServicePick[] | null {
  * The tool authority an arm carries: on only when `auth` is a plain object with `tools === true` and `files` absent or a boolean.
  * `files` alone, a non-boolean `files` and every other shape read off. `services` is carried only while the tools are on and
  * the stored list is well formed; anything else reads as no picked server and leaves `tools` and `files` as they are. `appData`
- * is carried only for exactly `true` while the tools are on.
+ * is carried only for exactly `true` while the tools are on, and `deletes` only for exactly `true` while `files` is on too.
  */
 export function armAuthOf(arm: unknown): ScheduleArmAuth {
     if (!isRecord(arm) || !isRecord(arm.auth)) {
@@ -155,7 +155,8 @@ export function armAuthOf(arm: unknown): ScheduleArmAuth {
     }
     const services = servicePicksOf(arm.auth.services)
     const appData = arm.auth.appData === true ? { appData: true as const } : {}
-    return services === null ? { tools: true, files: files === true, ...appData } : { tools: true, files: files === true, services, ...appData }
+    const deletes = files === true && arm.auth.deletes === true ? { deletes: true as const } : {}
+    return { tools: true, files: files === true, ...(services === null ? {} : { services }), ...appData, ...deletes }
 }
 
 /** The arms of a loaded file; an entry that is not a well-formed arm reads unarmed and is left as stored. */

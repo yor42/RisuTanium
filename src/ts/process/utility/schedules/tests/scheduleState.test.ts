@@ -296,6 +296,24 @@ describe('T3b-9 the arm auth', () => {
         expect(armAuthOf({ hv: 1, hash: 'h', at: 1, auth }).appData).toBe(carried ? true : undefined)
     })
 
+    test.each<[string, unknown, boolean]>([
+        ['exactly true with tools and files on', { tools: true, files: true, deletes: true }, true],
+        ['the string true', { tools: true, files: true, deletes: 'true' }, false],
+        ['files off', { tools: true, files: false, deletes: true }, false],
+        ['files absent', { tools: true, deletes: true }, false],
+        ['tools off', { tools: false, files: true, deletes: true }, false],
+    ])('deletes is carried for %s: %j', (_name, auth, carried) => {
+        expect(armAuthOf({ hv: 1, hash: 'h', at: 1, auth }).deletes).toBe(carried ? true : undefined)
+    })
+
+    test('a write with deletes passes the record guard, keeps it, and a restore clear drops it', async () => {
+        put(JSON.stringify({ v: 1 }))
+        expect(await writeScheduleArm('e', makeArm('h2', 9, { tools: true, files: true, deletes: true }))).toEqual({ ok: true })
+        expect((await readScheduleArms()).arms.get('e')?.auth).toEqual({ tools: true, files: true, deletes: true })
+        expect((await clearScheduleArmsForRestore()).ok).toBe(true)
+        expect(JSON.stringify(parsed())).not.toContain('deletes')
+    })
+
     test('a write with appData passes the record guard, keeps it, and a restore clear drops it', async () => {
         put(JSON.stringify({ v: 1 }))
         expect(await writeScheduleArm('e', makeArm('h2', 9, { tools: true, files: false, appData: true }))).toEqual({ ok: true })

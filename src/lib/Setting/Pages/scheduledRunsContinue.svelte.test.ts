@@ -29,7 +29,7 @@ vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
     readNodeRunnerNote: mocks.readNote, lastNodeRunnerNote: () => null, lastNodeRunnerZone: () => null,
 }))
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
-    scheduleToolHost: async () => false, fileOperationsAvailable: async () => false, fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
+    scheduleToolHost: async () => false, fileOperationsAvailable: async () => false, fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }), serverUndoLimits: async () => null,
     libraryServersAvailable: async () => false, libraryPrivateAllowed: async () => false,
     scheduleHostKind: async () => null,
 }))

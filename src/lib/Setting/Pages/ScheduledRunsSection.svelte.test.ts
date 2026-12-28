@@ -81,7 +81,7 @@ vi.mock('../../../ts/process/utility/schedules/nodeRunnerNote', () => ({
 vi.mock('../../../ts/process/utility/schedules/scheduleToolHost', () => ({
     scheduleToolHost: async () => hostState.tools,
     fileOperationsAvailable: async () => hostState.tools,
-    fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }),
+    fileOperationLimits: async () => ({ changes: 20, megabytes: 5 }), serverUndoLimits: async () => null,
     libraryServersAvailable: async () => hostState.tools,
     scheduleHostKind: async () => null,
     libraryPrivateAllowed: async () => false,

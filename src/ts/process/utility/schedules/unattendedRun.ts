@@ -15,7 +15,7 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  *
  * The loop is an unattended one: nothing it does asks the person, and each refusal takes the item's policy once and is counted
  * here (`report`). The tool set is the shared run-scope assembly without a workspace (pure and delegation tools for the models
- * the attended run offers them to, never the Custom API endpoint or a typed custom model, and with the files authority the bound assistant folder's read and write tools, never `folder_delete`). The authority is read fresh for
+ * the attended run offers them to, never the Custom API endpoint or a typed custom model, and with the files authority the bound assistant folder's read and write tools, with `folder_delete` only while the arm's delete switch is on). The authority is read fresh for
  * every call through the claim port, so a revoked arm refuses the next call. The tools of the servers picked for the run come
  * from the run's `services`, opened before the scope is assembled. The day's remaining tokens end the run between
  * rounds through `budget`, and `dispatchGate` counts every call handed to its client so a run that dispatched one is never retried.
@@ -236,7 +236,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed: pureToolsAllowed(run.copy.model, true), checklistAllowed: false,
             subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && run.earlier === undefined, services: serviceTools, grants: held?.grants ?? null,
         }),
-        folderDelete: false,
+        folderDelete: auth.files && auth.deletes === true,
     })
     const runId = schedRunId(run.id, run.slot, run.slotAt)
     const loop = newToolLoop(run.signal)
@@ -282,7 +282,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         ...record?.seams,
         snapshot: async () => {
             const read = await run.readAuth()
-            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services, ...(wantsAppData && read.appData === true ? { appData: true as const } : {}) }
+            return read === null ? { ok: false } : { ok: true, tools: read.tools, files: read.files, services: read.services, ...(wantsAppData && read.appData === true ? { appData: true as const } : {}), ...(read.deletes === true ? { deletes: true as const } : {}) }
         },
         onException: (row: UnattendedException) => {
             const tool = clipToolName(row.tool)
