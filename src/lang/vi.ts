@@ -5362,7 +5362,6 @@ export const languageVietnamese = {
         "cardDeletesNoRight": "Không thư mục nào trong số này cho phép xóa, nên tùy chọn này không có tác dụng. Để cho phép, hãy chọn lại thư mục trong mục Quyền truy cập thư mục ở cài đặt của trợ lý, rồi đánh dấu \"Xóa\".",
         "cardAppDataLabel": "Thay đổi nhân vật và cài đặt",
         "cardAppDataNote": "Mỗi câu trả lời tự áp dụng các thay đổi của nó và liệt kê chúng. Nó có thể sửa nhân vật, tập lệnh, mô-đun, persona, cài đặt trước và cài đặt, tạo nhân vật và chuyển nhân vật vào thùng rác. Nếu nó chuyển nhân vật bạn đang mở vào thùng rác, nhân vật đó sẽ đóng lại. Bạn có thể khôi phục nhân vật từ thùng rác trong 30 ngày.",
-        "cardAppDataPauseNote": "Lượt chạy tạm dừng để hỏi bạn chưa thay đổi nhân vật hay cài đặt.",
         "cardAppDataWarning": 'Chỉ dẫn ẩn trong trang web, tệp hoặc nhân vật có thể khiến lượt chạy thay đổi nội dung ở đây hoặc chuyển tiếp những gì nó đọc được. Nó chỉ đọc và thay đổi những nhân vật được đặt "Luôn cho phép" cho trợ lý này, và cũng đọc cả cuộc trò chuyện và mô-đun của các nhân vật đó. Mọi tên, persona, cài đặt trước và cài đặt đều không cần cấp quyền.',
         "cardAppDataReadingOff": (assistant: string) => `"Đọc dữ liệu ứng dụng" đang tắt cho ${assistant}. Các lượt chạy không thể đọc hay thay đổi nhân vật và cài đặt cho đến khi bạn bật trong mục Trợ lý.`,
         "cardExternalLabel": "Dịch vụ bên ngoài",

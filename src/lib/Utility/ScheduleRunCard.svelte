@@ -675,9 +675,6 @@
             <div class="flex flex-col gap-1" data-testid="schedule-run-appdata">
                 <CheckInput bind:check={appData} name={language.scheduledRuns.cardAppDataLabel} disabled={!tools} className="min-h-11" />
                 <span class="text-sm text-textcolor2">{language.scheduledRuns.cardAppDataNote}</span>
-                {#if pauseInForce}
-                    <span class="text-sm text-textcolor2" data-testid="schedule-run-appdata-pause">{language.scheduledRuns.cardAppDataPauseNote}</span>
-                {/if}
                 {#if tools && appData}
                     <p class="text-sm text-draculared" data-testid="schedule-run-appdata-warning">{language.scheduledRuns.cardAppDataWarning}</p>
                     {#if appDataReadingOff}

@@ -88,6 +88,7 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 import { DBState } from 'src/ts/stores.svelte'
 import UtilityScreen from '../UtilityScreen.svelte'
 import { landCall, landedRunItem } from './fixtures/pausedLanding'
+import { irisCardsMember } from 'src/ts/process/utility/conversations/irisCards'
 
 const mounted: Array<{ instance: object, target: HTMLElement }> = []
 
@@ -219,6 +220,25 @@ describe('the stored steps of a reply', () => {
 })
 
 describe('the reply of a paused run on the screen', () => {
+    test('the line on how the run ended stands above the suggestion cards', async () => {
+        const db = DBState.db as unknown as { utilitySchedules: unknown[], utilityConversations: Array<{ id: string, turns: Array<Record<string, unknown>> }> }
+        db.utilitySchedules = [landedRunItem('saved-a')]
+        seed([user('t1', 'hi'), reply('t2', 'hello')])
+        const id = await landCall({ conversationId: 'saved-a', attempt: 6, path: 'note.txt', outcome: 'denied', reason: 'expired' })
+        const turn = db.utilityConversations.find((conversation) => conversation.id === 'saved-a')!.turns.find((candidate) => candidate.id === id)!
+        turn.irisCards = irisCardsMember([{ tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 1 }, fp: 'f' }])
+        const root = await open()
+        await resume()
+
+        await vi.waitFor(() => {
+            flushSync()
+            expect(root.querySelector('[data-part="utility-iris-cards"]')).not.toBeNull()
+        })
+        const line = root.querySelector('[data-testid="paused-call-steps"]')!
+        const cards = root.querySelector('[data-part="utility-iris-cards"]')!
+        expect(line.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     const paused = async (steps?: { rows: Array<{ name: string, summary: string, outcome: string }>, omitted: number }): Promise<HTMLElement> => {
         const db = DBState.db as unknown as { utilitySchedules: unknown[] }
         db.utilitySchedules = [landedRunItem('saved-a')]

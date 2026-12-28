@@ -806,9 +806,9 @@
                     {/if}
                     {#if turn.role === 'assistant' && turn.state !== 'streaming' && saved && (utilityConversation.turnMeta[index]?.id ?? '') !== ''}
                         <ReminderCard conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
+                        <PausedCallStep conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
                         <IrisTurnCards conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} running={utilityConversation.runId !== null} />
                         <ScheduledReplyServices conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
-                        <PausedCallStep conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />
                         <!-- While the live list shows the last reply's steps, its stored line would list them twice. -->
                         {#if index !== utilityConversation.turns.length - 1 || getUtilitySteps().length === 0}
                             <SavedToolSteps conversationId={conversationId} turnId={utilityConversation.turnMeta[index]?.id ?? ''} refreshKey={utilityConversation.runId ?? ''} />

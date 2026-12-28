@@ -5522,7 +5522,6 @@ export const languageEnglish = {
         cardDeletesNoRight: 'None of these folders allows deleting, so this has no effect. To allow it, choose the folder again under Folder access in the assistant\'s settings and tick "Delete".',
         cardAppDataLabel: 'Change characters and settings',
         cardAppDataNote: 'Each reply applies its changes itself and lists them. It can edit characters, scripts, modules, personas, presets and settings, create characters and move characters to the trash. If it moves the character you have open to the trash, that character closes. You can restore a character from the trash for 30 days.',
-        cardAppDataPauseNote: "A run that pauses to ask you doesn't change characters or settings yet.",
         cardAppDataWarning: 'Hidden instructions in a web page, a file or a character can make the run change things here or pass on what it reads. It reads and changes only characters set to "Always allow" for this assistant, and reads their chats and modules too. All names, personas, presets and settings need no permission.',
         cardAppDataReadingOff: (assistant: string) => `"Read app data" is off for ${assistant}. Runs can't read or change characters and settings until you turn it on under Assistants.`,
         cardExternalLabel: 'External services',

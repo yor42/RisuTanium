@@ -1,6 +1,6 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { RunnerAnswer } from './nodeRunnerTransport'
-import { RUN_ASKED_MAX, type PauseAnswerBody, type PauseAuth, type PauseCreateBody, type PauseEntry } from './pausedCall'
+import { PAUSE_CARDS_BYTES, RUN_ASKED_MAX, type PauseAnswerBody, type PauseAuth, type PauseCreateBody, type PauseEntry } from './pausedCall'
 import { scheduleStateSealed } from './scheduleState'
 import {
     decodeToolPauses, emptyToolPauses, inToolPauseChain, openToolPausesStore, readToolPauseItem, TOOL_PAUSES_KEY, writeToolPauses,
@@ -31,6 +31,8 @@ const LIMITS = {
     viewBytes: 64 * 1024,
     groupBytes: 28 * 1024,
     runBytes: 16 * 1024,
+    /** The desktop app's own: the server has no such member. */
+    cardsBytes: PAUSE_CARDS_BYTES,
     headerBytes: 32 * 1024,
     minMs: HOUR_MS,
     maxMs: 7 * 24 * HOUR_MS,
@@ -136,10 +138,11 @@ function validPause(value: unknown): value is ToolPauseCall {
 }
 
 function tooLarge(pause: ToolPauseCall): boolean {
-    const { blob, tools, external, run, ask } = pause
+    const { blob, tools, external, run, ask, cards } = pause
     const group = jsonBytes(blob) + jsonBytes(tools) + (external === undefined ? 0 : jsonBytes(external))
     return new TextEncoder().encode(String(ask.args)).length > LIMITS.argsBytes || jsonBytes(ask.view) > LIMITS.viewBytes
         || group > LIMITS.groupBytes || (run !== undefined && jsonBytes(run) > LIMITS.runBytes)
+        || (cards !== undefined && jsonBytes(cards) > LIMITS.cardsBytes)
 }
 
 /** A request's `pause` as the plain JSON that is stored, or the refusal of it. */
@@ -304,7 +307,7 @@ export function createToolPauses(deps: ToolPausesDeps) {
             })
         },
 
-        /** Without the arguments, the card view and `run`; an unreadable entry gives its key and class only. */
+        /** Without the arguments, the card view, `run` and `cards`; an unreadable entry gives its key and class only. */
         async list(): Promise<RunnerAnswer> {
             return await onFile(staleRefusal, async (file) => {
                 const items: Record<string, unknown>[] = []
@@ -328,7 +331,7 @@ export function createToolPauses(deps: ToolPausesDeps) {
                         isVoid = voided(entry, bound)
                         entry = settled(entry, bound)
                     }
-                    const { run, ...pause } = entry.pause
+                    const { run, cards, ...pause } = entry.pause
                     const { args, view, ...ask } = pause.ask
                     items.push({
                         ...entry, pause: { ...pause, ask }, key, class: 'live', expired: expired(entry), restoreGen: 0,

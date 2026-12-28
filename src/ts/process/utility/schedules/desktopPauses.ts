@@ -7,7 +7,7 @@ import { folderRootKey } from '../../mcp/folder/folderUndo'
 import { createPauseHold } from './nodePauses'
 import type { PauseAnswerDeps } from './pauseAnswer'
 import type { PauseAuth } from './pausedCall'
-import { createPauseLanding, takeBack } from './pauseLanding'
+import { createPauseLanding, takeBack, type PauseLandingDeps } from './pauseLanding'
 import type { PauseWatchSource } from './pauseWatch'
 import type { PageRunReport, PauseRunnerSeams } from './scheduledRun'
 import { chargeScheduleDay } from './scheduleClaimPort'
@@ -125,6 +125,14 @@ export type DesktopPauseDeps = {
     now?: () => number
     commitDeps?: RunCommitDeps
     report?: (report: PageRunReport) => Promise<void>
+    applyCards?: PauseLandingDeps['applyCards']
+}
+
+/** Applies the cards of a landed reply, as a run's page report does for a run that never waited. */
+const applyLandedCards: PauseLandingDeps['applyCards'] = async (run, facts) => {
+    const { holdRunCards, applyRunCards } = await import('./runCardApply')
+    holdRunCards(run, facts)
+    await applyRunCards({ run, replied: true })
 }
 
 /**
@@ -173,7 +181,10 @@ export function createDesktopPagePause(owner: ScheduleOwner, deps: DesktopPauseD
     const now = deps.now ?? Date.now
     const tickets = new Map<string, ScheduleClaimTicket>()
     const store = createDesktopToolPauses(now)
-    const landing = createPauseLanding({ store, now, commitDeps: deps.commitDeps ?? productionRunCommitDeps(), report: deps.report ?? reportPageRun })
+    const landing = createPauseLanding({
+        store, now, commitDeps: deps.commitDeps ?? productionRunCommitDeps(), report: deps.report ?? reportPageRun,
+        applyCards: deps.applyCards ?? applyLandedCards,
+    })
     return {
         // No outbox here, so nothing is ever full.
         outboxFull: async () => false,

@@ -3,6 +3,7 @@
  * conversation writer, the tool loop, the gate, the local pause store and the folder client. FAKE: the model (the request seam
  * plays the provider's tool round), the native folder side behind the invoke wire, the byte store, the save loop and the
  * clock. The test file declares the module mocks and passes its `vi.hoisted` store holder in. Synthetic data only.
+ * `appData` turns the schedule's app-data switch on, with two closed characters the assistant may always read.
  */
 import { expect, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -11,6 +12,7 @@ import { resetPageStorageModeForTests, setPageStorageMode } from '../../../../st
 import { DBState } from '../../../../stores.svelte'
 import type { OpenAIChat } from '../../../index.svelte'
 import type { ToolLoopState } from '../../../request/toolLoop'
+import { addReadGrant } from '../../../mcp/appdata/appDataReadGrants'
 import type { UsageSinkEntry } from '../../../../usage/usageCapture'
 import { resetAutoApproveForTests } from '../../../mcp/autoApprove.svelte'
 import { folderGrantRunCount, folderGrantRunEnded, resetFolderGrantsForTests } from '../../../mcp/folder/folderGrants'
@@ -48,6 +50,15 @@ export const PAIR_IDS = [`${KEY}/u`, `${KEY}/a`]
 export const SCHEDULE_TEXT = 'good morning'
 export const HOUR = 3_600_000
 export const TOOL_PAUSES_STORE_KEY = TOOL_PAUSES_KEY
+/** The assistant's reads epoch of a rig with `appData`. */
+export const EPOCH = 'e1'
+
+/** A closed character of a rig with `appData`. */
+const character = (chaId: string): Record<string, unknown> => ({
+    type: 'character', chaId, name: `Name ${chaId}`, desc: 'd0', firstMessage: 'f0', systemPrompt: 's0', creatorNotes: '', backgroundHTML: '',
+    chatPage: 0, chats: [{ id: `${chaId}-chat`, message: [], note: '', name: '', localLore: [] }],
+    globalLore: [], customscript: [], alternateGreetings: ['g0'], triggerscript: [],
+})
 
 /** One remembered folder as `folder_grants_list` reports it. */
 export type GrantRow = Record<string, unknown> & { id: string, label: string, canon: string, state: string }
@@ -74,6 +85,7 @@ export type RigStart = {
     setupExtra?: SetupOptions
     deps?: DesktopPauseDeps
     seams?: Partial<ScheduledRunSeams>
+    appData?: boolean
 }
 
 export function createDesktopRig(h: { store: ByteStore | null }) {
@@ -88,6 +100,7 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
     let prompts: OpenAIChat[][] = []
     let reports: PageRunReport[] = []
     let usage: (UsageSinkEntry | null)[] = []
+    let failing = new Set<number>()
 
     const request = vi.fn(async (_copy: unknown, sent: Sent) => {
         prompts.push(sent.formated.map((message) => ({ ...message })))
@@ -97,6 +110,9 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
             sent.usageSink?.(entry)
         }
         await round(sent.toolLoop, n)
+        if (failing.has(n)) {
+            return { type: 'fail', result: 'provider down', noRetry: true }
+        }
         return sent.toolLoop.signal?.aborted === true ? { type: 'fail', result: 'stopped' } : { type: 'success', result: replyText }
     })
 
@@ -119,6 +135,8 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
         userTurns: (n: number): string[] => (prompts[n - 1] ?? []).filter((message) => message.role === 'user').map((message) => message.content),
         setRound(next: Round) { round = next },
         setReply(next: string) { replyText = next },
+        /** Request `n`, counted from 1, fails after its round. */
+        failRequest(n: number) { failing.add(n) },
         /** The usage request `n` reports, counted from 1. */
         setUsage(next: (UsageSinkEntry | null)[]) { usage = next },
         turns: (): Turn[] => getSavedConversation(CONVERSATION_ID)!.turns,
@@ -183,8 +201,8 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
         async start(options: RigStart = {}): Promise<ScheduledRunner> {
             harness = await setup({
                 itemExtra: { tools: true, onException: 'pause', pauseHours: 5, ...options.itemExtra },
-                auth: { tools: true, files: true },
-                conversationExtra: { assistantId: ASSISTANT },
+                auth: { tools: true, files: true, ...(options.appData ? { appData: true } : {}) },
+                conversationExtra: { assistantId: ASSISTANT, ...(options.appData ? { mode: 'hybrid' } : {}) },
                 presetExtra: { model: 'gpt4o' },
                 ...options.setupExtra,
             })
@@ -211,7 +229,16 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
                 }
             }
             const db = DBState.db as unknown as { utilityAssistants: unknown[] }
-            db.utilityAssistants = [{ v: 1, id: ASSISTANT, presetId: 'p1', name: 'Fixer' }]
+            db.utilityAssistants = [{ v: 1, id: ASSISTANT, presetId: 'p1', name: 'Fixer', ...(options.appData ? { readsAppData: true, readsEpoch: EPOCH } : {}) }]
+            if (options.appData) {
+                Object.assign(DBState.db as unknown as Record<string, unknown>, {
+                    characters: [character('C'), character('D')], characterOrder: ['C', 'D'], modules: [], enabledModules: [],
+                    personas: [{ id: 'p', name: 'Me', personaPrompt: 'old persona', note: '', icon: '' }], selectedPersona: 0,
+                    botPresets: [], botPresetsId: 0, loadouts: [], plugins: [], temperature: 80, username: 'Me', personaPrompt: 'old persona',
+                })
+                await addReadGrant(ASSISTANT, 'C', EPOCH)
+                await addReadGrant(ASSISTANT, 'D', EPOCH)
+            }
             round = options.round ?? (async (loop, n) => { if (n === 1) { await write(loop) } })
             replyText = options.reply ?? 'Done.'
             pauseDeps = options.deps ?? {}
@@ -234,6 +261,7 @@ export function createDesktopRig(h: { store: ByteStore | null }) {
             prompts = []
             reports = []
             usage = []
+            failing = new Set()
             rig.rows = []
         },
 

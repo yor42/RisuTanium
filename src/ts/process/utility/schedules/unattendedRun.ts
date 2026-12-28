@@ -4,6 +4,7 @@ import type { AdvertisedTool } from '../advertisedFor'
 import type { ChecklistItem } from '../conversations/checklist'
 import type { Step } from '../conversations/conversationModel'
 import type { ToolLoopState, UnattendedException, UnattendedRun, UnattendedServices } from '../../request/toolLoop'
+import type { PauseCards } from './pausedCall'
 import type { RunRow } from './runContinuation'
 import type { OpenRunFolders, RunFolders } from './runFolderGrants'
 import type { LoopRun, RunLoop } from './scheduledRun'
@@ -28,8 +29,9 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  * `steps` collects every call's step as a chat stores it, the first `STEPS_MAX` kept and the rest counted; of a
  * sub-task's own calls the folder calls are among them and the pure ones stay with the sub-task.
  *
- * In the desktop app an arm with `appData` adds the app-data reads and, for a first part, the suggestion tools, for an assistant
- * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`).
+ * In the desktop app an arm with `appData` adds the app-data reads and the suggestion tools, in every part, for an assistant
+ * that reads app data. Suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`). A run
+ * that stops to ask keeps them in the waiting call (`pausedCards`), so a later part starts from them.
  *
  * A first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`). In the desktop app
  * the runner stores it with the reply; on the server it is posted as a record of its own after the reply, and the reply's step
@@ -43,12 +45,17 @@ const CHECKLIST_TOOL_NAME = 'update_checklist'
 
 type UsageProgress = NonNullable<PresetRequestRest['usageProgress']>
 
-/** `LoopRun` for a part of a run that goes on: what its earlier parts did. */
-export type ContinuedLoopRun = LoopRun & { earlier?: readonly RunRow[] }
+/** `LoopRun` for a part of a run that goes on: what its earlier parts did and suggested. */
+export type ContinuedLoopRun = LoopRun & { earlier?: readonly RunRow[], earlierCards?: PauseCards }
 
 /** `RunLoop` with the record of a run that may hold a call or goes on: the earlier rows and this part's, calls grouped. */
 export type RecordingRunLoop = RunLoop & {
     rows?: () => RunRow[]
+    /**
+     * The suggestions of every part so far, to keep with a question or a landing, or undefined when there are none. It holds
+     * nothing for an apply. Only a loop of the desktop app has it.
+     */
+    pausedCards?: () => PauseCards | undefined
     /** Lets go of what the loop holds open. Safe to call more than once. */
     close?: () => void
 }
@@ -137,11 +144,12 @@ async function recordRun(run: ContinuedLoopRun): Promise<Recorder> {
 
 /**
  * What a run that may read app data needs, loaded before its loop is built: null when its conversation is unbound or its
- * assistant does not read app data. `register` makes the loop an app-data run and, unless the run goes on from an earlier
- * part (it has nowhere to keep cards), gives it a suggestion sink; the answer is the loop's `cards`, or undefined.
+ * assistant does not read app data. `register` makes the loop an app-data run and, when `suggests`, gives it a suggestion
+ * sink that starts from the earlier parts' cards; the answer is the loop's `cards` and, in the desktop app (`!serverFolder`),
+ * `pausedCards`, or undefined without a sink.
  */
-async function loadAppData(run: ContinuedLoopRun) {
-    const [{ readsAppDataFor }, { findAssistant }, { registerAppDataRun, stillAllowed }, { raiseException }, { unattendedText, unattendedSchema }, sink, proposals, cardModel, limits, { readUtilityLimits }, runCards, { DBState }] = await Promise.all([
+async function loadAppData(run: ContinuedLoopRun, suggests: boolean, serverFolder: boolean) {
+    const [{ readsAppDataFor }, { findAssistant }, { registerAppDataRun, stillAllowed }, { raiseException }, { unattendedText, unattendedSchema }, sink, proposals, cardModel, limits, { readUtilityLimits }, runCards, { DBState }, { turnBudget }, { PAUSE_CARDS_BYTES }] = await Promise.all([
         import('../utilityConversation.svelte'),
         import('../assistants/assistantModel'),
         import('../../mcp/appdata/appDataRun'),
@@ -154,6 +162,8 @@ async function loadAppData(run: ContinuedLoopRun) {
         import('../conversations/conversationLimits'),
         import('./runCardApply'),
         import('../../../stores.svelte'),
+        import('../conversations/conversationModel'),
+        import('./pausedCall'),
     ])
     const assistantId = run.assistantId
     const readsEpoch = assistantId === null ? null : findAssistant(assistantId)?.readsEpoch ?? null
@@ -162,7 +172,7 @@ async function loadAppData(run: ContinuedLoopRun) {
     }
     const runId = schedRunId(run.id, run.slot, run.slotAt)
     return {
-        register: (loop: ToolLoopState): (() => JsonObject) | undefined => {
+        register: (loop: ToolLoopState): { cards: () => JsonObject, pausedCards?: () => PauseCards | undefined } | undefined => {
             registerAppDataRun(loop, {
                 // Nothing is open for a run nobody watches, and the run id matches no conversation-long permission of the page.
                 target: null,
@@ -170,21 +180,27 @@ async function loadAppData(run: ContinuedLoopRun) {
                 allowed: () => readsAppDataFor(assistantId) && findAssistant(assistantId)?.readsEpoch === readsEpoch,
                 onRefused: (tool) => { if (loop.unattended !== undefined) { raiseException(loop.unattended, tool, null, 'refused') } },
             })
-            if (run.earlier !== undefined) {
+            if (!suggests) {
                 return undefined
             }
             const db = DBState.db
+            const userLimit = readUtilityLimits(db).turnBytes
+            // The cards of a run that can wait must fit the waiting call: the sink takes half of this limit.
+            const turnBytesLimit = !serverFolder && (run.approve !== undefined || run.earlier !== undefined)
+                ? Math.min(turnBudget(userLimit), 2 * (PAUSE_CARDS_BYTES - 4096))
+                : userLimit
             // Only this reply's suggestions count: older cards left over would otherwise stop the schedule for good.
             const held = sink.createIrisCardSink({
                 limit: limits.readIrisCardLimit(db),
                 storedPending: 0,
                 toolLimits: { delete: limits.readIrisPendingDeleteLimit(db), create: limits.readIrisPendingCreateLimit(db) },
-                turnBytesLimit: readUtilityLimits(db).turnBytes,
+                turnBytesLimit,
+                ...(run.earlierCards === undefined ? {} : { earlier: cardModel.draftsOfMember(run.earlierCards.member) }),
                 signal: run.signal,
                 allowed: () => stillAllowed(loop),
             })
             proposals.registerIrisProposalSink(loop, held.sink)
-            return () => {
+            const cards = (): JsonObject => {
                 const items = held.items()
                 if (items.length === 0) {
                     return {}
@@ -192,6 +208,12 @@ async function loadAppData(run: ContinuedLoopRun) {
                 runCards.holdRunCards(runId, { conversationId: run.conversationId, turnId: pageReplyId(run.id, run.slot, run.slotAt), assistantId, readsEpoch, readAuth: run.readAuth })
                 return { [cardModel.IRIS_CARDS_KEY]: cardModel.irisCardsMember(items, held.full()) }
             }
+            const pausedCards = (): PauseCards | undefined => {
+                const items = held.items()
+                // The epoch of the first suggestions stays: a later one must not permit cards made before a change.
+                return items.length === 0 ? undefined : { readsEpoch: run.earlierCards?.readsEpoch ?? readsEpoch, member: cardModel.irisCardsMember(items, held.full()) }
+            }
+            return { cards, ...(serverFolder ? {} : { pausedCards }) }
         },
         /** The advertised tools with the sentences that expect a person to answer replaced. */
         definitions: (tools: AdvertisedTool[]): AdvertisedTool[] => tools.map((tool) => tool.mcpURL === 'internal:iris' || tool.mcpURL === 'internal:appdata'
@@ -240,7 +262,9 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
     // The server runner never gets these tools, whatever its state file says.
     const wantsAppData = auth.appData === true && !serverFolder
-    const appData = wantsAppData ? await loadAppData(run) : null
+    // A part that goes on keeps its suggestions in the waiting call and its landing, which only the desktop app has.
+    const suggests = run.earlier === undefined || !serverFolder
+    const appData = wantsAppData ? await loadAppData(run, suggests, serverFolder) : null
     const pureAllowed = pureToolsAllowed(run.copy.model, true)
     const conversation = getSavedConversation(run.conversationId)
     // A part that goes on lands through a stored record, which has no place for a list.
@@ -249,7 +273,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const scope = buildTurnScope({
         ...assembleRunScope({
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed, checklistAllowed: changesChecklist,
-            subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && run.earlier === undefined, services: serviceTools, grants: held?.grants ?? null,
+            subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && suggests, services: serviceTools, grants: held?.grants ?? null,
         }),
         folderDelete: auth.files && auth.deletes === true,
     })
@@ -315,7 +339,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         },
     }
     // Registered in the step the tools are advertised in, so no call meets one without the other.
-    const cards = appData?.register(loop)
+    const suggested = appData?.register(loop)
     let checklist: ChecklistItem[] | null = null
     if (changesChecklist) {
         registerChecklistSink(loop, (items) => {
@@ -389,5 +413,5 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
         kept: () => { loop.unattended?.onException({ tool: CHECKLIST_TOOL_NAME, cap: 'free', outcome: refusedAs, reason: 'checklist-changed' }) },
     }
     const tools = appData === null ? scope.tools : appData.definitions(scope.tools)
-    return { state: loop, executedTool: () => dispatched > 0, tools, report, steps, usageProgress, ...(cards === undefined ? {} : { cards }), ...(changesChecklist ? { checklist: checklistChange } : {}), ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
+    return { state: loop, executedTool: () => dispatched > 0, tools, report, steps, usageProgress, ...suggested, ...(changesChecklist ? { checklist: checklistChange } : {}), ...(record === null ? {} : { rows: record.rows }), ...(held === null ? {} : { close: held.close }) }
 }

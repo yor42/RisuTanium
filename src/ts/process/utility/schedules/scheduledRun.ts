@@ -18,6 +18,7 @@ import { checkSummary, effectiveSummaryBytes, overWindow, shouldAutoCompact, sum
 import { readUtilityLimits } from '../conversations/conversationLimits'
 import { readChecklist, type ChecklistItem } from '../conversations/checklist'
 import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
+import { draftsOfMember } from '../conversations/irisCards'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'
@@ -63,7 +64,7 @@ import { CHECKLIST_ATTEMPT, PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } fro
 import { checklistHeader, listBasis } from './checklistRecord'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, RUN_ASKED_MAX, triedRead,
-    type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
+    type FullRead, type ListedPause, type LivePause, type NoReply, type PauseAsk, type PauseCards, type PauseCreateBody, type PauseEntry, type PausedCallOutcome,
     type ResumeFacts,
 } from './pausedCall'
 import type { NodePauseSeams } from './nodePauses'
@@ -429,7 +430,7 @@ type RunPart = {
     /** The approver of a run that may hold a call; undefined for one that may not. */
     approver: (usageSoFar: () => TokenUsage | null) => Promise<ToolLoopState['approve']>
     /** What the part's tool loop starts with, from the earlier parts; null for a first part. */
-    seed: { rounds: number, covers: number, earlier: readonly RunRow[] } | null
+    seed: { rounds: number, covers: number, earlier: readonly RunRow[], cards?: PauseCards } | null
     /** The usage of the earlier parts, which a record of this part adds its own to. */
     usage: TokenUsage | null
 }
@@ -537,6 +538,8 @@ type Further = {
     external: ExternalMember | null
     /** The steps of the earlier parts. */
     steps: RunSteps
+    /** The suggestions of the earlier parts. */
+    cards?: PauseCards
 }
 
 /** The usage a waiting call's blob carries; null when it holds none. */
@@ -640,9 +643,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     let stale = false
     /**
      * The landing records of waiting calls the server has not answered yet, by entry key; `claim` is the entry's claim id or
-     * null, and `body64` the reply a record carries.
+     * null, `body64` the reply a record carries and `cards` the suggestions of a run of the desktop app.
      */
-    const pendingFinishes = new Map<string, { claim: string | null, header: string, body64?: string }>()
+    const pendingFinishes = new Map<string, { claim: string | null, header: string, body64?: string, cards?: PauseCards }>()
 
     /** One try of a kept landing record. It is forgotten once the server answered it, or can never take it. */
     async function deliverFinish(pauses: NodePauseSeams, key: string): Promise<FinishResult> {
@@ -652,7 +655,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         let answer: RunnerAnswer
         try {
-            answer = await pauses.finish(key, held.claim, held.header, held.body64)
+            answer = held.cards === undefined
+                ? await pauses.finish(key, held.claim, held.header, held.body64)
+                : await pauses.finish(key, held.claim, held.header, held.body64, held.cards)
         } catch {
             return 'kept'
         }
@@ -734,7 +739,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             }
             // The folder the call acts on; the Node server's folder is no grant, so its entries have no such member.
             const target = ctx.loop === null ? null : targetOf(ctx.loop.state, ask.call.args)
-            const pause = target?.kind === 'grant' ? { ...entry, folderKey: target.entry.rootKey } : entry
+            // A part without app data has no cards of its own; the earlier ones stay with the entry.
+            const cards = ctx.loop?.pausedCards?.() ?? further?.cards
+            const pause = { ...entry, ...(target?.kind === 'grant' ? { folderKey: target.entry.rootKey } : {}), ...(cards === undefined ? {} : { cards }) }
             return { key: schedRecordKey(item.id, due.slot, due.slotAt, PAUSE_ATTEMPT), restoreGen: ctx.restoreGen, hours, pause }
         }
         return createPauseApprover({
@@ -764,7 +771,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     ...(further === undefined ? {} : { noReply: stoppedAs(ctx, run) }),
                 })
                 // Kept before the first try, so a try that fails is repeated by later passes.
-                pendingFinishes.set(body.key, { claim: null, header })
+                pendingFinishes.set(body.key, { claim: null, header, ...(body.pause.cards === undefined ? {} : { cards: body.pause.cards }) })
                 await deliverFinish(pauses, body.key)
             },
             track: (work) => { ctx.pauseWork = work },
@@ -1178,8 +1185,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 ...(body === null ? {} : { bodyBytes: body.length }),
                 steps: ctx.steps?.(),
             })
+            const cards = ctx.loop?.pausedCards?.() ?? entry.cards
             // Kept before the first try, so a try that fails is repeated by later passes.
-            pendingFinishes.set(key, { claim, header, ...(body === null ? {} : { body64: utf8ToBase64(body) }) })
+            pendingFinishes.set(key, { claim, header, ...(body === null ? {} : { body64: utf8ToBase64(body) }), ...(cards === undefined ? {} : { cards }) })
             recorded = true
             return await deliverLanding(pauses, key, on.startedAt, on.caps.minutes, ctx)
         }
@@ -1217,7 +1225,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
 
         const part: RunPart = {
-            userText: `${item.text}\n\n${continuationNote(rows)}`,
+            userText: `${item.text}\n\n${continuationNote(rows, entry.cards === undefined ? [] : draftsOfMember(entry.cards.member).drafts)}`,
             note: async (_n, tokens) => {
                 const day = await pauses.chargeDay(ticket, tokens, false, seams.now)
                 return day.ok === false ? day : { ok: true }
@@ -1244,9 +1252,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 const { folderTargetOf } = await import('../../mcp/folder/folderApproval')
                 return pauseApprover(node, pauses, pause.hours, item, { slot: live.slot, slotAt: live.slotAt }, ctx, run, copy, usageSoFar, folderCoversUsed, folderTargetOf, {
                     claim, asked: stored.asked, tools, external: entry.external ?? null, steps: readStepsMember(entry.blob.steps) ?? NO_STEPS,
+                    cards: entry.cards,
                 })
             },
-            seed: { rounds: stored.rounds, covers: stored.covers + on.covers, earlier: rows },
+            seed: { rounds: stored.rounds, covers: stored.covers + on.covers, earlier: rows, cards: entry.cards },
             usage: firstUsage,
         }
 
@@ -2170,6 +2179,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     // A part that goes on: a further new file under a name of the model's own needs a yes (no saved permission
                     // covers it), judged against what the run made in every part.
                     ...(part.seed === null ? {} : { earlier: part.seed.earlier }),
+                    ...(part.seed?.cards === undefined ? {} : { earlierCards: part.seed.cards }),
                     ...(ceiling ? {
                         authorityCeiling: ({ change }: Parameters<NonNullable<ToolLoopState['authorityCeiling']>>[0]) =>
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),

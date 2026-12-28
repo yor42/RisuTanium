@@ -4,6 +4,7 @@ import { saveAndWait, type RunCommitDeps } from 'src/ts/storage/commitWait'
 import { bootBaselineStamp } from 'src/ts/storage/store2/baselineStamp'
 import { restoreInProgress } from '../../../drive/restoreInProgress'
 import { DBState } from '../../../stores.svelte'
+import { IRIS_CARDS_KEY } from '../conversations/irisCards'
 import { readUtilityLimits } from '../conversations/conversationLimits'
 import { readOnlyReason, type Step } from '../conversations/conversationModel'
 import { getSavedConversation, importScheduledPair, withdrawScheduledTurn } from '../conversations/conversationStore'
@@ -11,7 +12,10 @@ import { reloadOpenConversation, utilityCannotSave, utilityConversation } from '
 import { utilityRunLive } from '../utilityRuns.svelte'
 import { goneOfOnPage } from './nodeIntakeHost'
 import type { RunnerAnswer } from './nodeRunnerTransport'
+import { readPauseCards, type PauseCards } from './pausedCall'
 import { noticeName } from './runCopy'
+import type { RunCardFacts } from './runCardApply'
+import { snapshotInStateFile } from './scheduleClaimPort'
 import type { PageRunReport, PausedRun } from './scheduledRun'
 import { readExternalMember } from './schedExternal'
 import { fitTurnSteps } from './schedSteps'
@@ -19,13 +23,14 @@ import { pageMessageId, schedRunId } from './schedTools'
 import { failureReasonOf, readBlob, runStepsOf, scheduledPairOf, type IntakeBlob } from './scheduleIntake'
 import { runIdsOf } from './scheduleList'
 import { showReport } from './scheduleRunEvents'
-import { scheduleStateSealed } from './scheduleState'
+import { scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { readToolsMember } from './scheduleToolReport'
 import type { ToolPauses } from './toolPauses'
 
 /**
  * How a paused run of the desktop app reaches its conversation: `takeBack` removes the run's own unanswered message while a
  * question waits, and `finish` lands the message and the reply, or why there is none, as the Node server's landing record does.
+ * The suggestion cards of the run go on the landed turn; a landing with a reply also applies them, after its covered save.
  */
 
 /** Whether the page may change a conversation now: not sealed, no restore, and a save loop that takes changes. */
@@ -60,6 +65,8 @@ export type PauseLandingDeps = {
     commitDeps: RunCommitDeps
     /** What the page shows of a landed run: its refused calls and the servers its reply does not hold. */
     report: (report: PageRunReport) => Promise<void>
+    /** Applies the suggestion cards of a landed reply. */
+    applyCards: (run: string, facts: RunCardFacts) => Promise<void>
 }
 
 function answer(status: number, code: string): RunnerAnswer {
@@ -80,10 +87,27 @@ function replyText(body64: string | undefined): string | null {
     }
 }
 
+/**
+ * The authority the schedule holds now, over the arm the question was asked under; null when it cannot be read or schedules
+ * are off.
+ */
+async function readArmAuth(id: string, armHash: string): Promise<ScheduleArmAuth | null> {
+    const snapshot = await snapshotInStateFile([{ id, armHash }])
+    return snapshot.ok && snapshot.switchOn ? snapshot.views.get(id)?.arm?.auth ?? null : null
+}
+
+/** What applying the landed cards needs; nothing of it depends on the run's own loop. */
+function cardFacts(blob: IntakeBlob, turnId: string, cards: PauseCards, assistantId: string, armHash: string): RunCardFacts {
+    return {
+        conversationId: blob.conversationId ?? '', turnId, assistantId, readsEpoch: cards.readsEpoch,
+        readAuth: () => readArmAuth(blob.id, armHash),
+    }
+}
+
 export function createPauseLanding(deps: PauseLandingDeps) {
     /** The keys whose discard notice was shown this page life. */
     const discarded = new Set<string>()
-    /** What a written pair still owes the person, by entry key; shown after the first covered save. */
+    /** What a written pair still owes: the apply of its cards and its notices, by entry key; done after the first covered save. */
     const owed = new Map<string, () => Promise<void>>()
 
     /** The notices a written pair owes, or nothing. */
@@ -116,8 +140,11 @@ export function createPauseLanding(deps: PauseLandingDeps) {
     }
 
     return {
-        /** Lands one waiting call and removes its entry. 200 only when the entry is gone or nothing is left to do. */
-        async finish(key: string, claim: string | null, header: string, body64?: string): Promise<RunnerAnswer> {
+        /**
+         * Lands one waiting call and removes its entry. 200 only when the entry is gone or nothing is left to do. `given` are
+         * the suggestions of the whole run when a later part made more than the entry holds.
+         */
+        async finish(key: string, claim: string | null, header: string, body64?: string, given?: PauseCards): Promise<RunnerAnswer> {
             const check = await deps.store.finishCheck(key, claim, header)
             if (check.kind === 'answer') {
                 return check.answer
@@ -166,7 +193,10 @@ export function createPauseLanding(deps: PauseLandingDeps) {
             }
             const limit = readUtilityLimits(DBState.db).turnBytes
             const { user, assistant } = scheduledPairOf(key, blob, text, deps.now(), steps)
-            const fitted = fitTurnSteps(assistant, limit, steps.length)
+            const pause = check.entry.pause
+            const cards = given ?? readPauseCards(pause.cards)
+            // Put on before the steps are fitted: the steps give way first and then the text is cut, never the cards.
+            const fitted = fitTurnSteps(cards === null ? assistant : { ...assistant, [IRIS_CARDS_KEY]: cards.member }, limit, steps.length)
             const written = importScheduledPair(conversationId, user, fitted, blob.preset, limit)
             if (written.ok === false && written.reason !== 'exists') {
                 reloadOpenConversation(conversationId)
@@ -174,8 +204,20 @@ export function createPauseLanding(deps: PauseLandingDeps) {
             }
             if (written.ok === true) {
                 const notices = noticesOf(blob, text, wentOn, fitted.external !== undefined)
-                if (notices !== null) {
-                    owed.set(key, notices)
+                const arm = typeof pause.arm === 'object' && pause.arm !== null && 'hash' in pause.arm ? pause.arm.hash : undefined
+                // Only a landing with a reply applies its cards. One that answers `exists` changes no card.
+                const facts = cards !== null && text !== '' && typeof arm === 'string'
+                    ? cardFacts(blob, assistant.id, cards, pause.assistant, arm) : null
+                if (notices !== null || facts !== null) {
+                    owed.set(key, async () => {
+                        // Started first and not awaited: a failing notice must not keep the cards from their one apply.
+                        if (facts !== null) {
+                            deps.applyCards(schedRunId(blob.id, blob.slot, blob.slotAt), facts).catch((error: unknown) => {
+                                console.error('Schedules: The suggestions of a landed run could not be applied:', error)
+                            })
+                        }
+                        await notices?.()
+                    })
                 }
             }
             reloadOpenConversation(conversationId)
@@ -185,10 +227,10 @@ export function createPauseLanding(deps: PauseLandingDeps) {
             if (!await covered(changed ? marks : Math.max(0, deps.commitDeps.getMarkCount() - 1))) {
                 return answer(503, 'pause-not-saved')
             }
-            const notices = owed.get(key)
-            if (notices !== undefined) {
+            const due = owed.get(key)
+            if (due !== undefined) {
                 owed.delete(key)
-                await notices().catch((error: unknown) => {
+                await due().catch((error: unknown) => {
                     console.error('Schedules: A landed run could not be reported:', error)
                 })
             }
