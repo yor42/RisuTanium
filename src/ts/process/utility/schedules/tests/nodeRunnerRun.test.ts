@@ -1306,6 +1306,7 @@ function waitingServer(records: Waiting[] = []) {
         },
         stamp: () => ({ known: true, stamp: 'stamp-1' }),
         runIds: () => new Set([ITEM_ID]),
+        saved: getSavedConversation,
         currentTree: async (judge) => {
             count.proofs += 1
             faults.onProof?.()
@@ -1393,23 +1394,13 @@ describe('T21 waiting replies too long for the model together', () => {
         expect(h.ledger()).toMatchObject({ state: 'done' })
     })
 
-    test('saved turns that are too long by themselves skip the slot before any list read', async () => {
+    test('saved turns that are too long by themselves skip the slot before any claim', async () => {
         const server = waitingServer([waitingRecord(1, 0)])
         const r = await nodeRig({}, { waiting: server.read, estimate: async () => 10_000_000 })
         await r.runner.trigger()
         expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'prompt-too-long' })
-        expect(server.count.lists).toBe(0)
-    })
-})
-
-describe('T20 the server runner makes no summary', () => {
-    test('saved turns at 85% of the window that a summary would help are skipped with no claim', async () => {
-        const estimate: ScheduledRunSeams['estimate'] = async (messages) => (messages.some((message) => message.content === 'earlier question') ? 108_800 : 10)
-        const r = await nodeRig({}, { estimate })
-        await r.runner.trigger()
-        expect(h.ledger()).toMatchObject({ state: 'skipped', reason: 'prompt-too-long' })
+        expect(server.count.lists).toBe(1)
         expect(r.claims).not.toHaveBeenCalled()
-        expect(rig.request).not.toHaveBeenCalled()
     })
 })
 

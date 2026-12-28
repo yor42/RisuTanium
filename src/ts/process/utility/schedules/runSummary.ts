@@ -5,6 +5,9 @@ import { getSavedConversation, writeRecordField } from '../conversations/convers
 import { carriesSummaryText, labelledTurn, reloadOpenConversation, shownTurnOf, type PresetCopy } from '../utilityConversation.svelte'
 import { assembleCompactionPrompt, type LabelledTurn } from '../utilityPrompt'
 import { runPromptMessages } from './runNotes'
+import { sourceFits } from './summaryRecord'
+
+export { sourceFits, summaryStored } from './summaryRecord'
 
 /**
  * The summary a scheduled run makes before it asks for its reply, when the conversation is too long: whether one is worth
@@ -124,37 +127,6 @@ export async function planRunSummary(
         }
     }
     return overWindow(size, window) ? 'too-long' : 'send'
-}
-
-function sameSummary(a: Compaction | null, b: Compaction | null): boolean {
-    if (a === null || b === null) {
-        return a === b
-    }
-    return a.through === b.through && a.createdAt === b.createdAt && a.summary === b.summary
-}
-
-function sameTurn(now: Turn | undefined, read: CoveredTurn): boolean {
-    return now !== undefined && now.id === read.id && now.role === read.role && now.content === read.content
-        && now.state === read.state && now.error === read.error
-}
-
-/**
- * Whether `saved` is still what the request of `source` read: the same earlier summary (no clock decides which is newer) and
- * the same covered turns right after it. Turns added after `through` do not matter.
- */
-export function sourceFits(saved: Conversation, source: SummarySource): boolean {
-    const current = readCompaction(saved) ?? null
-    if (!sameSummary(current, source.previous)) {
-        return false
-    }
-    const from = current === null ? 0 : saved.turns.findIndex((turn) => turn.id === current.through) + 1
-    return source.covered.every((turn, index) => sameTurn(saved.turns[from + index], turn))
-}
-
-/** Whether `compaction` is the summary `saved` holds now. */
-export function summaryStored(saved: Conversation, compaction: Compaction): boolean {
-    const current = readCompaction(saved)
-    return current !== undefined && sameSummary(current, compaction)
 }
 
 /**

@@ -111,7 +111,14 @@ import { folderRootKey } from '../../../mcp/folder/folderUndo'
 import { callMCPTool } from '../../../mcp/mcp'
 import { advertisedToolKey } from '../../../request/toolLoop'
 import { addHttp, armOf, callsTo, originOf, resultOf, sentMethods, streamable, textResult, urlOf, wire } from './runServicesRig'
-import { ITEM_ID } from './scheduledRunHarness'
+import { CONVERSATION_ID, ITEM_ID, NOW } from './scheduledRunHarness'
+import { getSavedConversation } from '../../conversations/conversationStore'
+import { SUMMARY_PREFIX } from '../../utilityPrompt'
+import { outboxAppend } from '../nodeRunnerTransport'
+import { sourceBetween } from '../runSummary'
+import { schedRecordKey } from '../scheduleRecordKey'
+import { basisOf, summaryHeader } from '../summaryRecord'
+import type { ProviderRest } from './nodeRunnerPauseRig'
 import { MARK, createPauseRig, reply, write } from './nodeRunnerPauseRig'
 
 const rig = createPauseRig(h, folders)
@@ -399,5 +406,29 @@ describe('T23: a continuation builds its services anew', () => {
 
         expect(offered).toBe(false)
         expect(initializes()).toBe(1)
+    })
+})
+
+describe('a part that goes on with a summary waiting on the server', () => {
+    test('R12 it sends the summary and not the turns it covers', async () => {
+        await rig.start({ goesOn: true })
+        const source = sourceBetween(getSavedConversation(CONVERSATION_ID)!, null, 0, 1)
+        const body = Buffer.from('SUMMED', 'utf8')
+        const blob = { conversationId: CONVERSATION_ID, through: source.through, basis: await basisOf(source), createdAt: NOW, modelKey: 'gpt4o', usage: null }
+        const header = summaryHeader({ key: schedRecordKey(ITEM_ID, 's0', NOW, 9 as 1), restoreGen: 0, at: NOW, bodyBytes: body.length, blob })
+        expect((await outboxAppend(header, body.toString('base64'))).status).toBe(200)
+        const requests: string[][] = []
+        rig.setResponse((_n: number, rest: ProviderRest) => {
+            requests.push(rest.formated.slice(1).map((message) => message.content))
+            return null
+        })
+
+        await approved()
+        await rig.runner!.trigger()
+
+        expect(requests.length).toBeGreaterThanOrEqual(2)
+        const last = requests[requests.length - 1]
+        expect(last.filter((content) => content.includes(SUMMARY_PREFIX) && content.includes('SUMMED'))).toHaveLength(1)
+        expect(last).not.toContain('earlier question')
     })
 })

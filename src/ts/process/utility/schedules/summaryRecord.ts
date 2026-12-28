@@ -1,14 +1,14 @@
 import { sha256Hex } from '../../../assetHash'
 import type { TokenUsage } from '../../../usage/usageTypes'
-import { HARD_SUMMARY_BYTES, readCompaction, type Conversation } from '../conversations/conversationModel'
+import { HARD_SUMMARY_BYTES, readCompaction, type Compaction, type Conversation, type Turn } from '../conversations/conversationModel'
 import type { SummarySource } from './runSummary'
 
 /**
- * The outbox record of a summary the Node runner made of a long conversation: the header line it posts and the reader of a
- * listed record. The body is the summary as UTF-8. The record names what the summary request read by one SHA-256 (`basis`) over
- * the earlier summary and every covered turn, so a summary is used or stored only while the conversation still holds exactly
- * that. The blob names no occurrence (no `id`, `slot` or `slotAt`): a page that does not know the kind never takes it for a
- * reply.
+ * The outbox record of a summary the Node runner made of a long conversation: the header line it posts, the reader of a
+ * listed record and the test of whether a conversation still is what it read. The body is the summary as UTF-8. The record
+ * names what the summary request read by one SHA-256 (`basis`) over the earlier summary and every covered turn, so a summary
+ * is used or stored only while the conversation still holds exactly that. The blob names no occurrence (no `id`, `slot` or
+ * `slotAt`): a page that does not know the kind never takes it for a reply.
  */
 
 export const SUMMARY_KIND = 'summary'
@@ -78,6 +78,37 @@ export function readSummaryItem(raw: unknown): { key: string, bodyBytes: number,
         return null
     }
     return { key: raw.key, bodyBytes, blob: { conversationId, through, basis, createdAt, modelKey, usage } }
+}
+
+function sameSummary(a: Compaction | null, b: Compaction | null): boolean {
+    if (a === null || b === null) {
+        return a === b
+    }
+    return a.through === b.through && a.createdAt === b.createdAt && a.summary === b.summary
+}
+
+function sameTurn(now: Turn | undefined, read: SummarySource['covered'][number]): boolean {
+    return now !== undefined && now.id === read.id && now.role === read.role && now.content === read.content
+        && now.state === read.state && now.error === read.error
+}
+
+/**
+ * Whether `saved` is still what the request of `source` read: the same earlier summary (no clock decides which is newer) and
+ * the same covered turns right after it. Turns added after `through` do not matter.
+ */
+export function sourceFits(saved: Conversation, source: SummarySource): boolean {
+    const current = readCompaction(saved) ?? null
+    if (!sameSummary(current, source.previous)) {
+        return false
+    }
+    const from = current === null ? 0 : saved.turns.findIndex((turn) => turn.id === current.through) + 1
+    return source.covered.every((turn, index) => sameTurn(saved.turns[from + index], turn))
+}
+
+/** Whether `compaction` is the summary `saved` holds now. */
+export function summaryStored(saved: Conversation, compaction: Compaction): boolean {
+    const current = readCompaction(saved)
+    return current !== undefined && sameSummary(current, compaction)
 }
 
 /**
