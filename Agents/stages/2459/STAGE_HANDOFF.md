@@ -35,6 +35,8 @@ The maintainer decides first whether it is built: SIZING.md section 5 puts it at
 
 T/nodePushFake.cjs (T = `src/ts/storage/tests`) is the fake push service, loaded only by a test's command line. It runs the server's real address check first. No request to a real push service was made by a test.
 
+Checked by hand on 2026-12-28 through Google's push service, with made-up data and the web build of b8374dc39: Chrome 159 on Windows and on a Note 9 with Android 10. Pushes arrived with the page open and closed, and on the phone also after Chrome was swiped away. A press on the phone opened the question. Chrome on Android covered 2 of 5 notices with its own warning that they may be spam; "show" and then a press worked. Why it chose those two is not known, and a server on a real https address was not tried. A reminder's push can meet the same warning.
+
 ## Unresolved
 
 See the known limitations in the PR body.

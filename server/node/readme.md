@@ -63,7 +63,7 @@ A click opens the conversation, or the question that is waiting. A click on a fi
 
 ## Push notifications
 
-Push sends a notification to a device even when no page is open, for two things: a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
+Push sends a notification to a device even when no page is open, for two things: a scheduled run that waits for your permission, and a blocked step in a run whose schedule is set to notify. Turn it on in Settings > Reminders and scheduled runs, with "Notify this device", once in each browser. An open page on a computer still shows its own notification, also when a push can't be delivered. When both arrive, the later one replaces the earlier one.
 
 What it needs:
 
@@ -74,6 +74,8 @@ What it needs:
 Your browser's notification service (Google, Apple, Mozilla or Microsoft) delivers each push. It sees when it was sent, how large it is, how long it stays valid, how urgent it is and which device it goes to. It can't read the text.
 
 The notification shows the first line of the schedule's message and can appear on the lock screen. The reasons for a blocked step are shown in the app. After you change the language or update the server, open the app once on each device, so that new notifications use the new texts.
+
+Chrome on Android sometimes covers a notification with its own warning that it may be spam. Expand the warning and choose to show the notification, then choose to always allow this site. Chrome decides this on the device, and the server can't prevent it.
 
 If you lose a phone, choose "Remove" next to it in the list. This ends its push notifications but does not sign it out. To sign it out, stop the server and remove its key from `save/__known_public_key_hashes.json`. The file does not say which key belongs to which device, so the sure way is to remove every key except the schedule runner's (the `keyHash` in `save/__schedule-runner.json`) and sign in again on every device you keep. Without its key in the list, the runner stops and no scheduled run starts.
 
