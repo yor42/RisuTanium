@@ -252,8 +252,8 @@ const ROWS: Row[] = [
 const WITH_TOOLS = ['NanoGPT', 'Responses', 'Responses through the Custom API']
 const TEXT_ONLY = ROWS.filter((row) => !WITH_TOOLS.includes(row.name))
 const row = (name: string): Row => ROWS.find((candidate) => candidate.name === name)!
-/** Bedrock names its model in the URL; a Cohere, Kobold or Ooba request names none in Roleplay either. */
-const NO_BODY_MODEL = ['Bedrock', 'Cohere', 'Kobold', 'Ooba']
+/** Bedrock names its model in the URL; a Kobold or Ooba request names none in Roleplay either. */
+const NO_BODY_MODEL = ['Bedrock', 'Kobold', 'Ooba']
 const PROMPT_TYPES = ['Kobold', 'Ooba', 'OpenRouter instruct']
 
 function installDb(row: Row, extra: Record<string, unknown> = {}): void {
