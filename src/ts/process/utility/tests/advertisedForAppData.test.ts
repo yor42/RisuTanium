@@ -200,9 +200,9 @@ describe('T-ADV2 the family is offered only by the send of a run and by a schedu
             expect(read(path), path).not.toMatch(/\b(?:advertisedFor|assembleRunScope|buildTurnScope)\s*\(/)
         }
         expect(read(engineFile)).toMatch(/\bappData\s*:\s*appDataInput\s*!==\s*null/)
-        // The loop asks only for an arm with the switch, never on the server, and offers the tools only with loaded app data.
+        // The loop asks only for an arm with the switch, on either host, and offers the tools only with loaded app data.
         const loop = read(loopFile)
-        expect(loop).toMatch(/\bconst wantsAppData = auth\.appData === true && !serverFolder\b/)
+        expect(loop).toMatch(/\bconst wantsAppData = auth\.appData === true\r?\n/)
         expect(loop).toMatch(/\bconst suggests = run\.earlier === undefined \|\| !serverFolder\b/)
         expect(loop).toMatch(/\bconst appData = wantsAppData \? await loadAppData\(run, suggests, serverFolder\) : null\b/)
         expect(loop).toMatch(/\bassembleRunScope\(\{[^{}]*\bappData: appData !== null\b/)

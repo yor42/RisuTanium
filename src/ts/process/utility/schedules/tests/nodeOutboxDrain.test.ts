@@ -29,6 +29,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
+import { cardsHeader } from '../cardsRecord'
 import { createNodeIntakeHost } from '../nodeIntakeHost'
 import { drainDroppedOutbox, resetOutboxDrainForTests } from '../nodeOutboxDrain'
 import { outboxAppend, outboxConsume, outboxList, pauseCreate, pauseList, pauseRemove, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
@@ -54,6 +55,7 @@ afterEach(async () => {
 async function rig(): Promise<{
     append: (key: string, gen: number, id?: string) => Promise<void>
     appendReport: (key: string, gen: number) => Promise<void>
+    appendCards: (key: string, gen: number) => Promise<void>
     restoreClear: (gen: number) => Promise<void>
     posts: PlainToastInit[]
     deps: (over?: Parameters<typeof drainDroppedOutbox>[0]) => Parameters<typeof drainDroppedOutbox>[0]
@@ -93,6 +95,16 @@ async function rig(): Promise<{
             const blob = { v: 1, kind: 'sched', id: 'r1', slot: SLOT, slotAt: SLOT_AT, conversationId: 'c1', stamp: 's1', text: 'ping', preset: null, format: 'm' }
             const tools = toolsMember({ ran: 0, policy: 'deny', rows: [{ tool: 'folder_delete', cap: 'folder-delete', outcome: 'denied', reason: 'class', n: 1 }], overflow: 0, undo: null })
             expect((await outboxAppend(exceptionReportHeader(blob, key, gen, SLOT_AT + 1000, tools), '')).status).toBe(200)
+            as(() => live.authHeader())
+        },
+        appendCards: async (key, gen) => {
+            as(() => runner.token())
+            const body = Buffer.from('{"v":1,"items":[]}', 'utf-8')
+            const header = cardsHeader({
+                key, restoreGen: gen, at: SLOT_AT + 1000, bodyBytes: body.length,
+                blob: { conversationId: 'c1', reply: keyOf(1), schedule: 'r1', armHash: 'h', assistantId: 'as-1', readsEpoch: '', createdAt: 1 },
+            })
+            expect((await outboxAppend(header, body.toString('base64'))).status).toBe(200)
             as(() => live.authHeader())
         },
         restoreClear: async (gen) => {
@@ -151,6 +163,16 @@ describe('T3-21 the dropped drain', () => {
         expect(await r.listed('dropped')).toEqual([keyOf(1), keyOf(2)].sort())
         await drainDroppedOutbox(r.deps())
         expect(r.posts).toEqual([{ kind: 'info', text: COPY }])
+        expect(await r.listed('dropped')).toEqual([])
+    }, 60_000)
+
+    test('T17 a dropped set of cards is consumed with no notice', async () => {
+        const r = await rig()
+        await r.appendCards(keyOf(11), 0)
+        await r.restoreClear(1)
+        expect(await r.listed('dropped')).toEqual([keyOf(11)])
+        await drainDroppedOutbox(r.deps())
+        expect(r.posts).toEqual([])
         expect(await r.listed('dropped')).toEqual([])
     }, 60_000)
 

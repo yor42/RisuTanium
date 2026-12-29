@@ -570,6 +570,66 @@ describe('cards that are not applied', () => {
 const reading = (loop: ToolLoopState, id: string) => callMCPTool('app_read', { kind: 'character', id, part: 'info' }, { mcpURL: 'internal:appdata', toolLoop: loop })
 const textOf = (result: unknown): string => JSON.stringify(result)
 
+// T32, a guard: the desktop app sets no `halt`, so a permission that can't be read is still written on every card.
+describe('without halt every card gets the reason it got before', () => {
+    /** A desktop run whose two cards are applied over a claim port that answers as `snapshot` says, with the reads counted. */
+    async function appliedWith(snapshot: ((real: Harness['port']['snapshot']) => Harness['port']['snapshot']) | null, between: () => unknown = () => { }): Promise<{ reads: number }> {
+        const counted = { reads: 0 }
+        let applying = false
+        await desktop()
+        const real = h.port.snapshot.bind(h.port)
+        const port = { ...h.port, snapshot: async (items: Parameters<typeof real>[0]) => {
+            if (!applying) {
+                return await real(items)
+            }
+            // The runner's own pass reads the state too; only the reads a card asks for are counted.
+            counted.reads += new Error().stack?.includes('readAuth') === true ? 1 : 0
+            return await (snapshot === null ? real : snapshot(real))(items)
+        } }
+        runner!.stop()
+        runner = createScheduledRunner({ ...h.seams, port, loopFor: desktopLoop, pageReport: async (report) => {
+            await between()
+            applying = true
+            applies.push(applyRunCards(report))
+        } })
+        provider(suggestBoth)
+        await run()
+        return counted
+    }
+
+    const BOTH = [{ kind: 'pending', left: 'permission' }, { kind: 'pending', left: 'permission' }]
+
+    test('a state that cannot be read', async () => {
+        await appliedWith(() => async () => ({ ok: false, reason: 'unreadable' }) as never)
+
+        expect(cards()).toEqual(BOTH)
+    })
+
+    test('a read that rejects', async () => {
+        await appliedWith(() => async () => { throw new Error('lost') })
+
+        expect(cards()).toEqual(BOTH)
+    })
+
+    test('a damaged "Always" file', async () => {
+        await appliedWith(null, async () => {
+            const { APPDATA_READ_GRANTS_KEY } = await import('../../../mcp/appdata/appDataReadGrants')
+            const { getAppStore } = await import('../../../../storage/store/appStore')
+            await (await getAppStore()).write(APPDATA_READ_GRANTS_KEY, new TextEncoder().encode('{'), 'unconditional')
+        })
+
+        expect(cards()).toEqual(BOTH)
+        expect([character('C').desc, character('D').desc]).toEqual(['d0', 'd0'])
+    })
+
+    test('a refused save lock: the permission is read once per card tried, never again after `failed`', async () => {
+        const { reads } = await appliedWith(null, () => { posted.lock = false })
+
+        expect(cards()).toEqual([{ kind: 'pending', left: 'failed' }, { kind: 'pending', left: 'failed' }])
+        expect(reads).toBe(2)
+    })
+})
+
 describe('the loop a run gets', () => {
     test('only "Always" admits a character: not a conversation-long permission of the page, not the open character', async () => {
         await desktop()
@@ -610,16 +670,18 @@ describe('the loop a run gets', () => {
         expect(read.kind === 'items' && read.full).toBe(true)
     })
 
-    test('the server runner gets none of these tools and its gate refuses them', async () => {
+    test('the server runner gets the same app-data tools and its gate lets them read', async () => {
         await desktop({}, { loopFor: unattendedLoopFor })
         const out: unknown[] = []
         const sent = provider(async (loop) => { out.push(await reading(loop, 'C')) })
 
         await run()
 
-        expect(sent[0].tools!.map((tool) => tool.name).filter((name) => name.startsWith('app_') || name.startsWith('iris-'))).toEqual([])
-        expect(textOf(out[0])).toContain('Not allowed in this scheduled run')
-        expect(reports[0].tools?.exceptions).toMatchObject([{ tool: 'app_read', reason: 'class' }])
+        const names = sent[0].tools!.map((tool) => tool.name)
+        expect(names).toContain('app_read')
+        expect(names).toContain('iris-propose-character-edit')
+        expect(textOf(out[0])).not.toContain('Not allowed in this scheduled run')
+        expect(reports[0].tools?.exceptions ?? []).toEqual([])
     })
 
     const goingOn = (earlier: ContinuedLoopRun['earlier']): ContinuedLoopRun => ({

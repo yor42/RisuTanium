@@ -9,7 +9,9 @@ import {
 } from './scheduleIntake'
 import type { IntakeCount, IntakeTrigger } from './scheduleHostLifecycle'
 import { readSchedules } from './scheduleList'
-import { outboxBody, outboxConsume, outboxList, type RunnerAnswer } from './nodeRunnerTransport'
+import { outboxBody, outboxConsume, outboxList, outboxTake, type RunnerAnswer } from './nodeRunnerTransport'
+import { isCardsItem } from './cardsRecord'
+import type { CardsIntakeSeams } from './cardsIntake'
 import { isChecklistItem } from './checklistRecord'
 import type { ChecklistIntakeSeams } from './checklistIntake'
 import type { SummaryIntakeSeams } from './summaryIntake'
@@ -20,9 +22,11 @@ import { isSummaryItem } from './summaryRecord'
  * whole listing once and `outboxList()` serves the pages from that cache, never a second listing. A deliverable record is
  * synthesised into a `done` row (the core defers an occurrence with no row, and `done` is never reportable) and a terminal
  * V1 listing; an unreadable record has no blob, so the core holds it and never consumes it. Dropped records are the dropped
- * drain's. A summary or checklist record is no reply: the listing sets it aside for `importSetAside` and the core never sees
- * it. The consume carries the cached listing's `restoreGen`. The server refuses to remove, as deliverable, a record a restore has
- * dropped (409), and the core holds the occurrence. The acknowledgement is a no-op: on Node the consume is the delivery mark.
+ * drain's. A summary, checklist or suggestion-cards record is no reply: the listing sets it aside for `importSetAside` and the
+ * core never sees it. The core's consume carries the cached listing's `restoreGen`; `outboxConsumeAt` and `outboxTake` are
+ * given the record's own, because a later listing empties the cache while cards are still being applied. The server refuses to
+ * remove, as deliverable, a record a restore has dropped (409), and the core holds the occurrence. The acknowledgement is a
+ * no-op: on Node the consume is the delivery mark.
  */
 
 const LIST_LIMIT = 64
@@ -39,10 +43,16 @@ interface Cached {
     items: JsonRecord[]
 }
 
-/** The Node host: the intake core's host, plus the summary and checklist records its latest listing set aside. */
+export type NodeTakeResult = 'taken' | 'busy' | 'absent' | 'free'
+
+/** The Node host: the intake core's host, plus the records its latest listing set aside and what cards need of the outbox. */
 export type NodeIntakeHost = IntakeHost & {
-    /** The summaries and checklists of the latest listing, handed out once. */
+    /** The summaries, checklists and cards of the latest listing, handed out once. */
     takeSummaries(): unknown[]
+    /** Takes or renews this page's take of one record, or lets it go with `free`. */
+    outboxTake(key: string, by: string, restoreGen: number, free?: boolean): Promise<SchedAnswer<{ result: NodeTakeResult }>>
+    /** Consumes one record as delivered under the `restoreGen` given, without a cached listing. */
+    outboxConsumeAt(key: string, restoreGen: number): Promise<SchedAnswer<SchedOutboxConsumed>>
 }
 
 const refusedOf = (answer: RunnerAnswer): SchedAnswer<never> => ({
@@ -86,6 +96,21 @@ function itemOf(raw: unknown): { item: JsonRecord, row: SchedOutcomeRow | null }
     return { item, row: { claimKey: raw.key, id: blob.id, slot: blob.slot, slotAt: blob.slotAt, state: 'done', at } }
 }
 
+function isTakeResult(value: unknown): value is NodeTakeResult {
+    return value === 'taken' || value === 'busy' || value === 'absent' || value === 'free'
+}
+
+function consumeAt(key: string, restoreGen: number): Promise<SchedAnswer<SchedOutboxConsumed>> {
+    return guarded(async (): Promise<SchedAnswer<SchedOutboxConsumed>> => {
+        const answer = await outboxConsume(key, 'deliver', restoreGen)
+        const body = answer.body
+        if (answer.status !== 200 || !isRecord(body) || (body.result !== 'removed' && body.result !== 'absent')) {
+            return answer.status === 200 ? { kind: 'lost' } : refusedOf(answer)
+        }
+        return { kind: 'ok', value: { result: body.result, flushed: body.flushed !== false } }
+    })
+}
+
 export function createNodeIntakeHost(): NodeIntakeHost {
     let cache: Cached | null = null
     let summaries: unknown[] = []
@@ -108,7 +133,7 @@ export function createNodeIntakeHost(): NodeIntakeHost {
             }
             restoreGen = body.restoreGen
             for (const raw of body.items) {
-                if (isSummaryItem(raw) || isChecklistItem(raw)) {
+                if (isSummaryItem(raw) || isChecklistItem(raw) || isCardsItem(raw)) {
                     aside.push(raw)
                     continue
                 }
@@ -163,16 +188,15 @@ export function createNodeIntakeHost(): NodeIntakeHost {
             }
             return { kind: 'ok', value: { b64: body.b64, total: body.total } }
         }),
-        outboxConsume: (key) => guarded(async (): Promise<SchedAnswer<SchedOutboxConsumed>> => {
-            if (cache === null) {
-                return { kind: 'unavailable' }
-            }
-            const answer = await outboxConsume(key, 'deliver', cache.restoreGen)
+        outboxConsume: async (key) => cache === null ? { kind: 'unavailable' } : await consumeAt(key, cache.restoreGen),
+        outboxConsumeAt: consumeAt,
+        outboxTake: (key, by, restoreGen, free) => guarded(async (): Promise<SchedAnswer<{ result: NodeTakeResult }>> => {
+            const answer = await outboxTake(key, by, restoreGen, free)
             const body = answer.body
-            if (answer.status !== 200 || !isRecord(body) || (body.result !== 'removed' && body.result !== 'absent')) {
+            if (answer.status !== 200 || !isRecord(body) || !isTakeResult(body.result)) {
                 return answer.status === 200 ? { kind: 'lost' } : refusedOf(answer)
             }
-            return { kind: 'ok', value: { result: body.result, flushed: body.flushed !== false } }
+            return { kind: 'ok', value: { result: body.result } }
         }),
         ack: async () => ({ kind: 'ok', value: true }),
     }
@@ -232,12 +256,16 @@ function reportWithoutReplyOf(key: string, blob: IntakeBlob): Promise<void> | vo
 }
 
 /**
- * The records a listing set aside: the summaries, then the checklists, which come after the replies they name. A failure of
- * either is only logged and does not stop the other.
+ * The records a listing set aside: the summaries, then the checklists, which come after the replies they name, then the
+ * suggestion cards. A failure of one kind is only logged and does not stop the others. The cards are started and not awaited,
+ * so an export or the intake's count never waits for changes; without `cardsSeams` they stay.
  */
-export async function importSetAside(items: readonly unknown[], seams: SummaryIntakeSeams & ChecklistIntakeSeams): Promise<void> {
-    const summaries = items.filter((item) => !isChecklistItem(item))
+export async function importSetAside(
+    items: readonly unknown[], seams: SummaryIntakeSeams & ChecklistIntakeSeams, cardsSeams?: CardsIntakeSeams,
+): Promise<void> {
+    const summaries = items.filter((item) => !isChecklistItem(item) && !isCardsItem(item))
     const checklists = items.filter(isChecklistItem)
+    const cards = items.filter(isCardsItem)
     if (summaries.length > 0) {
         try {
             const { importSummaries } = await import('./summaryIntake')
@@ -254,12 +282,17 @@ export async function importSetAside(items: readonly unknown[], seams: SummaryIn
             console.error('Schedules: The waiting checklists could not be imported:', error)
         }
     }
+    if (cards.length > 0 && cardsSeams !== undefined) {
+        void import('./cardsIntake').then((module) => module.startCards(cards, cardsSeams)).catch((error: unknown) => {
+            console.error('Schedules: The waiting cards could not be imported:', error)
+        })
+    }
 }
 
 /**
  * The attended Node page's intake entry: one pass (or the re-run of a pass already running) over the Node seams, then the
- * summaries and checklists of its listing. The replies are imported before either, and a failure of those is only logged: the
- * answer is the core's count.
+ * summaries, checklists and cards of its listing. The replies are imported before any of them, and a failure of those is only
+ * logged: the answer is the core's count.
  */
 export async function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<IntakeCount | null> {
     if (nodeIntake === null) {
@@ -269,8 +302,9 @@ export async function startNodeScheduleIntake(trigger: IntakeTrigger): Promise<I
     }
     const { intake, host, seams } = nodeIntake
     const count = await intake.start(trigger)
-    await importSetAside(host.takeSummaries(), {
-        ...seams, currentTree: withCurrentTree, conversationGone: conversationGoneOnPage,
+    const page = { ...seams, currentTree: withCurrentTree, conversationGone: conversationGoneOnPage }
+    await importSetAside(host.takeSummaries(), page, {
+        ...page, host, again: () => { void startNodeScheduleIntake('visible') },
     })
     return count
 }

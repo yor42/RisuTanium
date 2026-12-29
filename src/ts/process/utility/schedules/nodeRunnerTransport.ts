@@ -275,6 +275,14 @@ export function outboxBody(key: string, offset: number, len: number): Promise<Ru
     return call('GET', `${OUTBOX_PATH}/${encodeURIComponent(key)}/body?offset=${offset}&len=${len}`)
 }
 
+/**
+ * Takes one record for this page's 60 s, or renews the take it holds (`by`, one id per page load); `free` lets it go.
+ * `restoreGen` is the record's. Rejects on a transport failure.
+ */
+export function outboxTake(key: string, by: string, restoreGen: number, free?: boolean): Promise<RunnerAnswer> {
+    return call('POST', `${OUTBOX_PATH}/${encodeURIComponent(key)}/take`, { by, restoreGen, ...(free === true ? { free } : {}) })
+}
+
 /** Consumes one record (`deliver` after it was shown, `dropped` after the dropped notice); `restoreGen` is the listing's. Rejects on a transport failure. */
 export function outboxConsume(key: string, as: 'deliver' | 'dropped', restoreGen: number): Promise<RunnerAnswer> {
     return call('DELETE', `${OUTBOX_PATH}/${encodeURIComponent(key)}?as=${as}&restoreGen=${restoreGen}`)

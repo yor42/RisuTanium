@@ -206,6 +206,8 @@ export function createPauseRig(h: { store: ByteStore | null }, folders: { canon:
         get server() { return server },
         get harness() { return harness },
         get folder() { return folder as FolderRig },
+        /** A token of the paired runner's key, as its requests carry it. */
+        runnerToken: () => runnerKey.token(),
         get steps() { return steps },
         get seams() { return seams },
         get requests() { return requests },
