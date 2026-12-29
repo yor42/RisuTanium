@@ -1469,7 +1469,7 @@ describe('a save whose server gives no answer', () => {
     })
 
     test('new behaviour: with nothing unsaved a failed idle check tells nothing, so no notice outlasts the outage', async () => {
-        const { gate } = await pageWithServer(true, { idleNet: {} })
+        const { gate } = await pageWithServer(true, { idleNet: { intervalMs: 100 } })
         const { alertError, alertToast } = await import('src/ts/alert')
         gate.down = true
         await until(async () => gate.refused > 0 && (await failure()) !== null, 'a failed idle check', 38000)
