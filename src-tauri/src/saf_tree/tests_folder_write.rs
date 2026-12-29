@@ -14,12 +14,13 @@ use super::fake::{dir_entry, file_entry, Change, FakeTree, FakeWrite, Tamper};
 use super::fake_provider::{FakeProvider, Fold, AUTH as PROVIDER_AUTH, BASE as PROVIDER_BASE};
 use super::folder_fs::SafFolderFs;
 use super::folder_write::{checked_write, delete_op, move_op, remove_temp_op, write_op, Settled};
+use super::key::derive_key;
 use super::plugin::{write_reply, AndroidTreeIo, Link, Transport};
 use super::tree_io::{Caps, Entry, TreeErr, TreeIo, TreeResult, WriteMode};
 use super::EXTERNAL_STORAGE_AUTHORITY;
 use crate::folder_fs::commands::{settle_write_with, WriteCall};
 use crate::folder_fs::outstanding::{outstanding_reply, Outstanding};
-use crate::folder_fs::sync_fence::Fence;
+use crate::folder_fs::sync_fence::{fence_of_tree, Fence};
 use crate::folder_fs::walk::sha256_hex;
 use crate::folder_fs::write::{fingerprint, DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
 use crate::folder_fs::write_record::{WriteFail, WriteRecord, WriteReply};
@@ -106,7 +107,7 @@ fn check_of(tree: &FakeTree, row: &AtomicBool) -> FResult<CheckedTree> {
     if !tree.root_present() {
         return Err(Code::RootMissing);
     }
-    Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned() })
+    Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned(), fence: Fence::Open })
 }
 
 struct World {
@@ -331,7 +332,7 @@ fn t_s3_r9_a_revoke_at_every_step_is_a_code_before_the_open_and_unverified_after
     let reply = checked_write(
         || {
             if checks.fetch_add(1, Ordering::SeqCst) == 0 {
-                Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned() })
+                Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned(), fence: Fence::Open })
             } else {
                 Err(Code::RootRevoked)
             }
@@ -685,7 +686,7 @@ fn t_s3_r10_a_create_whose_open_outlives_the_wait_is_unknown_and_stays_counted()
         cmd.enter(),
         move || {
             Ok((
-                || Ok(CheckedTree { authority: PROVIDER_AUTH.to_owned(), tree_doc_id: PROVIDER_BASE.to_owned() }),
+                || Ok(CheckedTree { authority: PROVIDER_AUTH.to_owned(), tree_doc_id: PROVIDER_BASE.to_owned(), fence: Fence::Open }),
                 move |_: &CheckedTree| provider_tree(&maker, &link_for_tree),
             ))
         },
@@ -777,7 +778,7 @@ mod over_provider {
         let tree = provider_tree(provider, &link);
         let args = write_args("a.txt", &sha256_hex(b"hello"), 3);
         checked_write(
-            || Ok(CheckedTree { authority: PROVIDER_AUTH.to_owned(), tree_doc_id: PROVIDER_BASE.to_owned() }),
+            || Ok(CheckedTree { authority: PROVIDER_AUTH.to_owned(), tree_doc_id: PROVIDER_BASE.to_owned(), fence: Fence::Open }),
             move |_| tree,
             |fs| write_op(fs, false, &Fence::Open, &args, b"abc"),
         )
@@ -816,4 +817,141 @@ mod over_provider {
             assert_eq!(provider.bytes_of("a.txt").unwrap(), b"hello");
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// The sync-folder fence
+// ---------------------------------------------------------------------------
+
+/// One write whose check answers the fence of the sync folder `sync_doc`, as
+/// `Authority::check` does.
+fn run_around(w: &World, sync_doc: &str, op: impl FnOnce(&SafFolderFs<Shared>) -> FResult<Settled>) -> Result<WriteReply, WriteFail> {
+    let key = derive_key(AUTH, sync_doc).unwrap();
+    let tree = Arc::clone(&w.tree);
+    let (check_tree, row) = (Arc::clone(&w.tree), Arc::clone(&w.row));
+    let check = move || {
+        let fence = fence_of_tree(Some(&key), AUTH, TREE_ID)?;
+        check_of(&check_tree, &row).map(|checked| CheckedTree { fence, ..checked })
+    };
+    checked_write(check, move |_| Shared(tree), op)
+}
+
+fn move_args(from: &str, to: &str, expect_bytes: &[u8]) -> MoveArgs {
+    MoveArgs {
+        root: Some("saf:x".to_owned()),
+        handle: None,
+        from: from.to_owned(),
+        to: to.to_owned(),
+        expect_pre_hash: sha256_hex(expect_bytes),
+        token: TOKEN.to_owned(),
+    }
+}
+
+fn delete_args(rel: &str, expect_bytes: &[u8]) -> DeleteArgs {
+    DeleteArgs {
+        root: Some("saf:x".to_owned()),
+        handle: None,
+        rel: rel.to_owned(),
+        expect_pre_hash: sha256_hex(expect_bytes),
+        token: TOKEN.to_owned(),
+    }
+}
+
+fn mutations(w: &World) -> usize {
+    ["open_write", "create_exact", "create_dir_exact", "delete_file", "rename_exact", "move_into"]
+        .iter()
+        .map(|verb| w.tree.count(verb))
+        .sum()
+}
+
+#[test]
+fn saf_writes_refuse_every_operation_in_the_sync_folder() {
+    const SYNC: &str = "primary:Notes/Sync";
+    // The record's key was made from `Sync`; the folder is listed as `sync`.
+    let tree = FakeTree::new(AUTH, TREE_ID);
+    tree.add_dir(&[], vec![file_entry("a.txt", 5), dir_entry("sync"), dir_entry("Sync2")]);
+    tree.add_dir(&["sync"], vec![file_entry("s.txt", 6), dir_entry("deep")]);
+    tree.add_dir(&["sync", "deep"], vec![file_entry("d.txt", 4)]);
+    tree.add_dir(&["Sync2"], vec![file_entry("x.txt", 1)]);
+    tree.add_file(&["a.txt"], b"hello");
+    tree.add_file(&["sync", "s.txt"], b"secret");
+    tree.add_file(&["sync", "deep", "d.txt"], b"deep");
+    tree.add_file(&["Sync2", "x.txt"], b"x");
+    let w = World { tree: Arc::new(tree), row: Arc::new(AtomicBool::new(true)) };
+    let replace = |rel: &str, old: &[u8]| {
+        let args = write_args(rel, &sha256_hex(old), 3);
+        run_around(&w, SYNC, |fs| write_op(fs, false, fs.fence(), &args, b"new"))
+    };
+    let create = |rel: &str| {
+        let args = write_args(rel, "absent", 3);
+        run_around(&w, SYNC, |fs| write_op(fs, false, fs.fence(), &args, b"new"))
+    };
+    let mv = |from: &str, to: &str, old: &[u8]| {
+        let args = move_args(from, to, old);
+        run_around(&w, SYNC, |fs| move_op(fs, false, fs.fence(), &args))
+    };
+    let delete = |rel: &str, old: &[u8]| {
+        let args = delete_args(rel, old);
+        run_around(&w, SYNC, |fs| delete_op(fs, false, fs.fence(), &args))
+    };
+    let remove_temp = |dir: &str| {
+        let args = RemoveTempArgs {
+            root: Some("saf:x".to_owned()),
+            handle: None,
+            dir: dir.to_owned(),
+            tmp: format!(".rt-{TOKEN}.tmp"),
+            token: TOKEN.to_owned(),
+        };
+        run_around(&w, SYNC, |fs| remove_temp_op(fs, false, fs.fence(), &args))
+    };
+
+    for (rel, old) in [("sync/s.txt", &b"secret"[..]), ("sync/deep/d.txt", b"deep"), ("SYNC/s.txt", b"secret"), ("sync", b"")] {
+        assert_eq!(replace(rel, old), code(Code::SyncFolder), "replace {rel}");
+        assert_eq!(delete(rel, old), code(Code::SyncFolder), "delete {rel}");
+        assert_eq!(mv(rel, "out.txt", old), code(Code::SyncFolder), "move out {rel}");
+    }
+    for rel in ["sync/new.txt", "sync/deep/new.txt", "sync/more/new.txt", "SYNC/new.txt"] {
+        assert_eq!(create(rel), code(Code::SyncFolder), "create {rel}");
+        assert_eq!(mv("a.txt", rel, b"hello"), code(Code::SyncFolder), "move in {rel}");
+    }
+    for dir in ["sync", "sync/deep", "SYNC"] {
+        assert_eq!(remove_temp(dir), code(Code::SyncFolder), "remove temp {dir}");
+    }
+    assert_eq!(mutations(&w), 0, "{:?}", w.tree.calls());
+
+    assert_eq!(replace("Sync2/x.txt", b"x"), FLUSHED, "a sibling");
+    assert_eq!(mv("a.txt", "Sync2/a.txt", b"hello"), FLUSHED, "a move into a sibling");
+}
+
+#[test]
+fn saf_a_folder_above_the_sync_folder_is_neither_moved_nor_deleted() {
+    const SYNC: &str = "primary:Notes/sub/Sync";
+    let w = World::new();
+    w.tree.add_dir(&["sub"], vec![file_entry("b.txt", 6), dir_entry("Sync")]);
+    w.tree.add_dir(&["sub", "Sync"], vec![]);
+    let args = move_args("sub", "to/sub", b"");
+    assert!(run_around(&w, SYNC, |fs| move_op(fs, false, fs.fence(), &args)).is_err());
+    let args = delete_args("sub", b"");
+    assert!(run_around(&w, SYNC, |fs| delete_op(fs, false, fs.fence(), &args)).is_err());
+    assert_eq!(mutations(&w), 0, "{:?}", w.tree.calls());
+}
+
+#[test]
+fn saf_checked_write_sync_folder_chosen_mid_call_is_not_confirmed() {
+    let w = World::new();
+    let checks = AtomicUsize::new(0);
+    let args = write_args("a.txt", &sha256_hex(b"hello"), 3);
+    let tree = Arc::clone(&w.tree);
+    let reply = checked_write(
+        || {
+            if checks.fetch_add(1, Ordering::SeqCst) == 0 {
+                check_of(&w.tree, &w.row)
+            } else {
+                Err(Code::SyncFolder)
+            }
+        },
+        move |_| Shared(tree),
+        |fs| write_op(fs, false, fs.fence(), &args, b"abc"),
+    );
+    assert_eq!(reply, Ok(WriteReply::Written { flushed: true, verified: false }));
 }

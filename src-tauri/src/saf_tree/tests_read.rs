@@ -7,9 +7,10 @@ use std::cell::{Cell, RefCell};
 use super::authority::CheckedTree;
 use super::fake::{dir_entry, file_entry, Change, FakeTree, FakeWrite};
 use super::folder_fs::{checked_read, SafFolderFs};
+use super::key::derive_key;
 use super::tree_io::{Caps, Entry, TreeIo, TreeResult, WriteMode};
 use super::EXTERNAL_STORAGE_AUTHORITY;
-use crate::folder_fs::sync_fence::Fence;
+use crate::folder_fs::sync_fence::{fence_of_tree, Fence};
 use crate::folder_fs::walk::{self, Outcome, ReadBudget, WalkCaps};
 use crate::folder_fs::{Code, FResult, FolderFs};
 
@@ -125,7 +126,7 @@ impl World {
         if !self.tree.root_present() {
             return Err(Code::RootMissing);
         }
-        Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned() })
+        Ok(CheckedTree { authority: AUTH.to_owned(), tree_doc_id: TREE_ID.to_owned(), fence: Fence::Open })
     }
 
     fn read<R>(&self, body: impl FnOnce(&SafFolderFs<Lent<'_>>) -> FResult<R>) -> FResult<R> {
@@ -318,5 +319,96 @@ fn saf_checked_read_row_forgotten_mid_call_answers_not_consented() {
             result
         });
         assert_eq!(answer, Err(Code::NotConsented), "{op:?}");
+    }
+}
+
+/// A workspace with the sync folder in it: the record's key was made from `Sync` and the
+/// folder is listed as `sync`. `Sync2` shares its name's start.
+fn around_sync() -> World {
+    let tree = FakeTree::new(AUTH, TREE_ID);
+    tree.add_dir(&[], vec![file_entry("a.txt", 5), dir_entry("sync"), dir_entry("Sync2")]);
+    tree.add_dir(&["sync"], vec![file_entry("s.txt", 6), dir_entry("deep")]);
+    tree.add_dir(&["sync", "deep"], vec![file_entry("d.txt", 4)]);
+    tree.add_dir(&["Sync2"], vec![file_entry("x.txt", 1)]);
+    tree.add_file(&["a.txt"], b"hello");
+    tree.add_file(&["sync", "s.txt"], b"secret");
+    tree.add_file(&["sync", "deep", "d.txt"], b"deep");
+    tree.add_file(&["Sync2", "x.txt"], b"x");
+    World { tree, row: Cell::new(true), checks: Cell::new(0) }
+}
+
+/// A read whose check answers the fence of the sync folder, as `Authority::check` does.
+fn read_around_sync<R>(world: &World, body: impl FnOnce(&SafFolderFs<Lent<'_>>) -> FResult<R>) -> FResult<R> {
+    let key = derive_key(AUTH, "primary:Notes/Sync").unwrap();
+    let check = || {
+        let fence = fence_of_tree(Some(&key), AUTH, TREE_ID)?;
+        world.check().map(|checked| CheckedTree { fence, ..checked })
+    };
+    checked_read(check, |_| Lent(&world.tree), body)
+}
+
+#[test]
+fn saf_reads_leave_out_the_sync_folder_and_refuse_a_path_in_it() {
+    let world = around_sync();
+    let mut names = read_around_sync(&world, |fs| {
+        let reply = walk::list_fenced(fs, fs.root_path(), "", 5000, false, fs.fence())?;
+        Ok(reply.entries.into_iter().map(|entry| entry.name).collect::<Vec<_>>())
+    })
+    .unwrap();
+    names.sort();
+    assert_eq!(names, ["Sync2", "a.txt"]);
+    let caps = || WalkCaps { max_files: 5000, max_bytes: 32 * 1024 * 1024, ms: 5000 };
+    let files = read_around_sync(&world, |fs| {
+        let reply = walk::walk_fenced(fs, fs.root_path(), "", caps(), false, fs.fence())?;
+        Ok(reply.files.into_iter().map(|file| file.rel).collect::<Vec<_>>())
+    });
+    assert_eq!(files.unwrap(), ["Sync2/x.txt", "a.txt"]);
+
+    for dir in ["sync", "sync/deep", "SYNC"] {
+        let listed = read_around_sync(&world, |fs| {
+            walk::list_fenced(fs, fs.root_path(), dir, 5000, false, fs.fence()).map(drop)
+        });
+        assert_eq!(listed, Err(Code::SyncFolder), "list {dir}");
+        let walked = read_around_sync(&world, |fs| {
+            walk::walk_fenced(fs, fs.root_path(), dir, caps(), false, fs.fence()).map(drop)
+        });
+        assert_eq!(walked, Err(Code::SyncFolder), "walk {dir}");
+    }
+
+    let inside = ["sync/s.txt", "sync/deep/d.txt", "SYNC/s.txt", "sync"];
+    for rel in inside {
+        let hashed = read_around_sync(&world, |fs| {
+            walk::hash_fenced(fs, fs.root_path(), rel, false, fs.fence()).map(drop)
+        });
+        assert_eq!(hashed, Err(Code::SyncFolder), "hash {rel}");
+    }
+
+    let rels: Vec<String> = inside.iter().chain(&["Sync2/x.txt"]).map(|rel| (*rel).to_owned()).collect();
+    let reply = read_around_sync(&world, |fs| {
+        let budget = ReadBudget { per_file: 1024, total: 4096 };
+        walk::read_many_fenced(fs, fs.root_path(), &rels, budget, false, fs.fence())
+    })
+    .unwrap();
+    for (rel, entry) in inside.iter().zip(&reply.files) {
+        assert_eq!(entry.outcome, Outcome::Failed(Code::SyncFolder), "read {rel}");
+    }
+    assert_eq!(&reply.bytes, b"x", "only the sibling's bytes");
+}
+
+#[test]
+fn saf_checked_read_sync_folder_chosen_mid_call_gives_no_data() {
+    for op in OPS {
+        let world = World::new();
+        let chosen = Cell::new(false);
+        let answer = checked_read(
+            || if chosen.get() { Err(Code::SyncFolder) } else { world.check() },
+            |_| Lent(&world.tree),
+            |fs| {
+                let result = run_op(op, fs);
+                chosen.set(true);
+                result
+            },
+        );
+        assert_eq!(answer, Err(Code::SyncFolder), "{op:?}");
     }
 }

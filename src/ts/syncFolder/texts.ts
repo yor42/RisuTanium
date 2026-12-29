@@ -274,11 +274,10 @@ export function folderText(code: string): string {
     return Object.hasOwn(FOLDER_TEXTS, code) ? FOLDER_TEXTS[code as FolderCode]() : texts().stop.error
 }
 
-/** The refusals only a phone's folder gives, which any press can meet: a pick's two, and a folder the app lost. */
-export type PhoneCode = 'overlap' | 'pick-place' | 'access-lost'
+/** The refusals only a phone's folder gives, which any press can meet: a pick's one, and a folder the app lost. */
+export type PhoneCode = 'pick-place' | 'access-lost'
 
 export const PHONE_TEXTS: Readonly<Record<PhoneCode, () => StopText>> = {
-    overlap: () => ok(texts().folder.workspaceOverlap),
     'pick-place': () => ok(texts().folder.pickPlace),
     'access-lost': () => ({ text: texts().stop.accessLost, action: 'choose-folder' }),
 }
@@ -289,10 +288,11 @@ export function phoneText(code: string): StopText | null {
 
 export type PickFlag = 'driveRoot' | 'overlap' | 'pageReach'
 
-export const PICK_WARNINGS: Readonly<Record<PickFlag, () => string>> = {
-    driveRoot: () => texts().folder.driveRoot,
-    overlap: () => texts().folder.overlap,
-    pageReach: () => texts().folder.pageReach,
+/** The paragraphs of each warning, one entry to a paragraph. */
+export const PICK_WARNINGS: Readonly<Record<PickFlag, () => readonly string[]>> = {
+    driveRoot: () => [texts().folder.driveRoot],
+    overlap: () => [texts().folder.overlap, texts().folder.overlapTools],
+    pageReach: () => [texts().folder.pageReach],
 }
 
 /** Null: the folder is in a state that needs no text. */

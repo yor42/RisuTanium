@@ -145,7 +145,7 @@ where
     T: TreeIo<Dir = Vec<String>>,
 {
     let checked = check().map_err(WriteFail::Code)?;
-    let fs = SafFolderFs::new(make(&checked));
+    let fs = SafFolderFs::new(make(&checked), checked.fence.clone());
     let settled = match op(&fs) {
         Ok(settled) => settled,
         Err(code) => {
