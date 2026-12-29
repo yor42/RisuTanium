@@ -240,6 +240,20 @@ describe('the states', () => {
         expect(await getFolderConsent('w1')).toBeNull()
     })
 
+    test('a bound folder that is, or is inside, the sync folder is not called missing: it says so and keeps Choose and Remove', async () => {
+        await bindFolder('w1', CANON)
+        expect(setWorkspaceFolderLabel('w1', 'proj-label')).toEqual({ ok: true })
+        native.checkRoot = new RejectWith('sync-folder')
+        const root = open()
+
+        const line = await shown(root, 'workspace-folder-missing')
+
+        expect(line.textContent).toBe(text.folderRefusedSyncFolder)
+        expect(byId(root, 'workspace-folder-name')?.textContent).toBe('proj-label')
+        expect(buttonWithText(root, text.folderRemove)).not.toBeNull()
+        expect(buttonWithText(root, text.folderPick)).not.toBeNull()
+    })
+
     test('F26/F27 state 3: a bound folder whose root is gone shows "can\'t be found" with the label and Choose', async () => {
         await bindFolder('w1', CANON)
         expect(setWorkspaceFolderLabel('w1', 'proj-label')).toEqual({ ok: true })

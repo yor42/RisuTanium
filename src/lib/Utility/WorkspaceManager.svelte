@@ -354,7 +354,7 @@
     type FolderView =
         | { kind: 'loading' }
         | { kind: 'not-bound', held: boolean }
-        | { kind: 'missing', leaf: string }
+        | { kind: 'missing', leaf: string, inSyncFolder: boolean }
         | { kind: 'bound', leaf: string, canon: string }
 
     let folderOn = $state(false)
@@ -416,7 +416,7 @@
             if (resolved.kind === 'bound') {
                 folderView = { kind: 'bound', leaf: leafOf(resolved.folder.canon), canon: resolved.folder.canon }
             } else if (resolved.kind === 'missing') {
-                folderView = { kind: 'missing', leaf: canon === null ? '' : leafOf(canon) }
+                folderView = { kind: 'missing', leaf: canon === null ? '' : leafOf(canon), inSyncFolder: resolved.inSyncFolder === true }
             } else {
                 folderView = { kind: 'not-bound', held: canon !== null }
             }
@@ -913,7 +913,7 @@
                     {#if folderLabel.kind === 'label' || folderView.leaf !== ''}
                         <p class="text-sm"><bdi data-testid="workspace-folder-name">{folderShown(folderLabel.kind === 'label' ? folderLabel.label : folderView.leaf)}</bdi></p>
                     {/if}
-                    <p class="text-sm text-draculared" data-testid="workspace-folder-missing">{text.folderNotFound}</p>
+                    <p class="text-sm text-draculared" data-testid="workspace-folder-missing">{folderView.inSyncFolder ? text.folderRefusedSyncFolder : text.folderNotFound}</p>
                 {:else if folderView.kind === 'not-bound' && (folderLabel.kind !== 'none' || folderView.held)}
                     {#if folderLabel.kind === 'label'}
                         <p class="text-sm"><bdi data-testid="workspace-folder-name">{folderShown(folderLabel.label)}</bdi></p>

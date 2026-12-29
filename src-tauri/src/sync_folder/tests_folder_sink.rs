@@ -712,7 +712,7 @@ fn phone_canon() -> String {
 
 fn phone_authority(rig: &Rig, provider: &Arc<FakeProvider>) -> SafAuthority {
     let link = Link::new(Arc::clone(provider) as Arc<dyn Transport>, Duration::from_secs(10));
-    Authority::new(AndroidSaf::new(link), RealOps, rig.local.join(STORE_FILE_NAME), "pkg")
+    Authority::new(AndroidSaf::new(link), RealOps, rig.local.join(STORE_FILE_NAME), rig.record_path(), "pkg")
 }
 
 /// The phone's opener over a real authority: `open_bound_in` with the fake as its transport.

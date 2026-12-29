@@ -7,11 +7,12 @@
 //! 3. a volume root -> `drive-root`;
 //! 4. a floor directory in the path -> `floor-dir`;
 //! 5. the app's own external directory, or a directory containing it -> `app-data`;
-//! 6. overlap with any stored row of any `use` other than `replacing` -> `overlap`;
+//! 6. overlap with any row given, of any `use`, other than `replacing` -> `overlap`;
 //! 7. flags without both read and write -> `unverifiable`.
 //!
 //! `check_pick` is the workspace folder's. `check_sync_pick` is the sync folder's, which
-//! leaves out rule 4 (MC-13055).
+//! leaves out rule 4 (MC-13055) and rule 6: the sync folder may overlap a workspace
+//! folder, which the pick only reports.
 
 use super::key::split_tree_doc_id;
 use super::store::Row;
@@ -76,6 +77,19 @@ fn nested(a: &[String], b: &[String]) -> bool {
     a[..common] == b[..common]
 }
 
+/// Whether the tree of `row` equals, contains or lies inside the folder `components` of
+/// `volume`, by folded path.
+pub(crate) fn overlaps_row(authority: &str, volume: &str, components: &[String], row: &Row) -> bool {
+    if row.authority != authority {
+        return false;
+    }
+    let Some((row_volume, row_path)) = split_tree_doc_id(&row.tree_doc_id) else {
+        return false;
+    };
+    let row_components: Vec<&str> = row_path.split('/').filter(|c| !c.is_empty()).collect();
+    row_volume == volume && nested(&folded(components), &folded(&row_components))
+}
+
 pub(crate) fn check_pick(
     result_uri: &str,
     flags: u32,
@@ -86,15 +100,9 @@ pub(crate) fn check_pick(
     check(result_uri, flags, existing_rows, replacing, app_pkg, true)
 }
 
-/// The refusals of a sync folder. `existing_rows` are the rows it must not overlap: the
-/// sync rows are not among them, since choosing again replaces the sync folder.
-pub(crate) fn check_sync_pick(
-    result_uri: &str,
-    flags: u32,
-    existing_rows: &[Row],
-    app_pkg: &str,
-) -> Result<PickedTree, PickRefusal> {
-    check(result_uri, flags, existing_rows, None, app_pkg, false)
+/// The refusals of a sync folder. No row refuses it.
+pub(crate) fn check_sync_pick(result_uri: &str, flags: u32, app_pkg: &str) -> Result<PickedTree, PickRefusal> {
+    check(result_uri, flags, &[], None, app_pkg, false)
 }
 
 fn check(
@@ -135,17 +143,10 @@ fn check(
         }
     }
     for row in existing_rows {
-        if replacing.is_some_and(|k| row.use_ == USE_FOLDER && row.key == k) || row.authority != authority {
+        if replacing.is_some_and(|k| row.use_ == USE_FOLDER && row.key == k) {
             continue;
         }
-        let Some((row_volume, row_path)) = split_tree_doc_id(&row.tree_doc_id) else {
-            continue;
-        };
-        if row_volume != volume {
-            continue;
-        }
-        let row_components: Vec<&str> = row_path.split('/').filter(|c| !c.is_empty()).collect();
-        if nested(&key, &folded(&row_components)) {
+        if overlaps_row(authority, volume, &components, row) {
             return Err(PickRefusal::Overlap);
         }
     }

@@ -12,11 +12,12 @@ use super::commands::{Addr, Ctx, PickReply, ReadOptions, WalkCapsArg};
 use super::fake::{logical, Calls, Fake, FinalMode};
 use super::grants::{new_state as new_grants, CreateArgs, GrantPickReply, GrantsLock, Now, SubjectArg};
 use super::roots::{new_state as new_roots, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock};
-use super::sync_fence::SyncSource;
+use super::sync_fence::{fence_of_tree, Fence, SyncSource};
 use super::walk::{self, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::write::{DeleteArgs, MoveArgs, RemoveTempArgs, WriteArgs};
 use super::{Code, FResult};
 use crate::durable_write::RealOps;
+use crate::saf_tree::key::derive_key;
 use crate::sync_folder::record::{record_file_path, RootRec, SyncState};
 
 const AT: u64 = 1_700_000_000_000;
@@ -635,4 +636,67 @@ fn folder_sync_t43_picks_and_forgets_against_calls_complete_without_a_deadlock()
         flipper.join().expect("the record thread finishes");
         caller.join().expect("the calling thread finishes");
     });
+}
+
+// ---------------------------------------------------------------------------
+// The fence of a document tree
+// ---------------------------------------------------------------------------
+
+const DEVICE: &str = crate::saf_tree::EXTERNAL_STORAGE_AUTHORITY;
+
+/// The fence of the tree `root` against the sync folder `sync`.
+fn tree_fence(sync: &str, root: &str) -> FResult<Fence> {
+    let key = derive_key(DEVICE, sync).expect("a sync tree");
+    fence_of_tree(Some(&key), DEVICE, root)
+}
+
+#[test]
+fn folder_sync_tree_fence_compares_tree_keys() {
+    const SYNC: &str = "primary:Work/Sync";
+    for root in [SYNC, "primary:Work/Sync/a/b", "primary:work/SYNC"] {
+        assert_eq!(tree_fence(SYNC, root), Err(Code::SyncFolder), "{root}");
+    }
+
+    let around = tree_fence(SYNC, "primary:Work").expect("a parent of the sync folder");
+    for fold in [false, true] {
+        for path in [&["Sync"][..], &["sync", "a"], &["SYNC", "a", "b"]] {
+            assert!(around.covers(path, fold), "{path:?}");
+        }
+        for path in [&[][..], &["Sync2"], &["Syn"], &["a", "Sync"]] {
+            assert!(!around.covers(path, fold), "{path:?}");
+        }
+    }
+
+    // A sibling, a shared name start and another volume cover nothing by these names.
+    for root in ["primary:Work/Other", "primary:Work/Sync2", "1A2B-3C4D:Work", "primary:Wor"] {
+        let fence = tree_fence(SYNC, root).unwrap_or_else(|code| panic!("{root}: {code:?}"));
+        assert!(!fence.covers(&["Sync"], false), "{root}");
+    }
+
+    let hangul = tree_fence("primary:\u{bb38}\u{c11c}/\u{b3d9}\u{ae30}", "primary:\u{bb38}\u{c11c}").unwrap();
+    assert!(hangul.covers(&["\u{b3d9}\u{ae30}"], false));
+
+    // Capital sigma, small sigma and final sigma are one folder.
+    let greek = "primary:Work/\u{39f}\u{394}\u{39f}\u{3a3}";
+    let above = tree_fence(greek, "primary:Work").unwrap();
+    for name in ["\u{3bf}\u{3b4}\u{3bf}\u{3c3}", "\u{3bf}\u{3b4}\u{3bf}\u{3c2}"] {
+        assert!(above.covers(&[name], false), "{name}");
+        assert_eq!(tree_fence(greek, &format!("primary:Work/{name}")), Err(Code::SyncFolder), "{name}");
+    }
+
+    // The volume itself as the root: the names are joined with no leading slash.
+    assert!(tree_fence("primary:Sync", "primary:").unwrap().covers(&["sync"], false));
+
+    assert_eq!(fence_of_tree(None, DEVICE, SYNC), Ok(Fence::Open));
+    for odd in ["Work", "home:Work"] {
+        assert_eq!(tree_fence(SYNC, odd), Err(Code::SyncFolder), "{odd}");
+    }
+}
+
+#[test]
+fn folder_sync_android_calls_take_the_fence_of_their_check() {
+    // These lines are compiled for Android only, so no host test can run them.
+    let commands = include_str!("commands.rs");
+    assert_eq!(commands.matches("fs.fence()").count(), 8);
+    assert!(!commands.contains("android_fence") && !commands.contains("Fence::Open"));
 }

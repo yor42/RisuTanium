@@ -14,12 +14,13 @@ import type { TurnScopeInput } from './turnScope'
 /**
  * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
  * no native call). `not-bound`: no consent, or the native side does not honour it. `missing`: consent exists but the root is
- * gone or cannot be checked. `bound`: consent and a present root.
+ * gone or cannot be checked, or, with `inSyncFolder`, it is there but is, or is inside, the sync folder, which no tool may use.
+ * `bound`: consent and a present root.
  */
 export type RunFolder =
     | { kind: 'unavailable' }
     | { kind: 'not-bound' }
-    | { kind: 'missing' }
+    | { kind: 'missing', inSyncFolder?: true }
     | { kind: 'bound', folder: ToolLoopFolder }
 
 /**
@@ -39,6 +40,9 @@ export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> 
         const { folderRootCheck } = await import('../mcp/folder/folderGate')
         const folder: ToolLoopFolder = { workspaceId, canon }
         const checked = await folderRootCheck(folder)
+        if (checked === 'sync-folder') {
+            return { kind: 'missing', inSyncFolder: true }
+        }
         return checked === 'ok' ? { kind: 'bound', folder } : checked === 'no-folder' ? { kind: 'not-bound' } : { kind: 'missing' }
     } catch (error) {
         console.error(error)
