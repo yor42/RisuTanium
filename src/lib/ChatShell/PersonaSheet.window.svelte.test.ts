@@ -96,7 +96,7 @@ describe.each(['dropup', 'sheet'] as const)('the windowed persona picker (%s)', 
         expect(target.querySelectorAll('[data-sheet-initial]')).toHaveLength(1)
     })
 
-    test('guard: a page that takes no focus at the moment the picker opens (an overlay sidebar is closing) still ends on the chosen persona', async () => {
+    test('regression reproducer: a page that takes no focus at the moment the picker opens (an overlay sidebar is closing) still ends on the chosen persona', async () => {
         const focus = HTMLElement.prototype.focus
         let inert = true
         const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
