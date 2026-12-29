@@ -2,7 +2,8 @@
 //!
 //! `SafFolderFs` implements the `folder_fs::FolderFs` primitives over a `TreeIo`, so the
 //! shared resolver, the floor, the exact-name rules and the walk caps run unchanged on
-//! Android. The adapter adds no rule of its own.
+//! Android. The adapter adds no rule of its own; it carries the sync-folder fence of the
+//! check that let the call in, which every operation takes from it.
 //!
 //! - A directory handle is the list of names below the root. Its identity is synthetic:
 //!   `dev` is a constant and `ino` a hash of the names, so the resolver's "the opened
@@ -26,6 +27,7 @@ use std::path::{Path, PathBuf};
 
 use super::authority::CheckedTree;
 use super::tree_io::{Entry, EntryKind, TreeErr, TreeIo};
+use crate::folder_fs::sync_fence::Fence;
 use crate::folder_fs::{Code, FResult, FolderFs, Kind, Meta};
 
 /// The one canonical root the adapter accepts. It is never shown to the page and never
@@ -69,14 +71,20 @@ pub(crate) struct SafFile<F> {
 
 pub(crate) struct SafFolderFs<T: TreeIo<Dir = Vec<String>>> {
     tree: T,
+    fence: Fence,
     root: PathBuf,
     listings: RefCell<HashMap<Vec<String>, Vec<Entry>>>,
     gone: Cell<Option<Code>>,
 }
 
 impl<T: TreeIo<Dir = Vec<String>>> SafFolderFs<T> {
-    pub(crate) fn new(tree: T) -> SafFolderFs<T> {
-        SafFolderFs { tree, root: PathBuf::from(ROOT), listings: RefCell::new(HashMap::new()), gone: Cell::new(None) }
+    pub(crate) fn new(tree: T, fence: Fence) -> SafFolderFs<T> {
+        SafFolderFs { tree, fence, root: PathBuf::from(ROOT), listings: RefCell::new(HashMap::new()), gone: Cell::new(None) }
+    }
+
+    /// What this call must keep out of.
+    pub(crate) fn fence(&self) -> &Fence {
+        &self.fence
     }
 
     /// The canonical root to hand to the `walk.rs` operations.
@@ -225,7 +233,7 @@ where
     T: TreeIo<Dir = Vec<String>>,
 {
     let checked = check()?;
-    let fs = SafFolderFs::new(make(&checked));
+    let fs = SafFolderFs::new(make(&checked), checked.fence.clone());
     let result = body(&fs);
     // A loss the tree reported, and a loss only the recheck can see (a release the provider
     // still answers through), both outrank whatever the body made of the call.

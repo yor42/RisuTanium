@@ -216,6 +216,15 @@ pub(crate) fn read_record<O: FileOps>(ops: &O, path: &Path) -> RecordState {
     }
 }
 
+/// The canonical path of the bound sync folder. Only an Ok record that names a root
+/// answers `Some`; every other state, a read failure included, is "no sync folder".
+pub(crate) fn canon_of_record(state: RecordState) -> Option<String> {
+    match state {
+        RecordState::Ok(RecordV1 { root: Some(root), .. }) => Some(root.canon),
+        _ => None,
+    }
+}
+
 /// The write: refused above the cap, otherwise a durable whole-file replace. An
 /// error leaves the record as it was.
 fn write_record<O: FileOps>(ops: &O, path: &Path, record: &RecordV1) -> Result<(), SyncCode> {
@@ -449,14 +458,9 @@ impl SyncState {
         (read_record(ops, path), guard.run_held)
     }
 
-    /// The canonical path of the bound sync folder, read under the lock. Only an Ok
-    /// record that names a root answers `Some`; every other state, a read failure
-    /// included, is "no sync folder".
+    /// `canon_of_record` of the record, read under the lock.
     pub(crate) fn bound_canon<O: FileOps>(&self, ops: &O, path: &Path) -> Option<String> {
-        match self.observe(ops, path).0 {
-            RecordState::Ok(RecordV1 { root: Some(root), .. }) => Some(root.canon),
-            _ => None,
-        }
+        canon_of_record(self.observe(ops, path).0)
     }
 
     pub(crate) fn running(&self) -> bool {

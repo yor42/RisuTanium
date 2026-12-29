@@ -34,7 +34,7 @@ use tauri::ipc::Invoke;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::authority::{Authority, CheckedTree, PickReply, SyncPickError};
+use super::authority::{Authority, CheckedTree, PickReply, SyncPickError, SyncPicked};
 use super::folder_fs::{checked_read, SafFolderFs};
 use super::folder_write::{checked_write, Settled};
 use super::key::key_of_canon;
@@ -630,7 +630,8 @@ pub(crate) fn build_authority(
         .map_err(|_| Code::Io)?;
     let store_path = store::store_path(&reported, app_local_data_dir)?;
     let record_path = phone_record_path(&reported, app_local_data_dir)?;
-    let authority = Arc::new(Authority::new(AndroidSaf::new(link), RealOps, store_path.clone(), identifier));
+    let authority =
+        Arc::new(Authority::new(AndroidSaf::new(link), RealOps, store_path.clone(), record_path.clone(), identifier));
     Ok(Built { authority, store_path, record_path })
 }
 
@@ -765,7 +766,7 @@ pub(crate) fn tree_of_key<R: Runtime>(app: &AppHandle<R>, key: &str) -> FResult<
 
 /// Picks the sync folder's tree and writes the record that names it. A running Sync is
 /// `busy` and an unusable store `io`, both before the picker opens.
-pub(crate) async fn pick_sync<R: Runtime>(app: AppHandle<R>) -> Result<PickReply, SyncPickError<SyncCode>> {
+pub(crate) async fn pick_sync<R: Runtime>(app: AppHandle<R>) -> Result<SyncPicked, SyncPickError<SyncCode>> {
     if app.try_state::<SyncState>().ok_or(Code::Io)?.running() {
         return Err(SyncPickError::Sync(SyncCode::Busy));
     }

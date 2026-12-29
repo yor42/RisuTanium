@@ -1,6 +1,11 @@
 //! The authority: the only code that adds or removes store rows and takes or releases a
 //! persisted tree grant.
 //!
+//! `check` also answers the tree's sync-folder fence, from the record read in the same
+//! locked section as the store: the sync pick and forget write the record under this lock,
+//! so a check sees the state before or after them. It does not take the record's own lock,
+//! because the record is replaced by a rename of a complete file.
+//!
 //! One `Authority` per app (it belongs in managed state, never in a static). Its lock
 //! serializes every section: the sweep, pick's steps after the picker, forget, retain,
 //! forget_all, the sync folder's pick, forget and tree lookup, and the read half of `check`. A section reloads the store from disk under
@@ -32,12 +37,14 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::key::{canon, derive_key, key_of_canon};
-use super::refuse::{check_pick, check_sync_pick, PickRefusal};
+use super::refuse::{check_pick, check_sync_pick, overlaps_row, PickRefusal};
 use super::store::{self, honours, honours_as, honoured, Load, Row, StoreError};
 use super::tree_io::{tree_err_code, Grants, Identity, Picker, PickerAnswer};
 use super::{USE_FOLDER, USE_SYNC};
 use crate::durable_write::FileOps;
+use crate::folder_fs::sync_fence::{fence_of_tree, Fence};
 use crate::folder_fs::{Code, FResult};
+use crate::sync_folder::record::{canon_of_record, read_record};
 
 /// What a pick that did not fail answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +52,15 @@ pub(crate) enum PickReply {
     Cancelled,
     /// The tree is bound and its row is on disk. `label` is the folder's own name.
     Picked { canon: String, label: String },
+}
+
+/// What a pick of the sync folder that did not fail answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SyncPicked {
+    Cancelled,
+    /// As `PickReply::Picked`; `overlap` says that the tree equals, contains or lies
+    /// inside the tree of a row that is not the sync folder's.
+    Picked { canon: String, label: String, overlap: bool },
 }
 
 /// Why a pick of the sync folder did not bind.
@@ -74,6 +90,8 @@ struct Bound {
 pub(crate) struct CheckedTree {
     pub(crate) authority: String,
     pub(crate) tree_doc_id: String,
+    /// What a call over this tree must keep out of.
+    pub(crate) fence: Fence,
 }
 
 #[derive(Default)]
@@ -86,6 +104,8 @@ pub(crate) struct Authority<G, O> {
     grants: G,
     ops: O,
     store_path: PathBuf,
+    /// The sync record, which alone says which folder is the sync folder.
+    record_path: PathBuf,
     app_pkg: String,
     state: Mutex<State>,
 }
@@ -121,8 +141,8 @@ fn names(rows: &[Row], identity: &Identity) -> bool {
 }
 
 impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
-    pub(crate) fn new(grants: G, ops: O, store_path: PathBuf, app_pkg: &str) -> Authority<G, O> {
-        Authority { grants, ops, store_path, app_pkg: app_pkg.to_owned(), state: Mutex::new(State::default()) }
+    pub(crate) fn new(grants: G, ops: O, store_path: PathBuf, record_path: PathBuf, app_pkg: &str) -> Authority<G, O> {
+        Authority { grants, ops, store_path, record_path, app_pkg: app_pkg.to_owned(), state: Mutex::new(State::default()) }
     }
 
     pub(crate) fn grants(&self) -> &G {
@@ -135,6 +155,13 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
 
     fn read_rows(&self) -> FResult<Vec<Row>> {
         load_rows(store::load(&self.store_path))
+    }
+
+    /// The key of the sync folder the record names, read now. Neither a row nor a grant
+    /// is asked for.
+    fn sync_key(&self) -> Option<String> {
+        let canon_key = canon_of_record(read_record(&self.ops, &self.record_path))?;
+        key_of_canon(&canon_key).map(str::to_owned)
     }
 
     /// Releases every persisted tree-form grant that `rows` do not name. Runs once per
@@ -283,11 +310,11 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
     }
 
     /// Whether the folder `canon_key` may be used now: its honoured row exists, the
-    /// persisted list holds the tree with read and write, and the root answers. The root
-    /// query runs after the lock is released.
+    /// persisted list holds the tree with read and write, the root answers, and the tree
+    /// is not the sync folder or inside it. The root query runs after the lock is released.
     pub(crate) fn check(&self, canon_key: &str) -> FResult<CheckedTree> {
         let key = key_of_canon(canon_key).ok_or(Code::NotConsented)?;
-        let identity = {
+        let (identity, sync_key) = {
             let mut state = self.lock();
             let rows = self.enter(&mut state)?;
             let row = honoured(&rows).find(|row| row.use_ == USE_FOLDER && row.key == key).ok_or(Code::NotConsented)?;
@@ -297,10 +324,11 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
             if !held {
                 return Err(Code::RootRevoked);
             }
-            identity
+            (identity, self.sync_key())
         };
         self.grants.query_root(&identity).map_err(tree_err_code)?;
-        Ok(CheckedTree { authority: identity.0, tree_doc_id: identity.1 })
+        let fence = fence_of_tree(sync_key.as_deref(), &identity.0, &identity.1)?;
+        Ok(CheckedTree { authority: identity.0, tree_doc_id: identity.1, fence })
     }
 
     /// Measurement builds: releases the persisted tree-form grants of the honoured folder
@@ -340,18 +368,11 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
 
         let mut state = self.lock();
         let rows = self.enter(&mut state)?;
-        let picked = match check_pick(&uri, flags, &rows, replacing, &self.app_pkg) {
-            Ok(picked) => picked,
-            // An overlap that goes away without the sync rows is with the sync folder.
-            Err(PickRefusal::Overlap) => {
-                let workspace: Vec<Row> = rows.iter().filter(|row| row.use_ != USE_SYNC).cloned().collect();
-                return Err(match check_pick(&uri, flags, &workspace, replacing, &self.app_pkg) {
-                    Err(PickRefusal::Overlap) => Code::Overlap,
-                    _ => Code::SyncFolder,
-                });
-            }
-            Err(refusal) => return Err(refusal.code()),
-        };
+        // The sync folder is not a row to overlap: a workspace folder may contain it, and the
+        // fence refuses one that is it or lies inside it.
+        let workspace: Vec<Row> = rows.iter().filter(|row| row.use_ != USE_SYNC).cloned().collect();
+        let picked = check_pick(&uri, flags, &workspace, replacing, &self.app_pkg).map_err(PickRefusal::code)?;
+        fence_of_tree(self.sync_key().as_deref(), &picked.authority, &picked.tree_doc_id)?;
         let identity: Identity = (picked.authority.clone(), picked.tree_doc_id.clone());
 
         let bound = self.bind_locked(&rows, USE_FOLDER, &uri, &identity, now_ms())?;
@@ -363,10 +384,13 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
         Ok(PickReply::Picked { canon: canon(&bound.key), label })
     }
 
-    /// The find-or-update step of both picks: takes the grant unless a row of `use_` for
-    /// this very tree already holds it, and writes the row. A row of `use_` with the same
-    /// key is replaced in place, since two of them make the store unreadable. A write that
-    /// fails gives back only a grant this call took.
+    /// The find-or-update step of both picks: takes the grant unless a row of any use names
+    /// this very tree and the grant is held with read and write, and writes the row. A row
+    /// of `use_` with the same key is replaced in place, since two of them make the store
+    /// unreadable.
+    ///
+    /// A failed pick gives back only a permission this pick took and that was not held
+    /// before; every other release happens only when no row of any use names the tree.
     fn bind_locked(&self, rows: &[Row], use_: &str, uri: &str, identity: &Identity, at: u64) -> FResult<Bound> {
         // The stored key of a row for this very tree is reused; only a new tree derives one.
         let existing = store::find_tree(rows, use_, &identity.0, &identity.1).filter(|row| honours_as(row, use_));
@@ -375,7 +399,7 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
             None => derive_key(&identity.0, &identity.1).ok_or(Code::ProviderUnsupported)?,
         };
         let persisted = self.grants.persisted().map_err(tree_err_code)?;
-        let held = existing.is_some()
+        let held = names(rows, identity)
             && persisted.iter().any(|grant| grant.tree.as_ref() == Some(identity) && grant.read && grant.write);
         let took = !held;
         if took {
@@ -421,19 +445,21 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
     pub(crate) fn pick_sync<E>(
         &self,
         commit: impl FnOnce(&str, &str, u64) -> Result<(), E>,
-    ) -> Result<PickReply, SyncPickError<E>> {
+    ) -> Result<SyncPicked, SyncPickError<E>> {
         // An unusable store is refused before the picker opens.
         self.read_rows()?;
         let (uri, flags) = match self.grants.pick_tree().map_err(tree_err_code)? {
-            PickerAnswer::Cancelled => return Ok(PickReply::Cancelled),
+            PickerAnswer::Cancelled => return Ok(SyncPicked::Cancelled),
             PickerAnswer::Picked { uri, flags } => (uri, flags),
         };
 
         let mut state = self.lock();
         let rows = self.enter(&mut state)?;
-        let workspace: Vec<Row> = rows.iter().filter(|row| row.use_ != USE_SYNC).cloned().collect();
-        let picked = check_sync_pick(&uri, flags, &workspace, &self.app_pkg).map_err(SyncPickError::Refused)?;
+        let picked = check_sync_pick(&uri, flags, &self.app_pkg).map_err(SyncPickError::Refused)?;
         let identity: Identity = (picked.authority.clone(), picked.tree_doc_id.clone());
+        let overlap = rows.iter().any(|row| {
+            row.use_ != USE_SYNC && overlaps_row(&picked.authority, &picked.volume, &picked.components, row)
+        });
 
         let at = now_ms();
         let bound = self.bind_locked(&rows, USE_SYNC, &uri, &identity, at)?;
@@ -469,7 +495,7 @@ impl<G: Grants + Picker, O: FileOps> Authority<G, O> {
             }
         }
         self.release_unnamed(older.iter(), &current);
-        Ok(PickReply::Picked { canon: canon_key, label })
+        Ok(SyncPicked::Picked { canon: canon_key, label, overlap })
     }
 
     /// Forgets the sync folder: `commit` clears the record first, and its error leaves the

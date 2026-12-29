@@ -22,8 +22,9 @@
 //! letter or mount path is ever sent. No reply or error carries `canon`.
 //!
 //! On Android the folder is a document tree (`phone_pick`, `phone_forget`): the reply has
-//! the same shape with every flag false, the refusals are `PhonePickCode`, and `status`
-//! takes the label from the record without looking at the folder.
+//! the same shape with `pageReach` and `driveRoot` false, `overlap` says that the folder
+//! meets a workspace folder's tree, the refusals are `PhonePickCode`, and `status` takes
+//! the label from the record without looking at the folder.
 //!
 //! Page reach is a static rule over the bases of the desktop allow scope in
 //! `capabilities/desktop.json`, named by `PAGE_REACH_VARS`. Folders the page grants
@@ -49,7 +50,7 @@ use crate::folder_fs::roots::{
 };
 use crate::folder_fs::walk::starts_with_components;
 use crate::folder_fs::{ident, Code, FolderFs, Kind, RealFs};
-use crate::saf_tree::authority::{PickReply as SafPickReply, SyncPickError};
+use crate::saf_tree::authority::{SyncPickError, SyncPicked};
 use crate::saf_tree::plugin as saf;
 use crate::saf_tree::refuse::PickRefusal;
 
@@ -114,8 +115,6 @@ impl SetNameCode {
 /// Why a pick on a phone did not bind. The strings are the wire codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PhonePickCode {
-    /// The folder overlaps a workspace folder.
-    Overlap,
     /// A place a phone cannot sync to: another provider, or a whole card, drive or storage
     /// (MC-17364).
     PickPlace,
@@ -125,7 +124,6 @@ pub(crate) enum PhonePickCode {
 impl PhonePickCode {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
-            PhonePickCode::Overlap => "overlap",
             PhonePickCode::PickPlace => "pick-place",
             PhonePickCode::Sync(code) => code.as_str(),
         }
@@ -134,14 +132,14 @@ impl PhonePickCode {
 
 fn phone_code(error: SyncPickError<SyncCode>) -> PhonePickCode {
     let code = match error {
-        SyncPickError::Refused(PickRefusal::Overlap) => return PhonePickCode::Overlap,
         SyncPickError::Refused(PickRefusal::ProviderUnsupported | PickRefusal::DriveRoot) => {
             return PhonePickCode::PickPlace
         }
         SyncPickError::Refused(PickRefusal::AppData) => SyncCode::AppData,
-        SyncPickError::Refused(PickRefusal::Invalid | PickRefusal::FloorDir | PickRefusal::Unverifiable) => {
-            SyncCode::Unusable
-        }
+        // A sync pick refuses no overlap.
+        SyncPickError::Refused(
+            PickRefusal::Invalid | PickRefusal::FloorDir | PickRefusal::Overlap | PickRefusal::Unverifiable,
+        ) => SyncCode::Unusable,
         // A grant that could not be taken.
         SyncPickError::Failed(Code::Unverifiable) => SyncCode::Unusable,
         SyncPickError::Failed(Code::FolderUnsupported) => SyncCode::FolderUnsupported,
@@ -154,9 +152,9 @@ fn phone_code(error: SyncPickError<SyncCode>) -> PhonePickCode {
 /// The pick of a phone, in place of the folder dialog and `SyncCtx::pick`.
 pub(crate) async fn phone_pick<R: Runtime>(app: AppHandle<R>) -> Result<PickReply, PhonePickCode> {
     match saf::pick_sync(app).await.map_err(phone_code)? {
-        SafPickReply::Cancelled => Ok(PickReply::Cancelled { cancelled: true }),
-        SafPickReply::Picked { label, .. } => {
-            Ok(PickReply::Picked { label, overlap: false, page_reach: false, drive_root: false })
+        SyncPicked::Cancelled => Ok(PickReply::Cancelled { cancelled: true }),
+        SyncPicked::Picked { label, overlap, .. } => {
+            Ok(PickReply::Picked { label, overlap, page_reach: false, drive_root: false })
         }
     }
 }

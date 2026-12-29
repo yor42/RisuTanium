@@ -507,15 +507,6 @@ pub(crate) fn android_root_of<'a>(root: Option<&'a str>, handle: Option<&'a str>
     }
 }
 
-/// The sync-folder fence of an Android read: nothing is fenced, because a phone refuses a
-/// workspace folder and a sync folder that overlap, at both picks (MC-17360), so no grant
-/// here reaches the sync folder. Invariant: before a pick accepts such an overlap (#3110),
-/// this must be the fence of the checked folder, or its reads would reach into it.
-#[cfg(target_os = "android")]
-fn android_fence() -> Fence {
-    Fence::Open
-}
-
 #[tauri::command]
 pub(crate) async fn folder_pick(app: AppHandle, replacing: Option<String>) -> Result<PickReply, String> {
     #[cfg(target_os = "android")]
@@ -601,7 +592,7 @@ pub(crate) async fn folder_list(
     {
         let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
         saf::read(app, canon, move |fs| {
-            walk::list_fenced(fs, fs.root_path(), &dir, cap, Policy::host().fold, &android_fence())
+            walk::list_fenced(fs, fs.root_path(), &dir, cap, Policy::host().fold, fs.fence())
         })
         .await
         .map_err(code_text)
@@ -625,7 +616,7 @@ pub(crate) async fn folder_walk(
         let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
         saf::read(app, canon, move |fs| {
             let caps = WalkCaps { max_files: caps.max_files, max_bytes: caps.max_bytes, ms: caps.ms };
-            walk::walk_fenced(fs, fs.root_path(), &prefix, caps, Policy::host().fold, &android_fence())
+            walk::walk_fenced(fs, fs.root_path(), &prefix, caps, Policy::host().fold, fs.fence())
         })
         .await
         .map_err(code_text)
@@ -649,7 +640,7 @@ pub(crate) async fn folder_read_many(
         let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
         saf::read(app, canon, move |fs| {
             let budget = ReadBudget { per_file: options.per_file, total: options.total };
-            let reply = walk::read_many_fenced(fs, fs.root_path(), &rels, budget, Policy::host().fold, &android_fence())?;
+            let reply = walk::read_many_fenced(fs, fs.root_path(), &rels, budget, Policy::host().fold, fs.fence())?;
             Ok(walk::encode_frame(&reply))
         })
         .await
@@ -671,7 +662,7 @@ pub(crate) async fn folder_hash(
     {
         let canon = android_root_of(root.as_deref(), handle.as_deref()).map_err(code_text)?.to_owned();
         saf::read(app, canon, move |fs| {
-            walk::hash_fenced(fs, fs.root_path(), &rel, Policy::host().fold, &android_fence())
+            walk::hash_fenced(fs, fs.root_path(), &rel, Policy::host().fold, fs.fence())
         })
         .await
         .map_err(code_text)
@@ -826,7 +817,7 @@ pub(crate) async fn folder_write(app: AppHandle, request: Request<'_>) -> Result
         let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
         let fold = Policy::host().fold;
         saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, bytes| {
-            saf_write::write_op(fs, fold, &android_fence(), &args, bytes)
+            saf_write::write_op(fs, fold, fs.fence(), &args, bytes)
         })
         .await
     }
@@ -855,7 +846,7 @@ pub(crate) async fn folder_move(
         let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
         let fold = Policy::host().fold;
         saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
-            saf_write::move_op(fs, fold, &android_fence(), &args)
+            saf_write::move_op(fs, fold, fs.fence(), &args)
         })
         .await
     }
@@ -882,7 +873,7 @@ pub(crate) async fn folder_delete(
         let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
         let fold = Policy::host().fold;
         saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
-            saf_write::delete_op(fs, fold, &android_fence(), &args)
+            saf_write::delete_op(fs, fold, fs.fence(), &args)
         })
         .await
     }
@@ -909,7 +900,7 @@ pub(crate) async fn folder_remove_temp(
         let canon = android_root_of(root, handle).map_err(code_text)?.to_owned();
         let fold = Policy::host().fold;
         saf::write(app, canon, WRITE_RECORD.clone(), call, hold, move |fs, args, _| {
-            saf_write::remove_temp_op(fs, fold, &android_fence(), &args)
+            saf_write::remove_temp_op(fs, fold, fs.fence(), &args)
         })
         .await
     }
