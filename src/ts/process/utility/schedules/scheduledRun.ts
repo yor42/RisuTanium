@@ -18,9 +18,8 @@ import { checkSummary, effectiveSummaryBytes, overWindow, shouldAutoCompact, sum
 import { readUtilityLimits } from '../conversations/conversationLimits'
 import { findAssistant } from '../assistants/assistantModel'
 import { readChecklist, type ChecklistItem } from '../conversations/checklist'
-import { IRIS_CARDS_KEY } from '../conversations/irisCards'
 import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
-import { draftsOfMember } from '../conversations/irisCards'
+import { draftsOfMember, IRIS_CARDS_KEY } from '../conversations/irisCards'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'

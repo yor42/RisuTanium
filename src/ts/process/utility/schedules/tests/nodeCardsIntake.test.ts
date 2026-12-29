@@ -699,6 +699,49 @@ describe('T13: cards that cannot be stored', () => {
     }, 60_000)
 })
 
+describe('when a record leaves the outbox', () => {
+    test('a save that is not confirmed keeps the record; the next pass removes it and makes nothing twice', async () => {
+        await append(1, await draftsOf(async (call) => { await call('iris-propose-character-create', { name: 'Mira' }) }))
+        page.covers = false
+
+        await run()
+
+        expect(cards(1)).toEqual(['applied'])
+        expect(await remaining()).toEqual(keys(1))
+        page.covers = true
+        await run()
+
+        expect((db().characters as Row[]).filter((row) => row.name === 'Mira')).toHaveLength(1)
+        expect(await remaining()).toEqual([])
+    }, 60_000)
+
+    test('the take is lost after the last card: the record is not removed by this page', async () => {
+        await append(1, await draftsOf(personaOf('new persona')))
+        const { items, seams } = await pageOf()
+        const take = seams.host.outboxTake
+        seams.host = {
+            ...seams.host,
+            outboxTake: async (key, by, gen, free) => cards(1)[0] === 'applied' ? { kind: 'ok', value: { result: 'busy' } } : await take(key, by, gen, free),
+        }
+
+        await importCards(items, seams)
+
+        expect(cards(1)).toEqual(['applied'])
+        expect(await remaining()).toEqual(keys(1))
+    }, 60_000)
+
+    test('a deleted chat removes the record only on a current tree', async () => {
+        await append(1, await draftsOf(personaOf('new persona')), { chat: 'zz' })
+        page.current = false
+        await run()
+        expect(await remaining()).toEqual(keys(1))
+        page.current = true
+        await run()
+        expect(await remaining()).toEqual([])
+        expect(persona()).toBe('old persona')
+    }, 60_000)
+})
+
 describe('T14: a build that does not know the kind', () => {
     test('the record is a stray it never consumes, and a reply beside it imports', async () => {
         db().utilityConversations = [chat('c1', [])]

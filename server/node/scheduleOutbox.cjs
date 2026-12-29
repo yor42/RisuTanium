@@ -11,8 +11,9 @@
 // written before the doc's current epoch or restore generation is `dropped`
 // and stays on disk until a viewer's drain consumes it.
 //
-// A page takes a record before it acts on it, so two pages never act on one at
-// once. A take is held in memory only and ends by itself.
+// A page takes a record before it acts on it, and another page is refused while
+// the take lasts. A take is held in memory only: it ends by itself, and a restart
+// of the server forgets it.
 'use strict';
 
 const path = require('path');

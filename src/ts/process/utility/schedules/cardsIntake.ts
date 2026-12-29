@@ -25,9 +25,10 @@ import { blocked } from './summaryIntake'
  * The page's half of the suggestion cards a scheduled run made on the server: the cards of a listed record are stored in the
  * reply's turn and applied with `applyRunCards`. A page applies only while it holds the server's take of the record, on a tree
  * proven current after it got the take, and a change and its mark go into one save. The record is removed only after a
- * confirmed save, or when its reply or chat is proven gone. The reply is never changed or lost because of its cards. When a
- * permission cannot be read or the take is lost, the run's cards stop and nothing more is written about the record. Records
- * are tried oldest first, and an older card is left when a later one that will be tried sets the same value (`overtakenCards`).
+ * confirmed save, when its reply or chat is proven gone, or when its cards do not fit in the reply's turn. The reply's text is
+ * never changed or lost because of its cards. When a permission cannot be read or the take is lost, the run's cards stop and
+ * nothing more is written about the record. Records are tried oldest first, and an older card is left when a later one that
+ * will be tried sets the same value (`overtakenCards`).
  */
 
 /** The server's take lasts 60 s from when it got the request; this page stops 45 s after it sent it. */
