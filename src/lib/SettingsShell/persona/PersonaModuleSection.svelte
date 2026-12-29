@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onDestroy } from 'svelte'
     import { ChevronDown, ChevronRight } from '@lucide/svelte'
     import { language } from '../../../lang'
     import { matchesModuleRef } from '../../../ts/process/moduleRefs'
@@ -7,10 +8,15 @@
     } from '../../../ts/process/personaModuleSets'
     import { DBState } from '../../../ts/stores.svelte'
     import { postToast } from '../../../ts/toast/toastHost.svelte'
+    import { createWindowHost } from '../../../ts/windowing/windowHost.svelte'
+    import { matchingModulePositions, moduleRowKeys } from '../../Setting/Pages/Module/moduleListWindow'
     import Check from '../../UI/GUI/CheckInput.svelte'
+    import WindowedSegment from '../../UI/Windowed/WindowedSegment.svelte'
 
     /** The search field appears from this many installed modules. */
     const SEARCH_FROM = 8
+    /** A one-line checkbox row before it is measured. */
+    const ROW_FALLBACK_PX = 44
 
     interface Props {
         personaId: string
@@ -31,13 +37,13 @@
     const onCount = $derived(modules.filter((row) => matchesModuleRef(row, refSet)).length)
     const missing = $derived(notInstalledCount(modules, refs))
     const searchable = $derived(modules.length >= SEARCH_FROM)
-    const visible = $derived.by(() => {
-        const needle = query.trim().toLowerCase()
-        if (!searchable || needle === '') {
-            return modules
-        }
-        return modules.filter((row) => (row.name ?? '').toLowerCase().includes(needle))
-    })
+    // Only the rows near the view are mounted. A row is keyed by its module, so a search never changes a key.
+    const rowKeys = $derived(moduleRowKeys(modules))
+    const moduleByKey = $derived(new Map(rowKeys.map((key, index) => [key, modules[index]])))
+    const shownKeys = $derived(matchingModulePositions(modules, searchable ? query.trim() : '').map((index) => rowKeys[index]))
+    let listRoot = $state<HTMLElement | null>(null)
+    const windowHost = createWindowHost({ root: () => listRoot })
+    onDestroy(() => windowHost.dispose())
 
     function report(result: PersonaModuleSetWrite): void {
         switch (result) {
@@ -93,16 +99,19 @@
                 {#if searchable}
                     <input type="text" autocomplete="off" class="min-h-11 px-3 rounded-md border border-(--settings-border-subtle) bg-transparent text-(--settings-text) focus:border-(--settings-border-strong) focus:outline-hidden risu-focus-ring" aria-label={language.settingsShellPersonaModulesSearch} placeholder={language.settingsShellPersonaModulesSearch} bind:value={query} />
                 {/if}
-                {#key rebuild}
-                    <ul class="flex flex-col gap-1">
-                        {#each visible as row}
-                            <li>
-                                <Check className="min-h-11 break-words" label={row.name} bind:check={() => matchesModuleRef(row, refSet), (value) => toggle(row, value)}>{row.name}</Check>
-                            </li>
-                        {/each}
-                    </ul>
-                {/key}
+                <div bind:this={listRoot}>
+                    {#key rebuild}
+                        <WindowedSegment host={windowHost} tag="ul" class="flex flex-col gap-1" keys={shownKeys} height={{ fallback: ROW_FALLBACK_PX }} item={moduleRow} />
+                    {/key}
+                </div>
             {/if}
         </div>
     {/if}
 </div>
+
+{#snippet moduleRow(key: string)}
+    {@const row = moduleByKey.get(key)}
+    {#if row}
+        <Check className="min-h-11 break-words" label={row.name} bind:check={() => matchesModuleRef(row, refSet), (value) => toggle(row, value)}>{row.name}</Check>
+    {/if}
+{/snippet}

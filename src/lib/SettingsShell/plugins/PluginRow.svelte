@@ -7,7 +7,6 @@
     import { loadPlugins, togglePluginEnabled, updatePlugin, type RisuPlugin } from '../../../ts/plugins/plugins.svelte'
     import { pluginExportFile } from '../../../ts/plugins/pluginExport'
     import { announcePluginMetaUnreadable, pluginAliasIndex, pluginLabel, setPluginAlias } from '../../../ts/plugins/pluginMeta'
-    import { movePlugin } from '../../../ts/plugins/pluginOrder'
     import { isPluginStopped } from '../../../ts/plugins/pluginSessionStop'
     import { openPluginSettingsMenu, undoPluginSettings, type PluginSettingsUndo } from '../../../ts/plugins/pluginSettingsFile'
     import { pluginAccess, pluginSwitchMode, pluginVersionLine } from '../../../ts/setting/pluginAccess'
@@ -23,7 +22,8 @@
      * needs, its switch is disabled and shows Off whatever is saved, and export, update and remove still work.
      * The title is the plugin's display name (alias, else its own display name, else its name) with the real name
      * beneath; prompts that ask about the plugin's code keep the real name. While the page arranges the list the
-     * row shows only a drag grip, Move up and Move down.
+     * row shows only a drag grip, Move up and Move down. The page unmounts a row that is far from the view, so what must
+     * outlive the row (whether its settings are open) belongs to the page.
      */
     interface Props {
         plugin: RisuPlugin
@@ -33,6 +33,11 @@
         arranging?: boolean
         first?: boolean
         last?: boolean
+        /** The settings of the plugin are shown. */
+        open?: boolean
+        ontoggleopen?: () => void
+        /** Move up (-1) or Move down (1) was pressed; the page moves the row and keeps the focus on it. */
+        onmove?: (step: -1 | 1) => void
         /** This row is the one being dragged. */
         dragging?: boolean
         /** The drop line of a drag over the list: above this row, or below it for the end of the list. */
@@ -41,10 +46,9 @@
         ongrip?: (event: PointerEvent) => void
     }
 
-    let { plugin, updateVersion, arranging = false, first = false, last = false, dragging = false, drop, ongrip }: Props = $props()
+    let { plugin, updateVersion, arranging = false, first = false, last = false, open = false, ontoggleopen, onmove, dragging = false, drop, ongrip }: Props = $props()
 
     const uid = $props.id()
-    let open = $state(false)
 
     const aliasIndex = $derived(pluginAliasIndex(DBState.db))
     const label = $derived(pluginLabel(plugin, aliasIndex))
@@ -82,8 +86,10 @@
 
     async function update(): Promise<void> {
         if (!(await alertConfirm(language.pluginUpdateFoundInstallIt))) return
+        // Read before the download: the row can be scrolled away while it runs.
+        const name = label
         if (!(await updatePlugin(plugin))) {
-            postToast({ kind: 'error', text: fillLang(language.pluginsPage.updateFailed, { name: label }) })
+            postToast({ kind: 'error', text: fillLang(language.pluginsPage.updateFailed, { name }) })
         }
     }
 
@@ -95,10 +101,6 @@
         if (setPluginAlias(DBState.db, name, answer) === 'unreadable') {
             announcePluginMetaUnreadable()
         }
-    }
-
-    function move(step: -1 | 1): void {
-        movePlugin(plugin, step)
     }
 
     async function exportScript(): Promise<void> {
@@ -199,10 +201,10 @@
                     data-part="settings-plugin-grip"
                     onpointerdown={ongrip}
                 ><GripVerticalIcon aria-hidden="true" /></span>
-                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveUp, { name: label })} title={fillLang(language.pluginsPage.moveUp, { name: label })} disabled={first} data-part="settings-plugin-move-up" onclick={() => move(-1)}>
+                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveUp, { name: label })} title={fillLang(language.pluginsPage.moveUp, { name: label })} disabled={first} data-part="settings-plugin-move-up" onclick={() => onmove?.(-1)}>
                     <ArrowUpIcon aria-hidden="true" />
                 </button>
-                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveDown, { name: label })} title={fillLang(language.pluginsPage.moveDown, { name: label })} disabled={last} data-part="settings-plugin-move-down" onclick={() => move(1)}>
+                <button type="button" class={moveButton} aria-label={fillLang(language.pluginsPage.moveDown, { name: label })} title={fillLang(language.pluginsPage.moveDown, { name: label })} disabled={last} data-part="settings-plugin-move-down" onclick={() => onmove?.(1)}>
                     <ArrowDownIcon aria-hidden="true" />
                 </button>
             </div>
@@ -270,7 +272,7 @@
                     aria-expanded={open}
                     aria-controls="{uid}-args"
                     data-part="settings-plugin-settings-toggle"
-                    onclick={() => { open = !open }}
+                    onclick={() => ontoggleopen?.()}
                 >{language.pluginsPage.settings}</button>
             {/if}
             <button type="button" class={iconButton} aria-label={language.remove} title={language.remove} data-part="settings-plugin-remove" onclick={remove}>

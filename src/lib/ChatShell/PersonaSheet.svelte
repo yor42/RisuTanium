@@ -1,12 +1,14 @@
 <script lang="ts">
-    import { onDestroy, tick } from 'svelte'
+    import { flushSync, onDestroy, tick } from 'svelte'
     import CheckIcon from '@lucide/svelte/icons/check'
     import { DBState, selIdState } from '../../ts/stores.svelte'
     import { language } from '../../lang'
     import type { CharImageLookups } from '../../ts/media/charImageLookups'
     import { warnOnReject } from '../../ts/warnOnReject'
-    import { shownPersonaName } from '../../ts/personaList'
+    import { personaRenderKeys, shownPersonaName } from '../../ts/personaList'
+    import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import { openPersonaSettings } from '../UI/Home/homeEmptyActions'
+    import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import ShellSheet from './ShellSheet.svelte'
 
     interface Props {
@@ -23,10 +25,23 @@
     let { open, opener, background, inertOutside = false, variant = 'sheet', onclose }: Props = $props()
     let character = $derived(DBState.db.characters[selIdState.selId])
     let chat = $derived(character?.chats?.[character.chatPage])
+    let personas = $derived(DBState.db.personas ?? [])
+    let rowKeys = $derived(personaRenderKeys(personas))
+    let indexByKey = $derived(new Map(rowKeys.map((key, index) => [key, index])))
     // Exactly one menu entry is checked: the bound persona while it still exists, otherwise the default entry.
-    let boundPersonaId = $derived((chat?.bindedPersona ? DBState.db.personas?.find((persona) => persona.id === chat.bindedPersona)?.id : undefined) ?? null)
+    let boundKey = $derived(chat?.bindedPersona ? rowKeys[personas.findIndex((persona) => persona.id === chat.bindedPersona)] ?? null : null)
 
-    // Rows read their images only while the sheet is open (the sheet renders nothing otherwise), and the image module loads on the first row that has one.
+    // Only the persona rows near the view are mounted; the sheet itself scrolls. Kept mounted wherever the view is: the chosen
+    // row, which takes the focus when the picker opens, the row the arrow keys go to, and in the dialog the last row, because
+    // Shift+Tab from the first control wraps to the last one in the page.
+    const ROW_FALLBACK_PX = 44
+    let listRoot = $state<HTMLElement | null>(null)
+    const windowHost = createWindowHost({ root: () => listRoot })
+    onDestroy(() => windowHost.dispose())
+    let aimedKey = $state<string | null>(null)
+    let pinned = $derived([boundKey, aimedKey, variant === 'sheet' ? rowKeys.at(-1) : null].filter((key): key is string => typeof key === 'string'))
+
+    // Rows read their images only while they are mounted (the sheet renders nothing while it is closed), and the image module loads on the first row that has one.
     // The holds end with the component (ChatShell unmount), not when the sheet closes.
     let lookups: CharImageLookups | null = null
     let gone = false
@@ -53,20 +68,40 @@
         void tick().then(openPersonaSettings)
     }
 
+    // The menu's entries by place: 0 is the default entry, then every persona whether it is mounted or not, then Persona settings.
+    let entryCount = $derived(rowKeys.length + 2)
+    let defaultEntry = $state<HTMLElement>()
+    let settingsEntry = $state<HTMLElement>()
+
+    function focusedEntry(): number {
+        const active = document.activeElement
+        if (active === defaultEntry) return 0
+        if (active === settingsEntry) return entryCount - 1
+        const key = active?.closest('[data-window-key]')?.getAttribute('data-window-key')
+        const index = key ? indexByKey.get(key) : undefined
+        return index === undefined ? -1 : index + 1
+    }
+
     function menuKey(event: KeyboardEvent): void {
-        const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])'))
-        if (!items.length) return
-        const at = items.indexOf(document.activeElement as HTMLElement)
+        const at = focusedEntry()
         let next = at
-        if (event.key === 'ArrowDown') next = (at + 1) % items.length
-        else if (event.key === 'ArrowUp') next = (at - 1 + items.length) % items.length
+        if (event.key === 'ArrowDown') next = (at + 1) % entryCount
+        else if (event.key === 'ArrowUp') next = (at - 1 + entryCount) % entryCount
         else if (event.key === 'Home') next = 0
-        else if (event.key === 'End') next = items.length - 1
+        else if (event.key === 'End') next = entryCount - 1
         else return
         event.preventDefault()
         event.stopPropagation()
         event.stopImmediatePropagation()
-        items[next]?.focus()
+        if (next === 0) defaultEntry?.focus()
+        else if (next === entryCount - 1) settingsEntry?.focus()
+        else {
+            // The pin mounts the row in this flush, so a held key never finds the focus one step behind.
+            const key = rowKeys[next - 1]
+            aimedKey = key
+            flushSync()
+            windowHost.elementOf(key)?.querySelector<HTMLElement>('button')?.focus()
+        }
     }
 </script>
 
@@ -95,11 +130,12 @@
     <ShellSheet {open} kind="menu" mode="wide-menu" placement="above" label={language.chatShellChoosePersona} {opener} {background} {inertOutside} {onclose}>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div role="none" onkeydown={menuKey}>
-            <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundPersonaId === null ? '' : undefined} aria-checked={boundPersonaId === null} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', boundPersonaId === null, true)}</button>
-            {#each DBState.db.personas ?? [] as persona, index (persona.id)}
-                <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundPersonaId === persona.id ? '' : undefined} aria-checked={boundPersonaId === persona.id} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', boundPersonaId === persona.id, false)}</button>
-            {/each}
-            <button role="menuitem" data-part="chat-persona-settings" data-kind="button" onclick={openSettings}>
+            <button bind:this={defaultEntry} role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundKey === null ? '' : undefined} aria-setsize={entryCount} aria-posinset={1} aria-checked={boundKey === null} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', boundKey === null, true)}</button>
+            <!-- The list elements have no role of their own here, so the entries stay direct children of the menu. -->
+            <div role="none" bind:this={listRoot}>
+                <WindowedSegment host={windowHost} tag="ul" role="none" class="flex flex-col list-none p-0 m-0" keys={rowKeys} height={{ fallback: ROW_FALLBACK_PX }} {pinned} item={menuRow} />
+            </div>
+            <button bind:this={settingsEntry} role="menuitem" data-part="chat-persona-settings" data-kind="button" aria-setsize={entryCount} aria-posinset={entryCount} onclick={openSettings}>
                 {language.chatShellPersonaSettings}
             </button>
         </div>
@@ -107,13 +143,26 @@
 {:else}
     <ShellSheet {open} kind="sheet" mode={typeof window !== 'undefined' && window.innerWidth >= 900 ? 'wide-menu' : 'bottom'} label={language.chatShellChoosePersona} {opener} {background} {inertOutside} {onclose}>
         <h2 data-part="chat-sheet-title">{language.chatShellChoosePersona}</h2>
-        <button data-part="chat-sheet-item" data-kind="button" data-sheet-initial aria-pressed={!chat?.bindedPersona} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', !chat?.bindedPersona, true)}</button>
-        {#each DBState.db.personas ?? [] as persona, index (persona.id)}
-            {@const pressed = !!chat?.bindedPersona && chat.bindedPersona === persona.id}
-            <button data-part="chat-sheet-item" data-kind="button" aria-pressed={pressed} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', pressed, false)}</button>
-        {/each}
+        <button data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundKey === null ? '' : undefined} aria-pressed={!chat?.bindedPersona} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', !chat?.bindedPersona, true)}</button>
+        <div bind:this={listRoot}>
+            <WindowedSegment host={windowHost} tag="ul" class="flex flex-col list-none p-0 m-0" keys={rowKeys} height={{ fallback: ROW_FALLBACK_PX }} {pinned} item={sheetRow} />
+        </div>
     </ShellSheet>
 {/if}
+
+{#snippet menuRow(key: string, index: number)}
+    {@const persona = personas[index]}
+    {#if persona}
+        <button role="menuitemradio" data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundKey === key ? '' : undefined} aria-setsize={entryCount} aria-posinset={index + 2} aria-checked={boundKey === key} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', boundKey === key, false)}</button>
+    {/if}
+{/snippet}
+
+{#snippet sheetRow(key: string, index: number)}
+    {@const persona = personas[index]}
+    {#if persona}
+        <button data-part="chat-sheet-item" data-kind="button" data-sheet-initial={boundKey === key ? '' : undefined} aria-pressed={boundKey === key} onclick={() => choose(persona.id)}>{@render row(shownPersonaName(DBState.db, index), 'persona:' + index, persona.icon ?? '', boundKey === key, false)}</button>
+    {/if}
+{/snippet}
 
 <style>
     [data-part="chat-sheet-title"] { margin: 0 0 var(--space-7); font-size: var(--font-size-xl); }

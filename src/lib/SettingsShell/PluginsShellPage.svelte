@@ -3,11 +3,11 @@
     import { CodeXmlIcon, ListOrderedIcon, PlusIcon, RefreshCwIcon } from '@lucide/svelte'
     import { language } from '../../lang'
     import { fillLang } from '../../lang/fill'
+    import { afterFlush } from '../../ts/afterFlush'
     import { alertError, alertNormal, alertSelect } from '../../ts/alert'
     import { hotReloadPluginFiles } from '../../ts/plugins/apiV3/developMode'
     import { pluginAliasIndex } from '../../ts/plugins/pluginMeta'
-    import { dropGap } from '../../ts/chatShell/customizeOrder'
-    import { movePluginTo } from '../../ts/plugins/pluginOrder'
+    import { movePlugin, movePluginTo } from '../../ts/plugins/pluginOrder'
     import { importPlugin, type RisuPlugin } from '../../ts/plugins/plugins.svelte'
     import {
         pluginUpdateVersion,
@@ -22,7 +22,10 @@
     import { downloadPluginStarter } from '../../ts/setting/pluginStarterDownload'
     import { DBState } from '../../ts/stores.svelte'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import { pruneHeights } from '../../ts/windowing/listWindow'
+    import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
+    import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import PluginRow from './plugins/PluginRow.svelte'
 
     /**
@@ -30,8 +33,12 @@
      * actions write it, and Arrange mode moves rows through Move up and Move down, or by dragging a row's grip (the list
      * order is also the order plugins start in). The last update check is kept on this device only, and a check runs by itself at most once a
      * day, when the page opens, never on render. The Plugin Manager display-name offer loads on use: an import core
-     * that cannot load shows no offer and never breaks the list.
+     * that cannot load shows no offer and never breaks the list. Only the rows near the view are mounted.
      */
+
+    /** A closed row, and a row while the list is arranged, before they are measured. */
+    const ROW_FALLBACK_PX = 270
+    const ARRANGE_ROW_FALLBACK_PX = 110
 
     // Reached lazily so a storage that refuses access reads as "no record" inside the seam's guards.
     const storage: UpdateRecordStorage = {
@@ -53,6 +60,20 @@
     let importing = $state(false)
 
     const plugins = $derived(DBState.db.plugins ?? [])
+    // A row belongs to its list entry, not to the entry's name (names can repeat) or place: a move keeps the row, and an
+    // update, which puts a new entry in the list, starts a new closed row.
+    const entryIds = new WeakMap<RisuPlugin, string>()
+    let nextEntryId = 0
+    function rowKeyOf(plugin: RisuPlugin): string {
+        let id = entryIds.get(plugin)
+        if (id === undefined) {
+            id = String(nextEntryId++)
+            entryIds.set(plugin, id)
+        }
+        return id
+    }
+    const rowKeys = $derived(plugins.map(rowKeyOf))
+    const pluginByKey = $derived(new Map(rowKeys.map((key, index) => [key, plugins[index]])))
     const checkable = $derived(plugins.some((plugin) => !!plugin.updateURL))
     const aliases = $derived(pluginAliasIndex(DBState.db))
     const summary = $derived(summarizeUpdateRecord(record, plugins, aliases))
@@ -129,26 +150,68 @@
         }
     }
 
+    // ---------------------------------------------------------------- the window of mounted rows
+
+    let listEl: HTMLElement | undefined = $state()
+    const windowHost = createWindowHost({ root: () => listEl ?? null })
+    onDestroy(() => windowHost.dispose())
+
+    // Arranging changes every row's height, so each mode keeps its own measurements.
+    const rowHeights = new Map<string, number>()
+    const arrangeHeights = new Map<string, number>()
+
+    /** The rows whose settings are open. They stay mounted, so what is typed in them survives scrolling away. */
+    let openRows = $state.raw<readonly string[]>([])
+    function toggleOpen(key: string): void {
+        openRows = openRows.includes(key) ? openRows.filter((entry) => entry !== key) : [...openRows, key]
+    }
+
+    // An entry that leaves the list leaves nothing behind: Undo brings it back closed.
+    $effect(() => {
+        const live = new Set(rowKeys)
+        pruneHeights(rowHeights, live)
+        pruneHeights(arrangeHeights, live)
+        untrack(() => {
+            if (openRows.some((key) => !live.has(key))) openRows = openRows.filter((key) => live.has(key))
+        })
+    })
+
+    // The moved row keeps the focus and stays in view. At the end of the list its button is disabled: the other one takes over.
+    async function moveRow(plugin: RisuPlugin, step: -1 | 1): Promise<void> {
+        if (movePlugin(plugin, step) === 'unchanged') return
+        const key = rowKeyOf(plugin)
+        await afterFlush()
+        const row = windowHost.elementOf(key) ?? await windowHost.reveal(key)
+        const up = row?.querySelector<HTMLButtonElement>('[data-part="settings-plugin-move-up"]')
+        const down = row?.querySelector<HTMLButtonElement>('[data-part="settings-plugin-move-down"]')
+        const [wanted, other] = step === -1 ? [up, down] : [down, up]
+        ;(wanted?.disabled ? other : wanted)?.focus()
+        row?.scrollIntoView?.({ block: 'nearest' })
+    }
+
     // ---------------------------------------------------------------- dragging a row (Arrange mode only)
 
     interface PluginTarget { plugin: RisuPlugin }
     interface PluginDrop { gap: number }
-
-    let listEl: HTMLElement | undefined = $state()
 
     // The pointer is captured on the settings page scroller, so a row scrolled out of view does not end the drag.
     function scroller(): HTMLElement | null {
         return listEl?.closest<HTMLElement>('[data-part="settings-page-scroll"]') ?? null
     }
 
-    // Gap g is the line before row g, from the rows' midpoints against the pointer, in viewport coordinates.
+    // Gap g is the line before row g, from the rows' midpoints against the pointer, in viewport coordinates. The mounted rows
+    // stand in list order and always cover the view, so each one's place in the whole list, not among them, names the gap.
     function resolveDrop(clientY: number): PluginDrop {
-        const rows = listEl?.querySelectorAll<HTMLElement>('[data-part="settings-plugins-item"]') ?? []
-        const mids = Array.from(rows, (row) => {
+        let gap = 0
+        for (const wrapper of listEl?.querySelectorAll<HTMLElement>('[data-window-key]') ?? []) {
+            const at = rowKeys.indexOf(wrapper.getAttribute('data-window-key') ?? '')
+            const row = wrapper.querySelector<HTMLElement>('[data-part="settings-plugins-item"]')
+            if (at === -1 || row === null) continue
             const box = row.getBoundingClientRect()
-            return box.top + box.height / 2
-        })
-        return { gap: dropGap(mids, clientY) }
+            if (box.top + box.height / 2 >= clientY) return { gap: at }
+            gap = at + 1
+        }
+        return { gap }
     }
 
     const drag = createListDrag<PluginTarget, PluginDrop>({
@@ -247,18 +310,35 @@
     {#if plugins.length === 0}
         <span class="text-(--settings-text-2)">{language.noPlugins}</span>
     {/if}
-    <div class="flex flex-col gap-2" bind:this={listEl}>
-        {#each plugins as plugin, at (plugin)}
-            <PluginRow
-                {plugin}
-                updateVersion={pluginUpdateVersion(record, plugin)}
-                {arranging}
-                first={at === 0}
-                last={at === plugins.length - 1}
-                dragging={drag.active?.source.plugin === plugin}
-                drop={dropMark(at)}
-                ongrip={(event) => { drag.start(event, { plugin }) }}
+    <div bind:this={listEl}>
+        {#if plugins.length > 0}
+            <WindowedSegment
+                host={windowHost}
+                class="flex flex-col gap-2"
+                keys={rowKeys}
+                height={arranging ? { fallback: ARRANGE_ROW_FALLBACK_PX, heights: arrangeHeights } : { fallback: ROW_FALLBACK_PX, heights: rowHeights }}
+                pinned={drag.active === null ? openRows : [...openRows, rowKeyOf(drag.active.source.plugin)]}
+                item={pluginRow}
             />
-        {/each}
+        {/if}
     </div>
 </div>
+
+{#snippet pluginRow(key: string, at: number)}
+    {@const plugin = pluginByKey.get(key)}
+    {#if plugin}
+        <PluginRow
+            {plugin}
+            updateVersion={pluginUpdateVersion(record, plugin)}
+            {arranging}
+            first={at === 0}
+            last={at === plugins.length - 1}
+            open={openRows.includes(key)}
+            ontoggleopen={() => toggleOpen(key)}
+            onmove={(step) => { void moveRow(plugin, step) }}
+            dragging={drag.active?.source.plugin === plugin}
+            drop={dropMark(at)}
+            ongrip={(event) => { drag.start(event, { plugin }) }}
+        />
+    {/if}
+{/snippet}
