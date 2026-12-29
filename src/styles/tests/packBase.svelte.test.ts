@@ -210,6 +210,8 @@ const EMBEDDED = [
     'src/lib/SideBars/DevTool.svelte',
     // Enters through the TaskToastHarness test harness; it paints nothing (display: contents).
     'src/lib/UI/GUI/AlertInertScope.svelte',
+    // The persona picker mounts only the rows near the view (#3145); it paints nothing itself.
+    'src/lib/UI/Windowed/WindowedSegment.svelte',
     // The waiting pill in the shell header and the Home badge in the shell sidebar (#2277).
     'src/lib/Utility/UtilityWaiting.svelte',
 ]
