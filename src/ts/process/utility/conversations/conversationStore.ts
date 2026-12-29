@@ -466,6 +466,45 @@ export function storeRunChecklist(id: string, items: readonly ChecklistItem[], t
 }
 
 /**
+ * The suggestion cards of a scheduled run that waited on the server, written into its reply turn `turnId`, together with the
+ * turn's steps and omitted count where `steps` is given, in one assignment; a save is the caller's, and so is the turn's size
+ * limit. A turn that already holds cards is left as it is. Refused with nothing assigned, as `absent`, for a chat that is not
+ * there or is read-only and for a turn that is not there. `updatedAt` stays, so two pages that store one record write equal ones.
+ */
+export function storeRunCards(id: string, turnId: string, member: JsonObject, steps: Pick<Turn, 'steps' | 'stepsOmitted'> | undefined): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const at = held.turns.findIndex(turn => turn.id === turnId && turn.role === 'assistant')
+    if (at < 0 || readOnlyReason(held) !== null) {
+        return { ok: false, reason: 'absent' }
+    }
+    if (held.turns[at][IRIS_CARDS_KEY] !== undefined) {
+        return { ok: true }
+    }
+    const turn: Turn = { ...held.turns[at], [IRIS_CARDS_KEY]: member }
+    if (steps !== undefined) {
+        delete turn.steps
+        delete turn.stepsOmitted
+        Object.assign(turn, steps)
+    }
+    const turns = [...held.turns]
+    turns[at] = turn
+    const next: Conversation = { id: held.id, record: held.record, turns }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
+}
+
+/**
  * A reply the host stored while the page was away, imported as one user turn and one assistant turn in a single assignment.
  * Either turn id already present answers `exists` and changes nothing, so an import repeated after a crash adds no second
  * pair. The ids are the caller's (derived from the host's record key), which is what makes the answer an identity check.

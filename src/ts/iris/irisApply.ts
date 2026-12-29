@@ -17,7 +17,7 @@ import { isScriptProposal } from './irisScriptKind'
 import { notesLanguages, withLanguageBody } from '../studio/edit/creatorNotesLanguages'
 import type { SetPath } from '../studio/history/fieldRegistry'
 import { fieldValueEquals, type FieldValue } from '../studio/history/historyModel'
-import type { OwnerHistoryService, StudioResult } from '../studio/history/ownerHistory.svelte'
+import type { OwnerHistoryService, OwnerView, StudioResult } from '../studio/history/ownerHistory.svelte'
 import { characterOwnerKey, type OwnerKey } from '../studio/history/ownerPhase'
 import { historyBannerText, loadStudioHistoryService } from '../studio/history/studioHistoryService.svelte'
 import { bindStudioCharacterWhileClosed } from '../studio/studioScreen.svelte'
@@ -200,8 +200,17 @@ function readBack(
 }
 
 /**
+ * Whether an unattended apply may write this owner: its history survives a restart, or the page has no Web Locks (plain
+ * http), where every history lasts until the page reloads. A history missing for any other reason refuses the write.
+ */
+export function unattendedMayWrite(view: Pick<OwnerView, 'persisted' | 'banner'>): boolean {
+    return view.persisted || view.banner === 'noLocks'
+}
+
+/**
  * The synchronous half of `applyIrisProposal`: every check and write, with no await between them. `unattended` writes a
- * target that is not open, and only one whose Studio History survives a restart, so the change keeps its Undo.
+ * target that is not open, and only where `unattendedMayWrite` says so, so the change keeps its Undo for as long as the page
+ * can keep one.
  */
 function writeProposal(
     p: IrisAnyProposal,
@@ -220,7 +229,7 @@ function writeProposal(
             return { kind: 'wrong-character' }
         }
         const resolved = resolveLiveTarget(owner)
-        if (!resolved.ok || !service.view(owner).editable || (unattended && !service.view(owner).persisted)) {
+        if (!resolved.ok || !service.view(owner).editable || (unattended && !unattendedMayWrite(service.view(owner)))) {
             return { kind: 'failed' }
         }
         const reader = createLiveReader(resolved.target)

@@ -15,7 +15,7 @@ import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, readAssistantBinding, STEPS_MAX, STEP
 import {
     appendUserTurn, bindConversationAssistant, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
     entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
-    resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storeRunChecklist, storedAssistantTurn,
+    resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storeRunCards, storeRunChecklist, storedAssistantTurn,
     storedStep, tombstoneConversation, totalSavedBytes, writeChecklist, writeRecordField, writeReminderCardOutcome, noteIrisCardLeft,
 } from '../conversations/conversationStore'
 import * as conversationStoreExports from '../conversations/conversationStore'
@@ -665,7 +665,7 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
             'deleteConversation', 'deleteOldest', 'deletionCandidates', 'entryGuardTripped', 'findSideChat', 'getSavedConversation', 'importScheduledPair', 'irisOutcomeFits', 'isConversationTombstoned',
             'newConversationRecord', 'nonExemptReadableCount', 'noteIrisCardLeft', 'pagesFit', 'placeholderConversations', 'readableConversations', 'recordPresetOf', 'resetConversationWriter',
             'saveUnsavedWhole', 'scrubStoredError', 'setConversationHooks', 'setConversationWriterParams', 'settleAssistantTurn',
-            'storeRunChecklist', 'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'withdrawScheduledTurn', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
+            'storeRunCards', 'storeRunChecklist', 'storedAssistantTurn', 'storedStep', 'titleOf', 'tombstoneConversation', 'totalSavedBytes', 'untombstoneConversation', 'withdrawScheduledTurn', 'writeChecklist', 'writeIrisCardOutcome', 'writeRecordField', 'writeReminderCardOutcome',
         ])
     })
 
@@ -681,6 +681,33 @@ describe('M1: file-context marks through the writers (memory eligibility)', () =
         expect(held.record.checklist).toEqual({ v: 1, items })
         expect(held.turns.map(item => item.fileCtx)).toEqual(['task', 'ctx', undefined])
         expect(held.turns).toEqual([before[0], { ...before[1], steps: [{ ...steps[0], outcome: 'ran' }] }, before[2]])
+    })
+
+    test('T16: cards that waited on the server are written with their fitted steps in one assignment; other turns and cards stay', () => {
+        const steps = [{ name: 'a', summary: '', outcome: 'ran' }, { name: 'b', summary: '', outcome: 'ran' }]
+        const member = { v: 1, items: [{ n: 1, state: 'pending', tool: 'iris-propose-settings-edit', target: { k: 'settings' }, args: { temperature: 90 }, fp: 'f' }] }
+        const held = { v: 1, items: [{ ...member.items[0], args: { temperature: 10 } }] }
+        seed(hybridConversation([turn('u0', 'user', 'a'), turn('a1', 'assistant', 'b', { fileCtx: 'ctx', steps }), turn('a2', 'assistant', 'c', { irisCards: held })]))
+        const before = getSavedConversation('c1')!
+        expect(storeRunCards('c1', 'gone', member, undefined)).toEqual({ ok: false, reason: 'absent' })
+        expect(storeRunCards('c1', 'u0', member, undefined)).toEqual({ ok: false, reason: 'absent' })
+        expect(storeRunCards('c1', 'a2', member, undefined)).toEqual({ ok: true })
+        expect(getSavedConversation('c1')).toBe(before)
+
+        expect(storeRunCards('c1', 'a1', member, { steps: [steps[0]], stepsOmitted: 1 })).toEqual({ ok: true })
+
+        const next = getSavedConversation('c1')!
+        expect(next.record).toBe(before.record)
+        expect(next.turns[1]).toEqual({ ...before.turns[1], irisCards: member, steps: [steps[0]], stepsOmitted: 1 })
+        expect([next.turns[0], next.turns[2]]).toEqual([before.turns[0], before.turns[2]])
+    })
+
+    test('T16: a chat this build may only read takes no cards', () => {
+        const chat = hybridConversation([turn('a1', 'assistant', 'b')])
+        seed({ ...chat, record: { ...chat.record, mode: 'a-newer-mode' } })
+        const before = getSavedConversation('c1')!
+        expect(storeRunCards('c1', 'a1', { v: 1, items: [] }, undefined)).toEqual({ ok: false, reason: 'absent' })
+        expect(getSavedConversation('c1')).toBe(before)
     })
 
     test('T13 guard: a left note on a suggestion card changes that item only: every turn mark and other turn stays, a decided item is refused', () => {

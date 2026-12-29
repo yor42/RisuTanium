@@ -553,6 +553,7 @@ describe('what a schedule left on a card', () => {
     test.each([
         ['changed', 'cardLeftChanged'], ['editor', 'cardLeftEditor'], ['busy', 'cardLeftBusy'], ['private', 'cardLeftPrivate'],
         ['permission', 'cardLeftPermission'], ['undo', 'cardLeftUndo'], ['failed', 'cardLeftFailed'],
+        ['overtaken', 'cardLeftOvertaken'],
     ] as const)('the reason %s shows its own line under the card', async (reason, key) => {
         seed(field({ description: 'new desc' }))
         expect(noteIrisCardLeft('c1', 'a1', 1, reason, storedItemJson('c1', 'a1', 1)!).ok).toBe(true)

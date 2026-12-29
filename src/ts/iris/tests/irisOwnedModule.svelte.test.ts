@@ -495,6 +495,22 @@ describe('T11 an unattended module card through a character that is not open', (
         expect((await readIrisCard('c1', 'a1', 1)).kind).toBe('live-owned')
     })
 
+    test('T26 a page without Web Locks applies the module card, and Undo gives the old value', async () => {
+        const claim = createClaimDouble()
+        claim.unsupported = true
+        service = createOwnerHistoryService({
+            store: createMemoryStudioStore({ pageSession: 'p1' }), claim, clock: createFakeClock(1000), pageSession: 'p1',
+            getVisitId: () => '', getMarkCount: () => h.marks, registerLeaveFlush: () => () => {}, openModuleId: moduleWriteTargetId,
+        })
+        seed(await draftOf({ module: 'M1', name: 'Renamed' }))
+
+        expect(await applyHybridCard('c1', 'a1', 1, unattendedDeps())).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect(modules()[0].name).toBe('Renamed')
+        expect(service.view(moduleOwnerKey('M1')).banner).toBe('noLocks')
+        expect(withModuleWriteGrant('M1', () => { expect(service.undo(moduleOwnerKey('M1')).ok).toBe(true) })).toBe(true)
+        expect(modules()[0].name).toBe('Mod M1')
+    })
+
     test('a module that is a store2 stub is loaded by the caller and then applied', async () => {
         seed(await draftOf({ module: 'M1', name: 'Renamed' }))
         const resident = modules()[0]

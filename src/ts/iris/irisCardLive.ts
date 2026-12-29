@@ -2,8 +2,9 @@
  * The live reader of stored suggestion cards. A pending item is rebuilt against the character it names with the tool's own
  * parse and snapshot steps (today's validators are the only validators), and is `live` only when the rebuilt proposal's
  * fingerprint equals the stored one. The rebuilt frozen proposal is cached by content so a card keeps the object its
- * review record is keyed by; a hit is served only when a fresh rebuild still gives the stored fingerprint. A read never
- * writes. Loaded only by dynamic import.
+ * review record is keyed by; a hit is served only when a fresh rebuild still gives the stored fingerprint. A card a schedule
+ * left as `overtaken` is the one exception: it is read against the values that are there now, so it stays appliable after the
+ * newer change was made. A read never writes. Loaded only by dynamic import.
  */
 import type { character } from '../storage/database.svelte'
 import type { JsonObject } from '../storage/blockFrame'
@@ -268,7 +269,7 @@ async function readOwnedCard(conversationId: string, turnId: string, n: number, 
         ownedCache.delete(key)
         return fresh.reason === 'stub' ? { kind: 'not-resident' } : { kind: fresh.reason }
     }
-    if (ownedFpOf(fresh.proposal) !== item.fp) {
+    if (ownedFpOf(fresh.proposal) !== item.fp && item.left !== 'overtaken') {
         ownedCache.delete(key)
         return { kind: 'changed' }
     }
@@ -279,7 +280,7 @@ async function readOwnedCard(conversationId: string, turnId: string, n: number, 
     }
     const open = await openStateOf(item)
     const held = ownedCache.get(key)
-    if (held !== undefined) {
+    if (held !== undefined && ownedFpOf(held) === ownedFpOf(fresh.proposal)) {
         return { kind: 'live-owned', proposal: held, item, facts: fresh.facts, openable: open === 'open', ...(open === 'private' ? { privateOpen: true as const } : {}) }
     }
     ownedCache.set(key, fresh.proposal)
@@ -341,7 +342,7 @@ export async function readIrisCard(conversationId: string, turnId: string, n: nu
         cache.delete(key)
         return { kind: fresh.reason }
     }
-    if (fpOf(fresh.proposal) !== item.fp) {
+    if (fpOf(fresh.proposal) !== item.fp && item.left !== 'overtaken') {
         cache.delete(key)
         return { kind: 'changed' }
     }
@@ -351,7 +352,7 @@ export async function readIrisCard(conversationId: string, turnId: string, n: nu
         return { kind: 'absent' }
     }
     const held = cache.get(key)
-    if (held !== undefined) {
+    if (held !== undefined && fpOf(held) === fpOf(fresh.proposal)) {
         return { kind: 'live', proposal: held, item }
     }
     cache.set(key, fresh.proposal)

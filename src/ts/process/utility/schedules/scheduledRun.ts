@@ -1,5 +1,5 @@
 import { sha256Hex } from 'src/ts/assetHash'
-import type { JsonObject } from 'src/ts/storage/blockFrame'
+import type { JsonObject, JsonValue } from 'src/ts/storage/blockFrame'
 import type { RunKeepAlive } from '../runKeepAlive'
 import { restoreInProgress } from '../../../drive/restoreInProgress'
 import { getModelInfo } from '../../../model/modellist'
@@ -16,9 +16,10 @@ import { limitInterceptorsFor } from '../../request/interceptorSuppression'
 import type { LoopAsk, ToolLoopState } from '../../request/toolLoop'
 import { checkSummary, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens } from '../conversations/compaction'
 import { readUtilityLimits } from '../conversations/conversationLimits'
+import { findAssistant } from '../assistants/assistantModel'
 import { readChecklist, type ChecklistItem } from '../conversations/checklist'
 import { boundAssistantTurn, readOnlyReason, type Conversation, type Turn } from '../conversations/conversationModel'
-import { draftsOfMember } from '../conversations/irisCards'
+import { draftsOfMember, IRIS_CARDS_KEY } from '../conversations/irisCards'
 import {
     appendUserTurn, conversationBytes, entryGuardTripped, getSavedConversation, recordPresetOf, settleAssistantTurn,
 } from '../conversations/conversationStore'
@@ -60,7 +61,8 @@ import { scheduleBoundAssistant, schedulePresetId, scheduleRunModel } from './sc
 import { createRunServices, type RunServices } from './runServices'
 import { ARM_AUTH_OFF, scheduleStateSealed, type ScheduleArmAuth } from './scheduleState'
 import { scheduledRequestRest } from './scheduledRequestRest'
-import { CHECKLIST_ATTEMPT, PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
+import { CARDS_ATTEMPT, CHECKLIST_ATTEMPT, PAUSE_ATTEMPT, SUMMARY_ATTEMPT, schedRecordKey } from './scheduleRecordKey'
+import { cardsHeader } from './cardsRecord'
 import { checklistHeader, listBasis } from './checklistRecord'
 import {
     buildPauseEntry, createPauseApprover, createResumeApprover, landingHeader, newResumeFacts, postPause, readFullPause, readPauseListing, resumeOutcome, RUN_ASKED_MAX, triedRead,
@@ -109,6 +111,10 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  * stored list is still the one the request carried; otherwise the stored one stays and the run's report says so. The Node runner
  * posts the list as an outbox record of its own (`checklistRecord.ts`) after the server kept the reply; a page stores it later,
  * and until then it is read with the waiting replies.
+ *
+ * A tool run that may change characters and settings prepares suggestion cards. In the desktop app they are stored in the reply
+ * turn and applied after it is saved. The Node runner changes nothing: it posts them as an outbox record of their own
+ * (`cardsRecord.ts`) after the server kept the reply, whose body stays the text alone.
  *
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
@@ -401,6 +407,8 @@ type RunContext = {
     waiting: WaitingReply[]
     /** Node runner: the digest of the list the last request carried; set only where the run is offered the checklist tool. */
     checklistBasis?: string
+    /** The bound assistant and its reads epoch from before the loop was built; a suggestion-cards record names them. */
+    reads?: { assistantId: string, readsEpoch: string }
 }
 
 type Attempt =
@@ -2185,6 +2193,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                             change === undefined || !continuedCreateNeedsYes(change, item.text, runLoop?.rows?.() ?? earlierRows),
                     } : {}),
                 }
+                const bound = loopRun.assistantId === null ? undefined : findAssistant(loopRun.assistantId)
+                ctx.reads = bound === undefined || typeof bound.readsEpoch !== 'string' ? undefined : { assistantId: bound.id, readsEpoch: bound.readsEpoch }
                 // A plugin model takes the tool-free loop: no server is opened, and the report says it was not tried.
                 runLoop = isPluginModel(copy.model) ? null : await seams.loopFor(loopRun)
                 // Known to the run from here on, so whatever the loop holds open is let go on every end.
@@ -2475,7 +2485,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (!stamp.known) {
             return { state: 'failed', reason: 'not-delivered', tokens }
         }
-        const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: text, at: seams.now(), state: 'done' }, readUtilityLimits(DBState.db).turnBytes)
+        // Asked once. The turn is bounded with the cards, so the text leaves room for them; the record's body is the text only.
+        const cards = ctx.loop?.cards?.() ?? {}
+        const member = cards[IRIS_CARDS_KEY]
+        if (member !== undefined) {
+            // A page applies the cards; this one only lets go of what the loop held for doing it here.
+            const { applyRunCards } = await import('./runCardApply')
+            await applyRunCards({ run: schedRunId(item.id, due.slot, due.slotAt), replied: false })
+        }
+        const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: text, at: seams.now(), state: 'done', ...cards }, readUtilityLimits(DBState.db).turnBytes)
         const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
         const blob = schedBlob(item, due, stamp.stamp, copy, usage)
         const key = schedRecordKey(item.id, due.slot, due.slotAt, attempt)
@@ -2503,6 +2521,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         if (outcome === 'stored') {
             // The reply is kept, so whatever becomes of the list the run is done.
             await postChecklist(node, item, due, ctx, key, windowEnd)
+            await postCards(node, item, due, ctx, key, windowEnd, member)
             return { state: 'done', tokens }
         }
         return { state: 'failed', reason: outcome === 'stale' ? 'interrupted' : 'not-delivered', tokens }
@@ -2558,6 +2577,31 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         })
         await postRecord(
             postSeams(node), header, '', Math.min(windowEnd, seams.now() + 30_000), () => ctx.cause === 'restore' || scheduleStateSealed(),
+        )
+    }
+
+    /**
+     * Posts the suggestion cards the run made as a record of its own, naming the reply the server kept. Cards the server does
+     * not take are lost. The tries are short of the window so that the settle keeps its own.
+     */
+    async function postCards(
+        node: NodeRunnerSeams, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, reply: string, windowEnd: number,
+        member: JsonValue | undefined,
+    ): Promise<void> {
+        if (member === undefined || ctx.reads === undefined || ctx.armHash === null) {
+            return
+        }
+        const key = schedRecordKey(item.id, due.slot, due.slotAt, CARDS_ATTEMPT)
+        const createdAt = seams.now()
+        const body = new TextEncoder().encode(JSON.stringify(member))
+        const header = cardsHeader({
+            key, restoreGen: ctx.restoreGen, at: createdAt, bodyBytes: body.length,
+            blob: {
+                conversationId: item.conversationId, reply, schedule: item.id, armHash: ctx.armHash, ...ctx.reads, createdAt,
+            },
+        })
+        await postRecord(
+            postSeams(node), header, utf8ToBase64(body), Math.min(windowEnd, seams.now() + 30_000), () => ctx.cause === 'restore' || scheduleStateSealed(),
         )
     }
 

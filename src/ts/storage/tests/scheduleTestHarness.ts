@@ -167,6 +167,7 @@ export interface OutboxApi {
     list(query?: Record<string, unknown>): Answer
     readBody(request: { key: unknown, offset: unknown, len: unknown }): Answer
     consume(request: { key: unknown, as: unknown, restoreGen?: unknown }): Answer
+    take(request: { key: unknown, by: unknown, restoreGen: unknown, free?: unknown }): Answer
     full(): boolean
     totals(): { count: number, bytes: number }
 }

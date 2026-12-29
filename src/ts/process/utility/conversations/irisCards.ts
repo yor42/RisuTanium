@@ -99,7 +99,7 @@ function copyTarget(target: IrisCardTarget): IrisCardTarget {
 }
 
 /** Why a schedule left a card pending; a closed set, so an unknown code reads as no reason. */
-export const IRIS_LEFT_REASONS = ['changed', 'editor', 'busy', 'private', 'permission', 'undo', 'failed'] as const
+export const IRIS_LEFT_REASONS = ['changed', 'editor', 'busy', 'private', 'permission', 'undo', 'failed', 'overtaken'] as const
 export type IrisLeftReason = (typeof IRIS_LEFT_REASONS)[number]
 
 /** What a run stores for one suggestion. */
@@ -359,6 +359,36 @@ export function partsOf(tool: string, args: JsonObject): JsonObject {
     }
     const list = tool === 'iris-propose-lorebook-edit' ? 'globalLore' : tool === 'iris-propose-regex-edit' ? 'customscript' : 'alternateGreetings'
     return { list, count: Array.isArray(args.changes) ? args.changes.length : 0 }
+}
+
+/**
+ * The single values a card sets, each prefixed with what owns it; null for a tool that edits a list or a script, creates or
+ * deletes. Two cards that share one of them set the same value.
+ */
+export function singleParts(item: Pick<IrisCardDraft, 'tool' | 'target' | 'args'>): string[] | null {
+    const { tool, target, args } = item
+    const parts = partsOf(tool, args)
+    const owned = (owner: string, names: JsonValue | undefined): string[] => (Array.isArray(names) ? names.map((name) => `${owner}:${String(name)}`) : [])
+    if (tool === 'iris-propose-character-edit' && target.k === 'character') {
+        const fields = Array.isArray(parts.fields) ? parts.fields : []
+        return fields.flatMap((field) => isObject(field)
+            ? [`character:${target.id}:${String(field.arg)}${field.arg === 'creatorNotes' ? `:${String(field.language)}` : ''}`]
+            : [])
+    }
+    if (tool === IRIS_PERSONA_TOOL && target.k === 'persona') {
+        return owned(`persona:${target.id}`, parts.persona)
+    }
+    if (tool === IRIS_SETTINGS_TOOL) {
+        const ids = (value: JsonValue | undefined): JsonValue[] => (Array.isArray(value) ? value : [])
+        return [...owned('settings', parts.keys), ...owned('settings:module', [...ids(args.enableModules), ...ids(args.disableModules)])]
+    }
+    if (tool === IRIS_MODULE_TOOL && target.k === 'module') {
+        return owned(`module:${target.id}`, parts.module)
+    }
+    if (tool === IRIS_PRESET_TOOL && target.k === 'preset') {
+        return owned(`preset:${target.id}`, parts.preset)
+    }
+    return null
 }
 
 /**
