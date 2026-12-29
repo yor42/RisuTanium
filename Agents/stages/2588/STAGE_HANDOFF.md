@@ -1,8 +1,42 @@
 # #2588 handoff after stage 3 (#3097), 2026-12-29
 
-All three stages of the sync folder on Android are done with this PR (#3131). Nothing is planned after it. For later work read this file, `SIZING.md`, `PLAN-S4.md` (its last section overrides the text above it) and the rulings MC-17280 to MC-17282, MC-17320, MC-17321, MC-17340 to MC-17343, MC-17360 to MC-17365 and MC-17520 to MC-17525 (`Agents/mc/syncshow.md`).
+All three stages of the sync folder on Android are done with this PR (#3131). The follow-up #3110 is done too (PR #3139, next section). Nothing is planned after it. For later work read this file, `SIZING.md`, `PLAN-S4.md` (its last section overrides the text above it) and the rulings MC-17280 to MC-17282, MC-17320, MC-17321, MC-17340 to MC-17343, MC-17360 to MC-17365 and MC-17520 to MC-17525 (`Agents/mc/syncshow.md`).
 
 **Done:** sizing; stage 1, the folder access layer (PR #3103, #3095); stage 2a, what a phone's upload contains (PR #3108, #3096); stage 2b, how a phone reaches the folder (PR #3117, #3107); stage 3, the visible row, the wording and the runs with a real sync app (PR #3131, #3097).
+
+## Follow-up #3110: a sync folder may overlap a workspace folder (PR #3139)
+
+Read `PLAN-S5.md` (its last section overrides the text above it) and MC-17590 to MC-17593 (`Agents/mc/syncover.md`).
+
+- **Same rule as on PCs:** allowed are a workspace folder around the sync folder, and a sync folder that equals, contains or lies inside a workspace folder (with the warning). Still refused is a workspace folder that is the sync folder or lies inside it.
+- **Fence:** `Fence::Keyed` in `folder_fs/sync_fence.rs`. The sync record names a phone's folder only by a key (a hash of the place), so the fence compares the keys of the workspace root, its parents and every asked path's parents with it, with letter case folded.
+- **One place for it:** `Authority::check()` puts the fence into `CheckedTree`, and the 8 folder commands ask `fs.fence()`. It is read from the sync record on each call, so it does not depend on the permission row or on a restart. `android_fence()` is gone.
+- **Shared permission:** when both folders are the same, a failed or forgotten pick keeps the permission the other one still needs.
+- **Page:** `Press.pickFolder(undo)` in `flow.svelte.ts`. Cancel on the warning, or "Choose another" that ends without a folder, forgets a first choice. On PCs too.
+- **Text:** `syncFolder.folder.overlap` and `overlapTools`; `workspaceOverlap` is removed.
+- The sync record, the permission rows and the folder format did not change.
+
+**Gate 1:** `[EDITORIAL]` (`S5-gate1-r1.md`). **Gate 2:** `[EDITORIAL]` (`S5-gate2-r1.md`); after it one Spanish word and two tests changed. The message fix of MC-17593 had its own review: `[APPROVE]` (`S5-gate2-msg.md`).
+
+**Device results.** Note 9 (Android 10), debug build of 91c76275e with the `measure` feature, made-up files, 2026-12-29. A probe called all 8 folder commands and the root check in the app's own page; SHA-256 of the sync files was compared before and after each row and never changed. Rust did not change after that build; the later page change (MC-17593) and the test fixes were not on a phone.
+
+| Row | Result |
+|---|---|
+| D1, D3 sync folder first, inside the workspace | Pass: the sync folder itself is refused as a workspace; the folder around it is linked; the tools see everything beside the sync folder and nothing in it, for list, walk, read, hash, create, replace, move in and out, delete and clean-up |
+| D2 workspace first | Pass: the warning in English and German is fully readable; Cancel, "Choose another" and "Continue" are in view; after "Continue" as D1 |
+| D4 workspace is the sync folder, or lies in it | Pass: every call answers `sync-folder` |
+| D5 app restart, for D1 and D4 | Pass, the same answers |
+| D6 sync folder moved away, moved back and chosen again | Pass. The calls were made after it was chosen again, not while it was away |
+| D7 sync folder renamed to capitals | Pass |
+| D8 one folder for both: set up, upload, unlink the workspace, Sync, forget, join | Pass: Sync needs no new permission after the workspace lets go; a workspace can't take the folder while it is the sync folder |
+| D9 5,000 small files, walk limit 5 s | Recorded: every walk stops at the time limit, with 3,702 to 3,802 files without a sync folder and 2,600 to 4,700 with one. The spread is too wide to say what the fence costs |
+| D10 Cancel, and "Choose another" closed with Back | Pass: the row says "Choose a folder" and the tools reach the folder again |
+
+- The first run could not judge the walk calls, because the probe asked for more than the app allows; the second run repeated them with the right limits.
+- D8 showed "The folder can't be found. Choose it again." for a workspace whose folder is the sync folder. Fixed for PCs and phones (MC-17593): `resolveRunFolder` answers `missing` with `inSyncFolder`.
+- Not run: a phone with another Android version, an emulator, a PC, and a permission taken away in Android's settings.
+
+Limits: a tool call that already runs while the sync folder is chosen can still finish; a sync record that can't be read counts as no sync folder (MC-14395); Cancel does not bring back an earlier sync folder (MC-17591).
 
 ## What stage 3 built
 
@@ -44,13 +78,13 @@ Made-up data and keys only. Builds from d851bc353: "M" release measurement build
 
 - The list is in PR #3131. The two most visible: the first question over a half-arrived folder does not say that files are missing (the app says so after the press and takes over nothing), and a take-over of many small pictures runs for minutes without a count.
 - Not run: Samsung Smart Switch, a real memory card, Android's own page for folder permissions. If Smart Switch copied the no-backup folder, two phones would share one device tag; it only names unfinished files.
-- Allowing a workspace and the sync folder to overlap is #3110.
+- Allowing a workspace and the sync folder to overlap came with #3110 (PR #3139).
 
 ## What stage 2b built
 
 - **Record** (`sync_folder/record.rs`): `root.kind` can be `saf`, with `canon` = `saf:<32 hex>`, the key of the permission row. On Android the file is `<no-backup folder>/.sync-folder.json`; `record_path(app)` is the one place that chooses between phone and PC. Base files, tables and the stage stay in the data folder.
 - **Permission** (`saf_tree/authority.rs`, `store.rs`): a row with `use: "sync"` in the existing store, format unchanged. `pick_sync`, `forget_sync`, `forget_all_keeping`, `tree_of_key`. Order of a pick: row, record, older rows, release.
-- **Overlap** (`saf_tree/refuse.rs`): refused in both directions (MC-17360, a scope cut; allowing it is #3110).
+- **Overlap** (`saf_tree/refuse.rs`): was refused in both directions (MC-17360, a scope cut); since #3110 the rule is that of PCs.
 - **Opener:** `open_bound_in(app, ...)` picks the phone or the PC variant.
 - **Bytes from the page:** text on Android; objects above 8 MiB in pieces (`syncNative.ts`, `folder_sink`).
 - **Lost access:** the code `access-lost`, only from a phone folder, with its own text (MC-17361).
