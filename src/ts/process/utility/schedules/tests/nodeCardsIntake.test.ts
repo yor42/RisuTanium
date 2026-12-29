@@ -150,7 +150,7 @@ import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { FAST_RUNNER_POLL, createKeyPair, loginAndPair } from 'src/ts/storage/tests/nodeScheduleKeys'
 import { startNodeServer, type NodeServerFixture } from 'src/ts/storage/tests/nodeServerFixture'
-import { undoHybridCard } from 'src/ts/iris/irisCardApply'
+import { applyHybridCard, undoHybridCard } from 'src/ts/iris/irisCardApply'
 import { characterOwnerKey } from 'src/ts/studio/history/ownerPhase'
 import { loadStudioHistoryService } from 'src/ts/studio/history/studioHistoryService.svelte'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
@@ -164,10 +164,11 @@ import { newConversationRecord } from '../../conversations/conversationStore'
 import type { Conversation, Turn } from '../../conversations/conversationModel'
 import { irisCardsMember, readIrisCardShapes, type IrisCardDraft, type PendingIrisItem } from '../../conversations/irisCards'
 import { cardsHeader } from '../cardsRecord'
+import { buildPauseEntry } from '../pausedCall'
 import { overtakenCards } from '../cardsOrder'
 import { importCards, resetCardsIntakeForTests, startCards, type CardsIntakeSeams } from '../cardsIntake'
 import { createNodeIntakeHost, nodeIntakeSeams, resetNodeIntakeForTests, startNodeScheduleIntake } from '../nodeIntakeHost'
-import { outboxAppend, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
+import { outboxAppend, pauseAnswer, pauseClaim, pauseContinue, pauseCreate, pauseFinish, setNodeRunnerTransportForTests } from '../nodeRunnerTransport'
 import { makeArm } from '../scheduleArmHash'
 import { createScheduleIntake } from '../scheduleIntake'
 import { CARDS_ATTEMPT, schedRecordKey } from '../scheduleRecordKey'
@@ -1076,5 +1077,111 @@ describe('T22: which cards a later run leaves behind', () => {
         db().modules = [{ id: 'm1', name: 'Module', description: '' }]
         const on = () => made((call) => call('iris-propose-settings-edit', { enableModules: ['m1'] }))
         expect(left(await on(), await on())).toEqual([1])
+    }, 60_000)
+})
+
+/** The server takes only an assistant id of the outbox key's form. */
+const PAUSING = '33333333-2222-4333-8444-555555555555'
+
+/**
+ * A waiting call of the run that replied `n`, with its suggestions, as the runner stores it; `finish` ends it. Without a reply
+ * the finish posts no claim. With one, the question is denied, claimed and continued first. The record is the server's.
+ */
+async function pausedRun(n: number, drafts: IrisCardDraft[], over: { chat?: string } = {}): Promise<{ finish: (replied: boolean) => Promise<void> }> {
+    const key = replyKey(n)
+    const assistants = db().utilityAssistants as Array<{ id: string }>
+    if (!assistants.some((each) => each.id === PAUSING)) {
+        assistants.push({ v: 1, id: PAUSING, name: 'P', presetId: 'p1', readsAppData: true, readsEpoch: EPOCH } as { id: string })
+        await addReadGrant(PAUSING, 'C', EPOCH)
+        await addReadGrant(PAUSING, 'D', EPOCH)
+    }
+    const built = buildPauseEntry({
+        blob: { kind: 'sched', v: 1, id: 'r1', slot: SLOT, slotAt: SLOT_AT + slot * 100 + n, conversationId: over.chat ?? 'c1', stamp: 's1', text: 'ping' },
+        arm: { hash: 'h1', at: SLOT_AT }, itemAt: 1, assistant: PAUSING,
+        call: { name: 'folder_write', url: 'internal:folder', args: { path: 'a.txt', text: 'x' }, pre: 'absent' },
+        request: { summary: 'write a.txt', kind: 'mutating', view: { action: [], instructionTarget: false, replacement: null, offerAlways: false } },
+        report: { ran: 0, policy: 'deny', rows: [], overflow: 0, undo: null }, external: null,
+    })!
+    const pause = { ...built, run: { asked: 1, rounds: 1, covers: 0, rows: [] }, cards: { readsEpoch: EPOCH, member: irisCardsMember(drafts) } }
+    transport(runnerToken)
+    expect((await pauseCreate({ key, restoreGen: 0, hours: 24, pause })).status).toBe(200)
+    transport(() => fixture.authHeader())
+    return {
+        finish: async (replied) => {
+            if (replied) {
+                expect((await pauseAnswer(key, { question: 1, d: 'deny' })).status).toBe(200)
+            }
+            transport(runnerToken)
+            if (replied) {
+                expect((await pauseClaim(key, 'claim')).status).toBe(200)
+                expect((await pauseContinue(key, 'claim')).status).toBe(200)
+            }
+            const header = JSON.stringify({
+                v: 1, kind: 'reply', key, restoreGen: 0, at: n * 1000, needs: replied ? ['paused-call', 'paused-run'] : ['paused-call'], bodyBytes: replied ? 4 : 0,
+                blob: { ...built.blob, call: { name: 'folder_write', summary: 'a.txt', outcome: 'denied', reason: replied ? 'user' : 'expired' } },
+            })
+            const answer = replied ? await pauseFinish(key, 'claim', header, Buffer.from('pong').toString('base64')) : await pauseFinish(key, null, header)
+            expect(answer.status).toBe(200)
+            transport(() => fixture.authHeader())
+        },
+    }
+}
+
+describe('P14, P15: the records of paused runs', () => {
+    test('P14. a run without a reply: its cards are stored pending and none is made; Apply by hand then works', async () => {
+        await (await pausedRun(1, await draftsOf(both))).finish(false)
+
+        await run()
+
+        expect(cards(1)).toEqual(['pending:', 'pending:'])
+        expect([character('C').desc, character('D').desc]).toEqual(['d0', 'd0'])
+        expect(await remaining()).toEqual([])
+        // A tap applies to the open character.
+        selIdState.selId = 0
+        expect(await applyHybridCard('c1', `${replyKey(1)}/a`, 1)).toMatchObject({ kind: 'decided', decision: 'applied' })
+        expect(character('C').desc).toBe('new C')
+    }, 60_000)
+
+    test('P15. a newer record without a reply never makes an older card stay', async () => {
+        await append(1, await draftsOf(describeOf('C', 'older')))
+        await (await pausedRun(2, await draftsOf(describeOf('C', 'newest')), { chat: 'c2' })).finish(false)
+
+        await run()
+
+        expect([cards(1), cards(2, 'c2')]).toEqual([['applied'], ['pending:']])
+        expect(character('C').desc).toBe('older')
+        expect(await remaining()).toEqual([])
+    }, 60_000)
+
+    test('P15. of two paused runs, the one that asked later is made, whichever finished last', async () => {
+        const first = await pausedRun(1, await draftsOf(describeOf('C', 'asked first')))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        const second = await pausedRun(2, await draftsOf(describeOf('C', 'asked later')), { chat: 'c2' })
+
+        await second.finish(true)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        await first.finish(true)
+        await run()
+
+        expect(character('C').desc).toBe('asked later')
+        expect([cards(1), cards(2, 'c2')]).toEqual([['pending:overtaken'], ['applied']])
+        expect(await remaining()).toEqual([])
+    }, 60_000)
+
+    test.each<[string, () => Promise<void>]>([
+        ['the schedules are off', () => writeState({ on: false })],
+        ['the assistant has another reads epoch', async () => { (db().utilityAssistants as Array<{ id: string, readsEpoch: string }>).find((each) => each.id === PAUSING)!.readsEpoch = 'later' }],
+        ['"Always" is removed', async () => {
+            await page.store!.write(APPDATA_READ_GRANTS_KEY, new TextEncoder().encode('{"v":1,"assistants":{}}'), 'unconditional')
+        }],
+    ])('P16. %s: the cards of a paused run stay for the permission and the record is removed', async (_label, change) => {
+        await (await pausedRun(1, await draftsOf(describeOf('C', 'new C')))).finish(true)
+        await change()
+
+        await run()
+
+        expect(cards(1)).toEqual(['pending:permission'])
+        expect(character('C').desc).toBe('d0')
+        expect(await remaining()).toEqual([])
     }, 60_000)
 })

@@ -27,7 +27,7 @@ export interface NodePauseSeams {
     claim: (key: string, claim: string) => Promise<RunnerAnswer>
     /**
      * Ends one waiting call with its landing record, and the reply when it has one. `cards` are the suggestions of the whole
-     * run when they are more than the entry holds; only the desktop app's landing takes them. Rejects on a transport failure.
+     * run when they are more than the entry holds. Rejects on a transport failure.
      */
     finish: (key: string, claim: string | null, header: string, body64?: string, cards?: PauseCards) => Promise<RunnerAnswer>
     /** Whether the server lets a run go on after an answer; false means an answered call ends without a reply. */
@@ -42,6 +42,16 @@ export interface NodePauseSeams {
     hold: (ticket: { id: string, slot: string, slotAt: number }, abort: (cause: ScheduleAbortCause) => void) => void
     /** Ends a hold. It starts no pass and settles nothing. */
     release: (ticket: { id: string, slot: string, slotAt: number }) => void
+}
+
+/** Stores a call. One the server refuses with its cards is asked again without them: the question matters more. */
+async function orWithoutCards(pause: PauseEntry, send: (pause: PauseEntry) => Promise<RunnerAnswer>): Promise<RunnerAnswer> {
+    const answer = await send(pause)
+    if (pause.cards === undefined || (answer.status !== 400 && answer.status !== 413)) {
+        return answer
+    }
+    const { cards, ...bare } = pause
+    return await send(bare)
 }
 
 /** The hold of a resume, over the claim registry and the page's ticket map. Every host that holds a call uses it. */
@@ -72,14 +82,14 @@ export async function createNodePauseSeams(tickets: Map<string, ScheduleClaimTic
     const goesOn = await scheduleContinueCapable()
     const owner: ScheduleOwner = { host: 'node-runner', incarnation: randomUuid(), instance: randomUuid() }
     return {
-        create: pauseCreate,
+        create: (body) => orWithoutCards(body.pause, (pause) => pauseCreate({ ...body, pause })),
         list: pauseList,
         read: pauseRead,
         claim: pauseClaim,
         finish: pauseFinish,
         goesOn,
         proceed: pauseContinue,
-        again: pauseAgain,
+        again: (key, claim, hours, pause) => orWithoutCards(pause, (sent) => pauseAgain(key, claim, hours, sent)),
         chargeDay: chargeScheduleDay,
         ...createPauseHold(tickets, owner),
     }

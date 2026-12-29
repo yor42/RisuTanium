@@ -5,7 +5,11 @@
 // `answered`, `resuming` (the approved change is being made) or `continuing`
 // (the run goes on after the answer). `pause.run`, what the run did so far, is
 // checked only when it is written: a reader that cannot use it treats it as
-// absent and the entry stays readable. Every mutation is one synchronous JS turn,
+// absent and the entry stays readable. `pause.cards`, the suggestions the run
+// made so far, is `{readsEpoch, member}`; what `member` holds is not looked
+// at. The finish of a call appends the landing record and, when there are
+// suggestions, a second record of kind `cards` for them. Every mutation is one
+// synchronous JS turn,
 // written temp, fsync, lease guard, rename, directory sync, and an answer of 200
 // means it is on disk (or the platform cannot sync a directory, reported as
 // `flushed:false`).
@@ -47,11 +51,17 @@ const PAUSE_LIMITS = Object.freeze({
     viewBytes: 64 * 1024,
     groupBytes: 28 * 1024,
     runBytes: 16 * 1024,
+    cardsBytes: 512 * 1024,
     fileBytes: 1024 * 1024,
     minMs: HOUR_MS,
     maxMs: 7 * 24 * HOUR_MS,
 });
-const REQUEST_LIMIT = (256 + 16) * 1024;
+// The whole body of a create or again request, `cards` included.
+const REQUEST_LIMIT = (256 + 16 + 512) * 1024;
+// Twin of the page's `schedRecordKey`: its namespace, and the attempt of the
+// key of a run's suggestion-cards record.
+const RECORD_NAMESPACE = Buffer.from('bfea0ad833435ccf81b463097c527e49', 'hex');
+const CARDS_ATTEMPT = 11;
 const DIR_SYNC_UNSUPPORTED = ['EISDIR', 'EPERM', 'EINVAL'];
 
 class PauseIoError extends Error {
@@ -143,6 +153,45 @@ function readRun(value, askedMax = Number.MAX_SAFE_INTEGER) {
     return read.includes(null) ? null : { asked, rounds, covers, rows: read };
 }
 
+// The `cards` member with exactly these two members, or null.
+function readCards(value) {
+    if (!isPlainObject(value) || Object.keys(value).length !== 2) {
+        return null;
+    }
+    const { readsEpoch, member } = value;
+    return typeof readsEpoch === 'string' && isPlainObject(member) ? { readsEpoch, member } : null;
+}
+
+function cardsKeyOf(blob) {
+    const hash = crypto.createHash('sha1')
+        .update(RECORD_NAMESPACE)
+        .update(`${blob.id}\n${blob.slot}\n${blob.slotAt}\n${CARDS_ATTEMPT}`, 'utf8')
+        .digest();
+    hash[6] = (hash[6] & 0x0f) | 0x50;
+    hash[8] = (hash[8] & 0x3f) | 0x80;
+    const hex = hash.toString('hex', 0, 16);
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// The outbox record of the suggestions of the run whose entry is `key`, as the
+// page's `cardsHeader` writes it. `createdAt` is the time of the first question,
+// which orders the run among others. A record of a run without a reply has
+// blob `v: 2` and `replied: false`: a page stores its suggestions and makes
+// none, and a page that only knows `v: 1` keeps it unread.
+function cardsRequest(key, entry, cards, replied, at) {
+    const { blob, arm, assistant } = entry.pause;
+    const body = Buffer.from(JSON.stringify(cards.member), 'utf8');
+    const header = JSON.stringify({
+        v: 1, kind: 'cards', key: cardsKeyOf(blob), restoreGen: entry.restoreGen, at, needs: ['cards'], bodyBytes: body.length,
+        blob: {
+            kind: 'sched-cards', v: replied ? 1 : 2, conversationId: blob.conversationId, reply: key, schedule: blob.id,
+            armHash: arm.hash, assistantId: assistant, readsEpoch: cards.readsEpoch, createdAt: entry.storedAt,
+            ...(replied ? {} : { replied: false }),
+        },
+    });
+    return { header, body64: body.toString('base64') };
+}
+
 // The `pause` member of a create or again request with exactly the listed
 // members, or null when a listed member is missing or of another shape.
 function readPause(value) {
@@ -172,6 +221,10 @@ function readPause(value) {
     if (run === null) {
         return null;
     }
+    const cards = value.cards === undefined ? undefined : readCards(value.cards);
+    if (cards === null) {
+        return null;
+    }
     return {
         blob,
         arm: { hash: arm.hash, at: arm.at },
@@ -181,6 +234,7 @@ function readPause(value) {
         tools,
         ...(external === undefined ? {} : { external }),
         ...(run === undefined ? {} : { run }),
+        ...(cards === undefined ? {} : { cards }),
     };
 }
 
@@ -516,7 +570,8 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
     const tooLarge = (pause) => {
         const group = jsonBytes(pause.blob) + jsonBytes(pause.tools) + (pause.external === undefined ? 0 : jsonBytes(pause.external));
         return Buffer.byteLength(pause.ask.args, 'utf8') > limits.argsBytes || jsonBytes(pause.ask.view) > limits.viewBytes || group > limits.groupBytes
-            || (pause.run !== undefined && jsonBytes(pause.run) > limits.runBytes);
+            || (pause.run !== undefined && jsonBytes(pause.run) > limits.runBytes)
+            || (pause.cards !== undefined && jsonBytes(pause.cards) > limits.cardsBytes);
     };
 
     const sizeRefusal = () => failure(413, 'schedule-pause-too-large', 'The call is too large to wait.');
@@ -596,8 +651,8 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         });
     }
 
-    // Without the arguments, the card view and `run`; an unreadable entry gives
-    // its key and class only.
+    // Without the arguments, the card view, `run` and `cards`; an unreadable
+    // entry gives its key and class only.
     function list() {
         return guarded(() => {
             const view = state.outboxView();
@@ -619,7 +674,7 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
                     items.push({ key, class: 'unreadable' });
                     continue;
                 }
-                const { run, ...pause } = read.entry.pause;
+                const { run, cards, ...pause } = read.entry.pause;
                 const { args, view: card, ...ask } = pause.ask;
                 items.push({ ...read.entry, pause: { ...pause, ask }, ...computed(key, read.entry, view) });
             }
@@ -826,7 +881,26 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
         return { header };
     }
 
-    // Appends the landing record and then removes the entry, in one turn.
+    // Appends the record of a run's suggestions. A refusal or a failure loses
+    // them and changes nothing about the finish: its reply is already kept.
+    function appendCards(key, entry, cards, replied, at) {
+        if (cards === null) {
+            return;
+        }
+        try {
+            const answer = outbox.append(cardsRequest(key, entry, cards, replied, at));
+            if (answer.status !== 200) {
+                log(`Could not store the suggestions of a paused run: ${answer.status} ${answer.body?.code}`);
+            }
+        } catch (error) {
+            log(`Could not store the suggestions of a paused run: ${describeError(error)}`);
+        }
+    }
+
+    // Appends the landing record, then the record of the run's suggestions (the
+    // ones handed over, else the entry's), and removes the entry, all in one
+    // turn. The answer is the landing record's. A repeat that finds the landing
+    // record or no entry writes no suggestions.
     function finish(key, request, recheck = () => null) {
         return guarded(() => {
             if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
@@ -870,6 +944,7 @@ function createSchedulePauses({ fs, saveDir, lease, state, outbox, transaction, 
             }
             const appended = outbox.append({ header: request.header, body64: hasBody ? request.body64 : '' });
             if (appended.status === 200) {
+                appendCards(key, entry, readCards(request.cards) ?? readCards(entry.pause.cards), hasBody, landing.header.at);
                 releaseLanded(key);
             }
             return appended;

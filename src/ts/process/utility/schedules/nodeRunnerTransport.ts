@@ -1,5 +1,5 @@
 import { retryOnRateLimit } from 'src/ts/storage/store/nodeHttpStore'
-import type { PauseAnswerBody, PauseCreateBody, PauseEntry } from './pausedCall'
+import type { PauseAnswerBody, PauseCards, PauseCreateBody, PauseEntry } from './pausedCall'
 
 /**
  * The runner page's calls to the Node server's runner and outbox routes. One request per call, with its own timeout and the
@@ -100,11 +100,14 @@ export function pauseCreate(body: PauseCreateBody): Promise<RunnerAnswer> {
 }
 
 /**
- * Ends one waiting call with its landing record; `claim` is the id of the entry's claim, or null, and `body64` the reply that
- * goes with a record that names one. Rejects on a transport failure.
+ * Ends one waiting call with its landing record; `claim` is the id of the entry's claim, or null, `body64` the reply that
+ * goes with a record that names one and `cards` the run's suggestions when they are more than the entry holds. Rejects on a
+ * transport failure.
  */
-export function pauseFinish(key: string, claim: string | null, header: string, body64?: string): Promise<RunnerAnswer> {
-    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/finish`, { claim, header, ...(body64 === undefined ? {} : { body64 }) })
+export function pauseFinish(key: string, claim: string | null, header: string, body64?: string, cards?: PauseCards): Promise<RunnerAnswer> {
+    return call('POST', `${PAUSES_PATH}/${encodeURIComponent(key)}/finish`, {
+        claim, header, ...(body64 === undefined ? {} : { body64 }), ...(cards === undefined ? {} : { cards }),
+    })
 }
 
 /** Says that the approved change of the call claimed under `claim` is made and the run goes on. Rejects on a transport failure. */

@@ -30,10 +30,9 @@ import { clipToolName, pageReplyId, schedRunId, TOOL_ROWS_MAX, type ToolExceptio
  * sub-task's own calls the folder calls are among them and the pure ones stay with the sub-task.
  *
  * An arm with `appData` adds the app-data reads and the suggestion tools, for an assistant that reads app data. In the desktop
- * app every part has them: suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`),
- * and a run that stops to ask keeps them in the waiting call (`pausedCards`), so a later part starts from them. On the server
- * only a first part has them: they are posted as a record of their own after the reply, and a page applies them
- * (`cardsIntake`); a run that stops to ask loses them.
+ * app suggestions are stored in the reply turn (`cards`) and applied after it is saved (`runCardApply`); on the server they are
+ * posted as a record of their own after the reply, and a page applies them (`cardsIntake`). Every part has them, and on both a
+ * run that stops to ask keeps them in the waiting call (`pausedCards`), so a later part starts from them.
  *
  * A first part may also replace the checklist of its conversation. The list waits in the loop (`checklist`). In the desktop app
  * the runner stores it with the reply; on the server it is posted as a record of its own after the reply, and the reply's step
@@ -55,7 +54,7 @@ export type RecordingRunLoop = RunLoop & {
     rows?: () => RunRow[]
     /**
      * The suggestions of every part so far, to keep with a question or a landing, or undefined when there are none. It holds
-     * nothing for an apply. Only a loop of the desktop app has it.
+     * nothing for an apply.
      */
     pausedCards?: () => PauseCards | undefined
     /** Lets go of what the loop holds open. Safe to call more than once. */
@@ -146,11 +145,10 @@ async function recordRun(run: ContinuedLoopRun): Promise<Recorder> {
 
 /**
  * What a run that may read app data needs, loaded before its loop is built: null when its conversation is unbound or its
- * assistant does not read app data. `register` makes the loop an app-data run and, when `suggests`, gives it a suggestion
- * sink that starts from the earlier parts' cards; the answer is the loop's `cards` and, in the desktop app (`!serverFolder`),
- * `pausedCards`, or undefined without a sink.
+ * assistant does not read app data. `register` makes the loop an app-data run and gives it a suggestion sink that starts from
+ * the earlier parts' cards; the answer is the loop's `cards` and `pausedCards`.
  */
-async function loadAppData(run: ContinuedLoopRun, suggests: boolean, serverFolder: boolean) {
+async function loadAppData(run: ContinuedLoopRun) {
     const [{ readsAppDataFor }, { findAssistant }, { registerAppDataRun, stillAllowed }, { raiseException }, { unattendedText, unattendedSchema }, sink, proposals, cardModel, limits, { readUtilityLimits }, runCards, { DBState }, { turnBudget }, { PAUSE_CARDS_BYTES }] = await Promise.all([
         import('../utilityConversation.svelte'),
         import('../assistants/assistantModel'),
@@ -174,7 +172,7 @@ async function loadAppData(run: ContinuedLoopRun, suggests: boolean, serverFolde
     }
     const runId = schedRunId(run.id, run.slot, run.slotAt)
     return {
-        register: (loop: ToolLoopState): { cards: () => JsonObject, pausedCards?: () => PauseCards | undefined } | undefined => {
+        register: (loop: ToolLoopState): { cards: () => JsonObject, pausedCards: () => PauseCards | undefined } => {
             registerAppDataRun(loop, {
                 // Nothing is open for a run nobody watches, and the run id matches no conversation-long permission of the page.
                 target: null,
@@ -182,13 +180,10 @@ async function loadAppData(run: ContinuedLoopRun, suggests: boolean, serverFolde
                 allowed: () => readsAppDataFor(assistantId) && findAssistant(assistantId)?.readsEpoch === readsEpoch,
                 onRefused: (tool) => { if (loop.unattended !== undefined) { raiseException(loop.unattended, tool, null, 'refused') } },
             })
-            if (!suggests) {
-                return undefined
-            }
             const db = DBState.db
             const userLimit = readUtilityLimits(db).turnBytes
             // The cards of a run that can wait must fit the waiting call: the sink takes half of this limit.
-            const turnBytesLimit = !serverFolder && (run.approve !== undefined || run.earlier !== undefined)
+            const turnBytesLimit = run.approve !== undefined || run.earlier !== undefined
                 ? Math.min(turnBudget(userLimit), 2 * (PAUSE_CARDS_BYTES - 4096))
                 : userLimit
             // Only this reply's suggestions count: older cards left over would otherwise stop the schedule for good.
@@ -215,7 +210,7 @@ async function loadAppData(run: ContinuedLoopRun, suggests: boolean, serverFolde
                 // The epoch of the first suggestions stays: a later one must not permit cards made before a change.
                 return items.length === 0 ? undefined : { readsEpoch: run.earlierCards?.readsEpoch ?? readsEpoch, member: cardModel.irisCardsMember(items, held.full()) }
             }
-            return { cards, ...(serverFolder ? {} : { pausedCards }) }
+            return { cards, pausedCards }
         },
         /** The advertised tools with the sentences that expect a person to answer replaced. */
         definitions: (tools: AdvertisedTool[]): AdvertisedTool[] => tools.map((tool) => tool.mcpURL === 'internal:iris' || tool.mcpURL === 'internal:appdata'
@@ -263,9 +258,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const assistantFolder = folders.assistantFolder
     const serviceTools = run.services === undefined ? [] : await run.services.open(run.readAuth)
     const wantsAppData = auth.appData === true
-    // A part that goes on keeps its suggestions in the waiting call and its landing, which only the desktop app has.
-    const suggests = run.earlier === undefined || !serverFolder
-    const appData = wantsAppData ? await loadAppData(run, suggests, serverFolder) : null
+    const appData = wantsAppData ? await loadAppData(run) : null
     const pureAllowed = pureToolsAllowed(run.copy.model, true)
     const conversation = getSavedConversation(run.conversationId)
     // A part that goes on lands through a stored record, which has no place for a list.
@@ -274,7 +267,7 @@ async function buildLoop(run: ContinuedLoopRun, auth: ScheduleArmAuth, held: Run
     const scope = buildTurnScope({
         ...assembleRunScope({
             mode: run.mode, workspaceId: null, toolFree: false, folder: null, assistantFolder, pureAllowed, checklistAllowed: changesChecklist,
-            subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null && suggests, services: serviceTools, grants: held?.grants ?? null,
+            subTasks: true, canRemind: false, appData: appData !== null, propose: appData !== null, services: serviceTools, grants: held?.grants ?? null,
         }),
         folderDelete: auth.files && auth.deletes === true,
     })

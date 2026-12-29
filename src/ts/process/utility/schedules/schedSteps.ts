@@ -24,7 +24,7 @@ export const STEPS_MEMBER_BYTES = 12 * 1024
  * rest is what the landing record's `call` and `earlier` need inside its header line.
  */
 export const ENTRY_GROUP_BYTES = 23 * 1024
-/** The server's limit of a whole create or again request of a waiting call. */
+/** The server's limit of a create or again request of a waiting call without its cards. */
 export const CREATE_REQUEST_BYTES = (256 + 16) * 1024
 /** Kept free for the request's members beside the entry: the key or claim id, the generation and the hours. */
 const CREATE_ENVELOPE_BYTES = 512

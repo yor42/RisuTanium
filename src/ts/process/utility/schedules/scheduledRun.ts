@@ -114,7 +114,8 @@ import type { TokenUsage } from '../../../usage/usageTypes'
  *
  * A tool run that may change characters and settings prepares suggestion cards. In the desktop app they are stored in the reply
  * turn and applied after it is saved. The Node runner changes nothing: it posts them as an outbox record of their own
- * (`cardsRecord.ts`) after the server kept the reply, whose body stays the text alone.
+ * (`cardsRecord.ts`) after the server kept the reply, whose body stays the text alone. Of a run that stopped to ask, the
+ * server builds that record itself at the landing, from the cards the runner hands over or else those of the waiting call.
  *
  * A run is tool-free unless it is an item marked `tools`, on a page that supplies `loopFor` (the Node runner and the desktop
  * app), whose arm holds the tool authority. An item marked `tools` is skipped as `tools-marked` before the claim on every page
@@ -651,7 +652,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
     let stale = false
     /**
      * The landing records of waiting calls the server has not answered yet, by entry key; `claim` is the entry's claim id or
-     * null, `body64` the reply a record carries and `cards` the suggestions of a run of the desktop app.
+     * null, `body64` the reply a record carries and `cards` the suggestions of the whole run.
      */
     const pendingFinishes = new Map<string, { claim: string | null, header: string, body64?: string, cards?: PauseCards }>()
 
@@ -1242,7 +1243,15 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 if (ctx.cause === 'restore' || scheduleStateSealed()) {
                     return { state: 'failed', reason: 'interrupted', tokens: reply.tokens }
                 }
-                const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: reply.text, at: seams.now(), state: 'done' }, readUtilityLimits(DBState.db).turnBytes)
+                const turn: Turn = { id: randomUuid(), role: 'assistant', content: reply.text, at: seams.now(), state: 'done' }
+                const turnLimit = readUtilityLimits(DBState.db).turnBytes
+                // The server posts this text as it is, so there it is cut with the cards on the turn: the page finds room for them.
+                const cards = seams.nodeRunner === undefined ? undefined : ctx.loop?.pausedCards?.() ?? entry.cards
+                let bounded = boundAssistantTurn(cards === undefined ? turn : { ...turn, [IRIS_CARDS_KEY]: cards.member }, turnLimit)
+                if (cards !== undefined && bounded.content === '') {
+                    // No room for any text beside the cards: the reply matters more than they do.
+                    bounded = boundAssistantTurn(turn, turnLimit)
+                }
                 const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
                 const sent = await land(null, sumReported([{ reported: firstUsage }, { reported: reply.usage }]), body)
                 if (sent === 'stale') {

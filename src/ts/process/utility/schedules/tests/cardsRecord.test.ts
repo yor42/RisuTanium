@@ -26,7 +26,7 @@ describe('the header', () => {
     })
 
     test('reads back, with the restore generation of the header', () => {
-        expect(readCardsRecord(item(JSON.parse(HEADER)))).toEqual({ key: KEY, restoreGen: 3, blob: BLOB })
+        expect(readCardsRecord(item(JSON.parse(HEADER)))).toEqual({ key: KEY, restoreGen: 3, replied: true, blob: BLOB })
         expect(isCardsItem(item(JSON.parse(HEADER)))).toBe(true)
     })
 
@@ -43,6 +43,22 @@ describe('the header', () => {
             expect(isCardsItem(item(header))).toBe(true)
         }
         expect(readCardsRecord({ ...item(base), class: 'dropped' })).toBeNull()
+    })
+})
+
+describe('a record of a run without a reply', () => {
+    const base = JSON.parse(HEADER) as Record<string, unknown> & { blob: Record<string, unknown> }
+    const withBlob = (blob: Record<string, unknown>) => item({ ...base, blob: { ...base.blob, ...blob } })
+
+    test('blob v 2 with replied false reads as such, and v 1 stays replied', () => {
+        expect(readCardsRecord(withBlob({ v: 2, replied: false }))).toEqual({ key: KEY, restoreGen: 3, replied: false, blob: BLOB })
+        expect(readCardsRecord(withBlob({ replied: false }))?.replied).toBe(true)
+    })
+
+    test('v 2 without replied false, and a later version, read as no record', () => {
+        for (const blob of [{ v: 2 }, { v: 2, replied: true }, { v: 2, replied: 'false' }, { v: 3, replied: false }]) {
+            expect(readCardsRecord(withBlob(blob)), JSON.stringify(blob)).toBeNull()
+        }
     })
 })
 

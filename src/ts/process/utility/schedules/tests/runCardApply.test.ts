@@ -701,15 +701,15 @@ describe('the loop a run gets', () => {
         expect(loop!.pausedCards).toBeDefined()
     })
 
-    test('a part that goes on with a server folder is offered none', async () => {
+    test('a part that goes on with a server folder is offered the suggestion tools, with cards to keep', async () => {
         await desktop()
         const loop = await unattendedLoopFor(goingOn([]))
 
         const names = loop!.tools!.map((tool) => tool.name)
-        expect(names.filter((name) => name.startsWith('iris-'))).toEqual([])
-        expect(names).not.toContain('app_open_character')
-        expect(loop!.cards).toBeUndefined()
-        expect(loop!.pausedCards).toBeUndefined()
+        expect(names).toContain('iris-propose-character-edit')
+        expect(names).toContain('app_open_character')
+        expect(loop!.cards).toBeDefined()
+        expect(loop!.pausedCards).toBeDefined()
     })
 })
 
