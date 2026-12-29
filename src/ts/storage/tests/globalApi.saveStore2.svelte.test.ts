@@ -1423,15 +1423,18 @@ describe('the draft unit is not framed again for an unchanged list (#609)', () =
 
 describe('a save whose server gives no answer', () => {
     /** A page whose every store2 write and read fails like a fetch to a stopped server while `gate.down` is set. */
-    async function pageWithServer(isNodeServer: boolean): Promise<{ page: Page, gate: { down: boolean } }> {
-        const gate = { down: false }
+    async function pageWithServer(isNodeServer: boolean, options: PageOptions = {}, reason: () => Error = () => new TypeError('Failed to fetch')): Promise<{ page: Page, gate: { down: boolean, refused: number } }> {
+        const gate = { down: false, refused: 0 }
         vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer, isIOS: () => false }))
         const page = await startPage(small(), {
+            ...options,
             hooks: {
                 before: async () => {
                     if (gate.down) {
+                        gate.refused += 1
                         const { Store2BackendFailureError } = await import('src/ts/storage/store2/backend/errors')
-                        throw new Store2BackendFailureError('Failed to fetch', { cause: new TypeError('Failed to fetch') })
+                        const cause = reason()
+                        throw new Store2BackendFailureError(cause.message, { cause })
                     }
                 },
             },
@@ -1463,6 +1466,30 @@ describe('a save whose server gives no answer', () => {
         await until(async () => (await failure()) === null, 'the pass that saves', 15000)
         expect(page.k.writtenSince(mark).length).toBeGreaterThan(0)
         expect(vi.mocked(alertToast).mock.calls).toEqual([[language.saveServerUnreachable], [language.saveServerBack]])
+    })
+
+    test('new behaviour: with nothing unsaved a failed idle check tells nothing, so no notice outlasts the outage', async () => {
+        const { gate } = await pageWithServer(true, { idleNet: {} })
+        const { alertError, alertToast } = await import('src/ts/alert')
+        gate.down = true
+        await until(async () => gate.refused > 0 && (await failure()) !== null, 'a failed idle check', 38000)
+        gate.down = false
+        expect((await failure())?.notice).toBeUndefined()
+        expect(vi.mocked(alertToast)).not.toHaveBeenCalled()
+        expect(vi.mocked(alertError)).not.toHaveBeenCalled()
+    })
+
+    test('new behaviour: on the Node server another error is shown as it is once, then its notice stands', async () => {
+        const { page, gate } = await pageWithServer(true, {}, () => new Error('the server answered 500'))
+        const { alertError, alertToast } = await import('src/ts/alert')
+        const { language } = await import('src/lang')
+        gate.down = true
+        characters(page.db)[0].personality = 'edited while the server fails'
+        page.w.marks.markCharacterForSave(characters(page.db)[0].chaId)
+        await until(async () => ((await failure())?.attempts ?? 0) >= 7, 'the seventh failed pass', 25000)
+        expect(vi.mocked(alertError)).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(alertToast).mock.calls).toEqual([[language.saveRetrying]])
+        expect((await failure())?.notice).toBe('failing')
     })
 
     test('guard: on another page the raw error is still shown at every pass from the fifth on, with no notice', async () => {

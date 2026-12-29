@@ -249,6 +249,7 @@ describe('which failures mean that the Node server was not reached', () => {
         ['a write whose answer was lost, wrapped by the store and the backend', new Store2UnknownOutcomeError('lost', { cause: new StoreOutcomeUnknownError('write-checked', noAnswer) })],
         ['a proxy without its server', new NodeHttpError(502, 'read')],
         ['a proxy that waited in vain', new NodeHttpError(504, 'read')],
+        ['a Cloudflare tunnel without its server', new NodeHttpError(530, 'read')],
     ])('new behaviour: %s', (_name, error) => {
         expect(isServerUnreachable(error)).toBe(true)
     })
@@ -272,28 +273,36 @@ describe('which failures mean that the Node server was not reached', () => {
 })
 
 describe('a failed save pass on a page of the Node server', () => {
-    const untold = { unreachable: false, error: false }
+    const untold = { unreachableTold: false, errorTold: false, passOwed: true }
     const unreachable = new TypeError('Failed to fetch')
 
     test('new behaviour: an unreachable server is told once in plain words and never as the raw error', () => {
         expect(describeSaveFailure(unreachable, 1, false, false, untold)).toEqual({ toast: language.saveServerUnreachable, alert: null, showRaw: false, waitMs: 1000, notice: 'unreachable' })
         for (const attempts of [2, 4]) {
-            expect(describeSaveFailure(unreachable, attempts, false, false, { unreachable: true, error: false })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'unreachable' })
+            expect(describeSaveFailure(unreachable, attempts, false, false, { ...untold, unreachableTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'unreachable' })
         }
         for (const attempts of [5, 6, 500]) {
-            expect(describeSaveFailure(unreachable, attempts, false, false, { unreachable: true, error: false })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 5000, notice: 'unreachable' })
+            expect(describeSaveFailure(unreachable, attempts, false, false, { ...untold, unreachableTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 5000, notice: 'unreachable' })
         }
     })
 
     test('new behaviour: a server that goes away after other failures is still told', () => {
-        expect(describeSaveFailure(unreachable, 7, false, false, { unreachable: false, error: true }).toast).toBe(language.saveServerUnreachable)
+        expect(describeSaveFailure(unreachable, 7, false, false, { ...untold, errorTold: true }).toast).toBe(language.saveServerUnreachable)
     })
 
     test('new behaviour: another error is shown as it is once, then only the notice stands', () => {
         const error = new Error('held by more than one character')
         expect(describeSaveFailure(error, 1, false, false, untold)).toEqual({ toast: language.saveRetrying, alert: null, showRaw: false, waitMs: 1000 })
         expect(describeSaveFailure(error, 5, false, false, untold)).toEqual({ toast: null, alert: null, showRaw: true, waitMs: 1000, notice: 'failing' })
-        expect(describeSaveFailure(error, 6, false, false, { unreachable: false, error: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'failing' })
+        expect(describeSaveFailure(error, 6, false, false, { ...untold, errorTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'failing' })
+    })
+
+    test('new behaviour: with no change waiting, an unreachable server is not told and another error leaves no lasting notice', () => {
+        const idle = { ...untold, passOwed: false }
+        for (const attempts of [1, 5]) {
+            expect(describeSaveFailure(unreachable, attempts, false, false, idle)).toEqual({ toast: null, alert: null, showRaw: false, waitMs: attempts === 1 ? 1000 : 5000 })
+        }
+        expect(describeSaveFailure(new Error('x'), 5, false, false, idle)).toEqual({ toast: null, alert: null, showRaw: true, waitMs: 1000 })
     })
 
     test('guard: without the Node page the same failure keeps its report at every attempt from the fifth on', () => {

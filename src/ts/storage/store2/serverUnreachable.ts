@@ -10,8 +10,8 @@ const NO_ANSWER_TEXTS = [
     'The Internet connection appears to be offline',
 ]
 
-/** The statuses a proxy in front of the Node server answers with when the server itself does not answer. */
-const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 504])
+/** The statuses a proxy in front of the Node server answers with when the server itself does not answer; 521 and up are Cloudflare's. */
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 504, 521, 522, 523, 524, 530])
 
 /** The store wraps a request's error more than once; the bound only ends a chain that names itself. */
 const MAX_CAUSES = 8

@@ -1433,10 +1433,10 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
     const { runStore2SaveLoop } = await import('./storage/store2/saveLoop')
     const { describeSaveFailure, saveFailureClassOf } = await import('./storage/store2/ui/peerUi')
     /** What this page told the person since the last saved pass; only a page of the Node server reads it. */
-    const failureTold = { unreachable: false, error: false }
+    const failureTold = { unreachableTold: false, errorTold: false }
     /** Shows what a failing save tells the person and answers the report; records nothing. */
     const showSaveFailure = (error: unknown, attempts: number, storageFull: boolean, savePass: boolean) => {
-        const report = describeSaveFailure(error, attempts, storageFull, isAppStorageFull(error), savePass && isNodeServer ? failureTold : null)
+        const report = describeSaveFailure(error, attempts, storageFull, isAppStorageFull(error), savePass && isNodeServer ? { ...failureTold, passOwed: changed } : null)
         if (report.toast !== null) {
             alertToast(report.toast)
         }
@@ -1543,9 +1543,9 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
             saveFailureStore.set(null)
             lastIterationCommitted = true
             fireNextCommitCallbacks()
-            const wasUnreachable = failureTold.unreachable
-            failureTold.unreachable = false
-            failureTold.error = false
+            const wasUnreachable = failureTold.unreachableTold
+            failureTold.unreachableTold = false
+            failureTold.errorTold = false
             if (wasUnreachable) {
                 alertToast(language.saveServerBack)
             }
@@ -1587,8 +1587,8 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         reportFailure(error, attempts) {
             const storageFull = isQuotaExceededError(error) || isQuotaExceededError(error instanceof Error ? error.cause : undefined)
             const report = showSaveFailure(error, attempts, storageFull, true)
-            failureTold.unreachable ||= report.notice === 'unreachable'
-            failureTold.error ||= report.showRaw
+            failureTold.unreachableTold ||= report.notice === 'unreachable'
+            failureTold.errorTold ||= report.showRaw
             saveFailureStore.set({ class: saveFailureClassOf(error, storageFull), attempts, ...(report.notice ? { notice: report.notice } : {}) })
             return report.waitMs
         },
