@@ -29,3 +29,11 @@ Kind: product ruling
 - Ruling: "Forget folder A (Recommended)": "Include in this PR, about 4 lines. Works like Cancel: the app forgets A and shows why the second folder was refused. No files are touched, and you can choose again. Same on PCs and phones."
 - Rejected: "Keep folder A".
 - Extends MC-17591.
+
+### MC-17593 — #3110: a workspace whose folder is the sync folder says so, instead of "can't be found", 2026-12-29
+
+Kind: product ruling
+
+- Question: when a workspace's folder is the sync folder or lies inside it, the workspace page says "The folder can't be found. Choose it again.", on phones (seen on a Note 9) and, from the code, on PCs. The folder is there; only the tools are kept out of it.
+- Ruling: "Fix it in this PR (Recommended)": the page shows the existing sentence "This folder overlaps the app's sync folder, so it can't be used. Choose a different folder." on PCs and phones.
+- Rejected: "Not in this ticket, build later"; "Leave it as it is".
