@@ -6244,7 +6244,7 @@ export const languageSpanish = {
             markerDamaged: "El archivo que identifica la carpeta de sincronización falta o está dañado. Si tu aplicación de sincronización sigue trabajando, espera y vuelve a intentarlo.",
             driveRoot: "Esta es una unidad entera. Es más seguro una carpeta creada para sincronizar.",
             overlap: "Esta carpeta se superpone con una carpeta que usa un espacio de trabajo o un asistente.",
-            overlapTools: "Las herramientas de carpeta de la app no pueden usar nada de la carpeta de sincronización. Si la carpeta de un espacio de trabajo o de un asistente es la carpeta de sincronización o está dentro de ella, las herramientas dejan de funcionar allí.",
+            overlapTools: "Las herramientas de carpeta de la aplicación no pueden usar nada de la carpeta de sincronización. Si la carpeta de un espacio de trabajo o de un asistente es la carpeta de sincronización o está dentro de ella, las herramientas dejan de funcionar allí.",
             pageReach: "La aplicación guarda las descargas en esta carpeta o por encima de ella. Es mejor una carpeta aparte.",
             unreadable: "No se pueden leer los ajustes de sincronización de este dispositivo. Olvida la carpeta y vuelve a elegirla.",
             leftoverData: "Esta carpeta tiene archivos de sincronización, pero no el archivo que la identifica. Si tu aplicación de sincronización sigue trabajando, espera y vuelve a intentarlo. Si no, elige una carpeta vacía.",

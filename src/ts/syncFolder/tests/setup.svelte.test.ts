@@ -367,6 +367,30 @@ describe('the pick', () => {
         await run
     })
 
+    test('with no sync folder before, Cancel at the warning of a second folder forgets that one', async () => {
+        const r = rig({ picks: [picked({ overlap: true }), picked({ driveRoot: true })] })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        const second = await screen('pick-warning')
+        expect(second.warnings).toEqual([language.syncFolder.folder.driveRoot])
+        press(second, { kind: 'cancel' })
+        await run
+        expect(r.calls).toEqual(['pick', 'pick', 'forget'])
+        expect(r.folder.state).toBe('none')
+    })
+
+    test('a refusal after Choose another whose forget fails shows that failure and leaves the folder chosen', async () => {
+        const r = rig({ picks: [picked({ overlap: true }), new SyncNativeError('app-data')], forgetFails: new SyncNativeError('io') })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        const shown = await screen('message')
+        expect(shown.text).toBe(folderText('io'))
+        expect(r.calls).toEqual(['pick', 'pick', 'forget'])
+        expect(r.folder.state).toBe('bound')
+        press(shown, { kind: 'ok' })
+        await run
+    })
+
     const held = [
         ['a folder that is set up', { state: 'bound', paired: true, name: 'Office' }],
         ['a folder that is not set up', { state: 'bound' }],
