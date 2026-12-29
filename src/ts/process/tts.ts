@@ -294,7 +294,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
             }
             case "VOICEVOX": {
                 const voicevoxConfig = character.voicevoxConfig ?? createVoicevoxDefaults()
-                const style = voicevoxStyle(voicevoxConfig.speaker, character.ttsSpeech)
+                const style = voicevoxStyle(character.voicevoxConfig?.speaker, character.ttsSpeech)
                 if(style === null){
                     alertError(language.errors.voicevoxNoSpeaker)
                     return

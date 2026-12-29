@@ -12,7 +12,8 @@ import type { ScheduleView } from '../../../ts/process/utility/schedules/schedul
 
 vi.mock(import('../../../ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
-    return { DBState: state } as unknown as typeof import('../../../ts/stores.svelte')
+    // The parser can load late, and its effect reads the selection.
+    return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('../../../ts/stores.svelte')
 })
 const mocks = vi.hoisted(() => ({ listRuns: vi.fn(), stopRun: vi.fn(), readNote: vi.fn() }))
 vi.mock('../../../ts/alert', () => ({ alertConfirm: vi.fn(async () => false), alertToast: vi.fn() }))
