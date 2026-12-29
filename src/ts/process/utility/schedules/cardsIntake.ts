@@ -23,7 +23,8 @@ import { blocked } from './summaryIntake'
 
 /**
  * The page's half of the suggestion cards a scheduled run made on the server: the cards of a listed record are stored in the
- * reply's turn and applied with `applyRunCards`. A page applies only while it holds the server's take of the record, on a tree
+ * reply's turn and, for a run that gave a reply, applied with `applyRunCards`; the cards of a run without one are only stored.
+ * A page applies only while it holds the server's take of the record, on a tree
  * proven current after it got the take, and a change and its mark go into one save. The record is removed only after a
  * confirmed save, when its reply or chat is proven gone, or when its cards do not fit in the reply's turn. The reply's text is
  * never changed or lost because of its cards. When a permission cannot be read or the take is lost, the run's cards stop and
@@ -228,7 +229,7 @@ function triedCards(seams: CardsIntakeSeams, later: Later, heldChats: ReadonlySe
             continue
         }
         const { assistantId, readsEpoch } = record.blob
-        if (!later.armed.has(pairOf(record.blob.schedule, record.blob.armHash)) || !readsAppDataFor(assistantId) || findAssistant(assistantId)?.readsEpoch !== readsEpoch) {
+        if (!record.replied || !later.armed.has(pairOf(record.blob.schedule, record.blob.armHash)) || !readsAppDataFor(assistantId) || findAssistant(assistantId)?.readsEpoch !== readsEpoch) {
             continue
         }
         const cards = turn[IRIS_CARDS_KEY] === undefined ? body.items : pendingOf(turn)
@@ -263,7 +264,7 @@ function storeCards(conversationId: string, turn: Turn, member: JsonObject): 'st
 async function importOne(
     seams: CardsIntakeSeams, record: CardsRecord, later: Entry[], heldChats: ReadonlySet<string>, bodyOf: (key: string) => Promise<Fetched>,
 ): Promise<End> {
-    const { key, restoreGen, blob } = record
+    const { key, restoreGen, replied, blob } = record
     const { conversationId, reply, schedule, armHash, assistantId, readsEpoch } = blob
     if (occupied(seams, conversationId)) {
         return 'later'
@@ -388,19 +389,21 @@ async function importOne(
             return null
         }
     }
-    cardApply.holdRunCards(key, {
-        conversationId, turnId: `${reply}/a`, assistantId, readsEpoch, readAuth,
-        skip: (n) => step.skipped.has(n),
-        halt: { stop: () => { stop = true }, stopped },
-    })
-    const before = seams.saved(conversationId)
-    await cardApply.applyRunCards({ run: key, replied: true })
-    // The writer replaces the conversation object with every write, so another object is a write of this pass or of the page.
-    if (seams.saved(conversationId) !== before) {
-        written.add(key)
-    }
-    if (stopped() || pendingOf(replyTurn(seams.saved(conversationId), reply)).some((item) => item.left === 'busy' || item.left === 'editor')) {
-        return 'later'
+    if (replied) {
+        cardApply.holdRunCards(key, {
+            conversationId, turnId: `${reply}/a`, assistantId, readsEpoch, readAuth,
+            skip: (n) => step.skipped.has(n),
+            halt: { stop: () => { stop = true }, stopped },
+        })
+        const before = seams.saved(conversationId)
+        await cardApply.applyRunCards({ run: key, replied: true })
+        // The writer replaces the conversation object with every write, so another object is a write of this pass or of the page.
+        if (seams.saved(conversationId) !== before) {
+            written.add(key)
+        }
+        if (stopped() || pendingOf(replyTurn(seams.saved(conversationId), reply)).some((item) => item.left === 'busy' || item.left === 'editor')) {
+            return 'later'
+        }
     }
     const renewed = await take()
     if (renewed !== 'taken') {

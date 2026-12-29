@@ -346,7 +346,7 @@ describe('T5 the desktop rules are the server\'s', () => {
         await op.remove(200, gone)
     })
 
-    test('cards are limited here, left out of the listing, read back whole and dropped by the server', async () => {
+    test('cards are limited, left out of the listing and read back whole, here and on the server', async () => {
         const server = serverRig()
         const cardsOf = (text: string) => ({
             readsEpoch: 'e1',
@@ -354,6 +354,8 @@ describe('T5 the desktop rules are the server\'s', () => {
         })
         const big = await local.create(createBody(keyOf(1), { ...builtEntry(), cards: cardsOf('x'.repeat(PAUSE_CARDS_BYTES)) }))
         expect([big.status, bodyOf(big).code]).toEqual([413, 'schedule-pause-too-large'])
+        const bigOnServer = await server.pauses.create(createBody(keyOf(1), { ...builtEntry(), cards: cardsOf('x'.repeat(PAUSE_CARDS_BYTES)) }))
+        expect([bigOnServer.status, bodyOf(bigOnServer).code]).toEqual([413, 'schedule-pause-too-large'])
 
         const cards = cardsOf('new text')
         const body = createBody(keyOf(1), { ...builtEntry(), cards })
@@ -364,7 +366,9 @@ describe('T5 the desktop rules are the server\'s', () => {
         expect(listed[0].pause).not.toHaveProperty('cards')
         const full = readFullPause(await local.read(keyOf(1)))
         expect(full?.kind === 'entry' ? full.pause?.cards : null).toEqual(cards)
-        expect(JSON.parse(readFileSync(server.entryFile(keyOf(1)), 'utf8')).pause.cards).toBeUndefined()
+        expect(JSON.parse(readFileSync(server.entryFile(keyOf(1)), 'utf8')).pause.cards).toEqual(cards)
+        const listedOnServer = bodyOf(await server.pauses.list()).items as Array<{ pause: Record<string, unknown> }>
+        expect(listedOnServer[0].pause).not.toHaveProperty('cards')
     })
 
     test('a folderKey is kept here and dropped by the server, with the same answers', async () => {

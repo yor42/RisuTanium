@@ -29,7 +29,7 @@ export const RUN_ASKED_MAX = 3
 /** The most bytes `cards` takes, so an entry with cards stays within what the pause file can read. */
 export const PAUSE_CARDS_BYTES = 512 * 1024
 
-/** The suggestions of every part so far. Only the desktop app sets it. */
+/** The suggestions of every part so far. */
 export type PauseCards = {
     /** The assistant's reads epoch of the first part that suggested; another one ends the permission. */
     readsEpoch: string
@@ -72,7 +72,7 @@ export type PauseEntry = {
      * have no such member.
      */
     folderKey?: string
-    /** The suggestions kept while the run waits. Only the desktop app sets it: the Node server's entries have no such member. */
+    /** The suggestions kept while the run waits. */
     cards?: PauseCards
 }
 

@@ -31,7 +31,6 @@ const LIMITS = {
     viewBytes: 64 * 1024,
     groupBytes: 28 * 1024,
     runBytes: 16 * 1024,
-    /** The desktop app's own: the server has no such member. */
     cardsBytes: PAUSE_CARDS_BYTES,
     headerBytes: 32 * 1024,
     minMs: HOUR_MS,

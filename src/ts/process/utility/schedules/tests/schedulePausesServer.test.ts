@@ -6,7 +6,7 @@
  * writer would leave.
  */
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { copyFile, rename, rm } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
@@ -16,7 +16,9 @@ import {
 } from '../../../../storage/tests/scheduleTestHarness'
 import { startNodeServer, type NodeServerFixture } from '../../../../storage/tests/nodeServerFixture'
 import { FAST_RUNNER_POLL, authedFetch, createKeyPair, loginAndPair, type TestKeyPair } from '../../../../storage/tests/nodeScheduleKeys'
-import { buildPauseEntry, type PauseEntry, type PauseEntryInput } from '../pausedCall'
+import { irisCardsMember } from '../../conversations/irisCards'
+import { cardsHeader, readCardsRecord } from '../cardsRecord'
+import { buildPauseEntry, PAUSE_CARDS_BYTES, type PauseEntry, type PauseEntryInput } from '../pausedCall'
 import { schedRecordKey } from '../scheduleRecordKey'
 
 type Answer = { status: number, body: Record<string, unknown> }
@@ -982,16 +984,16 @@ describe('what a run did so far (T19a)', () => {
         expect(m.pauses.create(createBody(keyOf(3), { pause: { ...nearGroup, run: long(10) } })).body.code).toBe('schedule-pause-too-large')
     })
 
-    test('the create and again routes take 16 KiB more than before, and the finish route takes a reply', async () => {
+    test('the create and again routes take the suggestions beside the call, and the finish route takes a reply', async () => {
         const r = await serverRig()
         const pad = (bytes: number) => ({ pad: 'x'.repeat(bytes) })
         const sized = async (path: string, body: Record<string, unknown>) => codeOf(await r.asRunner('POST', path, body))
         const key = keyOf(1)
 
-        expect((await r.asRunner('POST', '/api/schedule/pauses', createBody(key, pad(260 * 1024)))).status).toBe(200)
-        expect(await sized('/api/schedule/pauses', createBody(keyOf(2), pad(280 * 1024)))).toBe('schedule-pause-too-large')
-        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(260 * 1024)))).toBe('pause-state')
-        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(280 * 1024)))).toBe('schedule-pause-too-large')
+        expect((await r.asRunner('POST', '/api/schedule/pauses', createBody(key, pad(770 * 1024)))).status).toBe(200)
+        expect(await sized('/api/schedule/pauses', createBody(keyOf(2), pad(790 * 1024)))).toBe('schedule-pause-too-large')
+        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(770 * 1024)))).toBe('pause-state')
+        expect(await sized(`/api/schedule/pauses/${key}/again`, agains('c1', 2, pad(790 * 1024)))).toBe('schedule-pause-too-large')
         const bytes = 300 * 1024
         const header = landingHeader(key, { header: { needs: ['paused-call', 'paused-run'], bodyBytes: bytes } })
         const finished = { claim: null, header, body64: Buffer.alloc(bytes).toString('base64') }
@@ -1375,5 +1377,236 @@ describe('who hears of a stored question (the push hook)', () => {
         expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
         expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
         expect(await m.pauses.again(key, agains('c1', 2))).toEqual({ status: 200, body: { stored: true, flushed: true } })
+    })
+})
+
+describe('the suggestions of a paused run', () => {
+    const SLOT = '2026-12-25T10:00'
+    const RECORD_KEY = schedRecordKey('item', SLOT, 1_000_000, 11)
+    const cardsOf = (description: string, readsEpoch = 'e1') => ({
+        readsEpoch,
+        member: irisCardsMember([{ tool: 'iris-propose-persona-edit', target: { k: 'persona', id: 'p' }, args: { persona: 'p', description }, fp: 'f' }]),
+    })
+    const withCards = (cards: unknown, asked = 1) => ({ pause: { ...pauseWithRun(runOf(asked)), cards } })
+    const listedPause = (m: ModuleRig) => (m.pauses.list().body.items as { pause: Record<string, unknown> }[])[0].pause
+    const outboxFile = (m: ModuleRig, key: string) => join(m.rig.dir, '__schedule-outbox', `${key}.rec`)
+    /** The header line and the body of a stored record. */
+    const recordOf = (m: ModuleRig, key: string) => {
+        const [, header, ...body] = readFileSync(outboxFile(m, key), 'utf8').split('\n')
+        return { header, body: body.join('\n') }
+    }
+    const outboxKeys = (m: ModuleRig) => (m.outbox.list({}).body.items as { key: string }[]).map((item) => item.key)
+
+    async function goingOn(m: ModuleRig, cards: unknown = cardsOf('kept')): Promise<string> {
+        const key = m.create(1, withCards(cards))
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        return key
+    }
+    const replied = (key: string, extra: Record<string, unknown> = {}) => ({ claim: 'c1', header: bodyHeader(key), body64: BODY, ...extra })
+
+    test('P1. create stores them, the listing leaves them out, a repeat compares them and again replaces them', async () => {
+        const m = moduleRig()
+        const cards = cardsOf('first')
+        const key = m.create(1, withCards(cards))
+
+        expect((readEntry(m.rig.dir, key).pause as Record<string, unknown>).cards).toEqual(cards)
+        expect(listedPause(m)).not.toHaveProperty('cards')
+        expect((await m.pauses.readOne(key)).body).toMatchObject({ pause: { cards } })
+        expect(m.pauses.create(createBody(key, withCards(cards))).body).toMatchObject({ exists: true })
+        expect(m.pauses.create(createBody(key, withCards(cardsOf('other')))).body.code).toBe('schedule-pause-conflict')
+
+        expect((await m.answerOnce(key)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.again(key, { claim: 'c1', hours: 24, ...withCards(cardsOf('second'), 2) })).status).toBe(200)
+        expect((readEntry(m.rig.dir, key).pause as Record<string, unknown>).cards).toEqual(cardsOf('second'))
+    })
+
+    test.each<[string, unknown]>([
+        ['not an object', 'x'], ['no member', { readsEpoch: 'e1' }], ['a member that is a list', { readsEpoch: 'e1', member: [] }],
+        ['an epoch that is a number', { ...cardsOf('x'), readsEpoch: 1 }], ['a third member', { ...cardsOf('x'), later: 1 }], ['null', null],
+    ])('P1. cards that are %s are refused', (_name, cards) => {
+        const m = moduleRig()
+        const answer = m.pauses.create(createBody(keyOf(1), withCards(cards)))
+        expect([answer.status, answer.body.code]).toEqual([400, 'schedule-pause-bad-request'])
+        expect(existsSync(entryFile(m.rig.dir, keyOf(1)))).toBe(false)
+    })
+
+    test('P2. the largest call and cards at the limit go through every step, and the file stays under 1 MiB', async () => {
+        const r = await serverRig()
+        const key = keyOf(1)
+        const overhead = Buffer.byteLength(JSON.stringify(cardsOf('')), 'utf8')
+        const atLimit = cardsOf('x'.repeat(PAUSE_CARDS_BYTES - overhead))
+        expect(Buffer.byteLength(JSON.stringify(atLimit), 'utf8')).toBe(PAUSE_CARDS_BYTES)
+        const content = '"'.repeat((128 * 1024 - 100) / 2)
+        const pauseOf = (asked: number, cards: unknown) => ({
+            ...pauseWithRun(runOf(asked), { call: { name: 'folder_write', url: 'internal:folder', args: { path: 'notes.txt', content }, pre: 'absent' } }),
+            cards,
+        })
+        const size = () => statSync(entryFile(r.fixture.saveDir, key)).size
+        const step = async (reply: Promise<Response>) => {
+            expect((await reply).status).toBe(200)
+            expect(size()).toBeLessThan(1024 * 1024)
+        }
+
+        const over = cardsOf('x'.repeat(PAUSE_CARDS_BYTES - overhead + 1))
+        const refused = await r.asRunner('POST', '/api/schedule/pauses', createBody(keyOf(2), { pause: pauseOf(1, over) }))
+        expect([refused.status, await codeOf(refused)]).toEqual([413, 'schedule-pause-too-large'])
+        await step(r.asRunner('POST', '/api/schedule/pauses', createBody(key, { pause: pauseOf(1, atLimit) })))
+        expect(size()).toBeGreaterThan(700 * 1024)
+        await step(r.answerOnce(key))
+        await step(r.claim(key, 'c1'))
+        await step(r.asRunner('POST', `/api/schedule/pauses/${key}/continue`, { claim: 'c1' }))
+        await step(r.asRunner('POST', `/api/schedule/pauses/${key}/again`, { claim: 'c1', hours: 24, pause: pauseOf(2, atLimit) }))
+        await step(r.answerOnce(key, undefined, 2))
+        await step(r.claim(key, 'c2'))
+        await step(r.asRunner('POST', `/api/schedule/pauses/${key}/continue`, { claim: 'c2' }))
+        const finish = await r.asRunner('POST', `/api/schedule/pauses/${key}/finish`, { claim: 'c2', header: bodyHeader(key), body64: BODY, cards: atLimit })
+        expect(finish.status).toBe(200)
+        const items = (await (await r.viewer('GET', '/api/schedule/outbox?limit=20')).json() as { items: { key: string }[] }).items
+        expect(items.map((item) => item.key).sort()).toEqual([key, RECORD_KEY].sort())
+    }, 90_000)
+
+    test('P4. a finish with a reply also writes the record a page reads, dated at the first question', async () => {
+        const m = moduleRig()
+        const key = await goingOn(m)
+        const first = readEntry(m.rig.dir, key).storedAt as number
+        m.now.value += HOUR
+        const later = cardsOf('later')
+        expect((await m.pauses.again(key, { claim: 'c1', hours: 24, ...withCards(later, 2) })).status).toBe(200)
+        expect((await m.answerOnce(key, 2)).status).toBe(200)
+        expect((await m.pauses.claim(key, { claim: 'c1' })).status).toBe(200)
+        expect((await m.pauses.proceed(key, { claim: 'c1' })).status).toBe(200)
+        m.now.value += HOUR
+
+        expect(m.pauses.finish(key, replied(key)).status).toBe(200)
+
+        expect(outboxKeys(m).sort()).toEqual([key, RECORD_KEY].sort())
+        const record = recordOf(m, RECORD_KEY)
+        expect(record.body).toBe(JSON.stringify(later.member))
+        expect(record.header).toBe(cardsHeader({
+            key: RECORD_KEY, restoreGen: 0, at: 5, bodyBytes: Buffer.byteLength(record.body),
+            blob: { conversationId: 'c', reply: key, schedule: 'item', armHash: 'h'.repeat(64), assistantId: ASSISTANT, readsEpoch: 'e1', createdAt: first },
+        }))
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P5. cards handed over win over the entry\'s, and cards that cannot be read fall back to them', async () => {
+        const handed = cardsOf('handed over', 'e2')
+        const m = moduleRig()
+        const key = await goingOn(m)
+        expect(m.pauses.finish(key, replied(key, { cards: handed })).status).toBe(200)
+        expect(recordOf(m, RECORD_KEY).body).toBe(JSON.stringify(handed.member))
+        expect(JSON.parse(recordOf(m, RECORD_KEY).header).blob.readsEpoch).toBe('e2')
+
+        for (const bad of [{ readsEpoch: 'e2', member: 'x' }, { ...handed, readsEpoch: 2 }, { ...handed, later: 1 }, null]) {
+            const next = moduleRig()
+            const other = await goingOn(next)
+            expect(next.pauses.finish(other, replied(other, { cards: bad })).status, JSON.stringify(bad)).toBe(200)
+            expect(recordOf(next, RECORD_KEY).body).toBe(JSON.stringify(cardsOf('kept').member))
+        }
+    })
+
+    test('P6. a finish without a reply, from waiting and from continuing, writes a record of version 2', async () => {
+        const waiting = moduleRig()
+        const key = waiting.create(1, withCards(cardsOf('kept')))
+        waiting.now.value += 48 * HOUR
+        expect(waiting.pauses.finish(key, { claim: null, header: landingHeader(key) }).status).toBe(200)
+        const on = moduleRig()
+        const other = await goingOn(on)
+        const empty = landingHeader(other, { header: { needs: ['paused-call', 'paused-run'] } })
+        expect(on.pauses.finish(other, { claim: 'c1', header: empty }).status).toBe(200)
+
+        for (const m of [waiting, on]) {
+            const header = JSON.parse(recordOf(m, RECORD_KEY).header) as { blob: Record<string, unknown> }
+            expect(header.blob).toMatchObject({ v: 2, replied: false })
+            expect(Object.keys(header.blob).at(-1)).toBe('replied')
+            const item = (m.outbox.list({}).body.items as { key: string }[]).find((each) => each.key === RECORD_KEY)
+            expect(readCardsRecord(item)).toMatchObject({ key: RECORD_KEY, replied: false })
+        }
+
+        const none = moduleRig()
+        const plain = none.create(1, withRun())
+        expect(none.pauses.finish(plain, { claim: null, header: landingHeader(plain) }).status).toBe(200)
+        expect(outboxKeys(none)).toEqual([plain])
+    })
+
+    test('P7. a record that cannot be stored changes nothing about the finish: one free place', async () => {
+        const m = moduleRig({ outboxCount: 1 })
+        const key = await goingOn(m)
+
+        const answer = m.pauses.finish(key, replied(key))
+
+        expect([answer.status, answer.body.stored]).toEqual([200, true])
+        expect(outboxKeys(m)).toEqual([key])
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P7. a record that cannot be stored changes nothing about the finish: its rename fails', async () => {
+        const m = moduleRig()
+        const key = await goingOn(m)
+        m.rig.rec.fail('renameSync', `${RECORD_KEY}.rec`, { code: 'EIO' })
+
+        const answer = m.pauses.finish(key, replied(key))
+
+        expect([answer.status, answer.body.stored]).toEqual([200, true])
+        expect(outboxKeys(m)).toEqual([key])
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P7. a record that cannot even be built is logged and the finish answers as before', async () => {
+        const m = moduleRig()
+        const key = await goingOn(m)
+        editEntry(m.rig.dir, key, (entry) => { delete (entry.pause as Record<string, unknown>).arm })
+
+        expect(m.pauses.finish(key, replied(key)).status).toBe(200)
+
+        expect(outboxKeys(m)).toEqual([key])
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(false)
+    })
+
+    test('P8. a repeat of a finish writes no second record, also after a page removed the first', async () => {
+        const m = moduleRig()
+        const key = await goingOn(m)
+        expect(m.pauses.finish(key, replied(key)).status).toBe(200)
+        expect(m.outbox.consume({ key: RECORD_KEY, as: 'deliver', restoreGen: 0 }).status).toBe(200)
+
+        expect(m.pauses.finish(key, replied(key, { cards: cardsOf('again') })).body).toMatchObject({ exists: true })
+
+        expect(outboxKeys(m)).toEqual([key])
+        expect(m.outbox.consume({ key, as: 'deliver', restoreGen: 0 }).status).toBe(200)
+        expect(m.pauses.finish(key, replied(key, { cards: cardsOf('again') })).body).toEqual({ absent: true })
+        expect(outboxKeys(m)).toEqual([])
+    })
+
+    test('P8. a repeat that still finds the entry, whose removal failed, writes no second record either', async () => {
+        const m = moduleRig()
+        const key = await goingOn(m)
+        m.rig.rec.fail('unlinkSync', `${key}.json`, { code: 'EIO' }, true)
+        expect(m.pauses.finish(key, replied(key)).status).toBe(200)
+        expect(existsSync(entryFile(m.rig.dir, key))).toBe(true)
+        expect(m.outbox.consume({ key: RECORD_KEY, as: 'deliver', restoreGen: 0 }).status).toBe(200)
+
+        expect(m.pauses.finish(key, replied(key, { cards: cardsOf('again') })).body).toMatchObject({ exists: true })
+
+        expect(outboxKeys(m)).toEqual([key])
+    })
+
+    test('P8. a refused finish writes no record: a full outbox, a wrong claim, after a restore', async () => {
+        const full = moduleRig({ outboxCount: 1 })
+        const key = await goingOn(full)
+        expect(full.outbox.append({ header: JSON.stringify({ v: 1, kind: 'reply', key: keyOf(9), restoreGen: 0, at: 1, bodyBytes: 0, blob: {} }), body64: '' }).status).toBe(200)
+        expect(full.pauses.finish(key, replied(key)).status).not.toBe(200)
+        expect(outboxKeys(full)).toEqual([keyOf(9)])
+
+        const claimed = moduleRig()
+        const other = await goingOn(claimed)
+        expect(claimed.pauses.finish(other, replied(other, { claim: 'x' })).status).toBe(409)
+        expect(outboxKeys(claimed)).toEqual([])
+        writeStateDoc(claimed.rig.dir, 2, { restoreGen: 1 }, { outboxEpoch: EPOCH })
+        expect(claimed.pauses.finish(other, replied(other)).status).toBe(409)
+        expect(outboxKeys(claimed)).toEqual([])
     })
 })

@@ -1,6 +1,7 @@
 // The schedule outbox, `save/__schedule-outbox/<key>.rec`: one file per reply,
-// report, conversation summary, checklist or set of suggestion cards the runner
-// page produced, never rewritten. A
+// report, conversation summary, checklist or set of suggestion cards, never
+// rewritten. The runner page produces each record, except the suggestion cards
+// of a paused run, which `schedulePauses.cjs` builds at its landing. A
 // record is three parts, `\n` separated: the server line
 // `{"v":1,"epoch":"...","storedAt":ms}`, the runner's header line exactly as
 // posted, and the body as raw UTF-8. Every mutation is one synchronous JS turn,

@@ -80,3 +80,62 @@ describe('the pauses seam of a run that goes on', () => {
         expect((await seams()).chargeDay).toBe(chargeScheduleDay)
     })
 })
+
+describe('a waiting call with suggestions', () => {
+    const cards = { readsEpoch: 'e1', member: { v: 1, items: [] } }
+    const pause = { blob: {}, cards } as unknown as PauseEntry
+    const bare = { blob: {} }
+
+    /** A server that answers the posts with the statuses given, in order, then 200. */
+    function refusing(statuses: number[]): Sent[] {
+        const sent = server({ schedulePause: 1, scheduleContinue: 1 })
+        let posts = 0
+        setNodeRunnerTransportForTests({
+            fetch: async (url, init) => {
+                if (url === '/api/caps') {
+                    return new Response(JSON.stringify({ schedulePause: 1, scheduleContinue: 1 }))
+                }
+                sent.push({ url, method: String(init.method), body: JSON.parse(String(init.body)) })
+                return new Response('{}', { status: statuses[posts++] ?? 200 })
+            },
+            authHeader: async () => 'auth',
+            sleep: async () => { },
+        })
+        return sent
+    }
+
+    test.each([413, 400])('a create and an again answered %i are sent once more without the suggestions', async (status) => {
+        const sent = refusing([status, 200, status, 500])
+        const pauses = await seams()
+
+        expect((await pauses.create({ key: 'k', restoreGen: 0, hours: 24, pause })).status).toBe(200)
+        expect((await pauses.again('k', 'c1', 24, pause)).status).toBe(500)
+
+        expect(sent.map((each) => (each.body as { pause: unknown }).pause)).toEqual([
+            { blob: {}, cards }, bare, { blob: {}, cards }, bare,
+        ])
+        expect(sent[1]!.body).toEqual({ key: 'k', restoreGen: 0, hours: 24, pause: bare })
+        expect(sent[3]!.body).toEqual({ claim: 'c1', hours: 24, pause: bare })
+    })
+
+    test('a call without suggestions, and another refusal, are sent once', async () => {
+        const sent = refusing([413, 413, 409])
+        const pauses = await seams()
+
+        expect((await pauses.create({ key: 'k', restoreGen: 0, hours: 24, pause: bare as unknown as PauseEntry })).status).toBe(413)
+        expect((await pauses.again('k', 'c1', 24, bare as unknown as PauseEntry)).status).toBe(413)
+        expect((await pauses.create({ key: 'k', restoreGen: 0, hours: 24, pause })).status).toBe(409)
+
+        expect(sent).toHaveLength(3)
+    })
+
+    test('finish posts the suggestions it is given, and no such member without them', async () => {
+        const sent = refusing([])
+        const pauses = await seams()
+
+        await pauses.finish('k', 'c1', '{}', undefined, cards)
+        await pauses.finish('k', 'c1', '{}')
+
+        expect(sent.map((each) => each.body)).toStrictEqual([{ claim: 'c1', header: '{}', cards }, { claim: 'c1', header: '{}' }])
+    })
+})

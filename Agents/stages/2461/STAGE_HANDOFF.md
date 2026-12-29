@@ -1,6 +1,6 @@
 # Stage handoff: #2461, schedules change characters and settings
 
-Date 2026-12-29. Sizing (`SIZING.md`, `check1.md`) is done; where the plans below differ from it, the plans win. Rulings: MC-17390 to MC-17392, MC-17395, MC-17470 to MC-17473 (Agents/Maintainer-Context.md) and MC-17530 (Agents/Maintainer-Context.md), MC-17580 and MC-17581 (`Agents/mc/irissrv.md`).
+Date 2026-12-29. Sizing (`SIZING.md`, `check1.md`) is done; where the plans below differ from it, the plans win. Rulings: MC-17390 to MC-17392, MC-17395, MC-17470 to MC-17473 (Agents/Maintainer-Context.md) and MC-17530 (Agents/Maintainer-Context.md), MC-17580 and MC-17581 (`Agents/mc/irissrv.md`), MC-17610 (`Agents/mc/irispsrv.md`).
 
 Path keys: S = `src/ts/process/utility/schedules`, I = `src/ts/iris`, U = `src/ts/process/utility/conversations`, T = `src/ts/studio`.
 
@@ -9,8 +9,8 @@ Path keys: S = `src/ts/process/utility/schedules`, I = `src/ts/iris`, U = `src/t
 | 1. Undo on applied persona, settings and preset cards | merged, PR #3126 |
 | 2. The switch on a schedule, desktop | merged, PR #3129 |
 | 3. Paused runs keep and apply their cards, desktop (MC-17472, MC-17530) | merged, PR #3136 |
-| 4. Server: applied when a page fetches the reply (MC-17392, MC-17580, MC-17581) | built, PR #3138 |
-| 5. Suggestions of paused runs on a server | open, see the end of part 4 |
+| 4. Server: applied when a page fetches the reply (MC-17392, MC-17580, MC-17581) | merged, PR #3138 |
+| 5. Suggestions of paused runs on a server (MC-17610) | built, PR #3140 |
 
 ## Part 1: decisions in the code
 
@@ -57,7 +57,20 @@ Plan: `PLAN-server.md`; `CHECKLIST-server.md` wins over it. Reviews: `g1-server.
 - **"Could not ask" is not "off":** `halt` in `RunCardFacts` (S/runCardApply.ts) ends the run's cards and writes nothing. The desktop doesn't set it.
 - **Plain http (MC-17581):** `unattendedMayWrite` (I/irisApply.ts) lets a run's change through when the history can't be stored only because the page has no Web Locks.
 
-**What is left of #2461, part 5:** a run on a server that suggests changes and then stops to ask loses its suggestions, and the part that goes on gets no suggestion tools (`suggests` in S/unattendedRun.ts requires `!serverFolder`). To build it, the server's waiting entry and landing need the member `cards`, which the desktop has since part 3; the server's `finish` ignores its fifth argument today. The landing could then post the same `cards` record. `cardAppDataPauseNoteServer` says that these changes are not made and goes away with it.
+## Part 5: decisions in the code
+
+Plan: `PLAN-pause-server.md`; `CHECKLIST-pause-server.md` wins over it. It also replaces item 7 of `CHECKLIST-server.md` and item A10 of `PLAN-pause.md`. Reviews: `g1-pause-server.md`, `g2-pause-server.md`. Running app: `ROWS-pause-server.md`.
+
+- **The waiting call** on the server (N/schedulePauses.cjs) has the same optional last member `cards` as the desktop's entry: at most 512 KiB, inside a request of at most 784 KiB, so the file stays under 1 MiB. The listing leaves the cards out.
+- **Cards never cost the call.** A server that refuses a question with its cards (400 or 413) is asked again without them (`orWithoutCards`, S/nodePauses.ts). `CREATE_REQUEST_BYTES` (S/schedSteps.ts) must keep its value: it is an older server's whole limit.
+- **The landing** is made by the server's `finish`: first the reply record, then a `cards` record with the key of attempt 11, then the entry is removed, all in one turn. The answer is always the reply's. The server builds this record itself; the hidden browser still changes nothing.
+- **With or without a reply:** the record is `v: 1` with a reply. Without one it is `v: 2` with `replied: false`: a page stores its cards in the chat, applies none (MC-17530), and never counts them as newer.
+- **Order (MC-17610):** a paused run counts from its first question (`entry.storedAt`), whatever order the answers come in.
+- **Reply near the turn limit:** `deliver` (S/scheduledRun.ts) cuts the text with the cards counted, and again without them if no text would be left.
+
+## What is left of #2461
+
+No part of the sizing is open. Whether the issue is closed is the maintainer's decision; lane A asks.
 
 ## Facts from tracing that the sizing left open
 
@@ -67,4 +80,4 @@ Plan: `PLAN-server.md`; `CHECKLIST-server.md` wins over it. Reviews: `g1-server.
 
 ## Not tested
 
-A phone, a screen reader, opening the data in an older version, and what `WINDOWS-ROWS.md`, `WINDOWS-ROWS-pause.md` and `ROWS-server.md` list as not covered. For part 4 the server and import code of 0.1.6 and of main at 3c4f690bd was run against the new record; the app itself was not opened in an older version.
+A phone, a screen reader, opening the data in an older version, and what `WINDOWS-ROWS.md`, `WINDOWS-ROWS-pause.md`, `ROWS-server.md` and `ROWS-pause-server.md` list as not covered. For part 4 the server and import code of 0.1.6 and of main at 3c4f690bd was run against the new record; the app itself was not opened in an older version. For part 5 the servers of 0.1.6 and of main at ad76e2ef8 were run against the new requests and files, and main's record reader against both kinds of record. The page of 0.1.6 importing replies beside a cards record was not run.
