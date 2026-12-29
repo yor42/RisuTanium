@@ -2,13 +2,15 @@
   import { frozenSaveKeysStore, hypaV3ProgressStore, savingStoppedReason } from "src/ts/stores.svelte";
   import { pageStorageModeStore } from "src/ts/storage/pageStorageMode";
   import { heldSaveStore } from "src/ts/storage/saveHold";
+  import { saveFailureNoticeStore } from "src/ts/storage/store2/saveFailure";
 
   let isExpanded = $state(false);
   const hasSaveProblem = $derived(
     $pageStorageModeStore.kind === "read-only" ||
     Boolean($savingStoppedReason) ||
     $frozenSaveKeysStore.length > 0 ||
-    $heldSaveStore.length > 0
+    $heldSaveStore.length > 0 ||
+    $saveFailureNoticeStore !== null
   );
 
   const toggleExpand = () => {

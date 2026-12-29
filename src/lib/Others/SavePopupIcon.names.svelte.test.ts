@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 /**
- * `SavePopupIcon.svelte`: each of the four alert branches (read-only page, stopped saving, frozen
- * chaId, held save) is a button named by the saving-issue key, its glyph is hidden, and the alert
+ * `SavePopupIcon.svelte`: each of the alert branches (read-only page, stopped saving, frozen
+ * chaId, held save, failing save) is a button named by the saving-issue key, its glyph is hidden, and the alert
  * and the saving gradient use scheme tokens. Mounts the REAL component; mocks follow
  * `SavePopupIcon.svelte.test.ts`.
  */
@@ -13,6 +13,7 @@ import type { Database } from '../../ts/storage/database.svelte'
 import type { FrozenSaveKeyInfo } from '../../ts/stores.svelte'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { heldSaveStore } from 'src/ts/storage/saveHold'
+import { saveFailureStore } from 'src/ts/storage/store2/saveFailure'
 
 //#region module mocks
 
@@ -60,6 +61,7 @@ const branches: Array<[string, () => void]> = [
     ['stopped saving', () => savingStoppedReason.set('replaced')],
     ['frozen chaId', () => frozenSaveKeysStore.set([{ names: ['A', 'B'] } as unknown as FrozenSaveKeyInfo])],
     ['held save', () => heldSaveStore.set([{ name: 'Held', kind: 'unusable-id', archived: false }] as never)],
+    ['unreachable server', () => saveFailureStore.set({ class: 'other', attempts: 1, notice: 'unreachable' })],
 ]
 
 beforeEach(() => {
@@ -67,6 +69,7 @@ beforeEach(() => {
     savingStoppedReason.set('')
     frozenSaveKeysStore.set([])
     heldSaveStore.set([])
+    saveFailureStore.set(null)
     DBState.db = {} as unknown as Database
     resetPageStorageModeForTests()
 })

@@ -1432,9 +1432,11 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
 
     const { runStore2SaveLoop } = await import('./storage/store2/saveLoop')
     const { describeSaveFailure, saveFailureClassOf } = await import('./storage/store2/ui/peerUi')
-    /** Shows what a failing save tells the person and answers how long the loop waits; records nothing. */
-    const showSaveFailure = (error: unknown, attempts: number, storageFull: boolean): number => {
-        const report = describeSaveFailure(error, attempts, storageFull, isAppStorageFull(error))
+    /** What this page told the person since the last saved pass; only a page of the Node server reads it. */
+    const failureTold = { unreachableTold: false, errorTold: false }
+    /** Shows what a failing save tells the person and answers the report; records nothing. */
+    const showSaveFailure = (error: unknown, attempts: number, storageFull: boolean, savePass: boolean) => {
+        const report = describeSaveFailure(error, attempts, storageFull, isAppStorageFull(error), savePass && isNodeServer ? { ...failureTold, passOwed: changed } : null)
         if (report.toast !== null) {
             alertToast(report.toast)
         }
@@ -1446,7 +1448,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         } else {
             console.error(error)
         }
-        return report.waitMs
+        return report
     }
     // The walk of the character list runs when a reading below moved, a pass failed, or the idle interval passed.
     const liveCheckGate = createLiveCheckGate()
@@ -1541,6 +1543,12 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
             saveFailureStore.set(null)
             lastIterationCommitted = true
             fireNextCommitCallbacks()
+            const wasUnreachable = failureTold.unreachableTold
+            failureTold.unreachableTold = false
+            failureTold.errorTold = false
+            if (wasUnreachable) {
+                alertToast(language.saveServerBack)
+            }
         },
         broadcast(epoch) {
             try {
@@ -1578,12 +1586,15 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         },
         reportFailure(error, attempts) {
             const storageFull = isQuotaExceededError(error) || isQuotaExceededError(error instanceof Error ? error.cause : undefined)
-            saveFailureStore.set({ class: saveFailureClassOf(error, storageFull), attempts })
-            return showSaveFailure(error, attempts, storageFull)
+            const report = showSaveFailure(error, attempts, storageFull, true)
+            failureTold.unreachableTold ||= report.notice === 'unreachable'
+            failureTold.errorTold ||= report.showRaw
+            saveFailureStore.set({ class: saveFailureClassOf(error, storageFull), attempts, ...(report.notice ? { notice: report.notice } : {}) })
+            return report.waitMs
         },
         reportUncountedFailure(error, attempts) {
             const storageFull = isQuotaExceededError(error) || isQuotaExceededError(error instanceof Error ? error.cause : undefined)
-            return showSaveFailure(error, attempts, storageFull)
+            return showSaveFailure(error, attempts, storageFull, false).waitMs
         },
         async withWriteLock(run) {
             const release = await dbWriteLock.acquire()

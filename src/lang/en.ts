@@ -6110,6 +6110,8 @@ export const languageEnglish = {
     saveStorageFull: "Your storage is full — free up space (delete old chats, characters, or backups). Your latest edits could not be saved yet and the app keeps retrying.",
     saveDeviceStorageFull: "Your device storage is full — free up space on this device (for example, delete old chats, characters or backups, or other files). Your latest edits could not be saved yet and the app keeps retrying.",
     saveEscalated: "RisuTanium still cannot save your changes. They exist only in this tab. Back up your data now if you can, then reload.",
+    saveServerUnreachable: "Saving doesn't work right now because the server can't be reached. Your changes are kept in this tab and will be saved when the server is back. If you close or reload this tab before then, you will lose them.",
+    saveServerBack: "Saving works again.",
     saveNotFlushed: "Your latest changes were written, but the storage could not confirm they reached the disk. RisuTanium will save again.",
     saveSeedBlocked: (found: string[]) => `RisuTanium found no current save, but it found older data (${found.map((kind) => kind === 'head' ? 'a save pointer' : kind === 'main-file' ? 'an old save file' : kind === 'pre-blocks' ? 'a copy of an old save file' : 'backups').join(', ')}). It will not start an empty profile over that, and has changed nothing.`,
     saveSeedFailed: "RisuTanium could not create the first save, so it opened nothing and changed nothing. Reload the page to try again.",

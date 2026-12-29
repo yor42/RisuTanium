@@ -5949,6 +5949,8 @@ export const languageChinese = {
     "saveStorageFull": "存储空间已满 — 请释放空间（删除旧聊天、角色或备份）。您最新的编辑暂时未能保存，应用会持续重试。",
     "saveDeviceStorageFull": "设备存储空间已满 — 请在此设备上释放空间（例如删除旧聊天、角色或备份，或其他文件）。您最新的编辑尚未能保存，应用会持续重试。",
     "saveEscalated": "RisuTanium 仍然无法保存您的更改。这些更改只存在于此标签页中。如有可能，请立即备份您的数据，然后重新加载。",
+    "saveServerUnreachable": "目前无法保存，因为无法连接到服务器。您的更改会保留在此标签页中，并在服务器恢复后保存。如果在此之前关闭或重新加载此标签页，这些更改将会丢失。",
+    "saveServerBack": "保存已恢复正常。",
     "saveNotFlushed": "您最新的更改已写入，但存储无法确认这些更改已到达磁盘。RisuTanium 将再次保存。",
     "saveSeedBlocked": (found: string[]) => `RisuTanium 没有找到当前存档，但找到了较旧的数据（${found.map((kind) => kind === 'head' ? '存档指针' : kind === 'main-file' ? '旧存档文件' : kind === 'pre-blocks' ? '旧存档文件的副本' : '备份').join('、')}）。它不会在这些数据之上启动一个空白配置，并且没有更改任何内容。`,
     "saveSeedFailed": "RisuTanium 无法创建第一个存档，因此没有打开任何内容，也没有更改任何内容。请重新加载页面后重试。",

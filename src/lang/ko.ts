@@ -5949,6 +5949,8 @@ export const languageKorean = {
     saveStorageFull: "저장 공간이 가득 찼습니다. 공간을 확보하세요(오래된 채팅, 캐릭터 또는 백업 삭제). 가장 최근 편집 내용을 아직 저장하지 못했으며 앱이 계속 다시 시도합니다.",
     saveDeviceStorageFull: "기기 저장 공간이 가득 찼습니다. 이 기기에서 공간을 확보하세요(예: 오래된 채팅, 캐릭터 또는 백업이나 다른 파일 삭제). 가장 최근 편집 내용을 아직 저장하지 못했으며 앱이 계속 다시 시도합니다.",
     saveEscalated: "RisuTanium이 아직도 변경 사항을 저장하지 못하고 있습니다. 변경 사항은 이 탭에만 있습니다. 가능하면 지금 데이터를 백업한 뒤 새로고침하세요.",
+    saveServerUnreachable: "서버에 연결할 수 없어 지금은 저장할 수 없습니다. 변경 사항은 이 탭에 보관되며 서버가 복구되면 저장됩니다. 그 전에 이 탭을 닫거나 새로고침하면 변경 사항이 사라집니다.",
+    saveServerBack: "다시 저장할 수 있게 되었습니다.",
     saveNotFlushed: "최근 변경 사항을 기록했지만, 저장소가 디스크에 반영되었는지 확인하지 못했습니다. RisuTanium이 다시 저장합니다.",
     saveSeedBlocked: (found: string[]) => `RisuTanium이 현재 저장본을 찾지 못했지만 이전 데이터(${found.map((kind) => kind === 'head' ? '저장 포인터' : kind === 'main-file' ? '이전 저장 파일' : kind === 'pre-blocks' ? '이전 저장 파일의 사본' : '백업').join(', ')})를 찾았습니다. 그 위에 빈 프로필을 새로 시작하지 않으며, 아무것도 변경하지 않았습니다.`,
     saveSeedFailed: "RisuTanium이 첫 저장본을 만들지 못해 아무것도 열지 않았고 아무것도 변경하지 않았습니다. 페이지를 새로고침하여 다시 시도하세요.",

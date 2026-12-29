@@ -10,7 +10,8 @@ import type { ConflictChoice, ConflictLabel, ConflictRecord } from '../fastForwa
 import type { WorkspaceSettingsPart } from '../fastForward/records'
 import type { Staging } from '../owner'
 import { foreignMarkerScreen } from './bootText'
-import type { SaveFailureClass } from '../saveFailure'
+import type { SaveFailureClass, SaveFailureNotice } from '../saveFailure'
+import { isServerUnreachable } from '../serverUnreachable'
 
 /**
  * The in-session prompts of a page parked on a commit it did not make, and the wording of a failing save.
@@ -496,6 +497,18 @@ export interface SaveFailureReport {
     showRaw: boolean
     /** How long the loop waits before it tries again. */
     waitMs: number
+    /** What the save status button says until a save works; absent for a failure that is only reported. */
+    notice?: SaveFailureNotice
+}
+
+/** What a failed save pass on a page of the Node server depends on besides its error. */
+export interface NodeFailureContext {
+    /** The person was told since the last saved pass that the server can't be reached. */
+    unreachableTold: boolean
+    /** An error without a wording of its own was shown since the last saved pass. */
+    errorTold: boolean
+    /** A change waits for the next pass. Without one no pass reports a save that would end a lasting notice. */
+    passOwed: boolean
 }
 
 function isEditedModuleStub(error: unknown): boolean {
@@ -526,8 +539,12 @@ const STORAGE_FULL_REMINDER_EVERY = 12
  * What a failing save tells the person and how long the loop waits; `attempts` counts the failures in a row.
  * `deviceFull` marks a disk-full failure of the device's own storage. It only chooses the sentence of the closing row:
  * the class, the retry wait and the attempt thresholds stay those of any other failure.
+ * `node` is given for a failed save pass on a page of the Node server, whose failures can last as long as the server is
+ * away: an unreachable server and an error without a wording of its own are each told once and then stay behind the save
+ * status button while a change waits. With no change waiting, an unreachable server is not told at all. Null (every
+ * other page, and a failure that is no save pass) shows such an error at every attempt from the fifth on.
  */
-export function describeSaveFailure(error: unknown, attempts: number, storageFull: boolean, deviceFull = false): SaveFailureReport {
+export function describeSaveFailure(error: unknown, attempts: number, storageFull: boolean, deviceFull = false, node: Readonly<NodeFailureContext> | null = null): SaveFailureReport {
     const text = language
     if (storageFull) {
         // At the 5 s wait, every 12th attempt is about a minute apart: one reminder a minute, not one per retry.
@@ -573,5 +590,15 @@ export function describeSaveFailure(error: unknown, attempts: number, storageFul
             waitMs: 1000,
         }
     }
-    return { toast: attempts === 1 ? text.saveRetrying : null, alert: null, showRaw: escalated, waitMs: 1000 }
+    if (node !== null && isServerUnreachable(error)) {
+        const quiet = { alert: null, showRaw: false, waitMs: escalated ? 5000 : 1000 }
+        return node.passOwed
+            ? { ...quiet, toast: node.unreachableTold ? null : text.saveServerUnreachable, notice: 'unreachable' }
+            : { ...quiet, toast: null }
+    }
+    const toast = attempts === 1 ? text.saveRetrying : null
+    if (node !== null && escalated) {
+        return { toast, alert: null, showRaw: !node.errorTold, waitMs: 1000, ...(node.passOwed ? { notice: 'failing' as const } : {}) }
+    }
+    return { toast, alert: null, showRaw: escalated, waitMs: 1000 }
 }

@@ -14,6 +14,10 @@ import { changeLanguage, language } from 'src/lang'
 import { Store2CommitRefusedError, Store2NotFlushedError } from 'src/ts/storage/store2/saveLoop'
 import { CodecInputError, StubRefusedError } from 'src/ts/storage/store2/codec'
 import { describeSaveFailure, saveFailureClassOf } from 'src/ts/storage/store2/ui/peerUi'
+import { isServerUnreachable } from 'src/ts/storage/store2/serverUnreachable'
+import { Store2UnknownOutcomeError } from 'src/ts/storage/store2/backend/errors'
+import { StoreOutcomeUnknownError } from 'src/ts/storage/store/errors'
+import { NodeHttpError } from 'src/ts/storage/store/nodeHttpStore'
 
 /**
  * What a failing store2 save tells the person (`describeSaveFailure`, applied by `reportFailure` in `globalApi`): a
@@ -232,5 +236,87 @@ describe('the words name the product RisuTanium', () => {
     test.each(['saveEscalated', 'saveNotFlushed'] as const)('%s', (key) => {
         expect(language[key]).toContain('RisuTanium')
         expect(language[key]).not.toContain('RisuAI')
+    })
+})
+
+describe('which failures mean that the Node server was not reached', () => {
+    const noAnswer = new TypeError('Failed to fetch')
+
+    test.each([
+        ['Chromium', noAnswer],
+        ['Firefox', new TypeError('NetworkError when attempting to fetch resource.')],
+        ['Safari', new TypeError('Load failed')],
+        ['a write whose answer was lost, wrapped by the store and the backend', new Store2UnknownOutcomeError('lost', { cause: new StoreOutcomeUnknownError('write-checked', noAnswer) })],
+        ['a proxy without its server', new NodeHttpError(502, 'read')],
+        ['a proxy that waited in vain', new NodeHttpError(504, 'read')],
+        ['a Cloudflare tunnel without its server', new NodeHttpError(530, 'read')],
+    ])('new behaviour: %s', (_name, error) => {
+        expect(isServerUnreachable(error)).toBe(true)
+    })
+
+    test.each([
+        ['a programming error', new TypeError('x is not a function')],
+        ['a server that answers with an error', new NodeHttpError(500, 'read')],
+        ['a server that is out of upload space', new NodeHttpError(503, 'write-checked')],
+        ['a refused sign-in', new NodeHttpError(401, 'read')],
+        ['the text without a failed request', new Error('Failed to fetch')],
+        ['a value that is not an Error', 'Failed to fetch'],
+    ])('guard: not %s', (_name, error) => {
+        expect(isServerUnreachable(error)).toBe(false)
+    })
+
+    test('guard: an error that is its own cause ends the search', () => {
+        const error = new Error('loop')
+        error.cause = error
+        expect(isServerUnreachable(error)).toBe(false)
+    })
+})
+
+describe('a failed save pass on a page of the Node server', () => {
+    const untold = { unreachableTold: false, errorTold: false, passOwed: true }
+    const unreachable = new TypeError('Failed to fetch')
+
+    test('new behaviour: an unreachable server is told once in plain words and never as the raw error', () => {
+        expect(describeSaveFailure(unreachable, 1, false, false, untold)).toEqual({ toast: language.saveServerUnreachable, alert: null, showRaw: false, waitMs: 1000, notice: 'unreachable' })
+        for (const attempts of [2, 4]) {
+            expect(describeSaveFailure(unreachable, attempts, false, false, { ...untold, unreachableTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'unreachable' })
+        }
+        for (const attempts of [5, 6, 500]) {
+            expect(describeSaveFailure(unreachable, attempts, false, false, { ...untold, unreachableTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 5000, notice: 'unreachable' })
+        }
+    })
+
+    test('new behaviour: a server that goes away after other failures is still told', () => {
+        expect(describeSaveFailure(unreachable, 7, false, false, { ...untold, errorTold: true }).toast).toBe(language.saveServerUnreachable)
+    })
+
+    test('new behaviour: another error is shown as it is once, then only the notice stands', () => {
+        const error = new Error('held by more than one character')
+        expect(describeSaveFailure(error, 1, false, false, untold)).toEqual({ toast: language.saveRetrying, alert: null, showRaw: false, waitMs: 1000 })
+        expect(describeSaveFailure(error, 5, false, false, untold)).toEqual({ toast: null, alert: null, showRaw: true, waitMs: 1000, notice: 'failing' })
+        expect(describeSaveFailure(error, 6, false, false, { ...untold, errorTold: true })).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000, notice: 'failing' })
+    })
+
+    test('new behaviour: with no change waiting, an unreachable server is not told and another error leaves no lasting notice', () => {
+        const idle = { ...untold, passOwed: false }
+        for (const attempts of [1, 5]) {
+            expect(describeSaveFailure(unreachable, attempts, false, false, idle)).toEqual({ toast: null, alert: null, showRaw: false, waitMs: attempts === 1 ? 1000 : 5000 })
+        }
+        expect(describeSaveFailure(new Error('x'), 5, false, false, idle)).toEqual({ toast: null, alert: null, showRaw: true, waitMs: 1000 })
+    })
+
+    test('guard: without the Node page the same failure keeps its report at every attempt from the fifth on', () => {
+        for (const attempts of [5, 6, 50]) {
+            expect(describeSaveFailure(unreachable, attempts, false)).toEqual({ toast: null, alert: null, showRaw: true, waitMs: 1000 })
+        }
+    })
+
+    test('guard: the failures with a wording of their own are the same with and without the Node page', () => {
+        for (const error of [new Store2NotFlushedError(), new Store2CommitRefusedError('marker-present', 'a marker stands'), new CodecInputError('x')]) {
+            for (const attempts of [1, 5, 6]) {
+                expect(describeSaveFailure(error, attempts, false, false, untold)).toEqual(describeSaveFailure(error, attempts, false))
+            }
+        }
+        expect(describeSaveFailure(unreachable, 1, true, false, untold)).toEqual(describeSaveFailure(unreachable, 1, true))
     })
 })

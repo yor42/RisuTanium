@@ -9,6 +9,7 @@
   import { storeAssetLimitBytes } from "src/ts/storage/assetLimit";
   import { pageStorageModeStore } from "src/ts/storage/pageStorageMode";
   import { heldSaveStore } from "src/ts/storage/saveHold";
+  import { saveFailureNoticeStore } from "src/ts/storage/store2/saveFailure";
 
   function heldMessage(held: { name: string, kind: 'unusable-id' | 'waiting', archived: boolean }[]){
     const waiting = held.filter((item) => item.kind === 'waiting')
@@ -85,6 +86,12 @@
   >
     {$peerWaitingStatus === 'question' ? language.store2Boot.peerWaitingQuestion : language.store2Boot.peerWaitingSend}
   </div>
+{:else if $saveFailureNoticeStore}
+  <button data-part="save-status-alert" data-part-critical class="absolute top-3 right-3 z-10 text-bgcolor bg-draculared hover:ring-2 hover:ring-textcolor p-2 rounded-sm" aria-label={language.savingIssueDetails} onclick={() =>{
+      alertNormal($saveFailureNoticeStore === 'unreachable' ? language.saveServerUnreachable : language.saveEscalated)
+  }}>
+      <OctagonAlert size={24} aria-hidden="true" />
+  </button>
 {:else if DBState?.db?.showSavingIcon && saving.state}
   <div
     data-part="save-status-saving"
