@@ -200,9 +200,11 @@
         const initial = shell.querySelector<HTMLElement>('[data-sheet-initial]') ?? shell
         initial.focus()
         // An overlay sidebar that closes because this shell opened releases its inert after this effect, so the focus call
-        // above can land in a page that is still inert; once the update is committed focus is placed again.
+        // above can land in a page that is still inert; once the update is committed focus is placed again. Content that mounts
+        // in that same update makes the focus watch put the focus on the sheet itself first: that is not the initial control either.
         void afterFlush().then(() => {
-            if (open && shell.isConnected && !shell.contains(document.activeElement)) initial.focus()
+            const active = document.activeElement
+            if (open && shell.isConnected && (active === shell || !shell.contains(active))) initial.focus()
         })
         const stopWatching = watchFocus(shell, shell, () => isTopmostShell(token))
         const onKeyDown = (event: KeyboardEvent) => {

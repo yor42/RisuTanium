@@ -162,6 +162,8 @@ const part = <T extends HTMLElement = HTMLElement>(root: HTMLElement, name: stri
 const strip = (target: HTMLElement) => part(target, 'settings-plugins-results')!.textContent ?? ''
 
 beforeEach(() => {
+    // happy-dom offers `checkVisibility` but has no layout. Without it the windowed list mounts its rows with the page.
+    Object.defineProperty(HTMLElement.prototype, 'checkVisibility', { configurable: true, value: undefined })
     localStorage.clear()
     for (const mock of Object.values(mocks)) mock.mockClear()
     mocks.confirm.mockImplementation(async () => true)
