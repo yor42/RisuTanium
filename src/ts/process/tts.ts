@@ -48,6 +48,24 @@ function voicevoxFetch(url: string, init: { method: 'GET' | 'POST', headers?: Re
     return fetchNative(url, init.method === 'POST' ? { ...init, body: init.body ?? '', logFetch: false } : { ...init, logFetch: false })
 }
 
+/**
+ * The VOICEVOX style id a character speaks with, or null when it has neither a style nor a speaker. The chosen style counts
+ * while the chosen speaker has it; otherwise the speaker's first one is used, and nothing is stored.
+ */
+function voicevoxStyle(speaker: unknown, chosen: string | undefined): string | null {
+    let ids: string[] = []
+    try {
+        const styles: unknown = typeof speaker === 'string' ? JSON.parse(speaker) : null
+        ids = Array.isArray(styles) ? styles.map((style) => `${style?.id ?? ''}`).filter((id) => id !== '') : []
+    } catch {
+        // An unreadable speaker has no styles to choose from.
+    }
+    if (chosen && (ids.length === 0 || ids.includes(chosen))) {
+        return chosen
+    }
+    return ids[0] ?? null
+}
+
 // The browser's own speech reports its end only through the utterance's events.
 // A speech that never reports one is released after a time that grows with the
 // text, so it cannot hold the page indefinitely.
@@ -276,11 +294,16 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
             }
             case "VOICEVOX": {
                 const voicevoxConfig = character.voicevoxConfig ?? createVoicevoxDefaults()
+                const style = voicevoxStyle(character.voicevoxConfig?.speaker, character.ttsSpeech)
+                if(style === null){
+                    alertError(language.errors.voicevoxNoSpeaker)
+                    return
+                }
                 const jpText = await translateVox(text)
                 if(signal.aborted){
                     return
                 }
-                const query = await voicevoxFetch(`${db.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${character.ttsSpeech}`, {
+                const query = await voicevoxFetch(`${db.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${encodeURIComponent(style)}`, {
                     method: 'POST',
                     headers: { "Content-Type": "application/json"},
                     signal,
@@ -305,7 +328,7 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                         outputStereo: queryJson.outputStereo,
                         kana: queryJson.kana,
                     }
-                    const getVoice = await voicevoxFetch(`${db.voicevoxUrl}/synthesis?speaker=${character.ttsSpeech}`, {
+                    const getVoice = await voicevoxFetch(`${db.voicevoxUrl}/synthesis?speaker=${encodeURIComponent(style)}`, {
                         method: 'POST',
                         headers: { "Content-Type": "application/json"},
                         body: JSON.stringify(bodyData),
@@ -321,6 +344,12 @@ export async function sayTTS(character:character,text:string, options?: { skipTe
                         }
                         await playAudio(wav, 'audio/wav', hookCtx, signal)
                     }
+                    else{
+                        alertError(language.errors.voicevoxNoAudio(getVoice.status))
+                    }
+                }
+                else{
+                    alertError(language.errors.voicevoxNoAudio(query.status))
                 }
                 break
             }

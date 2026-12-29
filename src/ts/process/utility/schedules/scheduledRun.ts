@@ -5,6 +5,7 @@ import { restoreInProgress } from '../../../drive/restoreInProgress'
 import { getModelInfo } from '../../../model/modellist'
 import { getModelContextLimit } from '../../../model/modelData/modelDataService.svelte'
 import { DBState } from '../../../stores.svelte'
+import { isUnfinishedStopReason, stopReasonOf } from '../../request/finishReason'
 import type { Database } from '../../../storage/database.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import type { PresetRequestRest } from '../../mcp/delegateSink'
@@ -413,14 +414,14 @@ type RunContext = {
 }
 
 type Attempt =
-    | { kind: 'text', text: string, tokens: number }
+    | { kind: 'text', text: string, unfinished: boolean, tokens: number }
     | { kind: 'aborted', tokens: number }
     | { kind: 'failed', reason: string, transient: boolean, tokens: number }
 
 type Verdict = { state: Exclude<ScheduleRunState, 'claimed'>, reason?: string, tokens: number }
 
 /** The complete reply of one part of a run, as the Node runner hands it on. */
-type ReplyParts = { text: string, attempt: number, tokens: number, usage: TokenUsage | null, startedAt: number }
+type ReplyParts = { text: string, unfinished: boolean, attempt: number, tokens: number, usage: TokenUsage | null, startedAt: number }
 
 /**
  * What one part of a run differs in. An ordinary run is one part; a run that goes on after a person's answer has a further one,
@@ -1177,7 +1178,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         let recorded = false
 
         /** Keeps the record of the whole run until the server answers it, and tries it now. */
-        const land = async (noReply: NoReply | null, usage: TokenUsage | null, body: Uint8Array | null): Promise<FinishResult> => {
+        const land = async (noReply: NoReply | null, usage: TokenUsage | null, body: Uint8Array | null, unfinished = false): Promise<FinishResult> => {
             const report = ctx.report?.() ?? null
             const external = mergeExternalMembers(entry.external ?? null, ctx.services?.report() ?? null)
             const current = node.baselineStamp()
@@ -1186,7 +1187,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 ...(answer === 'once' ? { outcome: 'ran' as const } : { outcome: 'denied' as const, reason: 'user' }),
                 entry: {
                     ...entry,
-                    blob: withUsage(entry.blob, usage),
+                    blob: { ...withUsage(entry.blob, usage), ...(unfinished ? { unfinished: true } : {}) },
                     tools: report === null ? tools : mergeToolsMembers(tools, toolsMember(report, ctx.cause === 'day-tokens' ? 'day-tokens' : undefined)),
                     ...(external === null ? {} : { external }),
                 },
@@ -1253,7 +1254,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                     bounded = boundAssistantTurn(turn, turnLimit)
                 }
                 const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
-                const sent = await land(null, sumReported([{ reported: firstUsage }, { reported: reply.usage }]), body)
+                const sent = await land(null, sumReported([{ reported: firstUsage }, { reported: reply.usage }]), body, reply.unfinished)
                 if (sent === 'stale') {
                     return { state: 'failed', reason: 'interrupted', tokens: reply.tokens }
                 }
@@ -2065,7 +2066,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             note: (_n, tokens) => note(tokens),
             deliver: nodeRunner === undefined
                 ? null
-                : (reply) => deliverNode(nodeRunner, item, due, ctx, caps, copy, reply.text, reply.attempt, reply.tokens, reply.usage, reply.startedAt),
+                : (reply) => deliverNode(nodeRunner, item, due, ctx, caps, copy, reply),
             approver: async (usageSoFar) => {
                 const node = pauseHost()
                 const factory = node?.pauses
@@ -2270,7 +2271,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 },
                 tools: toolRun.tools,
             })
-            const done = (partial: { kind: 'text', text: string } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
+            const done = (partial: { kind: 'text', text: string, unfinished: boolean } | { kind: 'failed', reason: string, transient: boolean } | { kind: 'aborted' }): Attempt => {
                 // A settled entry holds what the running total held.
                 if (entries.some((entry) => entry.reported !== null)) {
                     inFlight = null
@@ -2299,8 +2300,10 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                 return done({ kind: 'failed', reason: 'provider error', transient })
             }
             let text = ''
+            let stopReason: string | undefined
             if (result.type === 'success') {
                 text = result.result
+                stopReason = result.finishReason
             } else if (result.type === 'streaming') {
                 const reader = result.result.getReader()
                 const cancel = (): void => { void reader.cancel().catch(() => { }) }
@@ -2311,6 +2314,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
                         if (read.value) {
                             const key = Object.keys(read.value)[0]
                             text = read.value[key] ?? ''
+                            // The last chunk's, as a stored stream is read.
+                            stopReason = stopReasonOf(read.value)
                         }
                         if (read.done) {
                             break
@@ -2341,7 +2346,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             if (text.trim() === '') {
                 return done({ kind: 'failed', reason: 'empty reply', transient: false })
             }
-            return done({ kind: 'text', text })
+            return done({ kind: 'text', text, unfinished: isUnfinishedStopReason(stopReason) })
         }
 
         // The waiting summaries and replies the request carries, chosen once with this part's own text and reused by every
@@ -2427,7 +2432,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
             ctx.services?.close()
             ctx.loop?.close?.()
             ctx.reachedDelivery = true
-            return await part.deliver({ text: last.text, attempt: n, tokens, usage: sumReported([...reportedEntries, ...childEntries]), startedAt })
+            return await part.deliver({ text: last.text, unfinished: last.unfinished, attempt: n, tokens, usage: sumReported([...reportedEntries, ...childEntries]), startedAt })
         }
         if (!schedLast()) {
             return { state: 'failed', reason: 'conversation changed', tokens }
@@ -2441,7 +2446,7 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         const target = getSavedConversation(item.conversationId)
         const checklistTaken = checklist !== null && target !== undefined && checklistText(target) === checklistSent
         // A tools reply carries its run's own key as the turn id, so Undo finds what the run changed.
-        let reply: Turn = { id: item.tools ? pageReplyId(item.id, due.slot, due.slotAt) : randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: 'done' }
+        let reply: Turn = { id: item.tools ? pageReplyId(item.id, due.slot, due.slotAt) : randomUuid(), role: 'assistant', content: last.text, at: seams.now(), state: last.unfinished ? 'stopped' : 'done' }
         if (item.tools) {
             // The turn holds what an imported Node reply holds: the servers' report and the steps, the steps giving way to the text.
             const servers = ctx.services?.report() ?? null
@@ -2488,8 +2493,9 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
      */
     async function deliverNode(
         node: NodeRunnerSeams, item: Item, due: { slot: string, slotAt: number }, ctx: RunContext, caps: ScheduleCaps, copy: PresetCopy,
-        text: string, attempt: number, tokens: number, usage: TokenUsage | null, startedAt: number,
+        reply: ReplyParts,
     ): Promise<Verdict> {
+        const { text, unfinished, attempt, tokens, usage, startedAt } = reply
         const stamp = node.baselineStamp()
         if (!stamp.known) {
             return { state: 'failed', reason: 'not-delivered', tokens }
@@ -2504,7 +2510,8 @@ export function createScheduledRunner(seams: ScheduledRunSeams): ScheduledRunner
         }
         const bounded = boundAssistantTurn({ id: randomUuid(), role: 'assistant', content: text, at: seams.now(), state: 'done', ...cards }, readUtilityLimits(DBState.db).turnBytes)
         const body = new TextEncoder().encode(typeof bounded.content === 'string' ? bounded.content : '')
-        const blob = schedBlob(item, due, stamp.stamp, copy, usage)
+        // An older page ignores the member and stores such a reply as done.
+        const blob = { ...schedBlob(item, due, stamp.stamp, copy, usage), ...(unfinished ? { unfinished: true } : {}) }
         const key = schedRecordKey(item.id, due.slot, due.slotAt, attempt)
         const at = seams.now()
         const report = ctx.report?.() ?? null

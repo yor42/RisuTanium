@@ -17,6 +17,7 @@ export type ModelStatusSource =
     | 'vertex'
     | 'bedrock'
     | 'mistral'
+    | 'cohere'
     | 'deepseek'
     | 'novelai'
 
@@ -29,6 +30,7 @@ export const MODEL_STATUS_SOURCE_URLS: Readonly<Record<ModelStatusSource, string
     vertex: 'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions',
     bedrock: 'https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html',
     mistral: 'https://docs.mistral.ai/getting-started/models/',
+    cohere: 'https://docs.cohere.com/docs/deprecations',
     deepseek: 'https://api-docs.deepseek.com/updates',
     novelai: 'https://docs.novelai.net/en/text/models',
 }
@@ -172,6 +174,13 @@ export const MODEL_STATUS_TABLE: Readonly<Record<string, ModelStatusEntry>> = bu
     //#region retired: other providers
     retiredOn('2026-05-31', 'mistral', ['mistral-large-2411']),
     retiredOn('2026-07-31', 'mistral', ['open-mistral-nemo']),
+    // Deprecated with no shutdown date: only accounts that used them before that day are still answered.
+    retiredOn('2025-09-15', 'cohere', [
+        'cohere-command-r',
+        'cohere-command-r-03-2024',
+        'cohere-command-r-plus',
+        'cohere-command-r-plus-04-2024',
+    ]),
     retiredOn('2026-07-24', 'deepseek', ['deepseek-chat', 'deepseek-reasoner']),
     retiredOn(undefined, 'novelai', ['novelai']),
     //#endregion

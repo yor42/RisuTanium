@@ -66,6 +66,34 @@ const spend = (arg: Arg, tokens: number): void => {
 }
 const dayTokens = () => (h.file().day as { tokens: number } | undefined)?.tokens
 
+describe('a reply the provider ended before it was finished', () => {
+    const streamed = (reason: string) => ({
+        type: 'streaming', result: new ReadableStream<Record<string, string>>({
+            start(controller) {
+                controller.enqueue({ '0': 'wor' })
+                controller.enqueue({ '0': 'words', __finish_reason: reason })
+                controller.close()
+            },
+        }),
+    })
+    const whole = (finishReason: string) => ({ type: 'success', result: 'words', finishReason })
+
+    test.each([
+        ['streamed pause_turn', () => streamed('pause_turn'), 'stopped'],
+        ['streamed server_timeout', () => streamed('server_timeout'), 'stopped'],
+        ['whole pause_turn', () => whole('pause_turn'), 'stopped'],
+        ['whole server_timeout', () => whole('server_timeout'), 'stopped'],
+        ['guard: streamed end_turn', () => streamed('end_turn'), 'done'],
+        ['guard: whole max_tokens', () => whole('max_tokens'), 'done'],
+    ])('%s is stored as %s', async (_label, answer, state) => {
+        h = await setup()
+        rig.request.mockImplementation(async () => answer())
+        await h.runner.trigger()
+        expect(turns().at(-1)).toMatchObject({ role: 'assistant', content: 'words', state })
+        expect(h.ledger()).toMatchObject({ state: 'done' })
+    })
+})
+
 describe('T22: done only after a covering commit', () => {
     test('a held commit leaves the entry claimed with the run already ended; the commit makes it done', async () => {
         h = await setup()

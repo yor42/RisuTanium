@@ -6,7 +6,7 @@ import type { Database } from '../../../storage/database.svelte'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { assistantLabel, findAssistant } from '../assistants/assistantModel'
 import { codePointLength } from '../assistants/memoryModel'
-import { readAssistantBinding, type ConversationRecord } from '../conversations/conversationModel'
+import { readAssistantBinding, type Conversation, type ConversationRecord } from '../conversations/conversationModel'
 import { getSavedConversation } from '../conversations/conversationStore'
 import { conversationTitle } from '../conversations/conversationTitle'
 import { getModelContextLimit } from '../../../model/modelData/modelDataService.svelte'
@@ -1177,6 +1177,8 @@ export interface RunListEntry {
     /** The next slot or the slot due now; null where the state is not readable, a clock change stands, or the run does not wait. */
     nextAt: number | null
     last: ScheduleRunEntry | null
+    /** Set when `last` is done but the reply it stored was ended by the provider before it was finished. */
+    lastUnfinished?: true
     /** The tool authority the run's arm confirms; off for a row that is not confirmed or whose state is not read. */
     auth?: ScheduleArmAuth
 }
@@ -1208,6 +1210,19 @@ async function withHostView(state: RunStateRead, items: readonly { id: string, a
         views.set(id, { armAt: view.armAt, auth: view.auth, entry: host === undefined ? view.entry : host.entry })
     }
     return { ...state, switchOn: snapshot.switchOn, caps: snapshot.caps, views }
+}
+
+/**
+ * Whether the reply `last` stored in the conversation is an unfinished one. The ledger says `done` for it, and an Android host's
+ * row cannot be changed later, so the stored turn is what is read. A conversation without the pair reads as finished.
+ */
+function endedUnfinished(saved: Conversation | undefined, id: string, last: ScheduleRunEntry | null): boolean {
+    if (saved === undefined || last === null || last.state !== 'done' || isDoneByYou(last)) {
+        return false
+    }
+    const at = saved.turns.findLastIndex((turn) => turn.role === 'user' && isRecord(turn.sched) && turn.sched.id === id && turn.sched.slot === last.slot)
+    const reply = at < 0 ? undefined : saved.turns[at + 1]
+    return reply?.role === 'assistant' && reply.state === 'stopped'
 }
 
 function nextOf(trigger: WallTrigger, zone: string, now: number, floorAt: number, entry: ScheduleRunEntry | null): number | null {
@@ -1275,6 +1290,7 @@ export async function listRuns(partial?: Partial<RunDeps>): Promise<RunListing> 
             view, fields, title: title === '' ? null : title, conversationGone: derived !== null && derived.conversationGone,
             presetName: derived === null ? null : derived.presetName, group, nextAt, last,
             auth: read === undefined ? ARM_AUTH_OFF : read.auth,
+            ...(endedUnfinished(saved, view.envelope.id, last) ? { lastUnfinished: true as const } : {}),
         })
     }
     return { state, listUnreadable: list.kind === 'container', entries }

@@ -203,6 +203,17 @@ describe('T1: an allowed change runs, the run goes on and replies', () => {
         expect(rig.turns()).toHaveLength(count)
     })
 
+    test.each([['pause_turn', 'stopped'], ['end_turn', 'done']])('a continued reply that ends with %s is imported as %s', async (finishReason, state) => {
+        await rig.start({ goesOn: true, round: thenNext() })
+        await approved()
+        rig.setResponse((request) => (request === 2 ? { type: 'success', result: 'words', finishReason } : null))
+
+        await rig.runner!.trigger()
+        await rig.importRecords()
+
+        expect(rig.turns().at(-1)).toMatchObject({ role: 'assistant', content: 'words', state })
+    })
+
     test('a run that does not go on keeps today\'s record: an untested format', async () => {
         await rig.start({ round: thenNext() })
         await approved()

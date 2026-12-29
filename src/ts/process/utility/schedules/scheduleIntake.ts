@@ -11,6 +11,7 @@ import { DBState } from '../../../stores.svelte'
 import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import type { TokenUsage } from '../../../usage/usageTypes'
 import type { RunSubject } from '../../chatOrigin'
+import { isUnfinishedStopReason } from '../../request/finishReason'
 import { readUtilityLimits } from '../conversations/conversationLimits'
 import { readOnlyReason, STEP_SUMMARY_MAX, STEPS_MAX, type Conversation, type RecordPreset, type Step, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, importScheduledPair, type WriteResult } from '../conversations/conversationStore'
@@ -94,9 +95,6 @@ export const needsUnknown = (listing: { needs: readonly unknown[] | null }): boo
  * was finished.
  */
 export type IntakeReplay = { modelText: string, usage: TokenUsage | null, failed?: boolean, unfinished?: boolean }
-
-/** The stop reasons of a reply the provider ended before it was finished. A reply cut at the length limit is not one. */
-const UNFINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['pause_turn', 'server_timeout', 'tool_use', 'tool_calls', 'function_call', 'TOO_MANY_TOOL_CALLS'])
 
 export interface IntakeHost {
     listOutcomes(): Promise<SchedAnswer<SchedOutcomeRow[]>>
@@ -217,6 +215,8 @@ export interface IntakeBlob {
     external?: unknown
     /** The record's `steps` member, opaque here (`readStepsMember` rebuilds it). Present only when the blob carries it. */
     steps?: unknown
+    /** The provider ended the reply before it was finished. Only a Node record says so; a stored stream says it in its body. */
+    unfinished?: true
     /** The checked `call` of the landing record of a waiting call. Present only when the blob carries one that reads whole. */
     call?: PausedCallMember
     /** The record's `earlier` member and `call.noReply`, unchecked; read only for a record that needs `paused-run`. */
@@ -295,6 +295,9 @@ export function readBlob(text: string | null): SchedBlob | null {
     if (Object.hasOwn(parsed, 'steps')) {
         blob.steps = parsed.steps
     }
+    if (Object.hasOwn(parsed, 'unfinished') && parsed.unfinished === true) {
+        blob.unfinished = true
+    }
     const call = Object.hasOwn(parsed, 'call') ? readCall(parsed.call) : null
     if (call !== null) {
         blob.call = call
@@ -338,9 +341,10 @@ export function runStepsOf(blob: SchedBlob, text: string): Step[] | null {
 /**
  * The user and assistant turns a success record becomes, under the ids derived from its key: `text` is the reply and `at` the
  * assistant turn's time. `asked` holds the calls the run asked about (`runStepsOf`, or the call of a landing record); they
- * stay first and are marked when the record has other steps or a count, within `STEPS_MAX` rows in all.
+ * stay first and are marked when the record has other steps or a count, within `STEPS_MAX` rows in all. A reply that `unfinished`
+ * or the record calls unfinished is stored as stopped.
  */
-export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: number, asked: Step[] | null = null, state: 'done' | 'stopped' = 'done'): { user: Turn, assistant: Turn } {
+export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: number, asked: Step[] | null = null, unfinished = false): { user: Turn, assistant: Turn } {
     // What went to the picked servers is saved on the reply, rebuilt; one that cannot be read never costs the reply.
     const summary = blob.external === undefined ? null : readExternalMember(blob.external)
     const kept = blob.steps === undefined ? null : readStepsMember(blob.steps)
@@ -354,7 +358,7 @@ export function scheduledPairOf(key: string, blob: SchedBlob, text: string, at: 
     }
     const user: Turn = { id: `${key}/u`, role: 'user', content: blob.text ?? '', at: blob.slotAt, sched: { id: blob.id, slot: blob.slot } }
     const assistant: Turn = {
-        id: `${key}/a`, role: 'assistant', content: text, at, state,
+        id: `${key}/a`, role: 'assistant', content: text, at, state: unfinished || blob.unfinished === true ? 'stopped' : 'done',
         ...(summary === null ? {} : { external: summary }),
         ...(steps.length === 0 ? {} : { steps }),
         ...(omitted === 0 ? {} : { stepsOmitted: omitted }),
@@ -726,7 +730,7 @@ export function createScheduleIntake(seams: IntakeSeams): ScheduleIntake {
                 return decision
             }
             const before = deps.getMarkCount()
-            const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps, replayed.unfinished === true ? 'stopped' : 'done')
+            const { user, assistant } = scheduledPairOf(successKey, blob, replayed.modelText, seams.now(), steps, replayed.unfinished === true)
             const written = seams.importPair(decision.conversationId, user, assistant, blob.preset, steps?.length ?? 0)
             if (written.ok === false && written.reason !== 'exists') {
                 return { reason: written.reason === 'absent' ? 'conversation' : 'full' }
@@ -992,7 +996,7 @@ export async function replayScheduledBody(readRule: StreamReplyBlob['parse'], by
     const meter = createUsageMeter()
     // The replay reads only the blob's parse rule; the rest of a chat reply's blob has no scheduled-run counterpart.
     const { modelText, stopReason, failed } = await replayStreamRecord({ parse: readRule } as StreamReplyBlob, bytes, true, INERT_SUBJECT, meter)
-    const unfinished = stopReason !== undefined && UNFINISHED_STOP_REASONS.has(stopReason)
+    const unfinished = isUnfinishedStopReason(stopReason)
     return { modelText, usage: meter.reported(), failed, ...(unfinished ? { unfinished } : {}) }
 }
 

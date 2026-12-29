@@ -12,6 +12,14 @@ export function isTruncatedFinishReason(reason?: string): boolean {
     return reason === 'length' || reason === 'max_tokens' || reason === 'MAX_TOKENS' || reason === 'max_output_tokens' || reason === 'model_context_window_exceeded'
 }
 
+/** The stop reasons of a reply the provider ended before it was finished. A reply cut at the length limit is not one. */
+const UNFINISHED_STOP_REASONS: ReadonlySet<string> = new Set(['pause_turn', 'server_timeout', 'tool_use', 'tool_calls', 'function_call', 'TOO_MANY_TOOL_CALLS'])
+
+/** True when the provider ended the reply before it was finished, while it waited for a further request. */
+export function isUnfinishedStopReason(reason?: string): boolean {
+    return reason !== undefined && UNFINISHED_STOP_REASONS.has(reason)
+}
+
 /**
  * The generation texts of a stream chunk, in enumeration order: exactly the numeric keys. Every other key (the finish
  * reason, tool calls) is metadata and never a reroll candidate.

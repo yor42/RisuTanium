@@ -418,8 +418,8 @@
                                         <p class="text-sm text-textcolor2" data-testid="scheduled-run-next">{nextLine(entry.nextAt, nodeZone ?? undefined)}</p>
                                     {/if}
                                     {#if entry.last !== null}
-                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last, nodeZone ?? undefined)}</p>
-                                        {@const lastReason = lastReasonText(entry.last)}
+                                        <p class="text-sm text-textcolor2" data-testid="scheduled-run-last">{lastRunLine(entry.last, nodeZone ?? undefined, entry.lastUnfinished)}</p>
+                                        {@const lastReason = entry.lastUnfinished ? language.scheduledRuns.lastReasonUnfinished : lastReasonText(entry.last)}
                                         {#if lastReason !== null}
                                             <p class="text-sm text-textcolor2" data-testid="scheduled-run-last-reason">{lastReason}</p>
                                         {/if}

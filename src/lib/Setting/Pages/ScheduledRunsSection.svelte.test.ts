@@ -21,7 +21,8 @@ import type { WallRepeat } from '../../../ts/process/utility/schedules/scheduleD
 
 vi.mock(import('../../../ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
-    return { DBState: state } as unknown as typeof import('../../../ts/stores.svelte')
+    // The parser can load late, and its effect reads the selection.
+    return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('../../../ts/stores.svelte')
 })
 
 const hostState = vi.hoisted(() => ({ tools: false }))
@@ -137,7 +138,7 @@ function view(index: number, id: string, paused = false): ScheduleView {
 
 function row(id: string, group: RunGroup, options: {
     repeat?: WallRepeat, h?: number, m?: number, conversationGone?: boolean, title?: string | null, nextAt?: number | null,
-    last?: RunListEntry['last'], inert?: boolean, presetName?: string | null,
+    last?: RunListEntry['last'], lastUnfinished?: true, inert?: boolean, presetName?: string | null,
 } = {}): RunListEntry {
     const index = Number(id.replace(/\D/g, '')) || 0
     const inert = options.inert === true
@@ -153,6 +154,7 @@ function row(id: string, group: RunGroup, options: {
         group,
         nextAt: options.nextAt ?? null,
         last: options.last ?? null,
+        ...(options.lastUnfinished ? { lastUnfinished: true as const } : {}),
     }
 }
 
@@ -810,6 +812,14 @@ describe('Run now', () => {
         const at = Date.UTC(2027, 0, 4, 9, 31)
         const root = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at, owner: null } })]))
         expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastDone(formatRunWhen(at)))
+    })
+})
+describe('a last run whose reply was left unfinished', () => {
+    test('the row does not say done, and says how to get the rest', async () => {
+        const at = Date.UTC(2027, 0, 4, 9, 31)
+        const root = await render(listing([row('a1', 'active', { last: { slot: 's1', slotAt: 1000, state: 'done', at, owner: null }, lastUnfinished: true })]))
+        expect(byId(root, 'scheduled-run-last')?.textContent).toBe(text.lastUnfinished(formatRunWhen(at)))
+        expect(byId(root, 'scheduled-run-last-reason')?.textContent).toBe(text.lastReasonUnfinished)
     })
 })
 describe('T31 why the last run was skipped', () => {
