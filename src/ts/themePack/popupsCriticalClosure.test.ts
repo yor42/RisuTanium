@@ -71,7 +71,7 @@ describe('A1 the closure of the real popup components', () => {
     it('follows every construct under the marked roots', () => {
         expect(census.problems).toEqual([])
         expect([...census.roots].sort()).toEqual(['password-prompt-root', 'pattern-alert-bundle', 'pattern-alert-stack', 'pattern-alert-stack', 'pattern-prompt-root', 'pattern-task-root',
-            'pattern-warn-root', 'pattern-warn-root', 'save-status-alert', 'save-status-alert', 'save-status-alert', 'save-status-alert', 'task-toast', 'toast-undo'])
+            'pattern-warn-root', 'pattern-warn-root', 'save-status-alert', 'save-status-alert', 'save-status-alert', 'save-status-alert', 'save-status-alert', 'task-toast', 'toast-undo'])
     })
 
     it('the pinned file list equals the popup components', () => {

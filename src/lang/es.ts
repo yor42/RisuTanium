@@ -5949,6 +5949,8 @@ export const languageSpanish = {
     saveStorageFull: "El almacenamiento está lleno — libera espacio (elimina chats antiguos, personajes o respaldos). Tus últimas ediciones aún no se pudieron guardar y la aplicación sigue reintentando.",
     saveDeviceStorageFull: "El almacenamiento de tu dispositivo está lleno — libera espacio en este dispositivo (por ejemplo, elimina chats antiguos, personajes o respaldos, u otros archivos). Tus últimas ediciones aún no se pudieron guardar y la aplicación sigue reintentando.",
     saveEscalated: "RisuTanium sigue sin poder guardar tus cambios. Solo existen en esta pestaña. Haz ahora un respaldo de tus datos si puedes y luego recarga.",
+    saveServerUnreachable: "Ahora mismo no se puede guardar porque no se puede acceder al servidor. Tus cambios se conservan en esta pestaña y se guardarán cuando el servidor vuelva a estar disponible. Si cierras o recargas esta pestaña antes, los perderás.",
+    saveServerBack: "El guardado vuelve a funcionar.",
     saveNotFlushed: "Tus últimos cambios se escribieron, pero el almacenamiento no pudo confirmar que llegaron al disco. RisuTanium volverá a guardar.",
     saveSeedBlocked: (found: string[]) => `RisuTanium no encontró ningún guardado actual, pero sí datos más antiguos (${found.map((kind) => kind === 'head' ? 'un puntero de guardado' : kind === 'main-file' ? 'un archivo de guardado antiguo' : kind === 'pre-blocks' ? 'una copia de un archivo de guardado antiguo' : 'respaldos').join(', ')}). No iniciará un perfil vacío sobre ellos y no ha cambiado nada.`,
     saveSeedFailed: "RisuTanium no pudo crear el primer guardado, así que no abrió nada y no cambió nada. Recarga la página para intentarlo de nuevo.",

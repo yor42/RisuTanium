@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * `SavePopupIcon.svelte` marks its four save-problem buttons as one critical part (W1-T7d): each state renders exactly one button named
+ * `SavePopupIcon.svelte` marks its five save-problem buttons as one critical part (W1-T7d): each state renders exactly one button named
  * `save-status-alert` with the critical marker and its accessible name; the peer-wait line and the saving icon carry their own safe names.
  * Mocks are those of `SavePopupIcon.svelte.test.ts`.
  */
@@ -12,6 +12,7 @@ import type { Database } from '../../ts/storage/database.svelte'
 import type { FrozenSaveKeyInfo } from '../../ts/stores.svelte'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { heldSaveStore } from 'src/ts/storage/saveHold'
+import { saveFailureStore } from 'src/ts/storage/store2/saveFailure'
 
 vi.mock(import('src/ts/globalApi.svelte'), () => {
     const saving = $state({ state: false })
@@ -64,6 +65,7 @@ beforeEach(() => {
     peerWaitingStatusStore.set(false)
     frozenSaveKeysStoreMock.set([])
     heldSaveStore.set([])
+    saveFailureStore.set(null)
     DBState.db = {} as unknown as Database
     resetPageStorageModeForTests()
 })
@@ -87,6 +89,11 @@ describe('SavePopupIcon overlay parts', () => {
 
     test('a held save renders the critical alert button', async () => {
         heldSaveStore.set([{ name: 'Alice', kind: 'unusable-id', archived: false }])
+        await withIcon(expectOneAlertButton)
+    })
+
+    test('an unreachable server renders the critical alert button', async () => {
+        saveFailureStore.set({ class: 'other', attempts: 1, notice: 'unreachable' })
         await withIcon(expectOneAlertButton)
     })
 

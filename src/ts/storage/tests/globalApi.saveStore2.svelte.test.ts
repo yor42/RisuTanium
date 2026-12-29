@@ -1420,3 +1420,60 @@ describe('the draft unit is not framed again for an unchanged list (#609)', () =
         expect.soft(seen.map(plan => plan.framed)).toEqual([1, ...seen.slice(1).map(() => 0)])
     })
 })
+
+describe('a save whose server gives no answer', () => {
+    /** A page whose every store2 write and read fails like a fetch to a stopped server while `gate.down` is set. */
+    async function pageWithServer(isNodeServer: boolean): Promise<{ page: Page, gate: { down: boolean } }> {
+        const gate = { down: false }
+        vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer, isIOS: () => false }))
+        const page = await startPage(small(), {
+            hooks: {
+                before: async () => {
+                    if (gate.down) {
+                        const { Store2BackendFailureError } = await import('src/ts/storage/store2/backend/errors')
+                        throw new Store2BackendFailureError('Failed to fetch', { cause: new TypeError('Failed to fetch') })
+                    }
+                },
+            },
+        })
+        await settled(page.w)
+        return { page, gate }
+    }
+
+    async function failure(): Promise<{ attempts: number, notice?: string } | null> {
+        const { saveFailureStore } = await import('src/ts/storage/store2/saveFailure')
+        const { get } = await import('svelte/store')
+        return get(saveFailureStore)
+    }
+
+    test('reproducer: on the Node server it is told once, no dialog comes, and the edit is saved with a short word once the server is back', async () => {
+        const { page, gate } = await pageWithServer(true)
+        const { alertError, alertToast } = await import('src/ts/alert')
+        const { language } = await import('src/lang')
+        gate.down = true
+        const mark = page.k.memory.snapshot()
+        characters(page.db)[0].personality = 'edited while the server is away'
+        page.w.marks.markCharacterForSave(characters(page.db)[0].chaId)
+        await until(async () => ((await failure())?.attempts ?? 0) >= 6, 'the sixth failed pass', 25000)
+        expect(vi.mocked(alertError)).not.toHaveBeenCalled()
+        expect(vi.mocked(alertToast).mock.calls).toEqual([[language.saveServerUnreachable]])
+        expect((await failure())?.notice).toBe('unreachable')
+        expect(page.w.api.isSaveClean()).toBe(false)
+        gate.down = false
+        await until(async () => (await failure()) === null, 'the pass that saves', 15000)
+        expect(page.k.writtenSince(mark).length).toBeGreaterThan(0)
+        expect(vi.mocked(alertToast).mock.calls).toEqual([[language.saveServerUnreachable], [language.saveServerBack]])
+    })
+
+    test('guard: on another page the raw error is still shown at every pass from the fifth on, with no notice', async () => {
+        const { page, gate } = await pageWithServer(false)
+        const { alertError, alertToast } = await import('src/ts/alert')
+        const { language } = await import('src/lang')
+        gate.down = true
+        characters(page.db)[0].personality = 'edited while the storage fails'
+        page.w.marks.markCharacterForSave(characters(page.db)[0].chaId)
+        await until(() => vi.mocked(alertError).mock.calls.length >= 2, 'the second raw error', 25000)
+        expect(vi.mocked(alertToast).mock.calls).toEqual([[language.saveRetrying]])
+        expect((await failure())?.notice).toBeUndefined()
+    })
+})

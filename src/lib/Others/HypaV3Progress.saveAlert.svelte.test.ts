@@ -15,6 +15,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import type { FrozenSaveKeyInfo } from 'src/ts/stores.svelte'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { heldSaveStore } from 'src/ts/storage/saveHold'
+import { saveFailureStore } from 'src/ts/storage/store2/saveFailure'
 
 vi.mock('src/ts/globalApi.svelte', () => {
     const saving = $state({ state: false })
@@ -69,6 +70,7 @@ beforeEach(() => {
     peerWaitingStatus.set(false)
     frozenSaveKeysStore.set([])
     heldSaveStore.set([])
+    saveFailureStore.set(null)
     resetPageStorageModeForTests()
     alertNormalSpy.mockReset()
 })
@@ -96,6 +98,7 @@ describe('HypaV3Progress and SavePopupIcon coexistence (#764)', () => {
         ['read-only page', () => setPageStorageMode({ kind: 'read-only', reason: 'server-capability' }), () => resetPageStorageModeForTests()],
         ['savingStoppedReason', () => savingStoppedReason.set('node-conflict'), () => savingStoppedReason.set('')],
         ['frozenSaveKeysStore', () => frozenSaveKeysStore.set([{ chaId: 'dup-1', names: ['A', 'B'] }]), () => frozenSaveKeysStore.set([])],
+        ['saveFailureStore', () => saveFailureStore.set({ class: 'other', attempts: 1, notice: 'unreachable' }), () => saveFailureStore.set(null)],
         ['heldSaveStore', () => heldSaveStore.set([{ name: 'Alice', kind: 'unusable-id', archived: false }]), () => heldSaveStore.set([])],
     ])('shifts the progress pill below save-status-alert for %s and restores it when cleared', (_label, activate, clear) => {
         const target = mountBoth()

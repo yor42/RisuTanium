@@ -5943,6 +5943,8 @@ export const languageVietnamese = {
     saveStorageFull: "Bộ nhớ của bạn đã đầy — hãy giải phóng dung lượng (xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu). Các chỉnh sửa mới nhất của bạn chưa thể được lưu và ứng dụng đang tiếp tục thử lại.",
     saveDeviceStorageFull: "Bộ nhớ thiết bị của bạn đã đầy — hãy giải phóng dung lượng trên thiết bị này (ví dụ: xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu, hoặc các tệp khác). Các chỉnh sửa mới nhất của bạn chưa thể được lưu và ứng dụng đang tiếp tục thử lại.",
     saveEscalated: "RisuTanium vẫn không thể lưu các thay đổi của bạn. Chúng chỉ tồn tại trong tab này. Nếu có thể, hãy sao lưu dữ liệu của bạn ngay bây giờ, rồi tải lại.",
+    saveServerUnreachable: "Hiện không thể lưu vì không kết nối được với máy chủ. Các thay đổi của bạn được giữ trong tab này và sẽ được lưu khi máy chủ hoạt động trở lại. Nếu bạn đóng hoặc tải lại tab này trước đó, bạn sẽ mất các thay đổi.",
+    saveServerBack: "Chức năng lưu đã hoạt động trở lại.",
     saveNotFlushed: "Các thay đổi mới nhất của bạn đã được ghi, nhưng bộ nhớ lưu trữ không thể xác nhận chúng đã được ghi xuống đĩa. RisuTanium sẽ lưu lại.",
     saveSeedBlocked: (found: string[]) => `RisuTanium không tìm thấy bản lưu hiện tại nào, nhưng tìm thấy dữ liệu cũ hơn (${found.map((kind) => kind === 'head' ? 'một con trỏ bản lưu' : kind === 'main-file' ? 'một tệp lưu cũ' : kind === 'pre-blocks' ? 'một bản sao của tệp lưu cũ' : 'các bản sao lưu').join(', ')}). Nó sẽ không khởi tạo một hồ sơ trống đè lên dữ liệu đó và không thay đổi gì.`,
     saveSeedFailed: "RisuTanium không thể tạo bản lưu đầu tiên, nên đã không mở gì và không thay đổi gì. Hãy tải lại trang để thử lại.",

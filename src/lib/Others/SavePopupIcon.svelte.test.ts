@@ -25,6 +25,7 @@ import { NODE_ASSET_LIMIT_BYTES, NODE_BODY_LIMIT_BYTES } from 'src/ts/storage/no
 import { storeAssetLimitBytes } from 'src/ts/storage/assetLimit'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { heldSaveStore } from 'src/ts/storage/saveHold'
+import { saveFailureStore } from 'src/ts/storage/store2/saveFailure'
 
 //#region module mocks
 
@@ -85,6 +86,7 @@ beforeEach(() => {
     peerWaitingStatusStore.set(false)
     frozenSaveKeysStoreMock.set([])
     heldSaveStore.set([])
+    saveFailureStore.set(null)
     DBState.db = {} as unknown as Database
     alertMdSpy.mockReset()
     alertNormalSpy.mockReset()
@@ -408,6 +410,35 @@ describe('SavePopupIcon -- saving waits on a character whose id cannot be saved'
         flushSync()
         expect(target.querySelectorAll('button').length).toBe(1)
 
+        await teardown(target, app)
+    })
+})
+
+describe('new behaviour: SavePopupIcon -- saves that keep failing on a page of the Node server', () => {
+    test.each([
+        ['unreachable', () => language.saveServerUnreachable],
+        ['failing', () => language.saveEscalated],
+    ] as const)('the %s notice stands as the button that shows its sentence, also while a pass runs, and goes with the next saved pass', async (notice, sentence) => {
+        const { target, app } = mountIcon()
+        saveFailureStore.set({ class: 'other', attempts: 5, notice })
+        DBState.db = { showSavingIcon: true } as unknown as Database
+        saving.state = true
+        flushSync()
+        const button = target.querySelector<HTMLButtonElement>('[data-part="save-status-alert"]')
+        button?.click()
+        expect(alertNormalSpy).toHaveBeenCalledExactlyOnceWith(sentence())
+        expect(target.querySelector('[data-part="save-status-saving"]')).toBeNull()
+        saveFailureStore.set(null)
+        flushSync()
+        expect(target.querySelector('[data-part="save-status-alert"]')).toBeNull()
+        await teardown(target, app)
+    })
+
+    test('guard: a failure without a notice shows no button', async () => {
+        const { target, app } = mountIcon()
+        saveFailureStore.set({ class: 'other', attempts: 9 })
+        flushSync()
+        expect(target.querySelector('button')).toBeNull()
         await teardown(target, app)
     })
 })
