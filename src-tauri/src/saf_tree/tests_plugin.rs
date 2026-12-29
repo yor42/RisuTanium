@@ -1261,9 +1261,13 @@ const SYNC_URI: &str = "content://com.android.externalstorage.documents/tree/pri
 /// A rig whose app holds the sync state, with a `saf` record bound to `SYNC_DOC` in the
 /// bytes the record writer pins, and the store holding its `sync` row, cut in half.
 fn rig_bound_with_a_damaged_store() -> (Rig, String) {
+    rig_bound_with_a_damaged_store_at(SYNC_DOC)
+}
+
+fn rig_bound_with_a_damaged_store_at(sync_doc: &str) -> (Rig, String) {
     let rig = rig();
     rig.app.manage(SyncState::new());
-    let key = derive_key(AUTH, SYNC_DOC).unwrap();
+    let key = derive_key(AUTH, sync_doc).unwrap();
     let record = format!(
         r#"{{"v":1,"root":{{"kind":"saf","canon":"saf:{key}","label":"RisuSync","at":1767000000000}},"deviceTag":"0123abcd","folders":{{}}}}"#
     );
@@ -1272,7 +1276,7 @@ fn rig_bound_with_a_damaged_store() -> (Rig, String) {
         key: key.clone(),
         use_: "sync".into(),
         authority: AUTH.into(),
-        tree_doc_id: SYNC_DOC.into(),
+        tree_doc_id: sync_doc.into(),
         at: 1_767_000_000_000,
     };
     update(&rig.store(), &RealOps, |mut rows| {
@@ -1282,7 +1286,7 @@ fn rig_bound_with_a_damaged_store() -> (Rig, String) {
     .unwrap();
     let bytes = fs::read(rig.store()).unwrap();
     fs::write(rig.store(), &bytes[..bytes.len() / 2]).unwrap();
-    rig.provider.world().persisted.push(SYNC_URI.to_owned());
+    rig.provider.world().persisted.push(uri_of(sync_doc));
     (rig, key)
 }
 
@@ -1398,6 +1402,28 @@ fn a_phone_accepts_credential_named_folders_as_the_sync_folder_and_opens_them() 
 }
 
 #[test]
+fn a_phone_pick_of_a_folder_that_overlaps_a_workspace_binds_and_says_so() {
+    const WORK: &str = "primary:Notes/d1";
+    let cases = [
+        (WORK, true),
+        ("primary:Notes/d1/inner", true),
+        ("primary:Notes", true),
+        ("primary:Notes/d2", false),
+    ];
+    for (chosen, overlap) in cases {
+        let rig = sync_rig();
+        rig.provider.world().picks.push_back(picked(&uri_of(WORK), 3));
+        run(super::plugin::pick(rig.handle(), None)).expect("the workspace pick binds");
+        let label = chosen.rsplit(['/', ':']).next().unwrap().to_owned();
+        assert_eq!(
+            pick_phone(&rig, &uri_of(chosen), 3),
+            Ok(SyncPickReply::Picked { label, overlap, page_reach: false, drive_root: false }),
+            "{chosen}"
+        );
+    }
+}
+
+#[test]
 fn a_phone_refuses_places_it_cannot_sync_to_and_takes_nothing() {
     let rig = sync_rig();
     let places = [
@@ -1420,7 +1446,45 @@ fn a_phone_refuses_places_it_cannot_sync_to_and_takes_nothing() {
     assert!(rig.provider.world().persisted.is_empty() && !rig.store().exists());
 
     assert_eq!(PhonePickCode::PickPlace.as_str(), "pick-place");
-    assert_eq!(PhonePickCode::Overlap.as_str(), "overlap");
     assert_eq!(PhonePickCode::Sync(SyncCode::Busy).as_str(), "busy");
     assert_eq!(SyncCode::ALL.len(), 8);
+}
+
+// ---------------------------------------------------------------------------
+// A workspace folder around the sync folder
+// ---------------------------------------------------------------------------
+
+/// `walk_everything` under the fence of the folder's own check, as the walk command does.
+fn walk_allowed(rig: &Rig, canon: &str) -> Result<Vec<String>, Code> {
+    run(super::plugin::read(rig.handle(), canon.to_owned(), |fs| {
+        let caps = WalkCaps { max_files: 5000, max_bytes: 32 * 1024 * 1024, ms: 5000 };
+        let reply = walk::walk_fenced(fs, fs.root_path(), "", caps, false, fs.fence())?;
+        Ok(reply.files.into_iter().map(|file| file.rel).collect())
+    }))
+}
+
+#[test]
+fn a_phone_workspace_reads_around_its_sync_folder_and_is_free_once_it_is_forgotten() {
+    let rig = sync_rig();
+    let canon = bound(&rig);
+    pick_phone(&rig, &uri_of("primary:Notes/d1"), 3).expect("a sync folder inside the workspace");
+    assert_eq!(walk_allowed(&rig, &canon), Ok(vec!["a.txt".to_owned(), "d2/c.txt".to_owned()]));
+
+    pick_phone(&rig, TREE_URI, 3).expect("the workspace folder as the sync folder");
+    assert_eq!(walk_allowed(&rig, &canon), Err(Code::SyncFolder));
+
+    run(phone_forget(rig.handle())).expect("forget");
+    let all = vec!["a.txt".to_owned(), "d1/b.txt".to_owned(), "d2/c.txt".to_owned()];
+    assert_eq!(walk_allowed(&rig, &canon), Ok(all));
+}
+
+#[test]
+fn the_sync_record_fences_a_workspace_though_the_store_lost_its_row() {
+    let (rig, _) = rig_bound_with_a_damaged_store_at("primary:Notes/d1");
+    rig.provider.world().persisted.clear();
+    run(super::plugin::forget_all(rig.handle())).expect("forget all");
+    assert!(matches!(load(&rig.store()), Load::Loaded(rows) if rows.is_empty()), "no sync row is left");
+
+    let canon = bound(&rig);
+    assert_eq!(walk_allowed(&rig, &canon), Ok(vec!["a.txt".to_owned(), "d2/c.txt".to_owned()]));
 }
