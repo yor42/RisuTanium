@@ -75,16 +75,18 @@ const COHERE_MODEL_ID = 'xcustom:::cohere-short-list'
 
 interface CoherePreview {
     body: {
+        model?: string
+        safety_mode?: string
         message: string
         chat_history: Array<{ role: string, message: string }>
         preamble?: string
     }
 }
 
-async function coherePreview(formated: OpenAIChat[]) {
+async function coherePreview(formated: OpenAIChat[], staticModel = COHERE_MODEL_ID) {
     return await requestChatDataMain({
         formated,
-        staticModel: COHERE_MODEL_ID,
+        staticModel,
         maxTokens: 100,
         previewBody: true,
         useStreaming: false,
@@ -166,5 +168,43 @@ describe('the Cohere request body', () => {
     test('guard: a list with no user message fails with the missing-user-message error', async () => {
         const response = await coherePreview([{ role: 'assistant', content: 'hello' }])
         expect(response).toEqual({ type: 'fail', result: language.errors.cohereNeedsUserMessage })
+    })
+})
+
+describe('the model of a Cohere request', () => {
+    const bodyFor = async (staticModel: string): Promise<CoherePreview['body']> => {
+        const response = await coherePreview([{ role: 'system', content: 'rules' }, { role: 'user', content: 'hi' }], staticModel)
+        expect(response.type).toBe('success')
+        return (JSON.parse(String(response.result)) as CoherePreview).body
+    }
+    const customName = (internalId: string): void => {
+        (h.db.customModels as Array<{ internalId: string }>)[0].internalId = internalId
+    }
+
+    test.each([
+        ['cohere-command-r', 'command-r', undefined],
+        ['cohere-command-r-plus', 'command-r-plus', undefined],
+        ['cohere-command-r-03-2024', 'command-r-03-2024', undefined],
+        ['cohere-command-r-plus-04-2024', 'command-r-plus-04-2024', undefined],
+        ['cohere-command-r-08-2024', 'command-r-08-2024', 'NONE'],
+        ['cohere-command-r-plus-08-2024', 'command-r-plus-08-2024', 'NONE'],
+    ])('%s is sent as %s, with the safety mode only where Cohere takes it', async (id, model, safety) => {
+        const body = await bodyFor(id)
+        expect(body.model).toBe(model)
+        expect(body.safety_mode).toBe(safety)
+    })
+
+    test('a custom connection sends the name the user typed', async () => {
+        customName('command-a-03-2025')
+        const body = await bodyFor(COHERE_MODEL_ID)
+        expect(body.model).toBe('command-a-03-2025')
+        expect(body.safety_mode).toBeUndefined()
+    })
+
+    test('guard: a custom connection with no model name sends none', async () => {
+        customName('')
+        const body = await bodyFor(COHERE_MODEL_ID)
+        expect(body).not.toHaveProperty('model')
+        expect(body.safety_mode).toBe('NONE')
     })
 })

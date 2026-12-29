@@ -214,6 +214,13 @@ describe('N-8 the Node read rule, replay, needs and afterImport seams', () => {
         expect(env.log).toEqual(['import', `afterImport:${KEY}`, `consume:${KEY}`, 'ack'])
     })
 
+    test.each([[true, 'stopped'], [undefined, 'done'], ['yes', 'done']])('a record whose unfinished member is %s stores the reply as %s', async (unfinished, state) => {
+        env.records = [{ key: KEY, blob: blobText({ unfinished }), body: 'words' }]
+        await intake.start('visible')
+        expect(env.turns[1]).toMatchObject({ role: 'assistant', content: 'words', state })
+        expect(consumed()).toEqual([`consume:${KEY}`])
+    })
+
     test('an afterImport that fails holds the occurrence: nothing consumed', async () => {
         env.afterImportFails = true
         await intake.start('visible')

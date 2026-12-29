@@ -1878,10 +1878,13 @@ export async function requestOllama(arg:RequestDataArgumentExtended):Promise<req
     }
 }
 
+/** The Cohere models that take `safety_mode: "NONE"`: older ones have no such field, newer ones refuse that value. */
+const COHERE_SAFETY_OFF_MODELS: ReadonlySet<string> = new Set(['command-r-08-2024', 'command-r-plus-08-2024'])
+
 async function requestCohere(arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
     const formated = arg.formated
     const db = getDatabase()
-    const aiModel = arg.aiModel
+    const requestModel = arg.modelInfo.internalID
 
     let lastChatPrompt = ''
     let preamble = ''
@@ -1913,6 +1916,8 @@ async function requestCohere(arg:RequestDataArgumentExtended):Promise<requestDat
     //reformat chat
 
     let body = applyParameters({
+        // Without a model Cohere answers with its own default one. A custom model may have no name, and then none is sent.
+        ...(requestModel ? { model: requestModel } : {}),
         message: lastChatPrompt,
         chat_history: formated.map((v) => {
             if(v.role === 'assistant'){
@@ -1948,7 +1953,7 @@ async function requestCohere(arg:RequestDataArgumentExtended):Promise<requestDat
         parameterOverrides: arg.parameterOverrides
     })
 
-    if(aiModel !== 'cohere-command-r-03-2024' && aiModel !== 'cohere-command-r-plus-04-2024'){
+    if(!requestModel || COHERE_SAFETY_OFF_MODELS.has(requestModel)){
         body.safety_mode = "NONE"
     }
     

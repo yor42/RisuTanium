@@ -166,6 +166,10 @@ describe('aliases and shipped rows', () => {
         expect(modelIdStatus(id, { now: TODAY }).kind).toBe('retired')
     })
 
+    test.each(['cohere-command-r', 'cohere-command-r-plus', 'cohere-command-r-03-2024', 'cohere-command-r-plus-04-2024'])('%s is retired: Cohere answers it only for earlier users', (id) => {
+        expect(modelIdStatus(id, { now: TODAY })).toEqual({ kind: 'retired', date: '2025-09-15' })
+    })
+
     test('spot rows carry the provider date', () => {
         expect(modelIdStatus('claude-3-opus-20240229', { now: TODAY })).toEqual({ kind: 'retired', date: '2026-01-05' })
         expect(modelIdStatus('gpt-5.1', { now: TODAY })).toEqual({ kind: 'deprecated', date: '2027-04-01' })
@@ -175,7 +179,7 @@ describe('aliases and shipped rows', () => {
         expect(modelIdStatus('anthropic.claude-sonnet-4-20250514-v1:0', { now: day(2026, 10, 14) })).toEqual({ kind: 'retired', date: '2026-10-14' })
     })
 
-    test.each(['gpt4_1106', 'gpt-5', 'o3', 'cohere-command-r', 'deepseek-v4-flash', 'gemini-3-flash-preview'])(
+    test.each(['gpt4_1106', 'gpt-5', 'o3', 'cohere-command-r-08-2024', 'cohere-command-r-plus-08-2024', 'deepseek-v4-flash', 'gemini-3-flash-preview'])(
         'guard: unmarked %s stays ok',
         (id) => {
             expect(modelIdStatus(id, { now: TODAY })).toEqual({ kind: 'ok' })

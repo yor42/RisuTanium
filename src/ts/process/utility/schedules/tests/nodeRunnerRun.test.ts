@@ -110,7 +110,7 @@ type Rig = {
 
 /** A Node runner over the harness: a recording outbox, a request seam that answers a preview with `previewHeaders` and a run with `text`. */
 async function nodeRig(options: SetupOptions = {}, config: {
-    text?: string, previewHeaders?: Record<string, string>, stamp?: boolean, full?: boolean | null, restoreGen?: number | null, loopFor?: ScheduledRunSeams['loopFor'],
+    text?: string, finishReason?: string, previewHeaders?: Record<string, string>, stamp?: boolean, full?: boolean | null, restoreGen?: number | null, loopFor?: ScheduledRunSeams['loopFor'],
     failFirst?: number, settleFailures?: number, onRequest?: () => void, onAppend?: (call: number) => void,
     noteAttemptFails?: boolean, armUnreadableAfterClaim?: boolean,
     plugins?: NodeRunnerSeams['plugins'], waiting?: NodeRunnerSeams['waitingReplies'], estimate?: ScheduledRunSeams['estimate'], onClaim?: () => void, restoreGenNow?: () => number,
@@ -130,6 +130,9 @@ async function nodeRig(options: SetupOptions = {}, config: {
         config.onRequest?.()
         if (config.failFirst !== undefined && runs <= config.failFirst) {
             return { type: 'fail', result: 'boom', failByServerError: true }
+        }
+        if (config.finishReason !== undefined) {
+            return { type: 'success', result: config.text ?? 'Good morning!', finishReason: config.finishReason }
         }
         return streamOf([config.text ?? 'Good morning!'])
     })
@@ -210,6 +213,15 @@ describe('T3-15: append, then settle', () => {
         expect(turnCount()).toBe(before)
         expect(getSavedConversation(CONVERSATION_ID)!.record.usage).toBeUndefined()
         expect(h.loop.marks).toBe(0)
+    })
+
+    test.each([['pause_turn', true], ['server_timeout', true], ['end_turn', undefined]])('a reply that ended with %s names itself unfinished in the record: %s', async (finishReason, unfinished) => {
+        const r = await nodeRig({}, { finishReason })
+        await r.runner.trigger()
+        const { blob } = JSON.parse(r.appends[0].headerLine) as { blob: Record<string, unknown> }
+        expect(blob.unfinished).toBe(unfinished)
+        const read = readBlob(JSON.stringify(blob))!
+        expect(scheduledPairOf('k', read, 'Good morning!', 1).assistant.state).toBe(unfinished ? 'stopped' : 'done')
     })
 
     test('every request of a Node run ends with the schedule\'s message, once, although no turn holds it', async () => {

@@ -155,8 +155,14 @@ const defaultDeps: RunNowDeps = {
     },
 }
 
-/** The last line of a row: the engine's line, except that a slot the person ran by hand reads as done by you. */
-export function lastRunLine(entry: ScheduleRunEntry, zone?: string): string {
+/**
+ * The last line of a row: the engine's line, except that a slot the person ran by hand reads as done by you and a run whose
+ * reply was left unfinished never reads as done.
+ */
+export function lastRunLine(entry: ScheduleRunEntry, zone?: string, unfinished = false): string {
+    if (unfinished) {
+        return language.scheduledRuns.lastUnfinished(formatRunWhen(entry.at, zone))
+    }
     return isDoneByYou(entry) ? language.scheduledRuns.lastDoneByYou(formatRunWhen(entry.at, zone)) : lastLine(entry, zone)
 }
 

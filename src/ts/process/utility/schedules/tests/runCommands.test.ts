@@ -101,7 +101,7 @@ import { setPageStorageMode } from '../../../../storage/pageStorageMode'
 import { DBState } from '../../../../stores.svelte'
 import { resetAutoApproveForTests, setAutoApprove } from '../../../mcp/autoApprove.svelte'
 import {
-    appendUserTurn, deleteConversation, getSavedConversation, recordPresetOf,
+    appendUserTurn, deleteConversation, getSavedConversation, importScheduledPair, recordPresetOf,
 } from '../../conversations/conversationStore'
 import {
     applyRunEdit, createRun, deleteRun, disarmConversationRuns, editRun, listRuns, prepareRun, readRunFields, readRunState, resetRunCaps, runArmHashOf,
@@ -1049,6 +1049,26 @@ describe('the listing (A1, A14, A15, E1)', () => {
         expect(opaque.last).toBeNull()
         expect(listing.entries.find((entry) => entry.group === 'paused')!.nextAt).toBeNull()
         expect(stateWrites(world)).toBe(0)
+    })
+
+    test.each([
+        ['an unfinished reply', 'stopped', '2026-12-18T13:00', {}, true],
+        ['a finished reply', 'done', '2026-12-18T13:00', {}, undefined],
+        ['an unfinished reply of an earlier slot', 'stopped', '2026-12-17T13:00', {}, undefined],
+        ['a slot the person ran by hand', 'stopped', '2026-12-18T13:00', { reason: 'by-you' }, undefined],
+        ['a failed run', 'stopped', '2026-12-18T13:00', { state: 'failed' }, undefined],
+    ] as const)('the last run with %s: the row is told from the stored reply', async (_label, state, slot, over, expected) => {
+        await createRun({ ...INPUT, conversationId: 'c1' }, deps())
+        const written = importScheduledPair(
+            'c1', { id: 'k/u', role: 'user', content: 'ping', at: NOW, sched: { id: 'run1', slot } }, { id: 'k/a', role: 'assistant', content: 'words', at: NOW, state }, null, 100_000,
+        )
+        expect(written.ok).toBe(true)
+        putFile(world, { ...fileOf(world), ledger: { run1: { slot: '2026-12-18T13:00', slotAt: NOW - 82_800_000, state: 'done', at: NOW - 82_700_000, ...over } } })
+
+        const entry = (await listRuns(deps())).entries[0]
+
+        expect(entry.last).not.toBeNull()
+        expect(entry.lastUnfinished).toBe(expected)
     })
 
     test('T-L1 the next time floors at the arm\'s time, not the item\'s creation, as the runner does', async () => {
