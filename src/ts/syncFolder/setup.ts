@@ -14,7 +14,7 @@ export function cleanPcName(raw: string): string | null {
 
 /** The warnings of a picked folder, in the order they are shown. */
 export function pickWarnings(flags: Readonly<Record<PickFlag, boolean>>): string[] {
-    return (['driveRoot', 'overlap', 'pageReach'] as const).filter(flag => flags[flag]).map(flag => PICK_WARNINGS[flag]())
+    return (['driveRoot', 'overlap', 'pageReach'] as const).filter(flag => flags[flag]).flatMap(flag => PICK_WARNINGS[flag]())
 }
 
 export type FolderContent =

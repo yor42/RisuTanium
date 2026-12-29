@@ -15,7 +15,7 @@ import type { CheckProgress, CheckResult, SyncCheckInput } from '../drive/sync/s
 import type { CleanResult, SyncCleanInput } from '../drive/sync/syncClean'
 import type { InitResult, RewrapResult, SlotOptions } from '../drive/sync/syncKeys'
 import type {
-    CleanApplyReply, CleanItem, CleanListReply, SyncFolderCommands, SyncFolderStatus, SyncNative, SyncSessionNative,
+    CleanApplyReply, CleanItem, CleanListReply, PickResult, SyncFolderCommands, SyncFolderStatus, SyncNative, SyncSessionNative,
 } from '../drive/sync/syncNative'
 import type { PullDeps } from '../drive/sync/syncPull'
 import type { PushStop, SyncPhase, SyncWatch } from '../drive/sync/syncPush'
@@ -380,11 +380,30 @@ class Press {
         }
     }
 
-    /** True once a folder is chosen and, where it needed it, accepted. */
-    private async pickFolder(): Promise<boolean> {
+    /**
+     * True once a folder is chosen and, where it needed it, accepted. A pick is saved before its warning shows. `undo` is
+     * true only for a press that began with no sync folder: turning down what it chose then forgets it. A folder that was
+     * set before the press is never forgotten here.
+     */
+    private async pickFolder(undo: boolean): Promise<boolean> {
+        const folder = this.ports!.folder
+        // A folder of this press was chosen, turned down with "Choose another", and is still saved.
+        let turnedDown = false
+        const forgetTurnedDown = async (): Promise<void> => {
+            if (undo && turnedDown) {
+                await folder.forget()
+            }
+        }
         for (;;) {
-            const picked = await this.ports!.folder.pick()
+            let picked: PickResult
+            try {
+                picked = await folder.pick()
+            } catch (error) {
+                await forgetTurnedDown()
+                throw error
+            }
             if (picked.kind === 'cancelled') {
+                await forgetTurnedDown()
                 return false
             }
             const warnings = pickWarnings(picked)
@@ -393,11 +412,15 @@ class Press {
             }
             const reply = await openScreen({ kind: 'pick-warning', warnings })
             if (reply.kind !== 'warning') {
+                if (undo) {
+                    await folder.forget()
+                }
                 return false
             }
             if (reply.choice === 'continue') {
                 return true
             }
+            turnedDown = true
         }
     }
 
@@ -480,7 +503,8 @@ class Press {
                     return CLOSED
                 }
             }
-            if (!await this.pickFolder()) {
+            // Read before the pick, which itself makes the state bound. An unreadable record may name the very folder picked.
+            if (!await this.pickFolder(status.state === 'none')) {
                 return CLOSED
             }
             status = await ports.folder.status()

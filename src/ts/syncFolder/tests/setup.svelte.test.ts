@@ -16,6 +16,7 @@ import { resetTaskHostForTests, taskShown } from '../../alertTask.svelte'
 import { createSyncFlow, type FlowPorts } from '../flow.svelte'
 import { answerScreen, hostState, resetHostStateForTests, type HostScreen, type ScreenAnswer } from '../hostState.svelte'
 import { cleanPcName } from '../setup'
+import { folderText } from '../texts'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -44,12 +45,15 @@ interface Folder {
     /** What `setName` answers once the folder is paired. */
     saves: boolean
     picks: (PickResult | Error)[]
+    /** What `forget` throws instead of forgetting. */
+    forgetFails: Error | null
 }
 
 function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
     const folder: Folder = {
         state: 'none', paired: false, name: null, running: false, begin: 'fresh', commit: 'created', saves: true,
         picks: [{ kind: 'picked', label: 'sync', overlap: false, pageReach: false, driveRoot: false }],
+        forgetFails: null,
         ...patch,
     }
     const calls: string[] = []
@@ -88,7 +92,13 @@ function rig(patch: Partial<Folder> = {}, results: SyncResult[] = []) {
                 }
                 return next
             },
-            forget: async () => { },
+            forget: async () => {
+                calls.push('forget')
+                if (folder.forgetFails !== null) {
+                    throw folder.forgetFails
+                }
+                folder.state = 'none'
+            },
             setName: async name => {
                 calls.push(`setName:${name}`)
                 if (folder.paired && folder.saves) {
@@ -310,23 +320,127 @@ describe('the pick', () => {
         const r = rig({ picks: [picked({ driveRoot: true, overlap: true, pageReach: true }), picked({ overlap: true })] })
         const run = r.flow.press()
         const first = await screen('pick-warning')
-        expect(first.warnings).toEqual([language.syncFolder.folder.driveRoot, language.syncFolder.folder.overlap, language.syncFolder.folder.pageReach])
+        const overlap = [language.syncFolder.folder.overlap, language.syncFolder.folder.overlapTools]
+        expect(first.warnings).toEqual([language.syncFolder.folder.driveRoot, ...overlap, language.syncFolder.folder.pageReach])
         press(first, { kind: 'warning', choice: 'another' })
         const second = await screen('pick-warning', first.id)
-        expect(second.warnings).toEqual([language.syncFolder.folder.overlap])
+        expect(second.warnings).toEqual(overlap)
         press(second, { kind: 'warning', choice: 'continue' })
         press(await screen('setup'), { kind: 'cancel' })
         await run
         expect(r.calls).toEqual(['pick', 'pick', 'initBegin'])
     })
 
-    test('Cancel at a warning ends the press without looking into the folder', async () => {
-        const r = rig({ picks: [picked({ driveRoot: true })] })
+    test.each(['driveRoot', 'overlap', 'pageReach'] as const)(
+        'with no sync folder before, Cancel at the %s warning forgets the chosen folder and looks into nothing', async flag => {
+            const r = rig({ picks: [picked({ [flag]: true })] })
+            const run = r.flow.press()
+            press(await screen('pick-warning'), { kind: 'cancel' })
+            await run
+            expect(r.calls).toEqual(['pick', 'forget'])
+            expect(r.folder.state).toBe('none')
+            expect(hostState.screen).toBeNull()
+            expect(taskShown()).toBe(false)
+        })
+
+    test('with no sync folder before, Choose another and a canceled picker forget the folder that was turned down', async () => {
+        const r = rig({ picks: [picked({ overlap: true })] })
         const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        await run
+        expect(r.calls).toEqual(['pick', 'pick', 'forget'])
+        expect(r.folder.state).toBe('none')
+        expect(hostState.screen).toBeNull()
+        expect(taskShown()).toBe(false)
+    })
+
+    test('with no sync folder before, a refusal after Choose another forgets the folder that was turned down and says why', async () => {
+        const r = rig({ picks: [picked({ overlap: true }), new SyncNativeError('app-data')] })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        const shown = await screen('message')
+        expect(shown.text).toBe(language.syncFolder.folder.insideAppData)
+        expect(r.calls).toEqual(['pick', 'pick', 'forget'])
+        expect(r.folder.state).toBe('none')
+        expect(taskShown()).toBe(false)
+        press(shown, { kind: 'ok' })
+        await run
+    })
+
+    const held = [
+        ['a folder that is set up', { state: 'bound', paired: true, name: 'Office' }],
+        ['a folder that is not set up', { state: 'bound' }],
+        ['settings that cannot be read', { state: 'unreadable' }],
+    ] as const
+
+    test.each(held)('%s before the press: Cancel at a warning forgets nothing', async (_name, start) => {
+        const r = rig({ ...start, picks: [picked({ overlap: true })] })
+        const run = r.flow.chooseFolder()
         press(await screen('pick-warning'), { kind: 'cancel' })
         await run
         expect(r.calls).toEqual(['pick'])
+        expect(r.folder.state).toBe('bound')
+    })
+
+    test.each(held)('%s before the press: Choose another and a canceled picker forget nothing', async (_name, start) => {
+        const r = rig({ ...start, picks: [picked({ overlap: true })] })
+        const run = r.flow.chooseFolder()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        await run
+        expect(r.calls).toEqual(['pick', 'pick'])
+        expect(r.folder.state).toBe('bound')
+    })
+
+    test.each(held)('%s before the press: a refusal after Choose another forgets nothing', async (_name, start) => {
+        const r = rig({ ...start, picks: [picked({ overlap: true }), new SyncNativeError('app-data')] })
+        const run = r.flow.chooseFolder()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        const shown = await screen('message')
+        press(shown, { kind: 'ok' })
+        await run
+        expect(r.calls).toEqual(['pick', 'pick'])
+        expect(r.folder.state).toBe('bound')
+    })
+
+    test('a refusal at the first try forgets nothing', async () => {
+        const r = rig({ picks: [new SyncNativeError('app-data')] })
+        const run = r.flow.press()
+        press(await screen('message'), { kind: 'ok' })
+        await run
+        expect(r.calls).toEqual(['pick'])
+    })
+
+    test('Continue and a canceled set-up form keep the chosen folder', async () => {
+        const r = rig({ picks: [picked({ overlap: true })] })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'continue' })
+        press(await screen('setup'), { kind: 'cancel' })
+        await run
+        expect(r.calls).toEqual(['pick', 'initBegin'])
+        expect(r.folder.state).toBe('bound')
+    })
+
+    test('Choose another, a folder without a warning and a canceled set-up form keep that folder', async () => {
+        const r = rig({ picks: [picked({ overlap: true }), picked({})] })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'warning', choice: 'another' })
+        press(await screen('setup'), { kind: 'cancel' })
+        await run
+        expect(r.calls).toEqual(['pick', 'pick', 'initBegin'])
+        expect(r.folder.state).toBe('bound')
+    })
+
+    test('a forget that fails says so and leaves the folder chosen', async () => {
+        const r = rig({ picks: [picked({ driveRoot: true })], forgetFails: new SyncNativeError('io') })
+        const run = r.flow.press()
+        press(await screen('pick-warning'), { kind: 'cancel' })
+        const shown = await screen('message')
+        expect(shown.text).toBe(folderText('io'))
+        expect(r.calls).toEqual(['pick', 'forget'])
+        expect(r.folder.state).toBe('bound')
         expect(taskShown()).toBe(false)
+        press(shown, { kind: 'ok' })
+        await run
     })
 
     test('a canceled pick ends with no screen', async () => {

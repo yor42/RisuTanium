@@ -769,7 +769,6 @@ describe('the refusals of a phone folder', () => {
     })
 
     test.each([
-        ['overlap', () => text.folder.workspaceOverlap],
         ['pick-place', () => text.folder.pickPlace],
     ] as const)('T22 a pick refused with %s shows its own text', async (code, expected) => {
         const folder: FlowPorts['folder'] = { ...rig().ports.folder, pick: refused(code) }

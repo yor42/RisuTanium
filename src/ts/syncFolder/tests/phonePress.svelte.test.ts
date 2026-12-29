@@ -51,6 +51,7 @@ interface Options {
     readonly state?: SyncFolderStatus['state']
     readonly paired?: boolean
     readonly begin?: InitBeginState
+    readonly overlap?: boolean
     readonly run?: (input: SyncRunInput) => Promise<SyncResult>
 }
 
@@ -68,9 +69,12 @@ function rig(options: Options = {}) {
                 calls.push('pick')
                 if (options.begin === undefined) return { kind: 'cancelled' }
                 state = 'bound'
-                return { kind: 'picked', label: 'sync', overlap: false, pageReach: false, driveRoot: false }
+                return { kind: 'picked', label: 'sync', overlap: options.overlap ?? false, pageReach: false, driveRoot: false }
             },
-            forget: async () => { },
+            forget: async () => {
+                calls.push('forget')
+                state = 'none'
+            },
             setName: async () => ({ saved: true }),
             saveRemoved: async () => 'empty',
         },
@@ -159,6 +163,16 @@ describe('the warning before a phone chooses a folder', () => {
         expect(r.calls).toEqual(['pick', 'initBegin'])
         press(form, { kind: 'cancel' })
         await run
+    })
+
+    test('with no sync folder before, Cancel at the warning of an overlapping folder forgets it', async () => {
+        const r = rig({ begin: 'fresh', overlap: true })
+        const run = r.flow.press()
+        press(await warning(), { kind: 'prompt', confirmed: true })
+        press(await screen('pick-warning'), { kind: 'cancel' })
+        await run
+        expect(r.calls).toEqual(['pick', 'forget'])
+        expect(hostState.screen).toBeNull()
     })
 
     test.each([

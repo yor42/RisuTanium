@@ -24,6 +24,7 @@ import {
     STATUS_TEXTS, STOP_GROUPS, stopText, SWEEP_TEXTS, sweepLine, UNLOCK_TEXTS, unlockText, unsavedPrompt,
     type DialogText, type Formats, type StopAction, type TextContext,
 } from '../texts'
+import { pickWarnings } from '../setup'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -102,7 +103,10 @@ describe('T1-TABLES: every code type of the source has a text', () => {
         codes.forEach(code => expect(folderText(code)).not.toBe(''))
         expect(folderText('a-newer-rust-code')).toBe(language.syncFolder.stop.error)
         expect(sorted(Object.keys(PICK_WARNINGS))).toEqual(['driveRoot', 'overlap', 'pageReach'])
-        Object.values(PICK_WARNINGS).forEach(text => expect(text()).not.toBe(''))
+        Object.values(PICK_WARNINGS).forEach(list => {
+            expect(list().length).toBeGreaterThan(0)
+            list().forEach(text => expect(text).not.toBe(''))
+        })
         const states = unionOf('ts/drive/sync/syncNative.ts', 'SyncFolderState')
         expect(sorted(Object.keys(STATUS_TEXTS))).toEqual(sorted(states))
         expect(sorted(Object.entries(STATUS_TEXTS).filter(([, text]) => text === null).map(([state]) => state))).toEqual(['bound', 'none'])
@@ -877,6 +881,13 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
             .toBe(`${STOP_ROWS.canceled[0]} If there is still something to decide, the next Sync asks again.`)
     })
 
+    test('a folder that overlaps warns in two paragraphs', () => {
+        expect(pickWarnings({ driveRoot: false, overlap: true, pageReach: false })).toEqual([
+            'This folder overlaps a folder that a workspace or an assistant uses.',
+            'The app\'s folder tools can\'t use anything in the sync folder. If a workspace\'s or assistant\'s folder is the sync folder or is inside it, the tools stop working there.',
+        ])
+    })
+
     test('the folder, pick, status, set-up and unlock sentences', () => {
         const appData = 'This folder contains the app\'s own data or is inside it. Choose another folder.'
         const unusable = 'This folder can\'t be used. Choose another folder.'
@@ -885,10 +896,14 @@ describe('T1-TABLES: every stop and set-up sentence, written out', () => {
             'folder-unsupported': 'Sync folder works only in the desktop and Android apps.', busy: STOP_ROWS.busy[0], 'app-data': appData,
             'profile-root': appData, 'root-missing': unusable, unusable, io: saveFailed, 'not-honoured': saveFailed,
         })
-        expect(Object.fromEntries(Object.entries(PICK_WARNINGS).map(([flag, text]) => [flag, text()]))).toEqual({
-            driveRoot: 'This is a whole drive. A folder made for syncing is safer.',
-            overlap: 'The app also uses this folder for a workspace. Tools there can read and change the sync files.',
-            pageReach: 'The app saves downloads in or above this folder. A separate folder is better.',
+        const overlap = [
+            'This folder overlaps a folder that a workspace or an assistant uses.',
+            'The app\'s folder tools can\'t use anything in the sync folder. If a workspace\'s or assistant\'s folder is the sync folder or is inside it, the tools stop working there.',
+        ]
+        expect(Object.fromEntries(Object.entries(PICK_WARNINGS).map(([flag, list]) => [flag, list()]))).toEqual({
+            driveRoot: ['This is a whole drive. A folder made for syncing is safer.'],
+            overlap,
+            pageReach: ['The app saves downloads in or above this folder. A separate folder is better.'],
         })
         expect(STATUS_TEXTS.unreadable?.()).toBe('This device\'s sync settings can\'t be read. Forget the folder, then choose it again.')
         expect(STATUS_TEXTS.newer?.()).toBe('This device\'s sync settings were written by a newer version of the app. Update the app.')
