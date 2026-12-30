@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     dismiss: vi.fn(),
     view: vi.fn(),
     alertToast: vi.fn(),
+    battery: vi.fn(async () => {}),
 }))
 vi.mock('src/ts/process/utility/conversations/conversationStore', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/process/utility/conversations/conversationStore')>()),
@@ -36,6 +37,7 @@ vi.mock('src/ts/process/utility/schedules/remindCardCommands', () => ({
     readCardView: mocks.view,
 }))
 vi.mock('src/ts/process/utility/schedules/remindCommands', () => ({ createRemind: vi.fn(), editRemind: vi.fn() }))
+vi.mock('src/ts/process/utility/schedules/batteryNotice', () => ({ askAboutBattery: mocks.battery }))
 vi.mock('src/ts/alert', () => ({ alertToast: mocks.alertToast }))
 vi.mock(import('src/ts/stores.svelte'), async () => {
     const { writable } = await import('svelte/store')
@@ -139,6 +141,19 @@ describe('a pending card', () => {
         expect(buttons(root)).toEqual([])
     })
 
+    test('(R) a Confirm that saved triggers the battery question once; a refused one does not', async () => {
+        mocks.confirm.mockResolvedValueOnce({ ok: false, reason: 'past' })
+        const root = await open()
+        byId(root, 'reminder-card-confirm')!.click()
+        await settle()
+        expect(mocks.confirm).toHaveBeenCalledTimes(1)
+        expect(mocks.battery).not.toHaveBeenCalled()
+        byId(root, 'reminder-card-confirm')!.click()
+        await settle()
+        expect(mocks.confirm).toHaveBeenCalledTimes(2)
+        expect(mocks.battery).toHaveBeenCalledTimes(1)
+    })
+
     test('(R) Dismiss calls the command and the card then reads dismissed with no buttons', async () => {
         const root = await open()
         mocks.view.mockResolvedValue(view('dismissed'))
@@ -166,6 +181,7 @@ describe('a pending card', () => {
         save.click()
         await settle()
         expect(mocks.confirm).toHaveBeenCalledWith({ conversationId: 'c1', turnId: 't1', n: 1 }, { text: 'Call the dentist', date: '2027-01-05', h: 10, m: 30 })
+        expect(mocks.battery).toHaveBeenCalledTimes(1)
         expect(byId(root, 'reminder-text')).toBeNull()
     })
 

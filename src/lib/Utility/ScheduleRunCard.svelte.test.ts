@@ -20,7 +20,7 @@ import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleLi
 import type { ScheduleArmAuth } from '../../ts/process/utility/schedules/scheduleState'
 
 const mocks = vi.hoisted(() => ({
-    alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(),
+    alertToast: vi.fn(), createRun: vi.fn(), editRun: vi.fn(), prepareRun: vi.fn(), battery: vi.fn(async () => {}),
     scheduleToolHost: vi.fn(), fileOperationsAvailable: vi.fn(), fileOperationLimits: vi.fn(),
     libraryServersAvailable: vi.fn(), libraryPrivateAllowed: vi.fn(), pauseAvailable: vi.fn(),
     fileOperationFolders: vi.fn(), serverUndoLimits: vi.fn(), scheduleHostKind: vi.fn(), getAllowPrivate: vi.fn(), hasServerLanConsent: vi.fn(),
@@ -66,6 +66,7 @@ vi.mock('../../ts/network/privateNetworkConsent', async (importOriginal) => ({
 vi.mock('../../ts/network/mcpServerNetworkConsent', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../ts/network/mcpServerNetworkConsent')>()), hasServerLanConsent: mocks.hasServerLanConsent,
 }))
+vi.mock('../../ts/process/utility/schedules/batteryNotice', () => ({ askAboutBattery: mocks.battery }))
 vi.mock('../../ts/process/utility/schedules/runCommands', () => ({ createRun: mocks.createRun, editRun: mocks.editRun, prepareRun: mocks.prepareRun }))
 
 import { language } from '../../lang'
@@ -163,6 +164,7 @@ describe('creating', () => {
         expect(mocks.alertToast).toHaveBeenCalledWith(text.saved)
         expect(onsaved).toHaveBeenCalledTimes(1)
         expect(onclose).toHaveBeenCalledTimes(1)
+        expect(mocks.battery).toHaveBeenCalledTimes(1)
     })
 
     test('a run saved without an arm says so', async () => {

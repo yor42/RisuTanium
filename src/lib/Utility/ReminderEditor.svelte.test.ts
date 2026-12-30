@@ -15,8 +15,9 @@ import type { RemindFailureReason } from '../../ts/process/utility/schedules/rem
 import type { RemindFields } from '../../ts/process/utility/schedules/remindRule'
 import type { ScheduleView } from '../../ts/process/utility/schedules/scheduleList'
 
-const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), createRemind: vi.fn(), editRemind: vi.fn() }))
+const mocks = vi.hoisted(() => ({ alertToast: vi.fn(), createRemind: vi.fn(), editRemind: vi.fn(), battery: vi.fn(async () => {}) }))
 vi.mock('../../ts/alert', () => ({ alertToast: mocks.alertToast }))
+vi.mock('../../ts/process/utility/schedules/batteryNotice', () => ({ askAboutBattery: mocks.battery }))
 vi.mock('../../ts/process/utility/schedules/remindCommands', () => ({ createRemind: mocks.createRemind, editRemind: mocks.editRemind }))
 vi.mock('../../ts/process/utility/schedules/remindCardCommands', () => ({ confirmReminderCard: vi.fn() }))
 
@@ -82,6 +83,7 @@ describe('creating', () => {
         expect(mocks.alertToast).toHaveBeenCalledWith(text.saved)
         expect(onsaved).toHaveBeenCalledTimes(1)
         expect(onclose).toHaveBeenCalledTimes(1)
+        expect(mocks.battery).toHaveBeenCalledTimes(1)
     })
 
     test('a duplicate is saved and says so', async () => {
