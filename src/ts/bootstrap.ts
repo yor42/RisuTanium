@@ -691,6 +691,14 @@ export async function loadData() {
                 } catch (error) {
                     console.error(error)
                 }
+                // The one question about the battery setting, in the Android app only. Loaded on demand and never awaited.
+                try {
+                    if (!isRunnerPage()) {
+                        void import('./process/utility/schedules/batteryNotice').then((notice) => notice.askAboutBattery()).catch(console.error)
+                    }
+                } catch (error) {
+                    console.error(error)
+                }
                 // The copy-import of the Iris history buckets into History. It must follow saveDb(): saveDb() registers the
                 // change effects synchronously, so the import's write is marked as a change; a write before them would join
                 // the effects' first-run baseline and never be saved. Loaded on demand and never awaited. The module holds

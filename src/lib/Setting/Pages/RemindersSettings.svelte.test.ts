@@ -43,7 +43,13 @@ const mocks = vi.hoisted(() => ({
     changeListeners: [] as Array<() => void>,
     android: false,
     openSettings: vi.fn(),
+    readBatteryExempt: vi.fn(async (): Promise<boolean | null> => null),
+    openBatterySettings: vi.fn(() => true),
+    askAboutBattery: vi.fn(async () => {}),
 }))
+
+vi.mock('../../../ts/android/batteryHost', () => ({ readBatteryExempt: mocks.readBatteryExempt, openBatterySettings: mocks.openBatterySettings }))
+vi.mock('../../../ts/process/utility/schedules/batteryNotice', () => ({ askAboutBattery: mocks.askAboutBattery }))
 
 vi.mock('../../../ts/android/remindHost', () => ({ isAndroidPage: () => mocks.android }))
 vi.mock('../../../ts/android/replyNotifications.svelte', () => ({ openNotificationSettings: mocks.openSettings }))
@@ -760,5 +766,79 @@ describe('an open editor keeps what was typed', () => {
         done({ ok: true, armed: true, duplicate: false })
         await settle()
         expect(field(root, 'reminder-text')?.value).toBe('text u2')
+    })
+})
+
+describe('the battery setting line', () => {
+    const line = (root: HTMLElement): Element | null => root.querySelector('[data-testid="reminders-battery"]')
+
+    function shown(): void {
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    beforeEach(() => {
+        mocks.android = true
+        mocks.readBatteryExempt.mockResolvedValue(false)
+    })
+
+    afterEach(() => {
+        mocks.android = false
+        mocks.readBatteryExempt.mockResolvedValue(null)
+    })
+
+    test('shows with its button while the app is not exempt, and the button opens the app settings', async () => {
+        const root = await render([])
+        expect(line(root)?.textContent).toBe(text.batteryNote)
+        press(root, text.openAppSettings)
+        expect(mocks.openBatterySettings).toHaveBeenCalledTimes(1)
+    })
+
+    test('does not show for an exempt app or an unknown state', async () => {
+        for (const state of [true, null]) {
+            mocks.readBatteryExempt.mockResolvedValue(state)
+            const root = await render([])
+            expect(line(root)).toBeNull()
+            expect(buttons(root).some((button) => button.textContent?.trim() === text.openAppSettings)).toBe(false)
+        }
+    })
+
+    test('does not show off Android, and the state is not read there', async () => {
+        mocks.android = false
+        const root = await render([])
+        expect(line(root)).toBeNull()
+        expect(mocks.readBatteryExempt).not.toHaveBeenCalled()
+    })
+
+    test('goes away when the page is shown again and the app is exempt, and no read follows an unmount', async () => {
+        const root = await render([])
+        expect(line(root)).not.toBeNull()
+        mocks.readBatteryExempt.mockResolvedValue(true)
+        shown()
+        await settle()
+        expect(line(root)).toBeNull()
+
+        for (const component of mounted.splice(0)) unmount(component)
+        mocks.readBatteryExempt.mockClear()
+        shown()
+        expect(mocks.readBatteryExempt).not.toHaveBeenCalled()
+    })
+})
+
+describe('the battery question after the switch', () => {
+    test('turning the reminders on asks, turning them off does not', async () => {
+        const root = await render([])
+        const box = root.querySelector('input[type="checkbox"]') as HTMLInputElement
+        box.click()
+        await settle()
+        expect(mocks.setSwitch).toHaveBeenLastCalledWith(false)
+        expect(mocks.askAboutBattery).not.toHaveBeenCalled()
+
+        mocks.listRemind.mockResolvedValue(listing([], { switchOn: false }))
+        for (const listener of [...mocks.changeListeners]) listener()
+        await settle()
+        box.click()
+        await settle()
+        expect(mocks.setSwitch).toHaveBeenLastCalledWith(true)
+        expect(mocks.askAboutBattery).toHaveBeenCalledTimes(1)
     })
 })

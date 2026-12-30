@@ -51,6 +51,17 @@ class BridgeScopeTest {
     assertNull(toCommand("reminders", "clear", emptyList(), 2))
   }
 
+  @Test
+  fun theBatteryBridgeTakesExactlyStateWithAnIdAndOpenSettings() {
+    assertEquals(BridgeCommand.BatteryState(3), toCommand("battery", "state", emptyList(), 3))
+    assertEquals(BridgeCommand.BatteryOpenSettings, toCommand("battery", "openSettings", emptyList(), null))
+    assertNull(toCommand("battery", "state", emptyList(), null))
+    assertNull(toCommand("battery", "state", emptyList(), "3"))
+    assertNull(toCommand("battery", "state", listOf(1), 3))
+    assertNull(toCommand("battery", "openSettings", listOf("x"), null))
+    assertNull(toCommand("battery", "exempt", emptyList(), 3))
+  }
+
   // BS1
   @Test
   fun importPickTakeAllNeedsAnIdAndAMalformedOneIsAnswered() {
