@@ -9,13 +9,15 @@ PR `Refs #2305, #2393, #2346, #2372, #2369, #2150`; docs only. Findings: `Agents
 
 ## 2026-12-29 and 2026-12-30: the rows with a person, and the Tab S9 (session phonerows)
 
-PR `Refs #2305, #2555`; documents only. Findings: `Agents/Findings-2026-12-29-phone-rows.md`; ruling MC-17600 in `Agents/mc/phonerows.md`.
+PR `Refs #2305, #2555, #3147`; documents only. Findings: `Agents/Findings-2026-12-29-phone-rows.md`; rulings MC-17600 to MC-17602 in `Agents/mc/phonerows.md`.
 
 - Passed on a Note 9: DV-8 (restart and unlock), DV-15 (job-only process); from #2555 also #2514 D3, D4, D5 and D14 by ear, #2513 D3 and DR-R26.
 - Passed too: DV-11 (backup and restore through the local transport; `no_backup/sched` did not come back).
+- Partial: #2346 D6. The token-cap question before the send works; the question inside a running reply is still not reached (it needs a reply with tool rounds).
 - Left out: DV-10 on the Note 9 (MC-17600; whole-disk encryption). It needs a phone with file-based encryption.
 - Not run: DV-9 with a natural idle (over an hour, not while charging).
 - Tab S9 (Android 16, MC-17601): DV-16 PARTIAL, DV-12 FAIL. Hidden runs start only while the app has been hidden for a short time (up to 12 minutes seen); after that the tablet holds the alarm until the app is opened. Issue #3147 (MC-17602).
 - Still owed for #2305: DV-10 on a phone with file-based encryption; DV-9 with a natural idle on a Note 9. DV-12 and DV-16 are answered and go on in #3147.
 - Next: #3147, first step: the same series with the battery setting "Unrestricted".
+- For #3147: the scratch patch (background sender that answers itself, event log, exit list) and the page scripts are in `%TEMP%\risu-b715\phonerows\tab` (`diag.patch`, `page.js`, `d.sh`), as long as that folder exists. Raise "Runs per day" before a long series.
 - For a later run: a hidden run starts up to three quarters of its lead time late (inexact alarm); plan the wait for it. A run with a person works best with two rehearsed scripts and one question.

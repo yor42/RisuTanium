@@ -19,7 +19,7 @@ Kind: product ruling
 - Question 2: the way of working. Only the test app "RisuTanium Measure" is used, never the maintainer's own RisuTanium. The session updates it to a new test build, opens it, taps and types in it and presses the Home key. Made-up data, no AI service, one small connection per message to the address Android's own internet check uses. The Android 16 check runs over the cable on 2026-12-29; for the night the maintainer unplugs the tablet, leaves Wi-Fi on and the screen off, and plugs it in the next morning. The test app stays on the tablet.
 - Ruling: "Yes, both as described (Recommended)". It covers these two runs only; every other tablet run is still asked (MC-2776).
 - Rejected: "Only today's Android 16 check"; "Yes, but remove the test app after".
-- Added 2026-12-30, after the night: no run had started until the session opened the app at 07:02. Asked whether to install one more test build that shows why Android ended the app and repeat the test for about 3 hours, the answer was "Yes, look for the cause (Recommended)". Same limits as above.
+- Added 2026-12-30, after the night: none of the night runs had started until the session opened the app at 07:02. Asked whether to install one more test build that shows why Android ended the app and repeat the test for about 3 hours, the answer was "Yes, look for the cause (Recommended)". Same limits as above.
 
 ### MC-17602 — #2305: the held-back alarms on the Tab S9 become their own issue, 2026-12-30
 

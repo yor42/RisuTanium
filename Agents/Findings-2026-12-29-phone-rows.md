@@ -38,16 +38,16 @@ Not in this run: #2514 D10 and D12 (the guard refuses the commands).
 
 **DV-8.** Two Once runs were set for 09:55 and 10:03 and the app was swiped away (no process). The maintainer restarted the phone and unlocked it with a swipe. The phone stopped answering at 09:42:57 and answered again at 09:43:30. The alarm for 09:55 was missing in the readings at 09:43:39 and 09:44:42 and there at 09:45:43; the phone had finished sending its boot signal at 09:44:54, and nobody had opened the app. (A process of the app existed from 09:43:55. The log shows Samsung's preloading as its cause, `mllaunch`, and no window of the app was shown.) Both requests arrived once each, with the app closed:
 
-| Slot (phone clock) | Request (PC clock, about 3 s behind after the restart) | Late |
+| Slot (phone clock) | Request (PC clock, read as 3 s and as 1.5 s behind after the restart) | Late |
 |---|---|---|
-| 09:55:00 | 09:54:56.7 | under 1 s |
+| 09:55:00 | 09:54:56.7 | on time within the clock readings |
 | 10:03:00 | 10:08:57.7 | about 6 min |
 
 The second delay comes from Android's inexact alarm, not from the restart. The app sets `setAndAllowWhileIdle` (`SchedPlatform.kt`). The alarm for 10:03 was set right after the first run, 8 minutes ahead. It was still pending in the reading at 10:08:31 and gone at 10:09:32. Android may hold such an alarm back by up to three quarters of its lead time (general Android behaviour, not read from this phone), which is 6 minutes here. Late starts on Android are accepted (MC-13411), and the run stayed inside the default limit of 15 minutes. Opened afterwards, the conversation held each message of this run once, each with one reply, and both rows read "Last: done" (9:55 and 10:09).
 
 **DV-10.** The premise of the row is that nothing of the app runs before the first unlock. That holds for file-based encryption. This phone encrypts the whole disk. What it would do with a PIN was not observed.
 
-**DV-15.** After the swipe there was no process for four minutes. The request arrived 0.4 s after the slot (PC clock). The process list at that moment shows only `SchedJobService`, bound by the system, and no activity. The app was opened 13 s later and got the same process id. The conversation showed "Scheduled reply being written" with Stop and a disabled Send. After the reply it held the message and the reply once; the provider saw one request. The row was written for a design in which the job loads the Rust library; the shipped background sender is plain Kotlin (`SchedTransport.kt`), so that part has nothing left to check.
+**DV-15.** After the swipe there was no process for four minutes. The request arrived about 2 s after the slot (0.4 s on the PC clock, which was about 1.5 s behind the phone). The process list at that moment shows only `SchedJobService`, bound by the system, and no activity. The app was opened 13 s later and got the same process id. The conversation showed "Scheduled reply being written" with Stop and a disabled Send. After the reply it held the message and the reply once; the provider saw one request. The row was written for a design in which the job loads the Rust library; the shipped background sender is plain Kotlin (`SchedTransport.kt`), so that part has nothing left to check.
 
 **D3, D4, D5.** Played from the PC with 7 to 10 s of silence between them. The maintainer's answer: "All four were right" ("I heard all four, each in the right language, and (a) and (d) stopped partway."). They had already heard these rows on 2026-12-22 on an older build (`Findings-2026-12-22-device-row-sweep-3.md`); the text of #2555 did not say so. The speech code has changed since.
 
@@ -80,13 +80,14 @@ The second delay comes from Android's inexact alarm, not from the restart. The a
 
 - The night: the maintainer unplugged the tablet by 23:35 and plugged it in before 07:02. They did not touch the app. The lateness limit was set to 720 minutes for the test, so the late runs show as sent; with the default of 15 minutes they would have been missed. The battery went from 80 % to 78 %.
 - **The alarm is held back.** In a last series the event log shows the alarm set for 10:52:00 and the app hidden at 10:37:33. The next entry is `SchedAlarmReceiver` at 11:30:54, the second the app came to the front.
-- Android's own answers in the replies: standby bucket 10 (active), not background restricted, not exempt from battery optimization. Its exit list shows one end of the process: 2026-12-29 16:12:12, signal 9, no force stop. That was four hours after the first silent slot, so it is not the cause.
+- Android's own answers in the replies, read only when a run was sent and never while alarms were held: standby bucket 10 (active), not background restricted, not exempt from battery optimization. Its exit list shows one end of the process: 2026-12-29 16:12:12, signal 9, no force stop. That was four hours after the first silent slot, so it did not cause that one. It came before all five night slots; its effect on the night was not tested.
 - A theory that did not hold: that the page leaves a conversation marked busy when it is frozen. The mark is set only while the page itself writes a reply.
 - Lateness while it works: a run starts at the end of Android's window for inexact alarms, up to 75 % of the lead time. Tab 1 and Tab 2 fit this to the second.
-- **Weak points.** The four runs of the last series could not have been sent: the app's limit of 10 runs a day was used up, which the session had overlooked. Two of them never got an alarm in the log; the reason was not looked for. The series counts only for the alarm. The log of the silent hours after Diag 2 was cut off (the reply holds the last 60 entries). Overdue runs that the page itself sent after the app was opened failed, because the made-up address does not exist; that comes from the test build.
+- **Weak points.** The four runs of the last series could not have been sent: the app's limit of 10 runs a day was used up, which the session had overlooked. Two of them (10:41 and 10:46) never got an alarm in the log; the reason was not looked for. The daily limit does not explain it, because the code that sets the alarm (`SchedRearm.kt`) does not read the daily count. The held-back delivery is therefore logged for one alarm only. The series counts only for the alarm. The limit was raised after 11:30 for Dump 2 and reset at the end. The log of the silent hours after Diag 2 was cut off (the reply holds the last 60 entries). Overdue runs that the page itself sent after the app was opened failed, because the made-up address does not exist; that comes from the test build.
+- **Where the limit lies.** The latest start was 12 minutes after hiding (Tab 4). The first run that did not start was Diag 3, due 13 minutes after hiding; its alarm window would have ended about 17 minutes after hiding (calculated, not observed).
 - Not tried: the battery setting "Unrestricted". That is the first step of #3147.
 
-**Crashes.** No "FATAL EXCEPTION" and no "Renderer process crash" of the app in the log dumps of the runs.
+**Crashes.** No "FATAL EXCEPTION" and no "Renderer process crash" of the app in the Note 9 log dumps (n1, n2, n3, n6). The tablet's logcat was not read.
 
 ## State left on the tablet
 
@@ -95,9 +96,9 @@ The test app stays, as approved. It is now the build `d96b2b97...`, whose backgr
 ## Refusals and slips
 
 - One direct `adb devices` call was made without the guard (read only, serials cut in the output).
-
+- One `install -r` on the Note 9 was run by hand, outside the reset helper.
 - The guard refused `cmd notification post` once (exit 89), because the made-up label contained the word "phone". It was not sent again in any form; the app's own reminder took its place.
-- The reset helper stopped twice at the start: once for the other signer, once because the uninstall had changed its package list. The difference was checked before the third start.
+- The reset helper ran three times where two were planned. It stopped twice at the start: once for the other signer, once because the uninstall had changed its package list. The difference was checked before the third start.
 - `wifi-window` was called once without a subcommand (exit 2) and once to close a window that was not open (exit 86). Neither changed anything.
 - The first version of the restart script could not find its way back to the start screen in the rehearsal. It was corrected before the run with the maintainer.
 - One guard usage error (exit 2) for a locate before the screen offset was recorded; completed once.
