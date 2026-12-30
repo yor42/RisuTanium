@@ -65854,3 +65854,117 @@ Kind: product ruling
 - Amends MC-16937 ("None, "your sync app""), for this one text on phones only. The question did not mention that ruling; its reason, no update when apps change, was shown as the reason for "Name none". Every other text still names no sync app.
 - Related: MC-17282, MC-17520.
 - Outcome, 2026-12-29: the run passed with a free account, so the sentence stays "Tested with MEGA." without a word about a plan.
+
+### MC-17580 — #2461 on the server: when several runs change the same text before a visit, the newest change wins, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked by the ticket session of #2461 part 4). Fills in MC-17392. Sweep ref: none.
+- Question: a nightly schedule rewrites the same text three nights in a row and the app isn't opened in between; every run then still sees the old text. What should happen when the app is opened?
+- Ruling: "Newest change wins (Recommended)": "The last run's text is used. Older ones stay as cards marked "a later run changed this too", and you can still apply them. Works for single texts and settings. For lists (lorebook, regex, greetings, scripts), a later change to the same entry can stay a card; the switch's text says so. About 100 to 140 more lines."
+- Rejected: "First change wins"; "Later runs build on earlier ones" (would have become its own ticket).
+- Related: MC-17390, MC-17392.
+
+### MC-17581 — #2461 on the server: over plain http a schedule's character and module changes are made too, with a warning, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked by the ticket session of #2461 part 4). Sweep ref: none.
+- Question: on a page opened over plain http the browser can't save the edit history, so a schedule's changes to existing characters and modules would wait as cards. Settings, personas, presets, new characters and the trash are not affected, and neither are https and localhost.
+- Ruling: "Make them, with a warning (Recommended)": "The changes are made there too. On an http page, a warning beside the switch says that you can undo changes to characters and modules only until the page reloads. After that, the old text is gone. About 10 lines and one text."
+- Rejected: "Leave them as cards".
+- Related: MC-17060, MC-17392.
+
+### MC-17610 — #2461 on the server: between two runs that stopped to ask, the run that asked later is the newer one, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked by the ticket session of #2461 part 5). Fills in MC-17580. Sweep ref: none.
+- Question: two runs each suggest a different text for the same character description, and both stop to ask. Monday's run suggests text A, Tuesday's run text B. On Wednesday Tuesday's question is answered first, then Monday's, and RisuTanium is closed before they finish. Which text is used when it is opened again?
+- Ruling: "The run that asked later (Recommended)": "Tuesday's text B, whatever order you answered in. Fits your rule that the last run's text is used. If Monday's run suggests something more after your answer, that also counts as Monday's."
+- Rejected: "The run that finished later".
+- Related: MC-17472, MC-17580.
+
+### MC-17590 — #3110: the overlap warning at the sync folder pick is corrected on PCs and phones, 2026-12-29
+
+Kind: product ruling
+
+- Question: the warning says "The app also uses this folder for a workspace. Tools there can read and change the sync files." The second sentence is untrue since MC-14393. PCs and phones share the text.
+- Ruling: "Correct it everywhere (Recommended)": "PC users see the new text too; only the words change there. It also tells you when a workspace stops working. All 8 languages are updated."
+- The text shown with it: "This folder overlaps a folder that a workspace or an assistant uses." / "The app's folder tools can't use anything in the sync folder. If a workspace's or assistant's folder is the sync folder or is inside it, the tools stop working there."
+- Rejected: "Only on phones"; "Keep the old text".
+- Related: MC-14393, MC-17521.
+
+### MC-17591 — #3110: Cancel on the warning after a sync folder pick undoes the choice, on PCs and phones, 2026-12-29
+
+Kind: product ruling
+
+- Question: the folder is already saved when the warning appears, so after Cancel it is still the sync folder and the app's folder tools are blocked in it.
+- Ruling: "Include in this PR (Recommended)": "If you had no sync folder before, Cancel forgets the one you just chose, on PCs and phones. No files are touched. This is a small change to what PCs do. If you were replacing an existing sync folder, Cancel does not bring the old one back."
+- Derived, not ruled: the same screen also shows the whole-drive and downloads warnings on PCs, and its Cancel does the same there. "Choose another" followed by a cancelled folder picker counts as Cancel.
+- Rejected: "Phones only, in this PR"; "Not in this ticket, build later"; "Never / not wanted".
+
+### MC-17592 — #3110: a folder turned down with "Choose another" is also forgotten when the next folder is refused, 2026-12-29
+
+Kind: product ruling
+
+- Question: no sync folder yet; folder A is chosen and turned down with "Choose another", and the next folder is refused. Today A stays the sync folder.
+- Ruling: "Forget folder A (Recommended)": "Include in this PR, about 4 lines. Works like Cancel: the app forgets A and shows why the second folder was refused. No files are touched, and you can choose again. Same on PCs and phones."
+- Rejected: "Keep folder A".
+- Extends MC-17591.
+
+### MC-17593 — #3110: a workspace whose folder is the sync folder says so, instead of "can't be found", 2026-12-29
+
+Kind: product ruling
+
+- Question: when a workspace's folder is the sync folder or lies inside it, the workspace page says "The folder can't be found. Choose it again.", on phones (seen on a Note 9) and, from the code, on PCs. The folder is there; only the tools are kept out of it.
+- Ruling: "Fix it in this PR (Recommended)": the page shows the existing sentence "This folder overlaps the app's sync folder, so it can't be used. Choose a different folder." on PCs and phones.
+- Rejected: "Not in this ticket, build later"; "Leave it as it is".
+
+### MC-17620 — #3141 VOICEVOX: a speaker without a chosen style speaks with its first style, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked by the ticket session of #3141). Sweep ref: none.
+- Question: a character has a VOICEVOX speaker but no style chosen, and VOICEVOX refuses the request. Speak with the speaker's first style, or show a message?
+- Ruling: "Speak with the first style (Recommended)".
+- Rejected: "Show a message".
+- Derived: a style that the chosen speaker doesn't have counts as not chosen. With neither a speaker nor a style there is nothing to speak with, so a message says so; a style that is still chosen without a speaker is spoken as before. The first style is only used, not stored.
+- Related: MC-17621.
+
+### MC-17621 — #3141 Cohere: the four retired models are hidden from the model list, 2026-12-29
+
+Kind: product ruling
+
+- Tag: decisions (maintainer answer via AskUserQuestion, asked by the ticket session of #3141). Sweep ref: none.
+- Question: requests now name the chosen model, and Cohere retired `command-r`, `command-r-03-2024`, `command-r-plus` and `command-r-plus-04-2024` on 2025-09-15. Hide them from the list, or leave the list as it is?
+- Ruling: "Hide them from the list (Recommended)".
+- Rejected: "Leave the list as it is".
+- Derived: a stored choice of such a model is not changed and is sent as it is. The "recommended" mark moved to the two 08-2024 models.
+- Related: MC-17620.
+
+### MC-17600 — #2305 DV-10: the restart with a PIN is left out on the Note 9, 2026-12-29
+
+Kind: scope cut
+
+- Question: the plan has a second restart with a PIN set, to see that a scheduled reply waits until the PIN is entered (DV-10). The Note 9 reports whole-disk encryption (`ro.crypto.type=block`), so by the session's reading of Android the app is not held back until the PIN is entered, and the check could not show what it is meant to show. Leave it out?
+- Ruling: "Leave it out (Recommended)": "No PIN needed. I record that a Note 9 can't show this; it would need a phone with file-based encryption."
+- Deferred part: DV-10 on a phone with file-based encryption. It stays listed in #2305.
+- Rejected: "Do it anyway".
+
+### MC-17601 — #2305 DV-12 and DV-16: both checks run on the Tab S9 with the separate test app, 2026-12-29
+
+Kind: product ruling
+
+- Question 1: whether the maintainer wants the two Tab S9 checks at all, one idle night (DV-12) and Android 16 (DV-16). Answer (free text): "I am not using the tablet for next few days, so go ahead."
+- Question 2: the way of working. Only the test app "RisuTanium Measure" is used, never the maintainer's own RisuTanium. The session updates it to a new test build, opens it, taps and types in it and presses the Home key. Made-up data, no AI service, one small connection per message to the address Android's own internet check uses. The Android 16 check runs over the cable on 2026-12-29; for the night the maintainer unplugs the tablet, leaves Wi-Fi on and the screen off, and plugs it in the next morning. The test app stays on the tablet.
+- Ruling: "Yes, both as described (Recommended)". It covers these two runs only; every other tablet run is still asked (MC-2776).
+- Rejected: "Only today's Android 16 check"; "Yes, but remove the test app after".
+- Added 2026-12-30, after the night: none of the night runs had started until the session opened the app at 07:02. Asked whether to install one more test build that shows why Android ended the app and repeat the test for about 3 hours, the answer was "Yes, look for the cause (Recommended)". Same limits as above.
+
+### MC-17602 — #2305: the held-back alarms on the Tab S9 become their own issue, 2026-12-30
+
+Kind: product ruling
+
+- Question: scheduled messages stop arriving on the Tab S9 (Android 16) once the app has been hidden for a while, because the tablet delivers the alarm only when the app is opened. File an issue, only record it, or accept it as a limit of the device?
+- Ruling: "Yes, file the issue (Recommended)". Filed as #3147. It first finds out whether the battery setting "Unrestricted" helps, and if so has the app point users to it. The fix is its own ticket.
