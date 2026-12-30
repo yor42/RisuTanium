@@ -150,7 +150,7 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | `{{setvar::name::value}}` | none | Writes a persistent chat variable. It runs only in chat message text that the app expands for a reply, in the Studio preview, and where a plugin passes `runVar`. In a description, a prompt field or a lorebook entry it does nothing and the tag stays in the text. While a message is only displayed, the tag is removed and nothing is written. |
 | `{{addvar::name::amount}}` | none | Adds a number to a persistent chat variable. It has the same restriction as `setvar`. |
 | `{{setdefaultvar::name::value}}` | none | Like `setvar`, but only if the variable is unset, empty, or `"null"` now. It has the same restriction. |
-| `{{getglobalvar::name}}` | none | Reads a global chat variable (shared across characters and chats). It gives `"null"` if the variable is unset and has no default. |
+| `{{getglobalvar::name}}` | none | Reads a global chat variable (shared across characters and chats). It gives `"null"` if the variable is unset and has no default. A defined toggle (see [[Modules]]) that is unset and has no default gives `0`, or empty text for a text toggle. |
 | `{{tempvar::name}}` | `gettempvar` | Reads a temp variable (limited to the script execution, not persisted) |
 | `{{settempvar::name::value}}` | none | Writes a temp variable |
 | `{{return::value}}` | none | Ends the current parser run at once and yields `value` as the final result |

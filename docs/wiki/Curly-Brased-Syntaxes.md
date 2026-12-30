@@ -92,7 +92,7 @@ The writes (`{{setvar}}`, `{{addvar}}`, `{{setdefaultvar}}`) run only in chat me
 
 ### Global chat variables: `{{getglobalvar}}` / used through the "set global var" effects of triggers
 
-By default, all characters and chats share these variables. RisuAI also supports **overrides for each chat** of a global variable name. The app uses them when a chat has the **Local Toggles** option on. In that mode, a read or write of a "global" variable reads or writes a copy that belongs to that one chat. It does not use the shared value. Plain `{{getglobalvar::name}}` prefers the override of the chat if one exists. Otherwise it uses the shared value. If the variable was never set and has no default, `{{getglobalvar}}` returns the text `null`, like `{{getvar}}`.
+By default, all characters and chats share these variables. RisuAI also supports **overrides for each chat** of a global variable name. The app uses them when a chat has the **Local Toggles** option on. In that mode, a read or write of a "global" variable reads or writes a copy that belongs to that one chat. It does not use the shared value. Plain `{{getglobalvar::name}}` prefers the override of the chat if one exists. Otherwise it uses the shared value. If the variable was never set and has no default, `{{getglobalvar}}` returns the text `null`, like `{{getvar}}`. A toggle that is defined but was never set returns `0`, or empty text for a text toggle.
 
 ### Temp variables: `{{tempvar}}` / `{{settempvar}}`
 

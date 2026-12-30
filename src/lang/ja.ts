@@ -1591,7 +1591,7 @@ export const languageJapanese = {
         caseSensitiveLorebook: "有効にすると、通常キーの大文字・小文字が正確に一致する必要があります。正規表現キー（/regex/flags）は独自のフラグを使用します。",
         customChainOfThought: "警告：思考の連鎖切り替えトグルの使用は非推奨となりました。代わりに他のプロンプト項目に思考の連鎖プロンプトを記述してください。",
         customPromptTemplateToggle:
-            "独自のプロンプト切り替えトグルをここで定義できます。改行で区切られた `<toggle variable>=<toggle name>` の形式を使用します（例: `cot=Toggle COT`）。プロンプト内で `{{getglobalvar::toggle_<toggle variable>}}`（例: `{{getglobalvar::toggle_cot}}`）を使用して、これらのトグルを利用できます。トグルをオンで始めるには `===1` を追加します（例: `cot=Toggle COT===1`）。選択肢は `key=name=select=option1,option2` で、選択肢の後ろに `=option2` を追加すると、その選択肢で始まります。これらのデフォルトはアップストリームの RisuAI では無視されます。そこではトグルはオフで始まり（選択肢は最初の項目を表示）、プロンプトからは未設定として読まれます。",
+            "独自のプロンプト切り替えトグルをここで定義できます。改行で区切られた `<toggle variable>=<toggle name>` の形式を使用します（例: `cot=Toggle COT`）。プロンプト内で `{{getglobalvar::toggle_<toggle variable>}}`（例: `{{getglobalvar::toggle_cot}}`）を使用して、これらのトグルを利用できます。トグルをオンで始めるには `===1` を追加します（例: `cot=Toggle COT===1`）。選択肢は `key=name=select=option1,option2` で、選択肢の後ろに `=option2` を追加すると、その選択肢で始まります。これらのデフォルトはアップストリームの RisuAI では無視されます。そこではトグルはオフで始まり（選択肢は最初の項目を表示）、プロンプトからは `0` として読まれます。",
         defaultVariables:
             "独自のデフォルト変数をここで定義できます。改行で区切られた `<variable name>=<variable value>` の形式を使用します。例えば `name=RisuTanium` と設定すると、トリガースクリプトや `{{getvar::A}}`、`{{setvar::A::B}}`、`{{? $A + 1}}` などのCBS変数構文で使用できます。プロンプトテンプレートのデフォルト変数とキャラクターのデフォルト変数が同じ名前の場合、キャラクターのデフォルト変数が優先されます。",
         lowLevelAccess:

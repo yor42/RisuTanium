@@ -1554,7 +1554,7 @@ export const languageChineseTraditional = {
         "useRegexLorebook": "啟用後，Lorebook 搜尋會使用 Regex，而非字串比對。格式為 /regex/flags",
         "caseSensitiveLorebook": "啟用後，一般關鍵字必須完全符合大小寫。Regex 關鍵字（/regex/flags）使用其自身的旗標。",
         "customChainOfThought": "警告：已不建議使用 Chain of Thought 開關。請改將 Chain of Thought 提示詞放入其他提示詞欄位",
-        "customPromptTemplateToggle": "可在此自訂提示詞開關。格式為 `<toggle variable>=<toggle name>`，每行一組，例如 `cot=Toggle COT`。可在提示詞中以 `{{getglobalvar::toggle_<toggle variable>}}` 取得開關值，例如 `{{getglobalvar::toggle_cot}}`。加入 `===1` 可使開關初始為開，例如 `cot=Toggle COT===1`。選擇項寫作 `key=name=select=option1,option2`；在選項之後加入 `=option2` 可使其初始選取該選項。這些預設值會被上游 RisuAI 忽略：在那裡開關初始為關閉（選擇項顯示第一個選項），提示詞讀取時視為未設定。",
+        "customPromptTemplateToggle": "可在此自訂提示詞開關。格式為 `<toggle variable>=<toggle name>`，每行一組，例如 `cot=Toggle COT`。可在提示詞中以 `{{getglobalvar::toggle_<toggle variable>}}` 取得開關值，例如 `{{getglobalvar::toggle_cot}}`。加入 `===1` 可使開關初始為開，例如 `cot=Toggle COT===1`。選擇項寫作 `key=name=select=option1,option2`；在選項之後加入 `=option2` 可使其初始選取該選項。這些預設值會被上游 RisuAI 忽略：在那裡開關初始為關閉（選擇項顯示第一個選項），提示詞讀取到的是 `0`。",
         "defaultVariables": "可在此定義預設變數。格式為 `<variable name>=<variable value>`，每行一組，例如 `name=RisuTanium`。之後可在 Trigger 腳本與變數 CBS 中使用，如 `{{getvar::A}}`、`{{setvar::A::B}}` 或 `{{? $A + 1}}`。若提示詞模板與角色的預設變數名稱相同，會優先使用角色的預設變數",
         "lowLevelAccess": "啟用後，可使用需要較高運算資源的功能，並允許透過 Trigger V2 或 Lua 呼叫 AI 模型等底層存取功能。除非確實需要，否則請勿啟用",
         "triggerLLMPrompt": "要送給模型的提示詞。可使用 `@@role user`、`@@role system`、`@@role assistant` 建立多輪、不同身分的訊息，例如：\n```\n@@role system\nrespond as hello\n@@role assistant\nhello\n@@role user\nhi\n```",
