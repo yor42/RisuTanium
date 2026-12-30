@@ -40,7 +40,7 @@ describe('T1.4 defaultValueOf and toggleDefaultsOf accept set', () => {
     test('a checkbox default is exactly 1', () => {
         expect(toggleDefaultsOf(['a=A===1']).get('toggle_a')).toBe('1')
         for (const bad of ['0', '', 'yes', 'true', 'on', ' 1', '1 ', '01', '2']) {
-            expect(toggleDefaultsOf([`b=B===${bad}`]).has('toggle_b'), JSON.stringify(bad)).toBe(false)
+            expect(toggleDefaultsOf([`b=B===${bad}`]).get('toggle_b'), JSON.stringify(bad)).toBe('0')
         }
     })
 
@@ -48,7 +48,7 @@ describe('T1.4 defaultValueOf and toggleDefaultsOf accept set', () => {
         expect(toggleDefaultsOf(['m=Mood=select=calm,angry=angry']).get('toggle_m')).toBe('1')
         expect(toggleDefaultsOf(['m=Mood=select=calm,angry=calm']).get('toggle_m')).toBe('0')
         for (const bad of [' angry', 'Angry', 'angry ', '1', 'furious', '']) {
-            expect(toggleDefaultsOf([`n=Mood=select=calm,angry=${bad}`]).has('toggle_n'), JSON.stringify(bad)).toBe(false)
+            expect(toggleDefaultsOf([`n=Mood=select=calm,angry=${bad}`]).get('toggle_n'), JSON.stringify(bad)).toBe('0')
         }
     })
 
@@ -62,7 +62,7 @@ describe('T1.4 defaultValueOf and toggleDefaultsOf accept set', () => {
         expect(toggleDefaultsOf(['e=E=select=a,b,b=b']).get('toggle_e')).toBe('1')
     })
 
-    test('text, textarea and structural rows never give a default', () => {
+    test('text and textarea rows read empty whatever their 5th field, and structural rows give no entry', () => {
         const defaults = toggleDefaultsOf([
             'x=X=text=a=1',
             'y=Y=textarea=a=1',
@@ -71,17 +71,17 @@ describe('T1.4 defaultValueOf and toggleDefaultsOf accept set', () => {
             'v=V=divider=a=1',
             'z=Z=text==1',
         ])
-        expect(defaults.size).toBe(0)
+        expect([...defaults]).toEqual([['toggle_x', ''], ['toggle_y', ''], ['toggle_z', '']])
     })
 
     test('one trailing CR is stripped and nothing else', () => {
         expect(toggleDefaultsOf(['k=K===1\r\nm=M=select=a,b=b\r']).get('toggle_k')).toBe('1')
         expect(toggleDefaultsOf(['k=K===1\r\nm=M=select=a,b=b\r']).get('toggle_m')).toBe('1')
-        expect(toggleDefaultsOf(['w=W===1\r\r']).has('toggle_w')).toBe(false)
+        expect(toggleDefaultsOf(['w=W===1\r\r']).get('toggle_w')).toBe('0')
     })
 
-    test('the first definition of a key decides, even without a default', () => {
-        expect(toggleDefaultsOf(['k=K', 'k=K===1']).has('toggle_k')).toBe(false)
+    test('the first definition of a key decides about its author default, even without one', () => {
+        expect(toggleDefaultsOf(['k=K', 'k=K===1']).get('toggle_k')).toBe('0')
         expect(toggleDefaultsOf(['k=K===1', 'k=K']).get('toggle_k')).toBe('1')
         expect(toggleDefaultsOf(['k=K=select=a,b=b', 'k=K===1']).get('toggle_k')).toBe('1')
     })
@@ -98,8 +98,22 @@ describe('T1.4 defaultValueOf and toggleDefaultsOf accept set', () => {
         expect(Object.isFrozen(NO_TOGGLE_DEFAULTS)).toBe(true)
     })
 
-    test('a text with no accepted default returns the shared empty map', () => {
-        expect(toggleDefaultsOf(['plain=Plain'])).toBe(NO_TOGGLE_DEFAULTS)
+    test('a text that defines no toggle returns the shared empty map', () => {
+        expect(toggleDefaultsOf(['c=C=caption\ng=G=group\n=ge=groupEnd'])).toBe(NO_TOGGLE_DEFAULTS)
+    })
+
+    // regression reproducer: the base has no entry for these rows
+    test('a row without an author default gives 0 for a checkbox or select and empty text for text and textarea', () => {
+        expect([...toggleDefaultsOf(['b=B\ns=S=select=x,y\nt=T=text\na=A=textarea\nu=U=unknown'])]).toEqual([
+            ['toggle_b', '0'], ['toggle_s', '0'], ['toggle_t', ''], ['toggle_a', ''], ['toggle_u', '0'],
+        ])
+    })
+
+    // regression reproducer: upstream keeps the last definition's type for a key defined twice
+    test('of a key defined twice the last row gives the type default, and an author default of the first still wins', () => {
+        expect(toggleDefaultsOf(['k=K=text', 'k=K']).get('toggle_k')).toBe('0')
+        expect(toggleDefaultsOf(['k=K', 'k=K=text']).get('toggle_k')).toBe('')
+        expect(toggleDefaultsOf(['k=K===1', 'k=K=text']).get('toggle_k')).toBe('1')
     })
 
     test('defaultValueOf reads rows directly', () => {
@@ -213,9 +227,9 @@ describe('T1.6 effectiveGlobalValue and sameDefaults', () => {
 })
 
 describe('T1.7 upstream-shaped lines (compatibility guard: passes after)', () => {
-    test('a 5th part that is not accepted gives no default', () => {
+    test('a 5th part that is not accepted leaves the type default', () => {
         for (const line of ['x=A=B=C=hello', 'x=A=select=a,b=c', 'x=A=text=t=1', 'x=A===yes']) {
-            expect(toggleDefaultsOf([line]).size, line).toBe(0)
+            expect(toggleDefaultsOf([line]).get('toggle_x'), line).toBe(line === 'x=A=text=t=1' ? '' : '0')
         }
     })
 

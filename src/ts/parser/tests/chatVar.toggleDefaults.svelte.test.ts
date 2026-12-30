@@ -164,12 +164,12 @@ describe('getGlobalChatVar with author defaults', () => {
         expect(getGlobalChatVar('toggle_nsfw')).toBe('1')
     })
 
-    // compatibility guard: passes before and after
-    test('T2.4 without a default, absent reads null, shared empty reads empty, non-toggle keys are untouched', () => {
-        expect(getGlobalChatVar('toggle_plain')).toBe('null')
+    // regression reproducer: the base answers 'null' for the defined checkbox
+    test('T2.4 without an author default a defined toggle reads its type default; undefined and non-toggle keys are untouched', () => {
+        expect(getGlobalChatVar('toggle_plain')).toBe('0')
         expect(getGlobalChatVar('toggle_nothing')).toBe('null')
-        DBState.db.globalChatVariables.toggle_plain = ''
-        expect(getGlobalChatVar('toggle_plain')).toBe('')
+        DBState.db.globalChatVariables.toggle_nothing = ''
+        expect(getGlobalChatVar('toggle_nothing')).toBe('')
         // A non-toggle key named like a toggle never reaches the default lookup.
         expect(getGlobalChatVar('nsfw')).toBe('null')
         expect(getGlobalChatVar('other')).toBe('null')
@@ -309,14 +309,14 @@ describe('T2.9 parse-path budget', () => {
 
     // compatibility guard (passes before with 0 gathers; kills a per-read gather and a read-first stabilised derived)
     test('100 parses of five unset toggle tags after an equal-defaults edit gather at most once', async () => {
-        expect(risuChatParser(TEXT)).toBe('1YA2null')
+        expect(risuChatParser(TEXT)).toBe('1YA20')
         await Promise.resolve()
-        DBState.db.customPromptTemplateToggle += '\nextra=Extra'
+        DBState.db.customPromptTemplateToggle += '\nextra=Extra=caption'
         listSpy.mockClear()
         for (let i = 0; i < 100; i++) {
             risuChatParser(TEXT)
         }
         expect(listSpy.mock.calls.length).toBeLessThanOrEqual(1)
-        expect(risuChatParser(TEXT)).toBe('1YA2null')
+        expect(risuChatParser(TEXT)).toBe('1YA20')
     })
 })

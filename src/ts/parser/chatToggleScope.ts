@@ -296,13 +296,13 @@ export function revertChatMemory(owner: { chaId: string }, chat: Chat): void {
 
 /**
  * The value `getGlobalChatVar` gives for `chat` and the same definitions: the chat's own set value, else the shared set
- * value, else the author default of the key, else the shared value or 'null'. A stored '0' is a set value and wins.
+ * value, else the default of the key (author, then type), else the shared value or 'null'. A stored '0' is a set value and wins.
  */
 export function chatToggleValue(chat: Chat, key: string, defaults: ToggleDefaults): string {
     return effectiveGlobalValue(chat.GLGlobalVariables?.[key], DBState.db.globalChatVariables[key], () => defaults.get(key))
 }
 
-/** What every chat without its own value of `key` reads: the shared set value, else the author default, else 'null'. */
+/** What every chat without its own value of `key` reads: the shared set value, else the default (author, then type), else 'null'. */
 export function sharedToggleValue(key: string, defaults: ToggleDefaults): string {
     return effectiveGlobalValue(undefined, DBState.db.globalChatVariables[key], () => defaults.get(key))
 }

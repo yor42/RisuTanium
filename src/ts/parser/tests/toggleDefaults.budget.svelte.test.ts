@@ -131,9 +131,9 @@ function setOwnerToggle(index: number, text: string): void {
 }
 
 let editCount = 0
-// Adds a toggle line without a default to the prompt: the defaults stay equal, the definition text changes.
+// Adds a caption line to the prompt: the defaults stay equal, the definition text changes.
 function equalDefaultsEdit(): void {
-    DBState.db.customPromptTemplateToggle += `\nextra${editCount++}=Extra`
+    DBState.db.customPromptTemplateToggle += `\nextra${editCount++}=Extra=caption`
 }
 
 function readUnset(times: number, key = 'toggle_t10', subject?: RunSubject): string | undefined {
@@ -231,7 +231,7 @@ describe('T2.12 budget gate (Stage 2a)', () => {
                 }
             })
             expect(readers.runs()).toBe(100)
-            expect(t20).toBeUndefined()
+            expect(t20).toBe('0')
             listSpy.mockClear()
 
             DBState.db.modules[3].name = 'renamed'
@@ -313,7 +313,7 @@ describe('T2.12 budget gate (Stage 2a)', () => {
     })
 
     describe('disconnected equal-defaults edits, no tracked reader alive', () => {
-        test('(i) a toggle line without a default appended to the prompt', async () => {
+        test('(i) a caption line appended to the prompt', async () => {
             equalDefaultsEdit()
             expect(readUnset(1000)).toBe('1')
             expect(listCalls()).toBeLessThanOrEqual(1)
@@ -359,7 +359,7 @@ describe('T2.12 budget gate (Stage 2a)', () => {
     })
 
     test('a real default change is seen by a disconnected read', () => {
-        expect(readUnset(1, 'toggle_t20')).toBeUndefined()
+        expect(readUnset(1, 'toggle_t20')).toBe('0')
         DBState.db.customPromptTemplateToggle = DBState.db.customPromptTemplateToggle.replace('t20=T20', 't20=T20===1')
         expect(readUnset(1, 'toggle_t20')).toBe('1')
         expect(toggleDefaultsFor(DBState.db.characters[0], DBState.db.characters[0].chats[0]).get('toggle_t20')).toBe('1')

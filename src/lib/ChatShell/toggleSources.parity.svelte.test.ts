@@ -100,7 +100,7 @@ describe('toggle sources parity (T3.10)', () => {
             'own=Own===1',
         ])
         expect([...toggleDefaultsOf(panel)]).toEqual([...toggleDefaultsOf(engine)])
-        expect(Object.fromEntries(toggleDefaultsOf(panel))).toEqual({ toggle_mood: '1', toggle_a: '1', toggle_n: '1', toggle_pe: '1', toggle_own: '1' })
+        expect(Object.fromEntries(toggleDefaultsOf(panel))).toEqual({ toggle_p: '0', toggle_b: '0', toggle_mood: '1', toggle_a: '1', toggle_n: '1', toggle_pe: '1', toggle_own: '1' })
     })
 
     test('an owner without toggle text and a chat without a bound persona agree too', () => {
