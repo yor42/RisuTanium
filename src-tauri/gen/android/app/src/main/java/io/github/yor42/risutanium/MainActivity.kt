@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
@@ -395,6 +396,7 @@ class MainActivity : TauriActivity() {
         OpenedFilesBridge(contentResolver),
         newSchedBridge(),
         newRemindBridge(),
+        newBatteryBridge(),
         TtsHost.shared.generation
       )
       try {
@@ -551,6 +553,17 @@ class MainActivity : TauriActivity() {
     ::requestRemindNotificationPermission,
     RemindAndroid::log
   )
+
+  private fun newBatteryBridge() = BatteryBridge(
+    { getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) },
+    ::openAppDetailsSettings,
+    { Log.w("MainActivity", it) }
+  )
+
+  // The app's page in the system settings, where Battery is one of the entries.
+  private fun openAppDetailsSettings() {
+    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+  }
 
   // The channel half of the scheduled-run host. The process graph is built on first use and holds no file.
   private fun newSchedBridge() = SchedBridge(

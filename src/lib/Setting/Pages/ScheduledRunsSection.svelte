@@ -6,6 +6,7 @@
         deleteRun, listRuns, setRunPaused, setScheduleSwitch, stopRun,
         type RunDone, type RunFields, type RunGroup, type RunListEntry, type RunListing,
     } from 'src/ts/process/utility/schedules/runCommands'
+    import { askAboutBattery } from 'src/ts/process/utility/schedules/batteryNotice'
     import { failureText, formatRunTime, groupTitle, lastReasonText, nextLine, nodeRunnerLines, pauseStateText, repeatSummary, runnerStatusText } from 'src/ts/process/utility/schedules/runCopy'
     import { answerPausedQuestion, pausedQuestions, requestPauseRead } from 'src/ts/process/utility/schedules/pausedQuestions.svelte'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote, type NodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
@@ -316,6 +317,9 @@
             }
         }
         await run(() => setScheduleSwitch(on))
+        if (on) {
+            void askAboutBattery()
+        }
     }
 
     async function onDelete(entry: RunListEntry): Promise<void> {
