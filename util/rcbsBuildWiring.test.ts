@@ -69,7 +69,7 @@ describe('build wiring', () => {
         expect(ignored('THIRD_PARTY_NOTICES.md')).toBe(false)
         expect(ignored('util/thirdPartyNoticesPlugin.mjs')).toBe(false)
         // The committed source archive is no build input.
-        expect(ignored('third_party/rapidcbs/rapidcbs-0.3.2-source.zip')).toBe(true)
+        expect(ignored('third_party/rapidcbs/rapidcbs-0.3.4-source.zip')).toBe(true)
         // The matcher is not vacuous: an unrelated root markdown file and util file are still cut.
         expect(ignored('README.md')).toBe(true)
         expect(ignored('util/checkRcbsDist.mjs')).toBe(true)
