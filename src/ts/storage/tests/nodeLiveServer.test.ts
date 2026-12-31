@@ -822,6 +822,7 @@ const RELEASES = [
     { version: '0.1.3', commit: 'e69ebe03ed9e885f2328e0d226cd24f444a297b8', sha256: '11cb9c57e28ae8335cf4803320746cd356f56fe489015e8d0aa7d815571e065c' },
     { version: '0.1.5', commit: '038304591f51e0bbe7e0d302856b61277c7170df', sha256: 'eed90fa5b5041b94213706e17f4db1657d67f9565e03908e6d4cc6510e4f27c8' },
     { version: '0.1.6', commit: '85fd31b7515d5160669dc6b57cedb9a1ce72e2ae', sha256: 'bc158cd76c68806037609596083c032fa34dad2be6d7080db169073dd692dc36' },
+    { version: '0.1.7', commit: 'e1d9747aaa1d9cc3d353740da7e71fb622f6f0ff', sha256: '562a6b352cc48d0899960f02731f9eee20bce1ef610b057ef5356d8fe15652fc' },
 ] as const
 
 describe('the captures of the published releases', () => {
