@@ -1,6 +1,6 @@
 [package]
 name = "risuai"
-version = "0.1.6"
+version = "0.1.7"
 description = "Risutanium (RisuTanium), a fork of RisuAI"
 authors = ["yor42"]
 license = ""

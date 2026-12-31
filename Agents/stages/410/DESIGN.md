@@ -211,7 +211,7 @@ Cap ordering: new entries first (per loser: the tip, its lineage newest first, t
 
 Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` is not persisted; restore copies leaves verbatim and re-frames parents; `u`, `chaId`, `cid` and module `id` survive a restore; appending a message rewrites the tail chunk, plus the previous tail when a chunk seals; store2 unit keys are device-minted and write-once.
 
-- **Object id**: `oid = base32hex_lower(HMAC-SHA256(K_id, kindTag || SHA-256(plaintext)))`, 52 characters. The `0-9a-v` alphabet passes `isStore2Key` as a Ref tail (`keyRules.ts:47-49`). The S3 plan greps the portable path for any `parseStore2Key` on a Ref tail. Kinds:
+- **Object id**: `oid = base32hex_lower(HMAC-SHA256(K_id, 0x01 || kind || SHA-256(plaintext)))`, 52 characters. The `0-9a-v` alphabet passes `isStore2Key` as a Ref tail (`keyRules.ts:47-49`). The S3 plan greps the portable path for any `parseStore2Key` on a Ref tail. Kinds:
   - leaf frame: the verbatim store2 frame;
   - portable parent frame: built bottom-up with `withReplacedRefs` over `WALK_TABLE`; Ref element 0 is the child oid, elements 1-2 the child's portable length and CRC, elements 3+ kept;
   - asset: the raw bytes (for a hash-named key the expected hash is the name);
@@ -220,7 +220,7 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
   - asset/inlay bucket; `omittedList`.
   The portable manifest drops `seq`, `createdAt`, `legacyKeep` and `req`; `req` travels in the root.
 - **Every kind is hash-checked while sealing** (push step 7).
-- **State digest**: `state = HMAC(K_id, "state" || manifestOid || assetBucketOids || inlayBucketOids || sorted(syncedSideId, sideOid))`. L means `localState != base.state` (value per 0.4). Synced sides are read and hashed every run (cost measured by DIAG-2). Pending saves are flushed first (MC-327 item 4). A page that cannot save syncs its saved state with a notice (MC-1096 Q7).
+- **State digest**: `state = HMAC(K_id, 0x04 || manifestOid || assetBucketOids || inlayBucketOids || sorted(syncedSideId, sideOid))`. L means `localState != base.state` (value per 0.4). Synced sides are read and hashed every run (cost measured by DIAG-2). Pending saves are flushed first (MC-327 item 4). A page that cannot save syncs its saved state with a notice (MC-1096 Q7).
 - **Logical identity** (display and the divergence list only): chat `cid`, character `chaId`, module `id`, conversation `id`.
 - **Base record** (per device and folderId; Rust-owned; 2.5): `{v:1, folderId, base:{snapId, state, manifestOid, lineage[<=256]} or null, table: localUnitKey -> {oid, bytes, crc}, tableCheck, pending, bad, seen, gc, runSeq}` (`runSeq` is unused). A table hit whose Ref length and CRC match is trusted (store2 unit keys are write-once); a miss is hashed. A missing or damaged table means "hash everything".
 - **Restore signal**: an intact table with **no** unit key of the current non-empty tree in it (`restoreBuild.ts:17` re-mints every key; `reuse.ts:44-56` keeps unchanged keys). A missing or damaged table means "maybe replaced": with L, item 15's question is asked before any publish.
@@ -241,9 +241,9 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
 
 ### 2.1 Packs and pack indexes (item 14)
 
-- **`.rtp`**: a 32-byte plain header `{magic "RTSP", v 1, reserved, packId 16 raw bytes}`, then object envelopes back to back (section 3). Envelope length is `envelopeLen(plainLen, chunkSize)`.
-- **`.rti`**: one sealed envelope (kind `packIndex`, `id32 = HMAC(K_id, "rti" || packId)`). Plaintext `{v, packId, packLen, entries:[{oid, offset, len, kind, plainLen, chunkSize}]}`, binary, sorted by offset, no gaps or overlaps. Caps: 16 MiB plaintext, 2^20 entries.
-- **Complete pair**: both files present, the `.rti` authenticates, header packId equals the name, `.rtp` size equals `packLen`, every entry has `len == envelopeLen(plainLen, chunkSize)`. Only complete pairs provide objects.
+- **`.rtp`**: object envelopes back to back from offset 0, with no header (section 3; corrected 2026-12-31 to what `pack.rs` writes). Envelope length is `envelopeLen(plainLen, chunkSize)`.
+- **`.rti`**: one sealed envelope (kind `packIndex`, `id32 = HMAC(K_id, 0x03 || packId)`). Plaintext `{v, packId, packLen, entries:[{oid, offset, len, kind, plainLen, chunkSize}]}`, binary, sorted by offset, no gaps or overlaps. Caps: 16 MiB plaintext, 2^20 entries.
+- **Complete pair**: both files present, the `.rti` authenticates, its packId equals the name, `.rtp` size equals `packLen`, every entry has `len == envelopeLen(plainLen, chunkSize)`. Only complete pairs provide objects.
 - **Partial pairs**: an index without its pack: its oids are **absent**; a pack without its index: invisible; a size mismatch: absent; an index that fails authentication: **damaged**. None is used for dedupe or pull. GC: section 6.
 - **Locations.** One oid may lie in several complete pairs (concurrent uploads, or a repair re-upload). The view maps each oid to all its complete locations. A reader tries every location not in `bad`, newest pack sighting first, then the `bad` ones last; the oid is **damaged** only when every location fails decryption or the oid check. Each failing location is added to `bad`.
 - **Write order per pack**: `.rtp` temp, `sync_all`, publish; `.rti` temp, `sync_all`, publish; `sync_dir`.
@@ -255,7 +255,7 @@ Premises REOPENED and CONFIRMED in Gate 1 (citations in Premises): `unitDigest` 
 
 ### 2.2 Snapshot root
 
-Sealed single-envelope file (kind `root`, `id32 = HMAC(K_id, "rts" || snapId)`):
+Sealed single-envelope file (kind `root`, `id32 = HMAC(K_id, 0x02 || snapId)`):
 
 `{rts:1, snapId, folderId, parent or null, lineage[<=256, newest first, lineage[0]=parent], supersedes[<=256, cumulative], device:{label, platform, tag}, writer, createdAt (display only), committedAt, state, manifest:{oid, req}, max:{frameFmt, codec, unitTypes[], sideV:{id:v}, deleteRules}, assets:[256 bucket oids], inlays:[64 bucket oids], side:{id: oid}, omitted:{counts:[{kind, reason, count}], list: oid or null}, counts:{objects, bytes}}`
 
@@ -301,7 +301,7 @@ Rust-owned under `<app_local_data>`, page-denied in `capabilities/desktop.json`:
 - **Keys.** FK is 32 random bytes. `K_id`, `K_enc`, `K_commit` from HKDF-SHA256(FK, salt=folderId) with distinct labels (`keys.ts:4-9` style).
 - **Slots.** Argon2id KEK (writer `DEFAULT_SEAL_PARAMS`, reader `DEFAULT_CAPS`, `policy.ts:11-40`), AES-256-GCM wrap of FK with the header as AAD, plus `K_commit` compared in constant time (`keys.ts:37-47`). At most **8** slot files tried, newest first by the plain `created`; over-cap parameters refused before any KDF; more than 8 is a "damaged folder" notice.
 - **Envelope `RTSO`.** Header `{magic, v1, kind, chunkSize, plainLen, salt16, id32}`. `K_obj = HKDF(K_enc, salt, "obj" || header)`. AES-256-GCM chunks of 1 MiB, nonce = 11-byte index plus last flag (`rtb_native.rs:10,187-191`).
-- **id32**: objects the oid; root `HMAC(K_id, "rts" || snapId)`; index `HMAC(K_id, "rti" || packId)`. A file renamed to another valid name fails the id check.
+- **id32**: objects the oid; root `HMAC(K_id, 0x02 || snapId)`; index `HMAC(K_id, 0x03 || packId)`. A file renamed to another valid name fails the id check.
 - **Integrity.** After decrypt the oid is recomputed and compared with the header id and the index entry.
 - **Where it runs.** The page runs the KDF in its worker. `K_id` and `K_enc` cross to Rust once per run and are wiped at session end. Rust (ring 0.17.14, `Cargo.lock:3716-3717`) seals and opens objects.
 - **Password change** is a rewrap: write the new slot, verify it opens, delete the old one.
