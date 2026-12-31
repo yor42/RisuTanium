@@ -4,7 +4,7 @@ Refs #3153. Source: the merges since 0.1.6 (`85fd31b75..25825dd87`). Two indepen
 
 ## 1. User notes
 
-The dispatch reads `release-notes-0.1.7.txt` in this folder, which holds this block and nothing else (5723 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
+The dispatch reads `release-notes-0.1.7.txt` in this folder, which holds this block and nothing else (5803 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
 
 ```text
 RisuTanium 0.1.7 is a large update. The Android build is signed with the same key as before, so it installs over the earlier one. Please make a backup before you update, and use a full .rtb backup if you want to keep Utility and Hybrid conversations, assistants, their memory, schedules and workspaces, because a .bin backup leaves them out.
@@ -23,13 +23,13 @@ SELF-HOSTED SERVER. After updating the server, reload every open tab and restart
 
 ALSO NEW. Translation, memory summaries, suggestions and image prompts no longer offer the chat's tools to the model. If a question waits while you can't see the app, you get a system notification, if notifications are allowed. With Cohere, the model you choose is now the one that answers; if you chose an older Command R model that Cohere has retired, choose a newer one. Long lists of plugins and personas open faster.
 
-GOOD TO KNOW. RisuTanium 0.1.6 can still open your data after this update, but it does not run schedules with the new repeat choices, and it reads a limit of 0 as its lowest limit. Versions 0.1.3 to 0.1.5 can refuse the data, as before. The new model types, streaming with tools and the scheduled runs were tested with imitation servers and made-up data, not with the real services. If something fails with your provider, please report it.
+GOOD TO KNOW. RisuTanium 0.1.6 can still open your data after this update, but it does not run schedules with the new repeat choices, and it reads a limit of 0 as its lowest limit. Versions 0.1.3 to 0.1.5 can refuse the data, as before. Replies that use tools were tried on Windows with the real Google Gemini and OpenRouter, each with a few models, and worked. The other providers and the scheduled runs were tested only with imitation servers and made-up data. If something fails with your provider, please report it.
 ```
 
 ## 2. For the maintainer (not part of the dispatch input)
 
 1. **Not proven until the draft exists:** "signed with the same key as before" (`PRECHECKS.md` section 5).
-2. **Real services:** the new model types, streaming with tools and the scheduled runs were tested with imitation servers. A check of Hybrid with tools on real services runs in another session; the last paragraph changes with its result.
+2. **Real services:** replies with tools were checked on Windows with Google Gemini and OpenRouter ([ROWS-REAL-SERVICES.md](ROWS-REAL-SERVICES.md)), with a debug build of `25825dd87`. Response streaming off was tried only with Gemini. Everything else for AI providers, and the scheduled runs, met only imitation servers.
 3. **Two changes can break a setup that works today,** and the notes name both: a Custom server that cannot stream with tools (MC-17154), and older Command R models of Cohere. That Cohere has retired them comes from PR #3144 and was not checked here.
 4. **The build writes the notes into `latest.json` and `latest-android.json`.** Editing the draft body changes neither; a correction means replacing both files on the draft.
 
