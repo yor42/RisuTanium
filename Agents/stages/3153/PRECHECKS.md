@@ -1,25 +1,26 @@
 # Pre-checks and steps for the 0.1.7 release, prepared 2026-12-31
 
-Refs #3153. Agent-prepared. The agent holds no key, starts no release build, publishes nothing and tags nothing. Results are from 2026-12-31 and must be read again at dispatch time. Model: `Agents/stages/3041/PRECHECKS.md` (0.1.6). What changed in saved data: `DATA-COMPARISON.md`.
+Refs #3153. Agent-prepared. The agent holds no key, starts no release build, publishes nothing and tags nothing. Results are from 2026-12-31, 21:25 KST, on the merged branch, and must be read again at dispatch time. Model: `Agents/stages/3041/PRECHECKS.md` (0.1.6). What changed in saved data: `DATA-COMPARISON.md`.
 
 ## 1. Results (names only, no secret value read)
 
 | Check | Result |
 |---|---|
-| Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.7, versionCode 1007 |
-| Freeze | not started: PR #3151 and the upstream merge PR are still to come |
+| Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.7, versionCode 1007, `up2026.12.244` |
+| RapidCBS | 0.3.4 in `package.json`, `util/rcbsPin.json`, `third_party/rapidcbs/source.json` and `THIRD_PARTY_NOTICES.md`; the source zip has the SHA-256 that `source.json` names |
+| Freeze | started; `main` is `20d4249b52114811cb238125002f42ff3ce3e2ab` and is merged into this branch |
 | `android-release` environment | the four `ANDROID_KEY*` secrets and the variable `ANDROID_RELEASE_CERT_SHA256` are present |
 | `desktop-release` environment | the two `TAURI_SIGNING_PRIVATE_KEY*` secrets are present |
 | Release workflows | `release-desktop.yml` and the Android workflow it calls have no change since 0.1.6; only `rust-check.yml` changed (two paths) |
 | Releases and tags | latest is `v0.1.6`; no `v0.1.7` tag or draft |
-| Upstream (`git rev-list --count origin/main..upstream/main`) | 6; must be 0 after the upstream merge PR |
+| Upstream (`git rev-list --count origin/main..upstream/main`) | 0 |
 
 **Never use the local tag `v0.1.4`:** in the main checkout it is an old upstream tag. Use commits: 0.1.4 is `5c72b686f`, 0.1.5 is `038304591`, 0.1.6 is `85fd31b75`.
 
 ## 2. Before the dispatch
 
 1. The update test of this folder has passed on a Node server, Windows and a Note 9.
-2. PR #3151 and the upstream merge PR are on `main` (#3155 is, since `c9f0b6deb`), and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
+2. Done: PRs #3151, #3156, #3158 and #3159 are on `main`, and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
 3. Done: Hybrid with tools passed on the real Google Gemini and OpenRouter ([ROWS-REAL-SERVICES.md](ROWS-REAL-SERVICES.md)), and the notes say so. The Windows half of #3050 passed there too; the phone half is step 5 of A1.
 4. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch: the build uses whatever `main` holds at that moment.
 5. Section 1 is read again.

@@ -1,10 +1,10 @@
 # Release notes, RisuTanium 0.1.7, prepared 2026-12-31
 
-Refs #3153. Source: the merges since 0.1.6 (`85fd31b75..25825dd87`). Two independent checks compared every sentence with the source on 2026-12-31; their corrections are in. **Still open:** a check of the corrected sentences, the lines for the changes that are not on `main` yet, the result of the check on real services, and the maintainer's approval.
+Refs #3153. Source: the merges since 0.1.6 (`85fd31b75..20d4249b5`). Two independent checks compared every sentence with the source on 2026-12-31; their corrections are in. **Still open:** a last check of the final text, and the maintainer's approval.
 
 ## 1. User notes
 
-The dispatch reads `release-notes-0.1.7.txt` in this folder, which holds this block and nothing else (5803 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
+The dispatch reads `release-notes-0.1.7.txt` in this folder, which holds this block and nothing else (6109 bytes). Every item is a full sentence, so the text still reads when line breaks are flattened to spaces.
 
 ```text
 RisuTanium 0.1.7 is a large update. The Android build is signed with the same key as before, so it installs over the earlier one. Please make a backup before you update, and use a full .rtb backup if you want to keep Utility and Hybrid conversations, assistants, their memory, schedules and workspaces, because a .bin backup leaves them out.
@@ -19,9 +19,9 @@ YOUR OWN SERVERS AND LIMITS. Many fixed limits are now settings, for example the
 
 ANDROID. Some devices stop an app in the background. RisuTanium now tells you when the battery setting may hold back reminders and scheduled runs, and takes you to the app's settings page. VOICEVOX works with a server on your PC over http. Online system voices and local embedding models can be turned on; both are off by default.
 
-SELF-HOSTED SERVER. After updating the server, reload every open tab and restart a schedule runner that you start yourself. Local programs in scheduled runs need RISU_MCP_PROGRAMS=1 on the server. The server can now send reminders and questions of scheduled runs to your phone or computer when no page is open. Turn this on for each device under Settings, Reminders and scheduled runs. It needs https, and on an iPhone or iPad the app on the home screen. Reminders you confirmed before the update are sent only after you open the browser where you confirmed them and turn this on there. Utility and Hybrid work without a paired runner; only schedules need one. If the server can't be reached, the app says so once and saves your changes when it is back. Keep the tab open until then, or they are lost.
+SELF-HOSTED SERVER. After updating the server, reload every open tab and restart a schedule runner that you start yourself. Local programs in scheduled runs need RISU_MCP_PROGRAMS=1 on the server. The server can now send reminders and questions of scheduled runs to your phone or computer when no page is open. Turn this on for each device under Settings, Reminders and scheduled runs. It needs https, and on an iPhone or iPad the app on the home screen. Reminders you confirmed before the update are sent only after you open the browser where you confirmed them and turn this on there. Utility and Hybrid work without a paired runner; only schedules need one. If the server can't be reached, the app says so once and saves your changes when it is back. Keep the tab open until then, or they are lost. The ws package of the server has a security update.
 
-ALSO NEW. Translation, memory summaries, suggestions and image prompts no longer offer the chat's tools to the model. If a question waits while you can't see the app, you get a system notification, if notifications are allowed. With Cohere, the model you choose is now the one that answers; if you chose an older Command R model that Cohere has retired, choose a newer one. Long lists of plugins and personas open faster.
+ALSO NEW. Translation, memory summaries, suggestions and image prompts no longer offer the chat's tools to the model. If a question waits while you can't see the app, you get a system notification, if notifications are allowed. With Cohere, the model you choose is now the one that answers; if you chose an older Command R model that Cohere has retired, choose a newer one. Long lists of plugins and personas open faster. In prompts, a toggle of a character, module or preset that you never set and that has no default from its author now reads as 0, or as empty for a text field, as in upstream RisuAI. Before, it read as the word null. The CBS engine is now RapidCBS 0.3.4.
 
 GOOD TO KNOW. RisuTanium 0.1.6 can still open your data after this update, but it does not run schedules with the new repeat choices, and it reads a limit of 0 as its lowest limit. Versions 0.1.3 to 0.1.5 can refuse the data, as before. Replies that use tools were tried on Windows with the real Google Gemini and OpenRouter, each with a few models, and worked. The other providers and the scheduled runs were tested only with imitation servers and made-up data. If something fails with your provider, please report it.
 ```
@@ -38,8 +38,8 @@ GOOD TO KNOW. RisuTanium 0.1.6 can still open your data after this update, but i
 | PR | What | In the notes |
 |---|---|---|
 | #3061, #3068, #3074, #3084, #3092, #3103, #3108, #3117, #3131, #3139 | sync folder on PCs and Android | yes |
-| #3079, #3087, #3094, #3106, #3129, #3132, #3133, #3136 | desktop schedules: tools, servers, folders, pause, programs, changes, deletes | yes; the checklist change is not named |
-| #3134, #3135, #3138, #3140 | the same on a server | yes; the checklist change is not named |
+| #3079, #3087, #3094, #3106, #3129, #3132, #3133, #3136 | desktop schedules: tools, servers, folders, pause, programs, changes, deletes | yes |
+| #3134, #3135, #3138, #3140 | the same on a server | yes |
 | #3112, #3123, #3130 | limits without maximums, late start, new repeats | yes |
 | #3115, #3118, #3124 | schedules use notes and past chats, and summarize | yes |
 | #3069 | scheduled replies keep their tool steps | no: small |
@@ -64,4 +64,7 @@ GOOD TO KNOW. RisuTanium 0.1.6 can still open your data after this update, but i
 | #3146 | faster plugin and persona lists | yes |
 | #3082 | a stored call of an undeclared tool is sent as text | no: small |
 | #3083, #3090, #3098, #3104, #3111, #3113, #3114, #3120, #3125, #3127, #3128, #3137, #3148, #3149 | records, sizing, tests | no |
-| #3151, #3155, upstream merge | defaults of unset toggles, dependency updates, a safety check for the sync folder | to be added when they are on `main` |
+| #3151 | unset toggles read 0 or empty text, RapidCBS 0.3.4, `tar` 8.2.2 | yes; `tar` is in no app build and not named |
+| #3158 | `ws` 8.23.4 for the Node server, four published advisories | yes |
+| #3156 | a sync root that needs an unknown feature counts as newer | no: no such root exists yet |
+| #3157, #3159 | record of the check on real services; upstream recorded up to `c39132e74` | no |
