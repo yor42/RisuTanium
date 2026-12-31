@@ -26,7 +26,10 @@ export const SYNCED_SIDE_IDS: readonly StoreSideSectionId[] = [
     'side.chromemory-vectors',
 ]
 
-/** The side row version this build writes and reads. */
+/**
+ * The side row version this build writes and reads. A build that adds a synced side gives that side a version above this one:
+ * a build that does not know the side then stops, where it would otherwise push roots without it.
+ */
 export const SIDE_VERSION = 1
 
 /** The stand-in for the oid of an unreadable side: 32 zero bytes. A fresh copy each call. */

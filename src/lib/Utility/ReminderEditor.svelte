@@ -2,6 +2,7 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { confirmReminderCard, type CardRef, type CardValues } from 'src/ts/process/utility/schedules/remindCardCommands'
+    import { askAboutBattery } from 'src/ts/process/utility/schedules/batteryNotice'
     import { createRemind, editRemind } from 'src/ts/process/utility/schedules/remindCommands'
     import { cardFailureText, failureText } from 'src/ts/process/utility/schedules/remindCopy'
     import type { RemindFields } from 'src/ts/process/utility/schedules/remindRule'
@@ -75,6 +76,7 @@
                 alertToast(savedText(confirmed))
                 onsaved?.()
                 onclose()
+                void askAboutBattery()
                 return
             }
             const result = editing === undefined
@@ -87,6 +89,7 @@
             alertToast(savedText(result))
             onsaved?.()
             onclose()
+            void askAboutBattery()
         } catch (caught) {
             console.error('Reminders: The editor could not save:', caught)
             error = language.reminders.failGeneric

@@ -176,6 +176,11 @@ sealed class BridgeCommand {
   data class RemindAskPermission(val id: Int?) : RemindCommand()
   data class RemindMalformed(val id: Int, val method: String) : RemindCommand()
 
+  // The battery setting of the app. State needs an id to be answered; opening the settings has no answer.
+  sealed class BatteryCommand : BridgeCommand()
+  data class BatteryState(val id: Int) : BatteryCommand()
+  object BatteryOpenSettings : BatteryCommand()
+
   // The device-voice bridge. Every command carries the page nonce first; a request without an integer id
   // has nobody to answer and is dropped, and so is any command with a wrong argument list.
   sealed class TtsCommand : BridgeCommand() {
@@ -232,6 +237,7 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "appUpdate" -> appUpdateCommand(method, args, id)
   "sched" -> schedCommand(method, args, id)
   "remind" -> remindCommand(method, args, id)
+  "battery" -> batteryCommand(method, args, id)
   "tts" -> ttsCommand(method, args, id)
   else -> null
 }
@@ -474,6 +480,16 @@ private fun remindCommand(method: String, args: List<Any?>, id: Any?): BridgeCom
   if (method == "clear") return if (args.isEmpty()) BridgeCommand.RemindClear(requestId) else malformed
   val json = (args.singleOrNull() as? String)?.takeIf { it.length <= REMIND_ARG_MAX } ?: return malformed
   return if (method == "sync") BridgeCommand.RemindSync(requestId, json) else BridgeCommand.RemindAck(requestId, json)
+}
+
+// Neither command takes an argument. A state request without an integer id has nobody to answer.
+private fun batteryCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
+  if (args.isNotEmpty()) return null
+  return when (method) {
+    "state" -> intArg(id)?.let { BridgeCommand.BatteryState(it) }
+    "openSettings" -> BridgeCommand.BatteryOpenSettings
+    else -> null
+  }
 }
 
 // The url is a bounded string (native re-validates it against the release pattern); size and

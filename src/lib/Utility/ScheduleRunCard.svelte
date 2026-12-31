@@ -2,6 +2,7 @@
     import { language } from 'src/lang'
     import { alertToast } from 'src/ts/alert'
     import { nodeProgramState } from 'src/ts/process/mcp/nodePrograms'
+    import { askAboutBattery } from 'src/ts/process/utility/schedules/batteryNotice'
     import { createRun, editRun, prepareRun, type RunFields, type RunInput, type RunRepeatInput } from 'src/ts/process/utility/schedules/runCommands'
     import { failureText, limitsText, nodeZoneLine, runTimesText } from 'src/ts/process/utility/schedules/runCopy'
     import { lastNodeRunnerNote, lastNodeRunnerZone, readNodeRunnerNote } from 'src/ts/process/utility/schedules/nodeRunnerNote'
@@ -447,6 +448,7 @@
             alertToast(!result.armed ? language.scheduledRuns.savedNotArmed : result.programsNotAllowed ? language.scheduledRuns.savedProgramsNotAllowed : language.scheduledRuns.saved)
             onsaved?.()
             onclose()
+            void askAboutBattery()
         } catch (caught) {
             console.error('Scheduled runs: The card could not save:', caught)
             error = language.scheduledRuns.failGeneric

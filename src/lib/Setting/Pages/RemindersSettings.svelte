@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, untrack } from 'svelte'
     import { language } from 'src/lang'
+    import { openBatterySettings, readBatteryExempt } from 'src/ts/android/batteryHost'
     import { isAndroidPage } from 'src/ts/android/remindHost'
     import { openNotificationSettings } from 'src/ts/android/replyNotifications.svelte'
     import { alertConfirm } from 'src/ts/alert'
@@ -8,6 +9,7 @@
     import { isMobile, isNodeServer } from 'src/ts/platform'
     import { getSavedConversation } from 'src/ts/process/utility/conversations/conversationStore'
     import { conversationTitle as shownTitle } from 'src/ts/process/utility/conversations/conversationTitle'
+    import { askAboutBattery } from 'src/ts/process/utility/schedules/batteryNotice'
     import { canNotify } from 'src/ts/process/utility/schedules/pageCanNotify'
     import {
         countMissed, deleteRemind, dismissAllMissed, dismissRemind, listRemind, setSwitch, turnOnAgain,
@@ -118,6 +120,31 @@
     const serverSends = $derived(server !== undefined && server.push && !server.unreadable)
 
     const android = isAndroidPage()
+
+    // True only while the host says the app is not exempt from battery optimization; an unknown state shows nothing.
+    let batteryHeld = $state(false)
+    onMount(() => {
+        if (!android) {
+            return
+        }
+        let reads = 0
+        async function read(): Promise<void> {
+            const mine = ++reads
+            const exempt = await readBatteryExempt()
+            if (mine === reads) {
+                batteryHeld = exempt === false
+            }
+        }
+        // The person changes the setting outside the app, so it is read again each time the page is shown.
+        const onShown = (): void => {
+            if (document.visibilityState === 'visible') {
+                void read()
+            }
+        }
+        document.addEventListener('visibilitychange', onShown)
+        void read()
+        return () => { document.removeEventListener('visibilitychange', onShown) }
+    })
 
     function needsNotificationSettings(derived: RemindDerived): boolean {
         return android && derived.kind === 'missed' && derived.reason === REMIND_MISSED_REASONS.notificationsOff
@@ -232,6 +259,9 @@
 
     async function onSwitch(on: boolean): Promise<void> {
         await run(() => setSwitch(on))
+        if (on) {
+            void askAboutBattery()
+        }
     }
 
     async function onAllowNotifications(): Promise<void> {
@@ -273,6 +303,12 @@
 </script>
 
 <h2 class="mb-2 text-2xl font-bold mt-2">{language.reminders.title}</h2>
+{#if batteryHeld}
+    <p class="mb-2 text-textcolor2" data-testid="reminders-battery">{language.reminders.batteryNote}</p>
+    <div class="mb-4">
+        <Button className="min-h-11" styled="outlined" onclick={openBatterySettings}>{language.reminders.openAppSettings}</Button>
+    </div>
+{/if}
 <h3 class="mb-2 text-lg font-semibold">{language.scheduledRuns.remindersHeading}</h3>
 
 <div class="mb-4">

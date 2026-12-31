@@ -4,6 +4,7 @@
     import { readReminderCards, type ReminderCard, type ReminderCardsRead } from 'src/ts/process/utility/conversations/reminderCards'
     import type { CardStanding } from 'src/ts/process/utility/conversations/reminderCardView'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
+    import { askAboutBattery } from 'src/ts/process/utility/schedules/batteryNotice'
     import {
         confirmReminderCard, dismissReminderCard, readCardView, type CardRef,
     } from 'src/ts/process/utility/schedules/remindCardCommands'
@@ -86,6 +87,7 @@
                 setFailure(card.n, cardFailureText(result))
             } else {
                 notSent = { ...notSent, [card.n]: result.notSent === true }
+                void askAboutBattery()
             }
         } catch (error) {
             console.error('Reminders: A reminder card could not be confirmed:', error)
