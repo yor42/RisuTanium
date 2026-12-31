@@ -47,7 +47,7 @@ function ctxWith(db: Partial<Database>): SettingContext {
 describe('Advanced page sections', () => {
     test('the groups come in the specified order', () => {
         expect(ADVANCED_SHELL_SECTIONS.map((candidate) => candidate.id)).toEqual([
-            'adv.request', 'adv.lorebook', 'adv.chatload', 'adv.display', 'adv.prompt', 'adv.trouble',
+            'adv.request', 'adv.tools', 'adv.lorebook', 'adv.chatload', 'adv.display', 'adv.prompt', 'adv.trouble',
             'adv.gates', 'adv.experimental', 'adv.unrecommended', 'adv.custom',
         ])
         for (const candidate of ADVANCED_SHELL_SECTIONS) {
@@ -66,7 +66,8 @@ describe('Advanced page sections', () => {
         expect(unrecommended.when?.({ useExperimental: false, showUnrecommended: true } as Database)).toBe(true)
         expect(unrecommended.when?.({ useExperimental: true, showUnrecommended: false } as Database)).toBe(false)
         for (const candidate of ADVANCED_SHELL_SECTIONS) {
-            if (!candidate.collapsed) expect(candidate.when, candidate.id).toBeUndefined()
+            // The tool sections have a page gate of their own, which reads no flag of the profile.
+            if (!candidate.collapsed && candidate.id !== 'adv.tools') expect(candidate.when, candidate.id).toBeUndefined()
         }
     })
 
