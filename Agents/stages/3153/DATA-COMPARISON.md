@@ -1,6 +1,6 @@
 # Saved data, server files and permissions: 0.1.6 against 0.1.7
 
-Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. PR #3151, ticket #3155 and the upstream merge are not in this text yet. An independent check read both sides (2026-12-31): no row was false, no lost data was found, and its corrections are in. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
+Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. Ticket #3155 is added in section 5. PR #3151 and the upstream merge are not in this text yet. An independent check read both sides (2026-12-31): no row was false, no lost data was found, and its corrections are in. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
 
 ## 1. Result
 
@@ -61,9 +61,9 @@ Two rare cases, without data loss:
 Section 5 of the 0.1.6 comparison no longer holds: `offered.ts` is gone, and the row "Sync folder" is in release builds for desktop and Android. No released build has written a sync folder before.
 
 - **Format check before the freeze** (independent review, source only): nothing must change. A later build can always make 0.1.7 stop by raising a version that 0.1.7 checks before anything else.
-- **One recommendation, with lane A:** a root with an unknown name in `manifest.req` should count as "newer". Today only the pull checks it, so "Keep mine" on 0.1.7 can replace a sync of a later version. Without a code change, every build that adds a name to `req` must also raise `rts` or a member of `max`.
+- **Closed before the freeze (#3155, PR #3156, MC-17690):** a root with an unknown name in `manifest.req` counts as written by a newer version, on the page and in Rust, so the sync stops before it asks, writes or deletes. Before, only the pull checked this, and "Keep mine" could replace a sync of a later version. What is written did not change.
 - **Rules for later builds:** raise `rts` or `max` also for a new `omitted` kind, a new inlay record or a new bucket column; start a new synced side at version 2; put new things in a new top-level folder whose name does not start with `risutanium-sync`.
-- `Agents/stages/410/DESIGN.md` section 2.1 describes another pack header than the code writes. The code is the reference.
+- `Agents/stages/410/DESIGN.md` described another pack header and other id inputs than the code writes. It is corrected with this release; where the two differ, the code is the reference.
 - On the device: `.sync-folder.json`, `sync-base-<id>.json` with its `.table` and `-damaged-<n>` files, folders under `sync-stage/`, the IndexedDB database `risutanium-sync-marks`, `risutanium.sync.receipt` in `localStorage` and, on Android, a folder permission row with `use: "sync"`.
 - **What taking over another device's data replaces** outside the main store: assets, inlay pictures, Iris history, Google search data, both memory vector stores, plugin storage, plugin `localStorage` and the records of tool calls. It does not touch plugin permissions, connection keys of the device or `consent/` files.
 

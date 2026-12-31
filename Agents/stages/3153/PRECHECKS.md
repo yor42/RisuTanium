@@ -7,7 +7,7 @@ Refs #3153. Agent-prepared. The agent holds no key, starts no release build, pub
 | Check | Result |
 |---|---|
 | Version agreement on this branch (`node util/checkVersionAgreement.mjs`) | 0.1.7, versionCode 1007 |
-| Freeze | not started: PR #3151, ticket #3155 and the upstream merge PR are still to come |
+| Freeze | not started: PR #3151 and the upstream merge PR are still to come |
 | `android-release` environment | the four `ANDROID_KEY*` secrets and the variable `ANDROID_RELEASE_CERT_SHA256` are present |
 | `desktop-release` environment | the two `TAURI_SIGNING_PRIVATE_KEY*` secrets are present |
 | Release workflows | `release-desktop.yml` and the Android workflow it calls have no change since 0.1.6; only `rust-check.yml` changed (two paths) |
@@ -19,7 +19,7 @@ Refs #3153. Agent-prepared. The agent holds no key, starts no release build, pub
 ## 2. Before the dispatch
 
 1. The update test of this folder has passed on a Node server, Windows and a Note 9.
-2. PR #3151, ticket #3155 (unknown feature names in a sync) and the upstream merge PR are on `main`, and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
+2. PR #3151 and the upstream merge PR are on `main` (#3155 is, since `c9f0b6deb`), and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
 3. The check of Hybrid with tools on real services has a result, and the notes say what it was.
 4. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch: the build uses whatever `main` holds at that moment.
 5. Section 1 is read again.
