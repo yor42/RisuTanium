@@ -1,6 +1,6 @@
 # Saved data, server files and permissions: 0.1.6 against 0.1.7
 
-Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. PR #3151 and the upstream merge after it are not in this text yet. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
+Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. PR #3151, ticket #3155 and the upstream merge are not in this text yet. An independent check read both sides (2026-12-31): no row was false, no lost data was found, and its corrections are in. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
 
 ## 1. Result
 
@@ -23,17 +23,17 @@ Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on 
 |---|---|---|
 | Schedules | repeat every few hours, or monthly | 0.1.4 to 0.1.6 keep the schedule and never run it. 0.1.3 has no schedules |
 | Schedule state (`consent/schedule-state.json`) | permissions `appData` and `deletes`; `lateMinutes`; limits without a maximum, 0 for none | 0.1.4 to 0.1.6 ignore the permissions, and saving the schedule there drops them. **They read 0 as the smallest limit and a large value as their old maximum.** Reading does not change the file |
-| Suggestion cards | more settings; an Undo record; a stamp on "delete" suggestions | 0.1.6 shows a waiting settings card with a new setting as unusable, and a decision there drops the suggestion. It keeps the Undo record without a button, and applies a delete card without the check for later changes (inferred) |
+| Suggestion cards | more settings; an Undo record; a stamp on "delete" suggestions | 0.1.6 shows a waiting settings card with a new setting as unusable, and a decision there drops the suggestion. It keeps the Undo record without a button, and applies a delete card without the check for later changes that a schedule makes in 0.1.7 |
 | Conversations | tool steps, a checklist and a summary from scheduled runs | the same shapes that 0.1.6 has |
 | Workspaces | pictures as text, the text of PDFs, sizes above the old limits | 0.1.6 keeps them, shows a picture as text (inferred), and refuses some writes above its limits |
-| Voice profiles | style, own style text, speaking motion | 0.1.6 keeps them; a copy made there leaves them out |
+| Voice choice of an assistant (`consent/voice-profiles.json`) | style, own style text, speaking motion | 0.1.6 keeps them; a copy made there leaves them out |
 | MCP servers | `http:` addresses with a name or in the 100.64/10 range | 0.1.6 keeps the entry and does not connect |
-| Memory and custom models | recall sizes, wait for the query, threshold for an own embedding model, reasoning settings | kept and ignored (inferred) |
+| Memory and custom models | recall sizes, wait for the query, threshold for an own embedding model, reasoning settings | kept and ignored (custom models: inferred) |
 | Lore and `maxResponse` | no upper limit | stored as before. Not checked against every old reader |
 | New `consent/` files | `tool-pauses`, `auto-approve`, `loose-tools`, `mcp-limits`, `workspace-limits`, `mcp-own-programs`, `runner-plugins` | not read. In no backup |
 | `localStorage` | choices of one device (push, battery question, online voices, embedding on the phone and others) | not read. In no backup |
 
-A restore made in an older version does not clear `auto-approve.json` and `tool-pauses.json`, so auto-approve choices count again after a later update.
+**What a restore clears:** in 0.1.7 it clears `auto-approve`, `tool-pauses`, `runner-plugins` and the push reminders of the server. `loose-tools`, `mcp-own-programs`, `mcp-limits` and `workspace-limits` stay. A restore made in an older version clears none of these files, so auto-approve choices and plugins allowed on the runner count again after a later update.
 
 ## 4. Node server (`server/node`)
 
@@ -64,7 +64,8 @@ Section 5 of the 0.1.6 comparison no longer holds: `offered.ts` is gone, and the
 - **One recommendation, with lane A:** a root with an unknown name in `manifest.req` should count as "newer". Today only the pull checks it, so "Keep mine" on 0.1.7 can replace a sync of a later version. Without a code change, every build that adds a name to `req` must also raise `rts` or a member of `max`.
 - **Rules for later builds:** raise `rts` or `max` also for a new `omitted` kind, a new inlay record or a new bucket column; start a new synced side at version 2; put new things in a new top-level folder whose name does not start with `risutanium-sync`.
 - `Agents/stages/410/DESIGN.md` section 2.1 describes another pack header than the code writes. The code is the reference.
-- On the device: `.sync-folder.json`, `sync-base-<id>.json` and, on Android, a folder permission row with `use: "sync"`.
+- On the device: `.sync-folder.json`, `sync-base-<id>.json` with its `.table` and `-damaged-<n>` files, folders under `sync-stage/`, the IndexedDB database `risutanium-sync-marks`, `risutanium.sync.receipt` in `localStorage` and, on Android, a folder permission row with `use: "sync"`.
+- **What taking over another device's data replaces** outside the main store: assets, inlay pictures, Iris history, Google search data, both memory vector stores, plugin storage, plugin `localStorage` and the records of tool calls. It does not touch plugin permissions, connection keys of the device or `consent/` files.
 
 ## 6. Platform permissions and outside connections
 
@@ -72,4 +73,8 @@ Section 5 of the 0.1.6 comparison no longer holds: `offered.ts` is gone, and the
 - **Desktop:** no capability file changed. A new command allows a program at run time, only when the user listed it.
 - **npm and Rust packages:** unchanged up to `25825dd87`.
 - **New connections, all off by default:** push services of the browser makers (from the Node server), the maker of an online system voice (Android), and huggingface.co for embedding models on phones.
-- **Changed without a switch:** schedules that already exist also send remembered notes and matching past chats to the chosen AI provider where memory is on, and a long conversation is summarized with one more request.
+- **Changed without a switch:**
+  - Schedules that already exist also send remembered notes and matching past chats to the chosen AI provider where memory is on, and the checklist and notes about suggestion cards of the conversation. A long conversation is summarized with one more request.
+  - Utility and Hybrid appear on every page of a Node server. 0.1.6 needed a paired schedule runner.
+  - Android asks one question about the battery setting when reminders or schedules are in use.
+  - A question that waits while the app is in the background posts a system notice.
