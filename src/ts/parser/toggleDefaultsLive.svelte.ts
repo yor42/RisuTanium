@@ -101,7 +101,7 @@ function stretchDefaultsOf(owner: Owner, chat: Chat | undefined): ToggleDefaults
 }
 
 /**
- * Author defaults a run of `owner`/`chat` reads, by variable name. The value depends only on (owner, chat) and the
+ * Defaults a run of `owner`/`chat` reads for unset toggles, by variable name. The value depends only on (owner, chat) and the
  * definitions; the selection decides only which cache serves it, in this order:
  * 1. The identity check runs untracked first, so a non-selected reader neither gains a dependency on the selection nor
  *    touches the selection deriveds.
@@ -127,7 +127,7 @@ export function toggleDefaultsFor(owner: Owner, chat: Chat | undefined): ToggleD
     return stretchDefaultsOf(owner, chat)
 }
 
-/** The author default of one `toggle_<key>` variable for the subject's run, or for the selection when there is none. */
+/** The default (author, then type) of one `toggle_<key>` variable for the subject's run, or for the selection when there is none. */
 export function engineToggleDefault(key: string, subject?: RunSubject): string | undefined {
     let owner: Owner
     let chat: Chat | undefined

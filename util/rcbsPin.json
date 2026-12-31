@@ -1,7 +1,7 @@
 {
-    "version": "0.3.2",
-    "wasmSha256": "9085eef73e716196292a642efaaff3ec51a886348cda390a6f5c0584e0e28cc0",
-    "wasmLength": 483454,
+    "version": "0.3.4",
+    "wasmSha256": "cb84dc59d8b7d3fdd42d65ff53ebe5613191edcae8047f1d61c9fb5e8260a9f2",
+    "wasmLength": 485202,
     "wasmImports": [
         "env.set_chat_var",
         "env.utc_offset",
@@ -23,6 +23,6 @@
         "env.get_text"
     ],
     "wasmExports": ["memory", "ctx_buf", "out_len", "out_ptr", "render", "src_buf"],
-    "glueSha256": "2ec527920ff80577b6e468dde30da78c4460970b7a1d3fed60cd97a44b886271",
-    "tarballIntegrity": "sha512-FW9zpLwDGh6Xb2iPUH+aCC/p7B45NNvB+SSNRNe4bUTycR3Jb8Gw+OKOUpwS13PKfqwhjGlqJbPxDUC37IyB3Q=="
+    "glueSha256": "f565b188a74de4514b03c474dbaddc30fbfc9c7067709e8d60e1db170e388258",
+    "tarballIntegrity": "sha512-q4ElFULLdY56w7bNZ+Y2QeYu6VYbQQ7OZlmuRZRQfsn5yrfP10cZp8pliJVdwsOhTmMwPcryUCd8VGbQBfFqXg=="
 }

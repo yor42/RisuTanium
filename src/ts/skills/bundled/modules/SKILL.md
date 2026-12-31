@@ -53,7 +53,7 @@ Read a toggle with `{{getglobalvar::toggle_key}}`, or branch on it with `{{#when
 - A select reads the position of the chosen option, counting from 0. It does not read the option's text.
 - The default is the fifth field. For a checkbox only the exact text 1 means on. For a select it is the exact option text (case matters). Other types ignore it.
 - When two rows define the same key, the first row decides.
-- A toggle nobody has set reads its default. With no default it reads the text null.
+- A toggle nobody has set reads its default. With no default a checkbox or select reads 0 and a text or textarea reads empty.
 
 ## Apply Module
 

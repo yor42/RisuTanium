@@ -1,6 +1,9 @@
 import { parseToggleSyntax, type sidebarToggleValue } from '../util'
 
-/** Author defaults by variable name (`toggle_<key>`), in the stored encoding: '1' for a checkbox, the decimal option index for a select. */
+/**
+ * What an unset toggle reads as, by variable name (`toggle_<key>`), in the stored encoding. Every defined value row has an
+ * entry: its author default ('1' for a checkbox, the decimal option index for a select), else its type default.
+ */
 export type ToggleDefaults = ReadonlyMap<string, string>
 
 export const NO_TOGGLE_DEFAULTS: ToggleDefaults = Object.freeze(new Map<string, string>()) as ToggleDefaults
@@ -25,6 +28,11 @@ export function defaultValueOf(row: sidebarToggleValue): string | undefined {
     return undefined
 }
 
+/** The value of an unset row without an author default, as upstream RisuAI reads it: '0' for a checkbox or select, '' for text. */
+export function typeDefaultOf(row: sidebarToggleValue): string {
+    return row.type === 'text' || row.type === 'textarea' ? '' : '0'
+}
+
 const MEMO_SIZE = 4
 const memo: { texts: readonly (string | undefined)[], defaults: ToggleDefaults }[] = []
 
@@ -42,26 +50,33 @@ function sameTexts(a: readonly (string | undefined)[], b: readonly (string | und
 
 function computeDefaults(texts: readonly (string | undefined)[]): ToggleDefaults {
     const decided = new Set<string>()
+    const authored = new Map<string, string>()
     const found = new Map<string, string>()
     for (const row of parseToggleSyntax(texts.map((text) => text ?? '').join('\n'))) {
         if (row.type === 'group' || row.type === 'groupEnd' || row.type === 'caption' || row.type === 'divider') {
             continue
         }
-        // The first definition of a key decides, even when it carries no default.
+        const name = `toggle_${row.key}`
+        // Of a key defined more than once, the last definition gives the type default, as upstream.
+        found.set(name, typeDefaultOf(row))
+        // The first definition decides about an author default, even when it carries none.
         if (decided.has(row.key)) {
             continue
         }
         decided.add(row.key)
         const value = defaultValueOf(row)
         if (value !== undefined) {
-            found.set(`toggle_${row.key}`, value)
+            authored.set(name, value)
         }
+    }
+    for (const [name, value] of authored) {
+        found.set(name, value)
     }
     return found.size === 0 ? NO_TOGGLE_DEFAULTS : found
 }
 
 /**
- * Author defaults of the given definition texts, in source order. The result is memoised on the texts (4 entries, least
+ * Defaults of the given definition texts, in source order. The result is memoised on the texts (4 entries, least
  * recently used evicted), so alternating callers share one parse and equal inputs return the same map.
  */
 export function toggleDefaultsOf(texts: readonly (string | undefined)[]): ToggleDefaults {
@@ -104,8 +119,8 @@ export function isSetValue(value: string | undefined): value is string {
 }
 
 /**
- * The value a reader sees for a toggle variable: a set local value, else a set shared value, else the author default,
- * else the shared value or 'null'. `fallback` runs only on the unset path.
+ * The value a reader sees for a toggle variable: a set local value, else a set shared value, else the default of its
+ * definition (author, then type), else, for a key nothing defines, the shared value or 'null'. `fallback` runs only on the unset path.
  */
 export function effectiveGlobalValue(local: string | undefined, shared: string | undefined, fallback: () => string | undefined): string {
     if (isSetValue(local)) {

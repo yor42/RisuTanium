@@ -970,7 +970,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return getGlobalChatVar(args[0], matcherArg.subject)
         },
         alias: [],
-        description: 'Gets the value of a global chat variable by name. Global variables are shared across all chats and characters. Returns the text null (not an empty string) when the variable was never set and has no default value.\n\nUsage:: {{getglobalvar::variableName}}',
+        description: 'Gets the value of a global chat variable by name. Global variables are shared across all chats and characters. Returns the text null (not an empty string) when the variable was never set and has no default value. A defined toggle without a value or default returns 0, or an empty string if it is text.\n\nUsage:: {{getglobalvar::variableName}}',
     });
 
     registerFunction({
