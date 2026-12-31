@@ -65968,3 +65968,60 @@ Kind: product ruling
 
 - Question: scheduled messages stop arriving on the Tab S9 (Android 16) once the app has been hidden for a while, because the tablet delivers the alarm only when the app is opened. File an issue, only record it, or accept it as a limit of the device?
 - Ruling: "Yes, file the issue (Recommended)". Filed as #3147. It first finds out whether the battery setting "Unrestricted" helps, and if so has the app point users to it. The fix is its own ticket.
+
+### MC-17650 — #3147: tablet test of the battery setting "Unrestricted", with a night, 2026-12-30
+
+Kind: product ruling
+
+- Question: may the session test on the Tab S9 why scheduled messages stop once the app has been hidden? Only the test app "RisuTanium Measure", made-up data. The session installs a test build, opens the app, types and taps in it, sets scheduled messages and one reminder, and presses Home. About 50 minutes with the battery setting as it is, then the maintainer chooses "Unrestricted" by hand and the same 50 minutes run again. The maintainer sets it back by hand at the end; the test messages are deleted and the test app stays. If the app gets a notice about the setting, one more test build is installed later to check the notice and its button (about 15 minutes). The night variant leaves "Unrestricted" on while the tablet is unplugged from evening to morning.
+- Ruling: "Yes, with the night (Recommended)". It covers these runs only; every other tablet run is still asked (MC-2776).
+- Rejected: "Yes, daytime only"; "No tablet test".
+
+### MC-17651 — #3147: the default limit for late scheduled runs stays 15 minutes, 2026-12-31
+
+Kind: product ruling
+
+- Question: should the default late limit stay at 15 minutes? A run that Android delivers later is marked as missed instead of sent. In the unplugged night with "Unrestricted" the four runs came 9:27, 9:27, 5:42 and 0:42 late. By Android's source a run set hours ahead can come up to 60 minutes late; one night on one tablet did not show that. The limit can already be changed under "Limits".
+- Ruling: "Keep 15 minutes (Recommended)".
+- Rejected: "Raise it to 60 minutes"; "Decide later".
+
+### MC-17690 — #3155: a synced root that lists an unknown feature name counts as written by a newer version, in 0.1.7, 2026-12-31
+
+Kind: product ruling
+
+- Question (from the issue text): a synced root lists the store features it needs in `manifest.req`, and only the pull checks for names this build does not know. When a later version adds a kind of data marked only by a new name, a device on 0.1.7 with its own unsynced changes gets the ordinary question which side to keep; "Keep mine" goes through, and the newer device can lose its changes since the last sync. Should such a root count as newer, so that the run stops with "written by a newer version" before it asks, writes or deletes anything, and should this go into 0.1.7, while no released version has written a sync folder?
+- Ruling: "Add it to 0.1.7 (Recommended)". It holds on the page and in Rust. What is written does not change.
+
+### MC-17660 — #3150 A toggle nobody has set reads 0 or empty text, as upstream, 2026-12-30
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by the #3150 ticket session). Date: 2026-12-30. Sweep ref: none.
+- Asked: whether a toggle that a card, module or preset defines and the user never touched should read `0` (checkbox, select) or empty text (text, textarea) instead of `null`, as upstream does since `579415afb` and `37a77f62e`. The question named the 2026-11-21 answer it changes and that a card checking for the word `null` behaves differently.
+- Answer: "Yes, like upstream (Recommended)". Not chosen: "No, keep "null"".
+- Decided: the order is the user's value, the author default (`MC-3012`), the type default, and `null` only for a key nothing defines. It also holds after a Reset and in both parsers. Nothing is written into saved data.
+- Amends `MC-3013` item 2 (prompts read `null` after a Reset). `MC-3014` stands: upstream still ignores the author default.
+- Related: `MC-175`, `MC-3012`, `MC-3013`, `MC-3014`.
+
+This session's wording, not the maintainer's: a stored empty or `null` value counts as unset, as it already did for author defaults, so such a toggle reads its type default where upstream shows the stored text.
+
+### MC-17661 — #3150 RapidCBS 0.3.4 is taken after the normal release age, 2026-12-30
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by the #3150 ticket session). Date: 2026-12-30. Sweep ref: none.
+- Asked: what to do with RapidCBS 0.3.4 (published 2026-12-28T11:17Z), which fixes neither the month names of #2964 nor removes the allocation budget. Options: update after the 3-day release age, update now with an exception, or skip it.
+- Answer: "Update, but wait (Recommended)". No `minimumReleaseAgeExclude` entry for 0.3.4; it installs from 2026-12-31T11:17Z on.
+- Consequence: #2964 stays open until a RapidCBS version with the month fix is out, and the fork keeps its allocation-limit message (`MC-15958`), which upstream removed.
+- Related: `MC-15811`, `MC-15958`, `MC-9400`, #2964.
+
+### MC-17670 — #3153 The release notes text of 0.1.7 is approved, 2026-12-31
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by the #3153 ticket session). Date: 2026-12-31. Sweep ref: none.
+- Asked: whether `Agents/stages/3153/release-notes-0.1.7.txt` is the release notes text of 0.1.7. The file was sent with the question. The question named the three independent checks, and that the text says which providers were tried for real and which only with imitation servers.
+- Answer: "Approve the text (Recommended)". Not chosen: "Change something first".
+- Decided: this text goes into the app and on the release page as it is. A change of the text needs a new question.
+- Not decided by this: starting the build, publishing the draft and updating the own phone. Those stay with the maintainer.
+- Related: `MC-16390`.
