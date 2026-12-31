@@ -1357,6 +1357,11 @@ pub(crate) const MAX_FRAME_FMT: u64 = 1;
 pub(crate) const MAX_CODEC: u64 = 0;
 pub(crate) const MAX_SIDE_VERSION: u64 = 1;
 pub(crate) const KNOWN_UNIT_TYPES: std::ops::RangeInclusive<u64> = 1..=33;
+/// The feature names of `manifest.req` this build reads, sorted: the page's `KNOWN_REQ`.
+pub(crate) const KNOWN_REQ: [&str; 9] = [
+    "chat-alt", "chat-alt-shared", "chat-drafts", "mcp-servers", "module-buckets", "skill-library", "task-presets",
+    "utility-conversations", "utility-workspaces",
+];
 const ASSET_BUCKETS: usize = 256;
 const INLAY_BUCKETS: usize = 64;
 
