@@ -902,3 +902,25 @@ Neither this PR nor the port changes a stored shape, `.bin`, `.rtb` or migration
 - Update install over the published 0.1.4 and two release-note sentences: `Agents/stages/2919/STAGE_HANDOFF.md`, for the next release ticket.
 - Android Back with the classic chat menu open, found in the device check and not caused by the port: #2945.
 - **Next merge:** done by this PR (upstream fetched again on 2026-12-25, no newer commit). The next range starts at `git log --first-parent d7eba8929..upstream/main`.
+
+## 2026-12-31 — hand ports of upstream/main `d7eba8929..c39132e74` (triage and port #3150; `-s ours` merge in this PR)
+
+**Upstream range:** `d7eba8929..c39132e74`: 6 commits by `git log` (upstream versions 2026.12.243 and 2026.12.244). The upstream commit recorded as merged is `c39132e74800087086718516d1dd130a71b0fd5b`. Triage: `Agents/stages/3150/STAGE_HANDOFF.md`. Strategy `ours`: the merge commit changes no file; `git rev-list --count HEAD..upstream/main` is 0 after it. Recipe as MC-2341, MC-2976 and MC-4470: the port first, then this merge commit with a merge commit, never a squash.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `9b20d6629` RapidCBS 0.3.4, message for an exceeded allocation budget removed | PORTED in part (#3150, PR #3151; `MC-17661`) | The engine moved to 0.3.4 with an exact pin. The message stays: 0.3.4 still throws the allocation budget error (`MC-15958`). |
+| `579415afb`, `37a77f62e` a global toggle that was never set reads `0` or empty text | PORTED (#3150, PR #3151; `MC-17660`) | Built into the fork's own default lookup, behind the author defaults of `MC-3012`; upstream's cache in `chatVar.svelte.ts` is not taken. |
+| `8712090f5`, `b0e982432` versions 2026.12.243 and 2026.12.244 | SKIPPED, suffix only | `appSubVer` and the suffix of `version.json` move to `up2026.12.244` in this PR. |
+| `c39132e74` merge commit | NOT APPLICABLE | It joins the commits above. |
+
+### Persistence
+
+Neither this PR nor the port changes a stored shape, `.bin`, `.rtb` or migration. An unset toggle's default is applied on reading and never stored.
+
+### Follow-ups
+
+- #2964 stays open: RapidCBS 0.3.4 still prints `AMpril` and `AMugust`. `rapidcbsHost.test.ts` fails once an engine update fixes it.
+- **Next merge:** done by this PR (upstream fetched again on 2026-12-31, no newer commit). The next range starts at `git log --first-parent c39132e74..upstream/main`.
