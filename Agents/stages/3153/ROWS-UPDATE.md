@@ -1,14 +1,14 @@
 # Update test 0.1.6 to 0.1.7 (#3153), 2026-12-31
 
-Refs #3153. Local builds with synthetic data, before any release build. The ticket session ran and judged the rows itself. Raw evidence stays in scratch under `%TEMP%\risu-b715\rel017rows\` and is not committed; paths below are relative to that folder. "Session output" marks an observation that was printed and not saved.
+Refs #3153. Local builds with synthetic data, before any release build. The ticket session ran the Node and Windows rows, a separate runner ran the phone row, and this session judged all of them. Raw evidence stays in scratch under `%TEMP%\risu-b715\rel017rows\` and is not committed; paths below are relative to that folder. "Session output" marks an observation that was printed and not saved.
 
 | Step | Node server | Windows | Note 9 |
 |---|---|---|---|
-| 1. Profile made in 0.1.6 | done | done | open |
-| 2. Update: everything stored is the same | **PASS** | **PASS** | open |
-| 3. Use in 0.1.7, new kinds of data | **PASS** | **PASS** | open |
-| 4. 0.1.6 over the data of 0.1.7, then 0.1.7 again | **PASS** | **PASS** | open |
-| Backups (`.rtb`, `.bin`) restored across both versions | not run | **PASS** | open |
+| 1. Profile made in 0.1.6 | done | done | done |
+| 2. Update: everything stored is the same | **PASS** | **PASS** | **PASS** |
+| 3. Use in 0.1.7, new kinds of data | **PASS** | **PASS** | **PASS** |
+| 4. 0.1.6 over the data of 0.1.7, then 0.1.7 again | **PASS** | **PASS** | **PASS** |
+| Backups (`.rtb`, `.bin`) restored | not run | **PASS**, across both versions | **PASS**, in 0.1.7 only |
 | 5. Short repeat on the final commit, with unset toggles | open | open | open |
 
 ## Inputs
@@ -18,6 +18,7 @@ Refs #3153. Local builds with synthetic data, before any release build. The tick
 | Old version | 0.1.6 = `85fd31b7515d5160669dc6b57cedb9a1ce72e2ae` |
 | Candidate of the Node row | `f6ca1c8ae2a5a79dcbb4792a12b19fb0cf6fe7cd` (main `25825dd87` with the version raised) |
 | Candidate of the Windows row | `b3f59aab3c09a1ca91a38d36f35173692fc1ba15` (with #3155), debug build, own identifier, SHA-256 `e478e674555d4187a8c17262f69a974801154f1562aaa0f561f5d4d416d70c06` |
+| Android builds | Debug builds with one local debug signature. SHA-256: 0.1.6 (versionCode 1006) `33dc262063bb20691b65e8d8c158d795b11c87e8e3a367ce7fcef862f2c1b738`, candidate `b3f59aab3` (1007) `8ff42baba3a46a6737cf4e3c56c069084df910731f867d5e7500fad61479725b` |
 | Base profile | `fx/common015.rtb`, SHA-256 `58ed186b938c329c0a04788eaee3f07f873c491b1f6f0fd2094110e58a6817de`, the common profile of the 0.1.6 rows |
 | Added in 0.1.6 (`tools/fixture016.sh`) | 6 tool rounds per reply, a daily schedule with tools, files and "Pause and ask me", a weekday and a weekly schedule, own limits (2000 tokens, 7 minutes, 12 runs a day), a module with four toggles that were never set, three rerolls in each of two memory chats |
 
@@ -60,3 +61,22 @@ After a restore, every schedule waits until it is turned on again, and the limit
 **Not covered:** no scheduled run was due, so none was carried out. The sync folder was not used. The restored `.bin` files were compared for all values between the versions, and with the source only for messages and counts.
 
 **Two mistakes of the test:** a first comparison passed because the 0.1.7 build did not exist yet, so the old data was compared with itself; it was deleted. A first update run had no switched-on schedule and no own limits, so it was repeated with them.
+
+## Note 9
+
+Phone `29f3cde9193f7ece`, Wi-Fi off, model answers over `adb reverse` from the mock on the PC. The profile is the 0.1.6 Windows profile with another mock port (`fx/phone016.rtb`), restored in 0.1.6, with two schedules switched on and the same limits. Details and screenshots: `ph/s/result.md`. This session repeated the comparisons.
+
+| Check | Observed |
+|---|---|
+| Update | No value gone or changed; one new value, `attachedImageSize`. The schedule file is identical, both schedules stay on. The app opens on the last chat without a dialog |
+| Use in 0.1.7 | 32 kept replies reached by swiping, none wrong. Rerolls, an edit, a Utility reply, an hourly and a monthly schedule, 0 runs a day, late start 60. All messages, kept replies and memories are there. All nine model requests carried the right key, so the stored keys still work after the update |
+| 0.1.6 over it (`install -r -d`, which users cannot do) | Opens. No value changed, the schedule file is identical. The two new schedules show "This run was made by a newer version of the app.", the limit of 0 shows as 1 |
+| 0.1.7 again | No value changed; all four schedules are on, the limits are 2000, 7, 0 and 60 |
+| `.rtb` into an empty profile | Everything equal except the two connection keys, which the phone encrypts anew at each restore |
+| `.bin` into an empty profile | All 1255 shown messages are there and equal. What is missing is what the question before the export names |
+
+- **Seen, and the same in 0.1.6:** each time a schedule is saved, the phone says "This connection can't be used for scheduled runs", because of the local mock address (inferred). A `.bin` restore builds the connections anew, with other internal numbers and another name; what points to them is changed with them.
+- **New in 0.1.7:** the page of the scheduled runs says that the phone may hold them back in the background, with a button to the app settings. The button was not pressed.
+- The main log has no crash of the app. The events log was not read.
+- Right after a restore, a first state copy twice met files that the app was just removing; the copy 20 s later was complete.
+- **Not covered:** the `.rtb` of 0.1.7 in 0.1.6, a scheduled run that comes due, and the approval notice of #3050, which is step 5 of A1 in `PRECHECKS.md`.
