@@ -747,12 +747,16 @@ fn s6_index_old_after_the_move_a_missing_asset_no_longer_stops() {
 
 #[test]
 fn s6_late_newer_the_clean_up_touches_nothing_and_writes_nothing() {
-    for late in ["newer", "set-up-twice"] {
+    for (cause, late) in [("max", "newer"), ("req", "newer"), ("copy", "set-up-twice")] {
         let (world, others) = folder_one();
         let chosen = choose(&list_at(&world, day(8)).items);
-        let arrived = if late == "newer" {
+        let arrived = if cause != "copy" {
             let mut body = world.body('o', &['h'], &[], world.tree);
-            body["max"]["frameFmt"] = json!(9);
+            if cause == "max" {
+                body["max"]["frameFmt"] = json!(9);
+            } else {
+                body["manifest"]["req"] = json!(["a-later-feature"]);
+            }
             world.put_root('o', &body);
             world.path(&ObjName::Root(id('o')))
         } else {

@@ -13,7 +13,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { Kdf } from '../../rtb/sealed/kdf'
 import { encodeFrame, UNIT_TYPE } from 'src/ts/storage/store2/format'
-import { FRAME_CODEC, FRAME_FMT, UNIT_TYPE_IDS } from 'src/ts/storage/store2/format/versions'
+import { FRAME_CODEC, FRAME_FMT, KNOWN_REQ, UNIT_TYPE_IDS } from 'src/ts/storage/store2/format/versions'
 import { WALK_TABLE, rowId } from 'src/ts/storage/store2/rtb/rows'
 import { encodeSideLine } from '../../rtb/sideLines'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, KIND_ASSET, KIND_BUCKET, assetBucketOf, assetOidFromName, bucketOids, buildBuckets, inlayBucketOf } from '../buckets'
@@ -480,18 +480,23 @@ function s6Base(): Obj {
     }
 }
 
-/** The `max` members this build reads, and one patch over each that only a later build would write. */
+/** A feature name no build has. */
+const LATER_REQ = 'a-later-feature'
+
+/** The `max` members and the feature names (`req`) this build reads, and one patch over each that only a later build would write. */
 function s6MaxSection(): Obj {
     return {
         frameFmt: FRAME_FMT,
         codec: FRAME_CODEC,
         unitTypes: [...UNIT_TYPE_IDS].sort((a, b) => a - b),
         sideVersion: SIDE_VERSION,
+        req: [...KNOWN_REQ].sort(),
         higher: [
             { name: 'frame format', patch: { 'max.frameFmt': FRAME_FMT + 1 } },
             { name: 'codec', patch: { 'max.codec': FRAME_CODEC + 1 } },
             { name: 'unit type', patch: { 'max.unitTypes': [UNIT_TYPE.manifest, 99] } },
             { name: 'side version', patch: { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } } },
+            { name: 'feature name', patch: { 'manifest.req': ['chat-alt', LATER_REQ] } },
         ],
     }
 }
@@ -553,6 +558,18 @@ function s6RootBodies(): Obj {
             'max.codec': FRAME_CODEC + 1, 'omitted.counts': [{ kind: 'asset', reason: 'x', count: 1 }],
         }),
         patched('a higher side version and no max list', 'newer', { 'max.sideV': { 'side.iris': SIDE_VERSION + 1 } }, ['max.unitTypes']),
+        patched('every feature name this build knows', 'ok', { 'manifest.req': [...KNOWN_REQ].sort() }),
+        patched('no feature name', 'ok', { 'manifest.req': [] }),
+        patched('a feature name this build does not know', 'newer', { 'manifest.req': [LATER_REQ] }),
+        patched('an unknown feature name after a known one', 'newer', { 'manifest.req': ['chat-alt', LATER_REQ] }),
+        patched('a known feature name in other letters', 'newer', { 'manifest.req': ['Chat-Alt'] }),
+        patched('an unknown feature name and another shape', 'newer', { 'manifest.req': [LATER_REQ], lineage: 'x' }),
+        patched('an unknown feature name and a manifest oid that is no oid', 'newer', { 'manifest.req': [LATER_REQ], 'manifest.oid': 'm-1' }),
+        damaged('an unknown feature name in version 0', { rts: 0, 'manifest.req': [LATER_REQ] }),
+        damaged('an unknown feature name beside a number', { 'manifest.req': [LATER_REQ, 1] }),
+        damaged('an unknown feature name that is no list', { 'manifest.req': LATER_REQ }),
+        damaged('no feature list', {}, ['manifest.req']),
+        damaged('a manifest that is a list', { manifest: [LATER_REQ] }),
     ]
     return { snapId: S6_SNAP, folderId: S6_FOLDER, base: s6Base(), cases }
 }

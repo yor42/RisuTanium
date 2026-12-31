@@ -1,5 +1,6 @@
 import { encodeCanonicalJson } from '../../storage/store2/format/canonicalJson'
 import { FRAME_CODEC, FRAME_FMT, isKnownUnitType } from '../../storage/store2/format/versions'
+import { checkReqTokens } from '../rtb/refsFingerprint'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT } from './buckets'
 import { id32FromText, id32ToText, isId26, oidOf } from './objectIds'
 import type { PortableMax } from './portable'
@@ -11,10 +12,17 @@ import { SIDE_VERSION } from './syncSides'
  * newer or damaged. Sealing, naming and publishing the root are Rust's.
  *
  * A root is `newer` when its `rts`, or its `max` (frame format, codec, unit types, side row versions), is above this
- * build: the reader then writes and deletes nothing. It is `damaged` when it does not parse as a root of this version or
- * its snapId or folderId disagree with the file name or the marker.
+ * build, or its `manifest.req` holds a feature name this build does not know: the reader then writes and deletes nothing.
+ * It is `damaged` when it does not parse as a root of this version or its snapId or folderId disagree with the file name or
+ * the marker.
  */
 
+/**
+ * The root version this build writes and reads. A build that writes what this one would read as damaged raises it, or a
+ * member of `max` other than `deleteRules`: another root shape, a new omitted kind or reason, a longer `lineage` or `supersedes`, a higher `v` of the
+ * inlay meta, or another column in a bucket row. Without that, a build that does not know the change pushes beside the root
+ * and can offer it for clean-up.
+ */
 export const ROOT_VERSION = 1
 /**
  * The delete rules this build writes into `max.deleteRules`. A build raises it when an older build could delete what it
@@ -93,8 +101,8 @@ const DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 /**
  * The root's `max` from what the portable build carried and the sides the root names.
  *
- * A build that raises `rts` or a member of `max` other than `deleteRules` deletes a root that carries the raised value
- * only after another root that carries it has been in the folder for 8 days: an older build may write nothing while it
+ * A build that raises `rts` or a member of `max` other than `deleteRules`, or adds a `manifest.req` name, deletes a root that
+ * carries the raised value or the name only after another root that carries it has been in the folder for 8 days: an older build may write nothing while it
  * sees such a root, so it cannot take back what it recorded about unused files.
  */
 export function buildMax(portable: PortableMax, sideIds: Iterable<string>): RootMax {
@@ -244,6 +252,10 @@ export function classifyRoot(plain: Uint8Array, expected: { snapId: string, fold
     const above = maxAboveBuild(parsed.max)
     if (above !== null) {
         return { status: 'newer', reason: above }
+    }
+    // So is `req`. Only an unknown name counts here: a list that is broken is left to the shape.
+    if (isRecord(parsed.manifest) && checkReqTokens(parsed.manifest.req).kind === 'newer') {
+        return { status: 'newer', reason: 'The root needs a feature this build does not know' }
     }
     const { snapId, folderId, parent, device, writer, createdAt, committedAt, state, manifest, max, assets, inlays, side, omitted, counts } = parsed
     if (snapId !== expected.snapId || folderId !== expected.folderId) {

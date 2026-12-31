@@ -5,7 +5,7 @@
  * Labels: "guard" has no pre-fix base and is falsified by the scratch mutant named beside it.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest'
-import { FRAME_CODEC, FRAME_FMT } from 'src/ts/storage/store2/format/versions'
+import { FRAME_CODEC, FRAME_FMT, KNOWN_REQ } from 'src/ts/storage/store2/format/versions'
 import { UNIT_TYPE } from 'src/ts/storage/store2/format'
 import { rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { ASSET_BUCKET_COUNT, INLAY_BUCKET_COUNT, bucketOids, buildBuckets } from '../buckets'
@@ -120,6 +120,24 @@ describe('the classification (guard; mutant: newer treated as ok, or a mismatchi
 
     test('a newer rts is newer even when its name disagrees (its body is not read as ours)', () => {
         expect(classifyRoot(plain({ rts: 3, snapId: 'other' }), EXPECTED).status).toBe('newer')
+    })
+
+    test('newer: a feature name this build does not know, before the shape is judged', () => {
+        const status = (req: unknown, extra: Record<string, unknown> = {}): string =>
+            classifyRoot(plain({ ...body(), manifest: { oid: oidText(1), req }, ...extra }), EXPECTED).status
+        expect(status(['a-later-feature'])).toBe('newer')
+        expect(status([...KNOWN_REQ, 'a-later-feature'])).toBe('newer')
+        expect(status(['a-later-feature'], { snapId: 'other', lineage: 'x' })).toBe('newer')
+        for (const broken of [['a-later-feature', 1], 'a-later-feature', { 0: 'a-later-feature' }, null, undefined]) {
+            expect(status(broken), JSON.stringify(broken)).toBe('damaged')
+        }
+        expect(status(['a-later-feature'], { rts: 0 })).toBe('damaged')
+    })
+
+    test('ok: every feature name this build knows, alone and together', () => {
+        for (const req of [...[...KNOWN_REQ].map(name => [name]), [...KNOWN_REQ]]) {
+            expect(classifyRoot(encodeRoot(body({ manifest: { oid: oidText(1), req } })), EXPECTED).status, req.join()).toBe('ok')
+        }
     })
 })
 

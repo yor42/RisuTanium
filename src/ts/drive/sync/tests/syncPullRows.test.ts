@@ -620,7 +620,7 @@ describe('S4-TOONEW: a too-new object is refused as newer before any write, with
         expectNothingWritten(world, before, 'discard')
     })
 
-    test('an unknown req token', async () => {
+    test('a root with an unknown req token, which the view already calls newer', async () => {
         const world = await worlds()
         const snapId = patched(world, { req: ['not-a-token-this-build-knows'] })
         const before = beforeOf(world)

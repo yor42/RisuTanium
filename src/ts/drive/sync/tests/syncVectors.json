@@ -5359,7 +5359,27 @@
                 "side.iris": 2
               }
             }
+          },
+          {
+            "name": "feature name",
+            "patch": {
+              "manifest.req": [
+                "chat-alt",
+                "a-later-feature"
+              ]
+            }
           }
+        ],
+        "req": [
+          "chat-alt",
+          "chat-alt-shared",
+          "chat-drafts",
+          "mcp-servers",
+          "module-buckets",
+          "skill-library",
+          "task-presets",
+          "utility-conversations",
+          "utility-workspaces"
         ],
         "sideVersion": 1,
         "unitTypes": [
@@ -6651,6 +6671,133 @@
               "max.sideV": {
                 "side.iris": 2
               }
+            }
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "every feature name this build knows",
+            "patch": {
+              "manifest.req": [
+                "chat-alt",
+                "chat-alt-shared",
+                "chat-drafts",
+                "mcp-servers",
+                "module-buckets",
+                "skill-library",
+                "task-presets",
+                "utility-conversations",
+                "utility-workspaces"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "ok",
+            "name": "no feature name",
+            "patch": {
+              "manifest.req": []
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a feature name this build does not know",
+            "patch": {
+              "manifest.req": [
+                "a-later-feature"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "an unknown feature name after a known one",
+            "patch": {
+              "manifest.req": [
+                "chat-alt",
+                "a-later-feature"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "a known feature name in other letters",
+            "patch": {
+              "manifest.req": [
+                "Chat-Alt"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "an unknown feature name and another shape",
+            "patch": {
+              "lineage": "x",
+              "manifest.req": [
+                "a-later-feature"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "newer",
+            "name": "an unknown feature name and a manifest oid that is no oid",
+            "patch": {
+              "manifest.oid": "m-1",
+              "manifest.req": [
+                "a-later-feature"
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an unknown feature name in version 0",
+            "patch": {
+              "manifest.req": [
+                "a-later-feature"
+              ],
+              "rts": 0
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an unknown feature name beside a number",
+            "patch": {
+              "manifest.req": [
+                "a-later-feature",
+                1
+              ]
+            }
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "an unknown feature name that is no list",
+            "patch": {
+              "manifest.req": "a-later-feature"
+            }
+          },
+          {
+            "drop": [
+              "manifest.req"
+            ],
+            "expect": "damaged",
+            "name": "no feature list",
+            "patch": {}
+          },
+          {
+            "drop": [],
+            "expect": "damaged",
+            "name": "a manifest that is a list",
+            "patch": {
+              "manifest": [
+                "a-later-feature"
+              ]
             }
           }
         ],

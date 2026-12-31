@@ -903,6 +903,13 @@ fn rjson(snap: &Id26, parent: Option<&str>, lineage: &[&str], supersedes: &[&str
     serde_json::to_vec(&full_root_body(snap.as_str(), id('f').as_str(), parent, lineage, supersedes, manifest)).unwrap()
 }
 
+/// A first root of this version that needs a feature this build does not know.
+fn later_feature_root(c: char) -> Vec<u8> {
+    let mut body = full_root_body(snap(c).as_str(), id('f').as_str(), None, &[], &[], &"0".repeat(52));
+    body["manifest"]["req"] = json!(["chat-alt", "a-later-feature"]);
+    serde_json::to_vec(&body).unwrap()
+}
+
 fn closure_bytes(oids: &[Id32]) -> Vec<u8> {
     oids.iter().flat_map(|oid| oid.as_bytes().iter().copied()).collect()
 }
@@ -1660,12 +1667,13 @@ fn s3_precond_with_no_base_any_other_root_ok_or_damaged_is_not_fast_forward() {
 
 #[test]
 fn s3_precond_a_newer_root_index_or_body_stops_with_newer_and_the_record_is_byte_identical() {
-    for case in ["body", "envelope", "index"] {
+    for case in ["body", "req", "envelope", "index"] {
         let rig = Rig::new();
         let token = rig.open().unwrap().token;
         let mut lease = rig.sessions.lease(token).unwrap();
         match case {
             "body" => plant_root(&rig, &lease, 't', br#"{"rts":2}"#),
+            "req" => plant_root(&rig, &lease, 't', &later_feature_root('t')),
             "envelope" => {
                 let k = lease.session().obj_keys().unwrap();
                 let mut bytes = seal_self(&k, KIND_ROOT, b"{}", 64, 5, root_id32(k.id, &snap('t')));
@@ -2227,6 +2235,25 @@ fn s4af_recover_reclaims_stages_of_folders_this_pc_no_longer_binds() {
         assert!(kept.exists(), "the target of a link is untouched");
         assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays");
     }
+}
+
+#[test]
+fn a_root_with_an_unknown_feature_name_stops_the_recovery_and_the_repair_and_ends_the_sessions_writes() {
+    let rig = Rig::new();
+    adopt_first(&rig, 'a', 1, "st-a");
+    let other = plant_stage_of(&rig, 'g', 'a');
+    let token = reopen(&rig);
+    let mut lease = rig.sessions.lease(token).unwrap();
+    plant_root(&rig, &lease, 'n', &later_feature_root('n'));
+    run_view(&mut lease, &RealOps, 7).unwrap();
+    let before = bytes_and_listing(&rig);
+    assert_eq!(run_recover(&mut lease, &RealOps), Err(SessionCode::Newer));
+    assert_eq!(run_repair_begin(&mut lease, &RealOps), Err(SessionCode::Newer));
+    assert!(lease.session().writes_stopped());
+    assert!(other.exists());
+    drop(lease);
+    rig.sessions.close(&RealOps, token).unwrap();
+    assert_eq!(bytes_and_listing(&rig), before, "the close included");
 }
 
 #[test]

@@ -5,8 +5,9 @@
  * pre-fix base and is falsified by the scratch mutant named beside it.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { decodeFrame, encodeUnit, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { decodeFrame, encodeUnit, FRAME_FMT, KNOWN_REQ, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import type { Store2Backend } from 'src/ts/storage/store2/backend/types'
+import { oracleFrame } from 'src/ts/storage/tests/store2/goldenVectors'
 import { isId26, id32ToText, oidOf } from '../objectIds'
 import { assetBucketOf, buildBuckets, type BucketItem } from '../buckets'
 import { encodeInlayPlain } from '../inlayPlain'
@@ -24,7 +25,7 @@ import type { SyncAsk, SyncAnswer } from '../syncAsk'
 import type { SyncResult, SyncDid, SyncStop } from '../syncRun'
 import { SyncNativeError, type PullPre, type PullReplacing } from '../syncNative'
 import {
-    addInlay, bytesOfText, CrashError, editPreset, forgeRoot, NAMED_KEY, peerCommit, PULL_INLAY_ID, PUSH_PASSWORD, rootOf, runWorld,
+    addInlay, bytesOfText, CrashError, editPreset, forgeRoot, manifestBodyOf, NAMED_KEY, peerCommit, PULL_INLAY_ID, PUSH_PASSWORD, restoreManifest, rootOf, runWorld,
     snapIdOf, syncedWorld, useAnswer, type RunWorld,
 } from './syncNativeFake'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -622,9 +623,43 @@ describe('S5-MAP: each status has its own arm (guard; mutant MS24)', () => {
     test('a pull that stops newer closes with discard and asks nothing', async () => {
         const world = await syncedWorld()
         const t = await world.advanceB('one')
-        forge(world, t, root => { root.manifest = { ...root.manifest, req: ['a-later-feature'] } })
+        // A manifest of a later frame format under a root of this version: only the pull's own walk can tell.
+        forge(world, t, root => {
+            const later = oracleFrame(UNIT_TYPE.manifest, '{}', { fmt: FRAME_FMT + 1 })
+            root.manifest = { ...root.manifest, oid: text(plantOwn(world, 2, later)) }
+        })
+        const read = vi.spyOn(world.native, 'readObjects')
         expect(stopOfResult(await world.sync()).code).toBe('newer')
+        expect(read).toHaveBeenCalled()
         expect(world.native.closes.at(-1)).toEqual({ discard: true })
+    })
+
+    test.each(['own changes', 'no base', 'an answered question'] as const)('a root with a feature name this build does not know stops newer over %s: no question, nothing written', async over => {
+        const world = over === 'no base' ? await runWorld() : await syncedWorld()
+        let answer: SyncAnswer | undefined
+        let tip = world.snapId
+        if (over !== 'no base') {
+            await editPreset(world.a.backend, 'mine')
+        }
+        if (over === 'an answered question') {
+            tip = await world.advanceB('one')
+            answer = mine(askOfResult(await world.sync()))
+        }
+        forge(world, tip, root => { root.manifest = { ...root.manifest, req: [...root.manifest.req, 'a-later-feature'] } })
+        const before = frozen(world)
+        expect(stopOfResult(await world.sync(answer)).code).toBe('newer')
+        expect(frozen(world)).toEqual(before)
+        expect(world.native.closes.at(-1)).toEqual({ discard: true })
+    })
+
+    test('a store that needs every feature this build knows pushes a root this build reads (guard)', async () => {
+        const world = await emptyFolderWorld()
+        await restoreManifest(world, { ...await manifestBodyOf(world), req: [...KNOWN_REQ].sort() })
+        expect(didOf(await world.sync()).action).toBe('pushed')
+        expect(rootOf(world.a, mineId(1)).manifest.req).toEqual([...KNOWN_REQ].sort())
+        await editPreset(world.a.backend, 'mine')
+        expect(didOf(await world.sync()).action).toBe('pushed')
+        expect(tipsIn(world)).toEqual([mineId(2)])
     })
 
     test('a pull that stops io stays a stop, never a question', async () => {
