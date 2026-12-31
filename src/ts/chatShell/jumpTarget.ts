@@ -1,3 +1,5 @@
+import { visibleHead } from '../parser/visibleHead'
+
 // The reader is at the bottom when the end of the conversation is within this distance. The same distance clears the new-reply count,
 // so there is one rule for "at the bottom" on the button and the count. It is separate from the bottom follower's sub-pixel tolerance.
 export const BOTTOM_PX = 100
@@ -248,7 +250,7 @@ export function bookmarkEntries(chat: BookmarkSource, limit: number): { total: n
         if (!chatId || !wanted.has(chatId)) continue
         wanted.delete(chatId)
         total += 1
-        if (shown.length < limit) shown.push({ chatId, index, label: chat.bookmarkNames?.[chatId] || data.replace(/\s+/g, ' ').trim().slice(0, SNIPPET_CHARS) })
+        if (shown.length < limit) shown.push({ chatId, index, label: chat.bookmarkNames?.[chatId] || visibleHead(data, SNIPPET_CHARS * 8).replace(/\s+/g, ' ').trim().slice(0, SNIPPET_CHARS) })
     }
     return { total, shown }
 }

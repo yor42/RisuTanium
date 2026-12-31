@@ -2,6 +2,7 @@
     import { onMount, onDestroy } from "svelte";
     import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon, MoreVerticalIcon, HistoryIcon, ListOrderedIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
+    import { visibleHead } from "src/ts/parser/visibleHead";
     import { useCharImageLookups } from "src/ts/media/charImageLookups";
     import { getUserName, getUserIcon } from "src/ts/util";
     import { liveMember, memberName } from "src/ts/process/groupMembers";
@@ -100,7 +101,7 @@
     });
 
     function getExcerpt(data: string) {
-        return data.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+        return visibleHead(data, 1600).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
     }
 
     let menuStyle = $state('');

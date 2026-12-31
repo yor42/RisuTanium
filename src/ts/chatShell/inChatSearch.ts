@@ -17,6 +17,7 @@ const BLOCK_TAG_RE = new RegExp('</?(?:' + BLOCK_TAGS + ')(?:\\s[^<>]*)?/?>', 'g
 
 // Asset and inlay macros, copied from the renderer's macro names. Every other `{{...}}` is ordinary text.
 const ASSET_MACRO_RE = /\{\{(?:raw|path|img|image|video|audio|bgm|bg|emotion|asset|video-img|source|inlay|inlayed|inlayeddata)::[\s\S]*?\}\}/gi
+const TOOL_CALL_RE = /<tool_call>([\s\S]+?)<\/tool_call>/g
 const STYLE_BLOCK_RE = /<style[\s\S]*?<\/style>/gi
 const LINK_RE = /!?\[([^\]]*)\]\([^)]*\)/g
 const FENCE_LINE_RE = /^[ \t]*(?:`{3,}|~{3,}).*$/gm
@@ -47,6 +48,8 @@ export interface NormalizeOptions {
 // Steps (a) to (i) minus the lowercasing: what a snippet shows.
 function cleanText(text: string, thinking: boolean): string {
     let result = replaceThoughtsBlocks(text, thinking ? (inner) => ' ' + inner + ' ' : () => ' ')
+    // Only the tool's name is kept, which is what the chat screen shows of a call.
+    result = result.replace(TOOL_CALL_RE, (_, call: string) => ' ' + (call.split('\uf100')[1] ?? '') + ' ')
     result = result.replace(STYLE_BLOCK_RE, ' ')
     result = result.replace(ASSET_MACRO_RE, ' ')
     result = result.replace(LINK_RE, '$1')

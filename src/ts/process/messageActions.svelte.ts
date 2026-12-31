@@ -21,6 +21,7 @@ import { getModelInfo } from '../model/modellist'
 import { getFileSrc } from '../globalApi.svelte'
 import { ParseMarkdown, type CbsConditions } from '../parser/parser.svelte'
 import { retireDeletedReplies } from '../nativeReply/retireOnDelete'
+import { SCAN_LIMIT, visibleHead } from '../parser/visibleHead'
 
 export function copyMessageAsCard(options: {
     owner: object
@@ -314,7 +315,9 @@ export async function toggleBookmark(idx: number, name: string) {
             let defaultName;
 
             const blacklist = ['!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '-', '=', '[', ']', '{', '}', '|', ';', ':', '"', "'", ',', '.', '<', '>', '/', '?'];
-            let lines = messageContent.split('\n');
+            // The reply's own text, so a default name never holds thoughts or a tool call.
+            const ownText = visibleHead(messageContent, SCAN_LIMIT).trim();
+            let lines = ownText.split('\n');
             lines = lines.splice(Math.floor(lines.length * 0.5));
             for (const line of lines) {
                 if (line && !blacklist.some(char => line.startsWith(char))) {
@@ -323,7 +326,7 @@ export async function toggleBookmark(idx: number, name: string) {
                 }
             }
             if (!defaultName) {
-                defaultName = messageContent.slice(0, 50) + '...';
+                defaultName = ownText.slice(0, 50) + '...';
             }
             chat.bookmarkNames[messageId] = msgSender + '| ' + defaultName;
         }
