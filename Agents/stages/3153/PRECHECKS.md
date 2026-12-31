@@ -20,7 +20,7 @@ Refs #3153. Agent-prepared. The agent holds no key, starts no release build, pub
 
 1. The update test of this folder has passed on a Node server, Windows and a Note 9.
 2. PR #3151 and the upstream merge PR are on `main` (#3155 is, since `c9f0b6deb`), and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
-3. The check of Hybrid with tools on real services has a result, and the notes say what it was.
+3. Done: Hybrid with tools passed on the real Google Gemini and OpenRouter ([ROWS-REAL-SERVICES.md](ROWS-REAL-SERVICES.md)), and the notes say so. The Windows half of #3050 passed there too; the phone half is step 5 of A1.
 4. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch: the build uses whatever `main` holds at that moment.
 5. Section 1 is read again.
 
