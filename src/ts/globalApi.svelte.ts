@@ -2949,33 +2949,14 @@ if (isTauri) {
     })
 }
 
-/**
- * Pipes the fetch log to a readable stream.
- * @param {fetchLog} entry - The fetch log entry that receives the streamed text.
- * @param {ReadableStream<Uint8Array>} readableStream - The readable stream to pipe.
- * @returns {ReadableStream<Uint8Array>} - The new readable stream.
- */
-export const pipeFetchLog = (entry: fetchLog, readableStream: ReadableStream<Uint8Array>) => {
-    
-    const splited = readableStream.tee();
-    
-    (async () => {
-        // A stream error already reaches the consumer through the other branch.
-        const text = await (new Response(splited[0])).text().catch(() => null)
-        // An entry evicted by the cap is detached; writing to it is harmless and never re-inserts it.
-        if (text !== null) {
-            entry.response = fetchLogRedactor()('response', text)
-        }
-    })()
-    
-    return splited[1]
-}
-
 async function fetchViaProxyJobWs(url: string, arg: {
     body: Uint8Array,
     headers?: { [key: string]: string },
     method: "POST" | "GET" | "PUT" | "DELETE",
+    /** Stop or the request timeout; it bounds the request until the headers arrive. */
     signal?: AbortSignal,
+    /** The caller's own Stop, which still ends the job while the reply streams. */
+    stopSignal?: AbortSignal,
     requestTimeoutMs?: number,
     chatId?: string,
     fetchLogEntry?: fetchLog | null,
@@ -3042,14 +3023,23 @@ async function fetchViaProxyJobWs(url: string, arg: {
             streamController = controller;
         },
         cancel() {
-            try {
-                ws.close();
-            } catch {
-                // no-op
+            if (!settled) {
+                deleteJob();
+                closeAndEnd();
             }
         }
     });
-    const pipedReadable = arg.fetchLogEntry != null ? pipeFetchLog(arg.fetchLogEntry, readable) : readable;
+
+    // The server keeps a job running when only its WebSocket closes, so a reply nobody reads has to be deleted. The
+    // token is read anew: a long reply can outlive the one that created the job.
+    const deleteJob = () => {
+        void getNodeServerProxyAuth().then((token) => fetch(`/proxy-stream-jobs/${encodeURIComponent(jobId)}`, {
+            method: 'DELETE',
+            headers: {
+                'risu-auth': token
+            }
+        })).catch(() => {});
+    };
 
     const ensureHeadersReady = () => {
         if (!headersReady) {
@@ -3063,6 +3053,7 @@ async function fetchViaProxyJobWs(url: string, arg: {
             return;
         }
         settled = true;
+        arg.stopSignal?.removeEventListener('abort', abortHandler);
         if (streamController) {
             try {
                 streamController.close();
@@ -3079,7 +3070,7 @@ async function fetchViaProxyJobWs(url: string, arg: {
 
     ws.onmessage = (event) => {
         const parsed = parseProxyJobWsEvent(typeof event.data === 'string' ? event.data : '');
-        if (!parsed || !streamController) {
+        if (!parsed || !streamController || settled) {
             return;
         }
         switch (parsed.type) {
@@ -3112,7 +3103,7 @@ async function fetchViaProxyJobWs(url: string, arg: {
     };
 
     ws.onerror = () => {
-        if (!streamController) {
+        if (!streamController || settled) {
             return;
         }
         status = 502;
@@ -3132,18 +3123,20 @@ async function fetchViaProxyJobWs(url: string, arg: {
     };
 
     const abortHandler = () => {
-        status = 499;
-        responseHeaders = { 'content-type': 'text/plain; charset=utf-8' };
-        ensureHeadersReady();
-        if (streamController && !settled) {
-            streamController.enqueue(encoder.encode('Aborted'));
+        if (settled) {
+            return;
         }
-        void fetch(`/proxy-stream-jobs/${encodeURIComponent(jobId)}`, {
-            method: 'DELETE',
-            headers: {
-                'risu-auth': auth
-            }
-        }).catch(() => {});
+        if (headersReady) {
+            // Mid-reply the body fails as an aborted fetch does, so a cut reply never reads as a finished one.
+            streamController?.error(new DOMException('Aborted', 'AbortError'));
+        }
+        else {
+            status = 499;
+            responseHeaders = { 'content-type': 'text/plain; charset=utf-8' };
+            ensureHeadersReady();
+            streamController?.enqueue(encoder.encode('Aborted'));
+        }
+        deleteJob();
         closeAndEnd();
     };
     if (requestSignal?.aborted) {
@@ -3155,10 +3148,14 @@ async function fetchViaProxyJobWs(url: string, arg: {
 
     await waitHeaders;
     requestSignal?.removeEventListener('abort', abortHandler);
-    return new Response(pipedReadable, {
+    if (!settled) {
+        arg.stopSignal?.addEventListener('abort', abortHandler, { once: true });
+    }
+    const response = new Response(readable, {
         status,
         headers: new Headers(responseHeaders)
     });
+    return arg.fetchLogEntry != null ? attachFetchLogResponse(arg.fetchLogEntry, response, fetchLogRedactor()) : response;
 }
 
 /**
@@ -3605,6 +3602,7 @@ export async function fetchNative(url: string, arg: {
                     headers,
                     method: arg.method,
                     signal: requestSignal,
+                    stopSignal: arg.signal,
                     requestTimeoutMs: arg.requestTimeoutMs,
                     chatId: arg.chatId,
                     fetchLogEntry: logEntry,
