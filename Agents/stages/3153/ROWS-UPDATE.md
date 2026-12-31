@@ -4,10 +4,11 @@ Refs #3153. Local builds with synthetic data, before any release build. The tick
 
 | Step | Node server | Windows | Note 9 |
 |---|---|---|---|
-| 1. Profile made in 0.1.6 | done | open | open |
-| 2. Update: everything stored is the same | **PASS** | open | open |
-| 3. Use in 0.1.7, new kinds of data | **PASS** | open | open |
-| 4. 0.1.6 over the data of 0.1.7, then 0.1.7 again | **PASS** | open | open |
+| 1. Profile made in 0.1.6 | done | done | open |
+| 2. Update: everything stored is the same | **PASS** | **PASS** | open |
+| 3. Use in 0.1.7, new kinds of data | **PASS** | **PASS** | open |
+| 4. 0.1.6 over the data of 0.1.7, then 0.1.7 again | **PASS** | **PASS** | open |
+| Backups (`.rtb`, `.bin`) restored across both versions | not run | **PASS** | open |
 | 5. Short repeat on the final commit, with unset toggles | open | open | open |
 
 ## Inputs
@@ -16,6 +17,7 @@ Refs #3153. Local builds with synthetic data, before any release build. The tick
 |---|---|
 | Old version | 0.1.6 = `85fd31b7515d5160669dc6b57cedb9a1ce72e2ae` |
 | Candidate of the Node row | `f6ca1c8ae2a5a79dcbb4792a12b19fb0cf6fe7cd` (main `25825dd87` with the version raised) |
+| Candidate of the Windows row | `b3f59aab3c09a1ca91a38d36f35173692fc1ba15` (with #3155), debug build, own identifier, SHA-256 `e478e674555d4187a8c17262f69a974801154f1562aaa0f561f5d4d416d70c06` |
 | Base profile | `fx/common015.rtb`, SHA-256 `58ed186b938c329c0a04788eaee3f07f873c491b1f6f0fd2094110e58a6817de`, the common profile of the 0.1.6 rows |
 | Added in 0.1.6 (`tools/fixture016.sh`) | 6 tool rounds per reply, a daily schedule with tools, files and "Pause and ask me", a weekday and a weekly schedule, own limits (2000 tokens, 7 minutes, 12 runs a day), a module with four toggles that were never set, three rerolls in each of two memory chats |
 
@@ -39,3 +41,22 @@ Each version's own server and web build, one at a time on `127.0.0.1`, in Chrome
 **Seen:** after a server is ended hard, the new one cannot save schedules for about 3 minutes, because it waits for the lock of the old one. The card then says "Couldn't turn the scheduled run on. Try again." The settings page names the reason. This is the documented wait, and 0.1.6 has it too.
 
 **A mistake of the test:** in a first try, the script pressed "New reply" about 900 times, because it did not know the button of the newer chat screen. That profile was thrown away.
+
+## Windows
+
+Debug builds of both versions with the identifier `io.github.yor42.rel017rows`, one at a time, with a local mock model. The profile is the `.rtb` backup of the 0.1.6 Node profile, restored in 0.1.6. Then six rerolls, three schedules switched on, and the limits set to 2000 tokens, 7 minutes and 12 runs a day.
+
+| Check | Observed | Evidence |
+|---|---|---|
+| Update | No value gone or changed; one new value, `attachedImageSize` 1024. No file gone; the commit file of the store changed and two store files are new. The schedule file of the device is unchanged, the three schedules stay on, the limits are kept | `evidence/w2-base.json`, `w2-updated.json` |
+| Use in 0.1.7 | 28 kept replies reached by swiping, none wrong. Rerolls, an edit, a Utility reply, an hourly and a monthly schedule with the new permissions, 0 runs a day, late start 60, auto-approve of file changes for an assistant. All messages, kept replies and memories of the profile are there | `evidence/w2-used.json` |
+| 0.1.6 over it | Opens. No value and no file changed. The limit of 0 shows as 1 | `evidence/w2-back.json`, session output |
+| 0.1.7 again | No value changed. The limit is 0, late start is 60, and auto-approve and the new schedules are kept | `evidence/w2-again.json` |
+| `.rtb` across versions | 0.1.6 file in 0.1.7, and 0.1.7 file in 0.1.6: no value gone or changed | `evidence/w3-rtb16in17.json`, `w3-rtb17in16.json` |
+| `.bin` across versions | Each file restored in both versions gives the same data (0.1.7 adds only `attachedImageSize` to the file of 0.1.6). All 1255 shown messages are there and equal. The warning before the export names what is left out | `evidence/w3-bin*.json` |
+
+After a restore, every schedule waits until it is turned on again, and the limits are the default ones: they belong to the device and are in no backup. 0.1.6 does the same.
+
+**Not covered:** no scheduled run was due, so none was carried out. The sync folder was not used. The restored `.bin` files were compared for all values between the versions, and with the source only for messages and counts.
+
+**Two mistakes of the test:** a first comparison passed because the 0.1.7 build did not exist yet, so the old data was compared with itself; it was deleted. A first update run had no switched-on schedule and no own limits, so it was repeated with them.
