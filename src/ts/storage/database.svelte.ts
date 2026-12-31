@@ -60,7 +60,7 @@ import { sameJsonValue, toPlainJson } from './store2/codec/normalize';
 import { LLMFormat as PresetFillFormat } from '../model/types';
 
 //APP_VERSION_POINT is to locate the app version in the database file for version bumping
-export let appVer = "0.1.7" //<APP_VERSION_POINT>
+export let appVer = "0.1.8" //<APP_VERSION_POINT>
 export let appSubVer = 'up2026.12.244'
 
 export type StreamingDisplayOptimizationMode = 'off'|'balanced'|'strong'
