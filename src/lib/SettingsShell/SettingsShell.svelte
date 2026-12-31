@@ -11,7 +11,8 @@
     import { isImeComposing } from '../../ts/ime/compositionGuard'
     import { getModelInfo } from '../../ts/model/modellist'
     import { getSettingsIndex, searchSettings, type SearchHit } from '../../ts/setting/settingsSearch'
-    import { buildSearchSources } from '../../ts/setting/settingsSearchSources'
+    import { buildSearchSources, SETTING_SYNONYM_KEYS } from '../../ts/setting/settingsSearchSources'
+    import { createNodeProgramStateView } from '../Utility/nodeProgramState.svelte'
     import type { SettingContext } from '../../ts/setting/types'
     import { DBState, SettingsMenuIndex, settingsOpen } from '../../ts/stores.svelte'
     import { isReturnToChat } from '../Setting/settingsRoute'
@@ -120,12 +121,16 @@
 
     const resultsShown = $derived(settingsSearchState.open && settingsSearchState.query.trim() !== '')
 
-    // The index is built on first use and kept until the search closes; the open token keys it.
+    // Whether a Node server offers Own programs arrives after mount.
+    const nodePrograms = createNodeProgramStateView()
+
+    // The index is built on first use and kept until the search closes; the open token and the server's answer key it.
     const outcome = $derived.by(() => {
         if (!resultsShown) return null
         const db = DBState.db
         const ctx: SettingContext = { db, modelInfo: getModelInfo(db.aiModel), subModelInfo: getModelInfo(db.subModel) }
-        const entries = getSettingsIndex(settingsSearchState.openToken, () => buildSearchSources(ctx))
+        const programs = nodePrograms.current
+        const entries = getSettingsIndex(`${settingsSearchState.openToken}:${programs}`, () => buildSearchSources(ctx, SETTING_SYNONYM_KEYS, programs))
         return searchSettings(entries, settingsSearchState.query)
     })
 

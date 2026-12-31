@@ -10,7 +10,11 @@
  * Import-pure: TypeScript only, no component import; a component row names its component by string.
  */
 
+import { fromStore } from 'svelte/store';
 import { isNodeServer, isTauri } from '../platform';
+import { utilityAllowedIn } from '../process/utility/utilityAvailable';
+import { pageStorageModeStore } from '../storage/pageStorageMode';
+import { isDesktopTransport } from '../storage/tauriByteTransport';
 import { accessibilitySettingsItems } from './accessibilitySettingsData';
 import { advancedSettingsItems } from './advancedSettingsData';
 import { legacyLookup, sectionOfRow, sectionRowIds, settingItemsOf, unplacedIds } from './shellSections';
@@ -25,6 +29,17 @@ export const ADVANCED_NOT_OFFERED_IDS: ReadonlySet<string> = new Set([
     'adv.header',
     'adv.warn',
 ]);
+
+const pageMode = fromStore(pageStorageModeStore);
+
+/** The gate the normal Advanced page puts on the Utility sections; reading it follows the page mode. */
+function utilityShown(): boolean {
+    return utilityAllowedIn(pageMode.current);
+}
+
+function desktopApp(): boolean {
+    return isTauri && isDesktopTransport();
+}
 
 type RowExtra = Pick<ShellSettingRow, 'hintKey'>;
 
@@ -109,6 +124,48 @@ export const ADVANCED_SHELL_SECTIONS: readonly ShellSection[] = [
                 id: 'adv.privateNetwork',
                 component: 'PrivateNetworkControls',
                 condition: () => isTauri || isNodeServer,
+                // Only the desktop and Android apps draw the toggle this name belongs to.
+                search: { labelKey: 'allowPrivateNetworkNative', available: () => isTauri },
+            },
+        ],
+    },
+    {
+        id: 'adv.tools',
+        labelKey: 'tools',
+        collapsed: false,
+        // Own programs also shows on a server or desktop page that has no Utility.
+        when: () => utilityShown() || isNodeServer || desktopApp(),
+        rows: [
+            {
+                kind: 'shell',
+                id: 'adv.toolGrants',
+                component: 'WorkspaceToolGrants',
+                condition: utilityShown,
+                search: { labelKey: 'utility.toolGrants.heading' },
+            },
+            {
+                // No condition: the component decides for itself whether it shows.
+                kind: 'shell',
+                id: 'adv.ownPrograms',
+                component: 'OwnPrograms',
+                search: {
+                    labelKey: 'utility.ownPrograms.heading',
+                    available: ({ nodePrograms }) => desktopApp() || nodePrograms === 'on',
+                },
+            },
+            {
+                kind: 'shell',
+                id: 'adv.rememberedPrograms',
+                component: 'RememberedPrograms',
+                condition: utilityShown,
+                search: { labelKey: 'utility.rememberedPrograms.heading' },
+            },
+            {
+                kind: 'shell',
+                id: 'adv.toolAudit',
+                component: 'ToolApprovalLog',
+                condition: utilityShown,
+                search: { labelKey: 'utility.toolAudit.heading' },
             },
         ],
     },

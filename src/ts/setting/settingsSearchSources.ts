@@ -2,7 +2,7 @@ import { SEARCH_EXCLUDED_IDS } from '../settingsShell/displayPresentation'
 import { orderedPages } from '../settingsShell/settingsPages'
 import { accessibilitySettingsItems } from './accessibilitySettingsData'
 import { advancedSettingsItems } from './advancedSettingsData'
-import { ADVANCED_NOT_OFFERED_IDS, advancedShellItems, advancedShellRowIds } from './advancedShellSettingsData'
+import { ADVANCED_NOT_OFFERED_IDS, ADVANCED_SHELL_SECTIONS, advancedShellItems, advancedShellRowIds } from './advancedShellSettingsData'
 import { basicParameterItems, modelSpecificParameterItems, penaltyParameterItems, samplingParameterItems, seedSetting } from './botSettingsParamsData'
 import { chatFormatSettingsItems } from './chatFormatSettingsData'
 import { DATA_ACTION_ITEMS, dataShellItems, dataShellRowIds } from './dataShellSettingsData'
@@ -12,6 +12,8 @@ import { INPUT_NOT_OFFERED_IDS, inputShellItems, inputShellRowIds } from './inpu
 import { languageSettingsItems } from './languageSettingsData.svelte'
 import { LANGUAGE_NOT_OFFERED_IDS, languageShellItems, languageShellRowIds } from './languageShellSettingsData'
 import type { SearchSource } from './settingsSearch'
+import type { ShellSection } from './shellSections'
+import type { NodeProgramState } from '../process/mcp/nodePrograms'
 import type { SettingContext, SettingItem } from './types'
 
 /**
@@ -132,6 +134,18 @@ function settingSources(
     }
 }
 
+/** The shell component rows that name themselves, which no legacy list holds. A closed gate or condition leaves them out. */
+function shellRowSources(sections: readonly ShellSection[], index: number, ctx: SettingContext, nodePrograms: NodeProgramState): SearchSource[] {
+    return sections
+        .filter((section) => section.when === undefined || section.when(ctx.db))
+        .flatMap((section) => section.rows)
+        .flatMap((row): SearchSource[] => {
+            if (row.kind !== 'shell' || row.search === undefined) return []
+            if ((row.condition && !row.condition(ctx)) || row.search.available?.({ nodePrograms }) === false) return []
+            return [{ id: row.id, kind: 'setting', target: { index, rowId: row.id }, labelKey: row.search.labelKey }]
+        })
+}
+
 /** Pages and views, each carrying its old menu name as a synonym. */
 function pageSources(): SearchSource[] {
     const out: SearchSource[] = []
@@ -155,9 +169,13 @@ function pageSources(): SearchSource[] {
  * views. Dead fields and settings whose condition is false for `ctx` are left out. Strings are read later, per
  * language; nothing here holds text.
  */
-export function buildSearchSources(ctx: SettingContext, synonyms: Readonly<Record<string, readonly string[]>> = SETTING_SYNONYM_KEYS): SearchSource[] {
+export function buildSearchSources(
+    ctx: SettingContext,
+    synonyms: Readonly<Record<string, readonly string[]>> = SETTING_SYNONYM_KEYS,
+    nodePrograms: NodeProgramState = 'absent',
+): SearchSource[] {
     const out: SearchSource[] = []
     const homes = homeOfRows()
     for (const list of legacyListTargets()) settingSources(list, list.items, ctx, synonyms, homes, out)
-    return [...out, ...pageSources()]
+    return [...out, ...shellRowSources(ADVANCED_SHELL_SECTIONS, 6, ctx, nodePrograms), ...pageSources()]
 }

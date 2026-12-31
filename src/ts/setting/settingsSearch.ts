@@ -79,8 +79,13 @@ function indexText(raw: string): IndexedText {
     }
 }
 
+/** The string at a key of a language table; a dotted key names a nested one. */
 function stringAt(table: LanguageTable, key: string): string | null {
-    const value = table[key]
+    let value: unknown = table
+    for (const part of key.split('.')) {
+        if (typeof value !== 'object' || value === null) return null
+        value = Reflect.get(value, part)
+    }
     return typeof value === 'string' && value !== '' ? value : null
 }
 
@@ -134,14 +139,14 @@ export function buildSearchEntries(sources: readonly SearchSource[], tables: Lan
     return entries
 }
 
-let memo: { token: number, table: object, korean: LanguageTable | null, entries: SearchEntry[] } | null = null
+let memo: { token: number | string, table: object, korean: LanguageTable | null, entries: SearchEntry[] } | null = null
 
 /**
  * The index for the current open of the search and the current UI language. It is built on first use, and the
  * live `language` binding's identity is part of the key because a language switch replaces it. Closing the search
  * drops it.
  */
-export function getSettingsIndex(token: number, makeSources: () => readonly SearchSource[]): readonly SearchEntry[] {
+export function getSettingsIndex(token: number | string, makeSources: () => readonly SearchSource[]): readonly SearchEntry[] {
     const korean = loadedKoreanTable()
     if (memo !== null && memo.token === token && memo.table === language && memo.korean === korean) return memo.entries
     // The Korean table is a chunk of its own: it is indexed once it has loaded, and the next call rebuilds the index.

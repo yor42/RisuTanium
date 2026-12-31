@@ -13,6 +13,7 @@
 import type { DimRule } from './displayShellSettingsData';
 import type { SettingContext, SettingItem } from './types';
 import type { Database } from '../storage/database.svelte';
+import type { NodeProgramState } from '../process/mcp/nodePrograms';
 
 export interface ShellSettingRow {
     kind: 'setting';
@@ -32,6 +33,15 @@ export interface ShellComponentRow {
     condition?: (ctx: SettingContext) => boolean;
     /** Row ids the component renders itself, so a search result can still find them. */
     ownedIds?: readonly string[];
+    /** How the search finds the row itself; a row without it is not searchable under its own id. */
+    search?: ShellRowSearch;
+}
+
+export interface ShellRowSearch {
+    /** A dotted language key of the name the component shows. */
+    labelKey: string;
+    /** Whether the component shows anything now, where that is narrower than the row's condition. */
+    available?: (env: { nodePrograms: NodeProgramState }) => boolean;
 }
 
 /** A link row that opens another page of the legacy index. */
