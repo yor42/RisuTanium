@@ -597,7 +597,7 @@ fn s3_vec_rust_checks_the_portable_parent_the_table_and_the_root() {
 
 use super::push::{
     asset_path, check_root_body, parse_push_begin, run_advance, run_base_read, run_begin, run_flush_pack, run_hash_assets, run_prepare, run_publish_root,
-    run_push_begin, run_recover, run_repair_begin, run_verify, AssetEnv, BodyCheck, PushBeginBody, KEY_CAP, KNOWN_UNIT_TYPES, MAX_CODEC, MAX_FRAME_FMT,
+    run_push_begin, run_recover, run_repair_begin, run_verify, AssetEnv, BodyCheck, PushBeginBody, KEY_CAP, KNOWN_REQ, KNOWN_UNIT_TYPES, MAX_CODEC, MAX_FRAME_FMT,
     MAX_SIDE_VERSION,
 };
 use super::pull::{
@@ -2494,13 +2494,14 @@ fn s6_max_rust_knows_the_same_values_as_the_page() {
     assert_eq!(max["codec"], json!(MAX_CODEC));
     assert_eq!(max["sideVersion"], json!(MAX_SIDE_VERSION));
     assert_eq!(max["unitTypes"], json!(KNOWN_UNIT_TYPES.collect::<Vec<u64>>()));
+    assert_eq!(max["req"], json!(KNOWN_REQ));
 }
 
 #[test]
 fn s6_max_a_root_above_this_build_stops_the_repair_and_a_recorded_choice() {
     let s6 = ts_s6();
     let higher = s6["max"]["higher"].as_array().unwrap();
-    assert_eq!(higher.len(), 4);
+    assert_eq!(higher.len(), 5);
     for case in higher {
         let rig = Rig::new();
         adopt_first(&rig, 'a', 1, "st-a");

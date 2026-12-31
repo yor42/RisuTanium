@@ -433,11 +433,15 @@ fn s6_check_without_a_begin_is_out_of_order() {
 
 #[test]
 fn s6_check_stops_a_higher_max_and_a_marker_copy_stop_the_begin_and_nothing_more_is_written() {
-    for (row, stop) in [("max", "newer"), ("index", "newer"), ("marker", "set-up-twice")] {
+    for (row, stop) in [("max", "newer"), ("req", "newer"), ("index", "newer"), ("marker", "set-up-twice")] {
         let world = World::new();
-        if row == "max" {
+        if row == "max" || row == "req" {
             let mut body = world.body('n', &['h'], &[], world.tree);
-            body["max"]["frameFmt"] = json!(2);
+            if row == "max" {
+                body["max"]["frameFmt"] = json!(2);
+            } else {
+                body["manifest"]["req"] = json!(["a-later-feature"]);
+            }
             world.put_root('n', &body);
         } else if row == "index" {
             // An index of a later format, which the walk itself never meets.

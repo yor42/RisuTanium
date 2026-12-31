@@ -465,13 +465,17 @@ fn s6_gate_stays_open_for_an_id_text_that_is_no_reference() {
 
 #[test]
 fn s6_late_newer_the_sweep_touches_nothing_and_writes_nothing() {
-    for late in ["newer", "set-up-twice"] {
+    for (cause, late) in [("max", "newer"), ("req", "newer"), ("copy", "set-up-twice")] {
         let world = World::new();
         world.ripen(NOW, &['p']);
         let mut lease = world.looked(NOW);
-        if late == "newer" {
+        if cause != "copy" {
             let mut body = world.body('o', &['h'], &[], world.tree);
-            body["max"]["frameFmt"] = json!(9);
+            if cause == "max" {
+                body["max"]["frameFmt"] = json!(9);
+            } else {
+                body["manifest"]["req"] = json!(["a-later-feature"]);
+            }
             world.put_root('o', &body);
         } else {
             fs::write(world.rig.folder_dir.join("risutanium-sync (1).json"), b"{}").unwrap();

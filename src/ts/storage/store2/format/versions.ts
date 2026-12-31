@@ -47,6 +47,9 @@ export const CHAT_ALT_SHARED_V = 2
  * `mcp-servers` marks a store that has held an MCP server record (the config-root field `utilityMcpServers`). It is added
  * whenever the field is present and not an empty array, and is never lowered by a build that knows it; a build without it
  * would keep the field on a save but drop it when a `.bin` import replaces the database.
+ *
+ * A new name also goes into `KNOWN_REQ` of `src-tauri/src/sync_folder/push.rs`; the shared sync vectors compare the two lists.
+ * A build without the name then stops at a synced root that holds it, before it asks, writes or deletes anything.
  */
 export const REQ_CHAT_ALT = 'chat-alt'
 export const REQ_CHAT_ALT_SHARED = 'chat-alt-shared'

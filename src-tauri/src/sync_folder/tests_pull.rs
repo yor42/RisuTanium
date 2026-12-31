@@ -3100,3 +3100,17 @@ fn s5n_supersedes_a_pull_stores_what_its_commit_named_and_an_empty_list_is_absen
     let rig = ds(18);
     assert!(record_json(&rig)["base"].get("supersedes").is_none(), "none named, no member");
 }
+
+#[test]
+fn a_pull_begin_beside_a_root_with_an_unknown_feature_name_is_newer_and_writes_nothing() {
+    let rig = Rig::new();
+    b_pushed_t_on_a(&rig);
+    let mut later: Value = serde_json::from_slice(&rjson(&snap('n'), None, &[], "m-n")).unwrap();
+    later["manifest"]["req"] = json!(["a-later-feature"]);
+    plant_root(&rig, &viewed(&rig), 'n', &serde_json::to_vec(&later).unwrap());
+    let before = fs::read(rig.base_path()).unwrap();
+    let mut lease = viewed(&rig);
+    assert_eq!(run_pull_begin(&mut lease, &RealOps, &begin_body('t'), 6).map(|_| ()), Err(SessionCode::Newer));
+    assert!(lease.session().writes_stopped());
+    assert_eq!(fs::read(rig.base_path()).unwrap(), before);
+}
