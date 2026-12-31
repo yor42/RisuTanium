@@ -30,3 +30,12 @@ Written 2026-12-31. This stage prepares the release. The build, the check of the
 2. Follow [PRECHECKS.md](PRECHECKS.md) from section 2. Only the maintainer runs the dispatch of section 3 and publishes the draft.
 3. Sections 5 and 6 on the private draft: the asset checks, and the rows A1, W1 and N1 with the published 0.1.6 files. The phone half of #3050 is step 5 of A1 and is still owed.
 4. Section 7 after publishing. #3153 is closed only then.
+
+## After publishing (2027-01-01)
+
+- The maintainer published 0.1.7 on 2026-12-31 (UTC). The tag points to `e1d9747aa`, and the public update files equal the checked draft.
+- The rows passed: [ROW-W1-N1.md](ROW-W1-N1.md) and [ROW-A1.md](ROW-A1.md), with the update offers on Windows and Android. The phone half of #3050 is done.
+- The server image is published for amd64 and arm64. It was not started.
+- The server test has the pin of 0.1.7, and the wiki names it as the latest release.
+- #3160 and #3161 are fixed on main after the release commit (#3162, #3163). 0.1.7 does not have the fixes.
+- Left: Live-State and the sync folder format note go through lane A. The maintainer updates their own phone. #3153 is closed after that.
