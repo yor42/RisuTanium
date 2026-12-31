@@ -19,9 +19,9 @@ Refs #3153. Agent-prepared. The agent holds no key, starts no release build, pub
 
 ## 2. Before the dispatch
 
-1. The update test of this folder has passed on a Node server, Windows and a Note 9.
+1. The update test of this folder has passed on a Node server, Windows and a Note 9, including step 5, the short repeat on the final code.
 2. Done: PRs #3151, #3156, #3158 and #3159 are on `main`, and `main` is merged into this branch. `third_party/rapidcbs/source.json` and `package.json` name RapidCBS 0.3.4. The version suffix in the notes, the wiki and `version.json` is the one the upstream merge set.
-3. Done: Hybrid with tools passed on the real Google Gemini and OpenRouter ([ROWS-REAL-SERVICES.md](ROWS-REAL-SERVICES.md)), and the notes say so. The Windows half of #3050 passed there too; the phone half is step 5 of A1.
+3. Done: the maintainer approved the notes text (MC-17670). Hybrid with tools passed on the real Google Gemini and OpenRouter ([ROWS-REAL-SERVICES.md](ROWS-REAL-SERVICES.md)), and the notes say so. The Windows half of #3050 passed there too; the phone half is step 5 of A1.
 4. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch: the build uses whatever `main` holds at that moment.
 5. Section 1 is read again.
 
@@ -42,6 +42,7 @@ macOS jobs can wait long for a runner. Use "Re-run failed jobs" on the same run 
 
 ## 5. Checks on the private draft (agent, read-only)
 
+- The run is green, and the success lines of its scripts were read. A draft from a red run is never published.
 - 33 assets, exactly one APK and exactly one `rapidcbs-0.3.4-source.zip`, otherwise the same kinds as 0.1.6.
 - `latest-android.json`: 0.1.7 and 1007. `latest.json`: 16 platform keys. The notes field of `latest-android.json` equals the text file, apart from line endings; the one of `latest.json` starts with the same text.
 - APK signer SHA-256 `c8619986a8e1d0a782c35d7d5104bb9354b7d68064949d8ef2afc4b623ecb2e0`, the signer of every earlier release.

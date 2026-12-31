@@ -1,6 +1,6 @@
 # Saved data, server files and permissions: 0.1.6 against 0.1.7
 
-Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. Ticket #3155 is added in section 5. The later merges up to `20d4249b5` are in section 6. An independent check read both sides (2026-12-31): no row was false, no lost data was found, and its corrections are in. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
+Refs #3153. Compared `85fd31b75` (0.1.6) with `25825dd87` (main, 2026-12-31) on the diff and the merged PRs. Ticket #3155 is added in section 5. The later merges up to `20d4249b5` are in section 7. An independent check read both sides (2026-12-31): no row was false, no lost data was found, and its corrections are in. Everything here is read from source and nothing was run; the update test has its own file. "Inferred" means that the old reader was not opened for that point. The page side was read by area, not file by file: of 459 changed files, those that store, read or parse data were read, and screens and request code were searched.
 
 ## 1. Result
 
@@ -79,11 +79,13 @@ Section 5 of the 0.1.6 comparison no longer holds: `offered.ts` is gone, and the
   - Android asks one question about the battery setting when reminders or schedules are in use.
   - A question that waits while the app is in the background posts a system notice.
 
-## 6. Merges after `25825dd87`, up to the freeze (`20d4249b5`)
+## 7. Merges after `25825dd87`, up to the freeze (`20d4249b5`)
 
 | PR | Saved data | Older versions |
 |---|---|---|
 | #3156 (#3155) | none; see section 5 | - |
 | #3151 | none. A toggle that is not set is read as `0` or empty text; nothing is written. A stored empty value or the text `null` counts as not set | 0.1.6 reads the same data and shows such a toggle to prompts as `null` |
 | #3158 | none; `ws` 8.23.4 carries the reply streams of the Node server | - |
+| RapidCBS 0.3.2 to 0.3.4 (with #3159) | none; the engine reads prompts and stores nothing | - |
+| override `onnxruntime-node>tar` to `^8.1.9` | none; used when packages are installed | - |
 | #3159, #3157 | none; the version suffix is `up2026.12.244` | - |
