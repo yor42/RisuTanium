@@ -3,6 +3,7 @@ import type { Chat } from '../storage/database.svelte'
 import { storySnippet } from '../../lib/UI/Home/storySnippet'
 import { previewLine, previewText } from './chatListModel'
 import { displayText } from './inChatSearch'
+import { bookmarkEntries } from './jumpTarget'
 import { peekText } from './swipeGesture'
 
 const call = (name: string) => `<tool_call>call_18_1\uf100${name}</tool_call>\n\n`
@@ -52,6 +53,10 @@ describe('previews skip tool calls and thoughts', () => {
     })
     it('reads the swipe peek the same way', () => {
         expect(peekText(`${thoughts('word '.repeat(2000))}${call('rollDice')}Reply`)).toBe('Reply')
+    })
+    it('labels an unnamed bookmark in the jump sheet the same way', () => {
+        const chat = { bookmarks: ['m1'], message: [{ chatId: 'm1', role: 'char', data: `${thoughts('secret')}${call('rollDice')}Reply` }] }
+        expect(bookmarkEntries(chat as unknown as Chat, 5).shown[0].label).toBe('Reply')
     })
     it('keeps the tool name, and drops the call id, in find results', () => {
         expect(displayText(`${call('rollDice')}You rolled.`, { thinking: false })).toBe('rollDice You rolled.')
