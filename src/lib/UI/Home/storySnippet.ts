@@ -1,6 +1,7 @@
 import type { Chat } from '../../../ts/storage/database.svelte'
 import { matchColdStorageLoadErrorKey } from '../../../ts/process/coldstorageData'
 import { isArchivedChat, previewText } from '../../../ts/chatShell/chatListModel'
+import { visibleHead } from '../../../ts/parser/visibleHead'
 
 /**
  * The last line of a story card: the last message of any role as plain text.
@@ -8,7 +9,7 @@ import { isArchivedChat, previewText } from '../../../ts/chatShell/chatListModel
  * are stripped, never resolved, and nothing here loads a chat.
  */
 
-/** Only the head can reach the 200 character result, so a huge message is never scanned whole. */
+/** Only the head can reach the 200 character result, so only the head is cleaned. */
 const HEAD_LIMIT = 4000
 const BLOCK_ELEMENTS = /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi
 
@@ -46,5 +47,5 @@ export function storySnippet(chat: Chat | null): string {
     if (typeof data !== 'string') {
         return ''
     }
-    return previewText(dropMacros(data.slice(0, HEAD_LIMIT).replace(BLOCK_ELEMENTS, '')))
+    return previewText(dropMacros(visibleHead(data, HEAD_LIMIT).replace(BLOCK_ELEMENTS, '')))
 }

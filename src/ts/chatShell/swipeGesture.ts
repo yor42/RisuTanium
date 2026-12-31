@@ -1,4 +1,6 @@
 // SLICE1_SPEC §3.2: slop is px; arm distance is dp; velocities are px/ms.
+import { visibleHead } from '../parser/visibleHead'
+
 export const SWIPE_SLOP_PX = 10
 export const SWIPE_AXIS_RATIO = 1.5
 export const SWIPE_COMMIT_FRACTION = 0.3
@@ -219,7 +221,7 @@ const PEEK_TEXT_MAX = 200
  */
 export function peekText(raw: string): string {
     // Only the start can be shown, so only the start is cleaned; this bounds the macro loop on a long or deeply nested message.
-    let text = raw.slice(0, PEEK_TEXT_MAX * 4)
+    let text = visibleHead(raw, PEEK_TEXT_MAX * 4)
     for (let previous = ''; previous !== text;) {
         previous = text
         text = text.replace(/\{\{[^{}]*\}\}/g, ' ')

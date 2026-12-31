@@ -1,5 +1,6 @@
 import type { Chat, ChatFolder, Database } from '../storage/database.svelte'
 import { coldStorageHeader } from '../process/coldstorageData'
+import { visibleHead } from '../parser/visibleHead'
 import type { ChatSort } from './deviceSettings'
 
 /**
@@ -130,8 +131,8 @@ function stripMarkdown(text: string): string {
 }
 
 /**
- * The second line of a row: the last message as plain text with markup tags
- * and markdown formatting dropped and white space collapsed, at most 200
+ * The second line of a row: the last message as plain text with thoughts, tool
+ * calls, markup tags and markdown formatting dropped and white space collapsed, at most 200
  * characters. Expression syntax in the text is left as written.
  */
 export function previewLine(chat: Chat): string {
@@ -143,10 +144,10 @@ export function previewLine(chat: Chat): string {
     return previewText(data)
 }
 
-/** The plain-text reduction `previewLine` applies to a message body: tags and markdown dropped, white space collapsed, at most 200 characters. */
+/** The plain-text reduction `previewLine` applies to a message body: thoughts, tool calls, tags and markdown dropped, white space collapsed, at most 200 characters. */
 export function previewText(data: string): string {
-    // Only the head can reach the preview, so a huge message is never scanned whole.
-    const head = data.slice(0, PREVIEW_LIMIT * 8)
+    // Only the head can reach the preview, so only the head is cleaned.
+    const head = visibleHead(data, PREVIEW_LIMIT * 8)
     return stripMarkdown(head
         .replace(/<[^>]*>/g, '')
         .replace(/<[^>]*$/, ''))

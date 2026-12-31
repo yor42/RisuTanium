@@ -1,6 +1,7 @@
 <script lang="ts">
   import { language } from "src/lang";
   import { fillLang } from "src/lang/fill";
+  import { visibleHead } from "src/ts/parser/visibleHead";
   import type { ChroMemoryTrace } from "src/ts/process/memory/chroMemory/shadow";
   import type { ChroLoreTrace } from "src/ts/process/memory/chroMemory/loreRecall";
   import { denseReasonText, loreDenseLine, loreStatusText } from "src/ts/process/memory/chroMemory/loreStatus";
@@ -59,7 +60,7 @@
     if (source.chatId === FIRST_MESSAGE_ID) return "";
     const m = messages?.[source.index];
     if (!m || m.chatId !== source.chatId) return "";
-    const flat = m.data.replace(/\s+/g, " ").trim();
+    const flat = visibleHead(m.data, EXCERPT_CHARS * 8).replace(/\s+/g, " ").trim();
     return flat.length > EXCERPT_CHARS ? flat.slice(0, EXCERPT_CHARS) + "…" : flat;
   }
 

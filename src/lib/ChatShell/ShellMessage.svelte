@@ -73,6 +73,7 @@
     import type { CopyOutcome } from '../../ts/chatCopy'
     import { CARD_DEADLINE_MS, CARD_PENDING_MARGIN_MS, type CardReport } from '../../ts/chatCard'
     import { createSwipeGesture, createWheelSteps, meterFill, peekNeighbour, peekText, ARM_HOLD_MS, RUBBER_BAND_PX, type SwipeResult, type WheelSteps } from '../../ts/chatShell/swipeGesture'
+    import { visibleHead } from '../../ts/parser/visibleHead'
     import { lowPowerMarked } from '../../ts/chatShell/lowPower'
     import { cardAnimationHold } from '../../ts/gui/cardAnimationHold'
     import { siblingsAt } from '../../ts/process/chatTree'
@@ -406,7 +407,7 @@
     // alertSelect joins its display text and its buttons with "||" and the dialog splits on it again, so message text shown in the
     // display must never carry a "|": a "||" in the excerpt would turn its tail into a button and shift the answer indexes.
     function excerptOf(text: string): string {
-        const flat = text.replace(/\s+/g, ' ').trim().replace(/\|/g, '¦')
+        const flat = visibleHead(text, 480).replace(/\s+/g, ' ').trim().replace(/\|/g, '¦')
         return flat.length > 60 ? `${flat.slice(0, 60).trimEnd()}…` : flat
     }
     // A generating reply, or a range that reaches the running send, is stopped first and removed once the send has settled.
