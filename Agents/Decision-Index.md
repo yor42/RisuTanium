@@ -7235,3 +7235,9 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-17600](Maintainer-Context.md#mc-17600--2305-dv-10-the-restart-with-a-pin-is-left-out-on-the-note-9-2026-12-29) | #2305 DV-10: the restart with a PIN is left out on the Note 9, 2026-12-29 |
 | [MC-17601](Maintainer-Context.md#mc-17601--2305-dv-12-and-dv-16-both-checks-run-on-the-tab-s9-with-the-separate-test-app-2026-12-29) | #2305 DV-12 and DV-16: both checks run on the Tab S9 with the separate test app, 2026-12-29 |
 | [MC-17602](Maintainer-Context.md#mc-17602--2305-the-held-back-alarms-on-the-tab-s9-become-their-own-issue-2026-12-30) | #2305: the held-back alarms on the Tab S9 become their own issue, 2026-12-30 |
+| [MC-17650](Maintainer-Context.md#mc-17650--3147-tablet-test-of-the-battery-setting-unrestricted-with-a-night-2026-12-30) | #3147: tablet test of the battery setting "Unrestricted", with a night, 2026-12-30 |
+| [MC-17651](Maintainer-Context.md#mc-17651--3147-the-default-limit-for-late-scheduled-runs-stays-15-minutes-2026-12-31) | #3147: the default limit for late scheduled runs stays 15 minutes, 2026-12-31 |
+| [MC-17690](Maintainer-Context.md#mc-17690--3155-a-synced-root-that-lists-an-unknown-feature-name-counts-as-written-by-a-newer-version-in-017-2026-12-31) | #3155: a synced root that lists an unknown feature name counts as written by a newer version, in 0.1.7, 2026-12-31 |
+| [MC-17660](Maintainer-Context.md#mc-17660--3150-a-toggle-nobody-has-set-reads-0-or-empty-text-as-upstream-2026-12-30) | #3150 A toggle nobody has set reads 0 or empty text, as upstream, 2026-12-30 |
+| [MC-17661](Maintainer-Context.md#mc-17661--3150-rapidcbs-034-is-taken-after-the-normal-release-age-2026-12-30) | #3150 RapidCBS 0.3.4 is taken after the normal release age, 2026-12-30 |
+| [MC-17670](Maintainer-Context.md#mc-17670--3153-the-release-notes-text-of-017-is-approved-2026-12-31) | #3153 The release notes text of 0.1.7 is approved, 2026-12-31 |
