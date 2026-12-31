@@ -10,13 +10,14 @@
     import WorkspaceToolGrants from '../Setting/Pages/Advanced/WorkspaceToolGrants.svelte'
     import ShellSectionsPage from './ShellSectionsPage.svelte'
 
-    // These are the normal Advanced page's own components. They take no context; the page hands every shell component
-    // the same props.
-    const components: Record<string, Component<{ ctx: SettingContext }>> = {
-        PrivateNetworkControls, WorkspaceToolGrants, OwnPrograms, RememberedPrograms, ToolApprovalLog,
+    // These are the normal Advanced page's own components. The private-network controls take the row's context, the
+    // others no props.
+    const components: Record<string, Component<{ ctx: SettingContext }>> = { PrivateNetworkControls }
+    const plainComponents: Record<string, Component<Record<string, never>>> = {
+        WorkspaceToolGrants, OwnPrograms, RememberedPrograms, ToolApprovalLog,
     }
     // They draw with scheme utilities, so the page wraps each in a scheme host.
-    const schemeHosted: ReadonlySet<string> = new Set(Object.keys(components))
+    const schemeHosted: ReadonlySet<string> = new Set([...Object.keys(components), ...Object.keys(plainComponents)])
 
     let sectionsPage = $state<ReturnType<typeof ShellSectionsPage>>()
 
@@ -28,5 +29,5 @@
 
 <div class="flex flex-col gap-6" data-part="settings-advanced-page">
     <p class="text-sm text-(--settings-text-2)" data-part="settings-advanced-calm">{settingsLabel('settingsShellAdvCalm')}</p>
-    <ShellSectionsPage bind:this={sectionsPage} sections={ADVANCED_SHELL_SECTIONS} {components} {schemeHosted} />
+    <ShellSectionsPage bind:this={sectionsPage} sections={ADVANCED_SHELL_SECTIONS} {components} {plainComponents} {schemeHosted} />
 </div>

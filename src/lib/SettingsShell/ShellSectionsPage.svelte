@@ -13,13 +13,15 @@
         sections: readonly ShellSection[]
         /** The components a shell row can name, by the name the data gives it. */
         components?: Record<string, Component<{ ctx: SettingContext }>>
+        /** The components a shell row can name that take no props. */
+        plainComponents?: Record<string, Component<Record<string, never>>>
         /** A touch-only device shows a row's touch note instead of its control. */
         touch?: boolean
-        /** Names of the components in `components` that draw with scheme utilities; each is wrapped in a scheme host. */
+        /** Names of the named components that draw with scheme utilities; each is wrapped in a scheme host. */
         schemeHosted?: ReadonlySet<string>
     }
     const NO_HOSTED: ReadonlySet<string> = new Set()
-    let { sections, components = {}, touch = false, schemeHosted = NO_HOSTED }: Props = $props()
+    let { sections, components = {}, plainComponents = {}, touch = false, schemeHosted = NO_HOSTED }: Props = $props()
 
     // One context for every row, built like the legacy renderer's.
     const ctx: SettingContext = $derived({
@@ -86,12 +88,19 @@
                                 />
                             {:else if row.kind === 'shell'}
                                 {@const Shell = components[row.component]}
+                                {@const Plain = plainComponents[row.component]}
                                 <ShellSettingRow id={row.id} {ctx} condition={row.condition}>
                                     {#if Shell}
                                         {#if schemeHosted.has(row.component)}
                                             <div data-settings-scheme-host><Shell {ctx} /></div>
                                         {:else}
                                             <Shell {ctx} />
+                                        {/if}
+                                    {:else if Plain}
+                                        {#if schemeHosted.has(row.component)}
+                                            <div data-settings-scheme-host><Plain /></div>
+                                        {:else}
+                                            <Plain />
                                         {/if}
                                     {/if}
                                 </ShellSettingRow>

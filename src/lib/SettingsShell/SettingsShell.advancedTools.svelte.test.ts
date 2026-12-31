@@ -58,7 +58,7 @@ vi.mock(import('src/ts/process/mcp/folder/folderDeleteSwitch'), async (importOri
 }))
 vi.mock(import('src/ts/process/mcp/stdioApprovalList'), async (importOriginal) => ({
     ...await importOriginal(),
-    listRememberedPrograms: async () => ({ mode: 'ok' as const, groups: [] }),
+    listRememberedPrograms: async () => ({ mode: 'loaded' as const, groups: [] }),
 }))
 vi.mock(import('src/ts/process/mcp/toolAudit'), async (importOriginal) => ({
     ...await importOriginal(),
@@ -319,6 +319,11 @@ describe('search', () => {
         const web = await openAdvanced()
         expect(await search(web, language.allowPrivateNetworkNative)).not.toContain('adv.privateNetwork')
         resetSearch()
+        // A server page shows the row, but only its warning: there is no switch to land on.
+        h.isNodeServer = true
+        expect(await search(web, language.allowPrivateNetworkNative)).not.toContain('adv.privateNetwork')
+        resetSearch()
+        h.isNodeServer = false
         h.isTauri = true
         expect(await search(web, language.allowPrivateNetworkNative)).toContain('adv.privateNetwork')
     })
