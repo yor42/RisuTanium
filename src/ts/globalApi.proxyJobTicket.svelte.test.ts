@@ -1,7 +1,8 @@
 /**
  * `fetchNative` over a Node server's stream job: the job's WebSocket is opened
  * with the job's own ticket (`?ticket=`), and the general `risu-auth` token never
- * appears in its URL. Drives the REAL `fetchNative` with the module mocks of
+ * appears in its URL. A Stop or a reader's cancel deletes the job, because the server
+ * keeps a job running when only its WebSocket closes. Drives the REAL `fetchNative` with the module mocks of
  * `globalApi.streamedFetch.svelte.test.ts` (copied, not shared: each suite mocks
  * its own graph); `fetch` and `WebSocket` are fakes, so a passing test says
  * nothing about the server's side of the handshake.
@@ -198,6 +199,7 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
 }) as unknown as typeof import('src/ts/process/coldstorage.svelte'))
 
 import { fetchNative, getFetchLogs } from 'src/ts/globalApi.svelte'
+import { getNodeServerProxyAuth } from 'src/ts/storage/nodeStorage'
 
 const sockets: string[] = []
 
@@ -281,5 +283,164 @@ describe('the stream job WebSocket of a Node server', () => {
         const stored = getFetchLogs()[0].response
         expect(stored).not.toContain('ya29.SYNTHETIC0000mnop')
         expect(JSON.parse(stored)).toEqual({ access_token: '[redacted …mnop]', expires_in: 3599 })
+    })
+})
+
+describe('ending a stream job', () => {
+    class JobSocket extends FakeWebSocket {
+        closes = 0
+        constructor(url: string) {
+            super(url)
+            opened.push(this)
+        }
+        close(): void {
+            this.closes++
+        }
+        send(event: Record<string, unknown>): void {
+            this.onmessage?.({ data: JSON.stringify(event) })
+        }
+        chunk(text: string): void {
+            this.send({ type: 'chunk', dataBase64: Buffer.from(text).toString('base64') })
+        }
+    }
+    const opened: JobSocket[] = []
+    let deletes: Array<{ url: string, auth: string | null }> = []
+
+    beforeEach(() => {
+        opened.length = 0
+        deletes = []
+        getFetchLogs().length = 0
+        vi.stubGlobal('WebSocket', JobSocket)
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+            if (init.method === 'DELETE') {
+                deletes.push({ url, auth: new Headers(init.headers).get('risu-auth') })
+                return new Response('{}', { status: 200 })
+            }
+            return new Response(JSON.stringify({ jobId: 'job 1', wsTicket: 'ticket-1', heartbeatSec: 15 }), { status: 200 })
+        }))
+    })
+
+    async function openJob(signal: AbortSignal, logFetch: boolean, requestTimeoutMs?: number) {
+        const pending = fetchNative('http://127.0.0.1:1234/v1/chat/completions', {
+            body: '{}',
+            method: 'POST',
+            interceptor: 'openai_streaming',
+            networkRoute: 'local_network',
+            signal,
+            logFetch,
+            requestTimeoutMs,
+        })
+        await vi.waitFor(() => expect(opened).toHaveLength(1))
+        return { pending, ws: opened[0] }
+    }
+
+    async function firstChunk(signal: AbortSignal, logFetch: boolean, requestTimeoutMs?: number) {
+        const { pending, ws } = await openJob(signal, logFetch, requestTimeoutMs)
+        ws.send({ type: 'upstream_headers', status: 200, headers: { 'content-type': 'text/event-stream' } })
+        ws.chunk('data: one\n\n')
+        const reader = (await pending).body!.getReader()
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: one\n\n')
+        return { reader, ws }
+    }
+
+    /** The abort listeners a signal still holds. */
+    function countListeners(signal: AbortSignal) {
+        const held = new Set<unknown>()
+        const add = signal.addEventListener.bind(signal)
+        const remove = signal.removeEventListener.bind(signal)
+        vi.spyOn(signal, 'addEventListener').mockImplementation((type: string, listener: unknown, options?: unknown) => {
+            held.add(listener)
+            add(type, listener as EventListener, options as AddEventListenerOptions)
+        })
+        vi.spyOn(signal, 'removeEventListener').mockImplementation((type: string, listener: unknown) => {
+            held.delete(listener)
+            remove(type, listener as EventListener)
+        })
+        return held
+    }
+
+    // The app always sends a timeout with this route, and the timeout's relay of Stop ends once the headers are there.
+    const variants = [
+        { logFetch: true, requestTimeoutMs: 600_000 },
+        { logFetch: true, requestTimeoutMs: undefined },
+        { logFetch: false, requestTimeoutMs: 600_000 },
+        { logFetch: false, requestTimeoutMs: undefined },
+    ]
+
+    test.each(variants)('Stop after the first chunk deletes the job once and closes the socket (%o)', async ({ logFetch, requestTimeoutMs }) => {
+        const controller = new AbortController()
+        const { reader, ws } = await firstChunk(controller.signal, logFetch, requestTimeoutMs)
+        vi.mocked(getNodeServerProxyAuth).mockResolvedValueOnce('LATER-TOKEN')
+        controller.abort()
+        await vi.waitFor(() => expect(deletes).toHaveLength(1))
+        await expect(reader.read()).rejects.toThrow('Aborted')
+        await reader.cancel().catch(() => {})
+        // A long reply can outlive the token that created the job.
+        expect(deletes[0]).toEqual({ url: '/proxy-stream-jobs/job%201', auth: 'LATER-TOKEN' })
+        expect(ws.closes).toBe(1)
+        // What the socket still delivers is dropped without an error.
+        ws.chunk('data: late\n\n')
+        ws.onerror?.()
+        ws.onclose?.()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(deletes).toHaveLength(1)
+        if (logFetch) {
+            expect(getFetchLogs()[0].response).toBe('data: one\n\n')
+        }
+    })
+
+    test.each([true, false])('a reader that cancels without a Stop deletes the job (request log %s)', async (logFetch) => {
+        const controller = new AbortController()
+        const held = countListeners(controller.signal)
+        const { reader, ws } = await firstChunk(controller.signal, logFetch, 600_000)
+        const cancelled = reader.cancel()
+        await vi.waitFor(() => expect(deletes).toHaveLength(1))
+        await cancelled
+        expect(ws.closes).toBe(1)
+        expect(held.size).toBe(0)
+        controller.abort()
+        ws.onclose?.()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(deletes).toHaveLength(1)
+    })
+
+    test.each(variants)('a reply that ends normally deletes nothing and keeps no listener (%o)', async ({ logFetch, requestTimeoutMs }) => {
+        const controller = new AbortController()
+        const held = countListeners(controller.signal)
+        const { reader, ws } = await firstChunk(controller.signal, logFetch, requestTimeoutMs)
+        ws.chunk('data: two\n\n')
+        ws.send({ type: 'done' })
+        expect(held.size).toBe(0)
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: two\n\n')
+        expect((await reader.read()).done).toBe(true)
+        await reader.cancel()
+        controller.abort()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(deletes).toHaveLength(0)
+        if (logFetch) {
+            expect(getFetchLogs()[0].response).toBe('data: one\n\ndata: two\n\n')
+        }
+    })
+
+    test.each(variants)('Stop before the headers answers 499 and deletes the job (%o)', async ({ logFetch, requestTimeoutMs }) => {
+        const controller = new AbortController()
+        const held = countListeners(controller.signal)
+        const { pending, ws } = await openJob(controller.signal, logFetch, requestTimeoutMs)
+        controller.abort()
+        const response = await pending
+        expect(response.status).toBe(499)
+        expect(await response.text()).toBe('Aborted')
+        await vi.waitFor(() => expect(deletes).toHaveLength(1))
+        expect(ws.closes).toBe(1)
+        expect(held.size).toBe(0)
+    })
+
+    test('the request timeout of the page stops counting at the headers', async () => {
+        const { reader, ws } = await firstChunk(new AbortController().signal, true, 200)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        ws.chunk('data: two\n\n')
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: two\n\n')
+        expect(deletes).toHaveLength(0)
+        reader.cancel().catch(() => {})
     })
 })

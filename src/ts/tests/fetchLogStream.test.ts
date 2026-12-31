@@ -3,7 +3,7 @@
  * other requests are logged while the stream runs, and the log never holds more
  * than 20 entries.
  *
- * Drives the REAL `addFetchLog`, `pipeFetchLog` and `getFetchLogs`. The other modules
+ * Drives the REAL `addFetchLog`, `attachFetchLogResponse` and `getFetchLogs`. The other modules
  * `globalApi.svelte.ts` imports are mocked, copied from
  * `globalApi.requestLogRedact.svelte.test.ts` (each suite mocks its own graph).
  */
@@ -194,7 +194,8 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
     getColdStorageItem: vi.fn(),
 }) as unknown as typeof import('src/ts/process/coldstorage.svelte'))
 
-import { addFetchLog, getFetchLogs, pipeFetchLog } from 'src/ts/globalApi.svelte'
+import { addFetchLog, getFetchLogs } from 'src/ts/globalApi.svelte'
+import { attachFetchLogResponse } from 'src/ts/fetchLogResponse'
 
 function log(url: string, response = 'Streamed Fetch') {
     return addFetchLog({ body: '{}', headers: {}, response, success: true, url, resType: 'stream' })
@@ -221,11 +222,11 @@ describe('request log streamed entry', () => {
     test('F1 the streamed text lands in the stream\'s own entry when another request is logged mid-stream', async () => {
         const started = log('https://api.example.invalid/v1/stream')
         const { stream, finish } = controlledStream()
-        const piped = pipeFetchLog(started, stream)
+        const piped = attachFetchLogResponse(started, new Response(stream), (_field, text) => text)
 
         const newer = log('https://api.example.invalid/v1/other', 'other response')
         finish('streamed answer')
-        await new Response(piped).text()
+        await piped.text()
         await vi.waitFor(() => expect(getFetchLogs().find(e => e.url.endsWith('/stream'))?.response).toBe('streamed answer'))
 
         const logs = getFetchLogs()
@@ -239,10 +240,10 @@ describe('request log streamed entry', () => {
     test('F2 an entry evicted by the cap before the stream ends is not re-inserted', async () => {
         const started = log('https://api.example.invalid/v1/stream')
         const { stream, finish } = controlledStream()
-        const piped = pipeFetchLog(started, stream)
+        const piped = attachFetchLogResponse(started, new Response(stream), (_field, text) => text)
         for (let i = 0; i < 25; i++) log(`https://api.example.invalid/v1/n${i}`)
         finish('late text')
-        await new Response(piped).text()
+        await piped.text()
         await new Promise((resolve) => setTimeout(resolve, 0))
 
         const logs = getFetchLogs()
