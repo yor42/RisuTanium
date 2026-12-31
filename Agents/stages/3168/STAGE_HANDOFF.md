@@ -7,6 +7,8 @@ Written 2027-01-01. This stage prepares the release. The build and the publishin
 - Version 0.1.8, Android version code 1008, suffix `up2026.12.244`, in the files that #3154 changed.
 - [release-notes-0.1.8.txt](release-notes-0.1.8.txt), and the short comparison with 0.1.7 in [PRECHECKS.md](PRECHECKS.md) section 2: no saved format, server file, package or workflow changed.
 - No application code changes in this PR apart from the version.
+- One independent review of the PR and of every sentence of the notes: accepted with two wording edits, both applied.
+- The maintainer approved the notes (MC-17730). A change of the text needs a new question.
 
 ## Known limits, none blocks the release
 

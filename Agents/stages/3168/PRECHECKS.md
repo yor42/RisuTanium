@@ -35,7 +35,7 @@ Because no stored data changed, there is no update test before the build. The in
 
 ## 3. Before the dispatch
 
-1. The maintainer has approved the notes text.
+1. Done: the maintainer approved the notes text (MC-17730).
 2. The version PR is merged and main CI on its merge commit is green. Nothing else is merged between that commit and the dispatch.
 3. Section 1 is read again.
 
