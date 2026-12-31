@@ -1351,8 +1351,8 @@ pub(crate) fn parse_root_body(plain: &[u8]) -> RootBody {
 
 // ---------------------------------------------------------------- the whole root body
 
-/// The frame format, codec, unit types and side row version this build reads, and the bucket
-/// counts of a root. The page holds the same values; the shared vector binds both.
+/// The frame format, codec, unit types, side row version and feature names this build reads, and
+/// the bucket counts of a root. The page holds the same values; the shared vector binds both.
 pub(crate) const MAX_FRAME_FMT: u64 = 1;
 pub(crate) const MAX_CODEC: u64 = 0;
 pub(crate) const MAX_SIDE_VERSION: u64 = 1;
@@ -1368,7 +1368,7 @@ const INLAY_BUCKETS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BodyCheck {
     Ok,
-    /// A later root version, or a `max` above what this build reads.
+    /// A later root version, a `max` above what this build reads, or a feature it does not know.
     Newer,
     /// Authenticated, but the page refuses it as damaged.
     Rejected,
@@ -1394,6 +1394,14 @@ fn max_is_newer(max: Option<&Value>) -> bool {
         || side.is_some_and(|sides| sides.values().filter_map(count_of).any(|v| v > MAX_SIDE_VERSION))
 }
 
+/// Whether `manifest.req` holds a feature name this build does not know. A list that holds
+/// anything but texts is broken, not newer.
+fn req_is_newer(manifest: Option<&Value>) -> bool {
+    manifest.and_then(|m| m.get("req")).and_then(Value::as_array).is_some_and(|req| {
+        req.iter().all(Value::is_string) && req.iter().filter_map(Value::as_str).any(|name| !KNOWN_REQ.contains(&name))
+    })
+}
+
 fn is_oid_value(value: &Value) -> bool {
     value.as_str().is_some_and(|text| Id32::parse(text).is_some())
 }
@@ -1410,7 +1418,7 @@ fn is_text_member(value: Option<&Value>) -> bool {
     value.is_some_and(Value::is_string)
 }
 
-/// The shape rules of the page's `classifyRoot` below the version and `max`. `expected` is the
+/// The shape rules of the page's `classifyRoot` below the version, `max` and `req`. `expected` is the
 /// snapId of the file name and the folderId of the marker; without it the two ids are not
 /// compared.
 fn body_has_the_shape(top: &serde_json::Map<String, Value>, expected: Option<(&Id26, &Id26)>) -> bool {
@@ -1471,7 +1479,8 @@ fn omitted_row_ok(row: &Value) -> bool {
 }
 
 /// Every rule of the page's `classifyRoot`, in its order: JSON, `rts`, `max` where it can be read,
-/// then the shape. A later build that raised any member of `max` is newer, never damaged.
+/// `req`, then the shape. A later build that raised any member of `max` or added a feature name is
+/// newer, never damaged.
 pub(crate) fn check_root_body(plain: &[u8], expected: Option<(&Id26, &Id26)>) -> BodyCheck {
     let Ok(Value::Object(top)) = serde_json::from_slice::<Value>(plain) else {
         return BodyCheck::Rejected;
@@ -1483,7 +1492,7 @@ pub(crate) fn check_root_body(plain: &[u8], expected: Option<(&Id26, &Id26)>) ->
     if rts != Some(1.0) {
         return BodyCheck::Rejected;
     }
-    if max_is_newer(top.get("max")) {
+    if max_is_newer(top.get("max")) || req_is_newer(top.get("manifest")) {
         return BodyCheck::Newer;
     }
     if body_has_the_shape(&top, expected) {

@@ -5,8 +5,9 @@
  * pre-fix base and is falsified by the scratch mutant named beside it.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { decodeFrame, encodeUnit, KNOWN_REQ, UNIT_TYPE } from 'src/ts/storage/store2/format'
+import { decodeFrame, encodeUnit, FRAME_FMT, KNOWN_REQ, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import type { Store2Backend } from 'src/ts/storage/store2/backend/types'
+import { oracleFrame } from 'src/ts/storage/tests/store2/goldenVectors'
 import { isId26, id32ToText, oidOf } from '../objectIds'
 import { assetBucketOf, buildBuckets, type BucketItem } from '../buckets'
 import { encodeInlayPlain } from '../inlayPlain'
@@ -622,8 +623,14 @@ describe('S5-MAP: each status has its own arm (guard; mutant MS24)', () => {
     test('a pull that stops newer closes with discard and asks nothing', async () => {
         const world = await syncedWorld()
         const t = await world.advanceB('one')
-        forge(world, t, root => { root.manifest = { ...root.manifest, req: ['a-later-feature'] } })
+        // A manifest of a later frame format under a root of this version: only the pull's own walk can tell.
+        forge(world, t, root => {
+            const later = oracleFrame(UNIT_TYPE.manifest, '{}', { fmt: FRAME_FMT + 1 })
+            root.manifest = { ...root.manifest, oid: text(plantOwn(world, 2, later)) }
+        })
+        const read = vi.spyOn(world.native, 'readObjects')
         expect(stopOfResult(await world.sync()).code).toBe('newer')
+        expect(read).toHaveBeenCalled()
         expect(world.native.closes.at(-1)).toEqual({ discard: true })
     })
 
