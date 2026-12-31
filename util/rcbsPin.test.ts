@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The RapidCBS pin: the installed package bytes, the manifest spec, the lockfile integrity and the release-age exemption
+// The RapidCBS pin: the installed package bytes, the manifest spec and the lockfile integrity
 // all agree with util/rcbsPin.json. A version bump changes every field together.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -59,10 +59,10 @@ describe('the declared pin', () => {
         expect(asObj(asObj(lock.packages)[key]).requiresBuild).toBeUndefined()
         expect(asObj(asObj(lock.snapshots)[key]).requiresBuild).toBeUndefined()
 
-        // Regression reproducer on a mutant base (bare name, lowered age, extra pattern entry): the whole list is pinned. A
-        // future exclusion for another package updates this assertion on purpose.
+        // Regression reproducer on a mutant base (any exemption, lowered age): no package skips the release age. A future
+        // exclusion updates this assertion on purpose.
         const workspace = readYaml('pnpm-workspace.yaml')
         expect(workspace.minimumReleaseAge).toBe(4320)
-        expect(workspace.minimumReleaseAgeExclude).toEqual([`@panpka/rapidcbs@${pin.version}`])
+        expect(workspace.minimumReleaseAgeExclude).toBeUndefined()
     })
 })

@@ -1,7 +1,7 @@
 {
-    "version": "0.3.2",
-    "commit": "c366d2839b00ada0d413c44c108cab45a274e377",
-    "commitObject": "tree 7add834b096c87271dc08e9e0732ce0a9cbcd2d6\nparent 8e39bfddd92588f4daa89e9012075f6045663735\nauthor panpka <dev@panpka.xyz> 1798013242 +0900\ncommitter panpka <dev@panpka.xyz> 1798013518 +0900\n\nchore: release v0.3.2\n",
-    "sha256": "6b036946d01dd6afa26fc70ea4ae445928bbd9b793ccf77c88c09b2d3e4011d5",
-    "length": 912811
+    "version": "0.3.4",
+    "commit": "bfa7f1c9361ef55dc423b3794d1ff70f452e3d68",
+    "commitObject": "tree 6eb598074545987fc377be1e8d2edd80994879fc\nparent 2990217ed7c3a2f0159c0f3d986829fedfb71878\nauthor panpka <dev@panpka.xyz> 1798455809 +0900\ncommitter panpka <dev@panpka.xyz> 1798456102 +0900\n\nchore: release v0.3.4\n",
+    "sha256": "65f671fcebd781215f80fc350621b4495e112f9ec845eecac7718c8b9c63fdb7",
+    "length": 914618
 }

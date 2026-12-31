@@ -1528,7 +1528,7 @@ export const languageChinese = {
         "useRegexLorebook": "激活后，世界书将改用正则表达式（Regex）搜索，而不再使用字符串匹配。格式为 /regex/flags。",
         "caseSensitiveLorebook": "激活后，普通关键词必须严格匹配大小写。正则关键词（/regex/flags）使用其自身的标志。",
         "customChainOfThought": "警告：不再建议使用思维链（CoT）切换功能。请将相关提示词移至其他提示词字段。",
-        "customPromptTemplateToggle": "可在此处设置自定义提示词切换功能。使用 `<toggle variable>=<toggle name>` 格式，每行一个，例如：`cot=Toggle COT`。你可以在提示词中透过 `{{getglobalvar::toggle_<toggle variable>}}` 语法来使用这些切换功能，如：`{{getglobalvar::toggle_cot}}`。添加 `===1` 可使开关初始为开，例如 `cot=Toggle COT===1`。选择项写作 `key=name=select=option1,option2`；在选项之后添加 `=option2` 可使其初始选中该选项。这些默认值会被上游 RisuAI 忽略：在那里开关初始为关闭（选择项显示第一个选项），提示词读取时视为未设置。",
+        "customPromptTemplateToggle": "可在此处设置自定义提示词切换功能。使用 `<toggle variable>=<toggle name>` 格式，每行一个，例如：`cot=Toggle COT`。你可以在提示词中透过 `{{getglobalvar::toggle_<toggle variable>}}` 语法来使用这些切换功能，如：`{{getglobalvar::toggle_cot}}`。添加 `===1` 可使开关初始为开，例如 `cot=Toggle COT===1`。选择项写作 `key=name=select=option1,option2`；在选项之后添加 `=option2` 可使其初始选中该选项。这些默认值会被上游 RisuAI 忽略：在那里开关初始为关闭（选择项显示第一个选项），提示词读取到的是 `0`。",
         "defaultVariables": "可在此处设置自定义默认变量。使用 `<variable name>=<variable value>` 格式，每行一个。例如：`name=RisuTanium`，可在触发式和 CBS 变量中使用，如：`{{getvar::A}}`、`{{setvar::A::B}}` 或 `{{? $A + 1}}`。若提示词模板的默认变量与角色的默认变量名称相同，系统将使用角色的默认变量。",
         "lowLevelAccess": "激活后，将开放需要高计算能力的功能，并允许通过角色中的触发式执行 AI 模型。除非确实需要这些功能，否则不要激活此选项。",
         "triggerLLMPrompt": "这是将发送到模型的提示词。你可以使用 `@@role user`、`@@role system`、`@@role assistant` 来设置多轮对话及角色。例如：\n```\n@@role system\nrespond as hello\n@@role assistant\nhello\n@@role user\nhi\n```",

@@ -222,6 +222,37 @@ describe('an unselected owner is read and written as the legacy parser does', ()
     })
 })
 
+describe('values the engine and the legacy parser compute on their own', () => {
+    // Compatibility guard: the host does not name the mobile key, so the engine reads false for it, as the legacy parser.
+    test('metadata::mobile is 0 in both parsers', () => {
+        const engine = parseOn('{{metadata::mobile}}', () => ({}), false)
+        expect(engine.sdk).toBe(1)
+        expect(engine.out).toBe('0')
+        expect(parseOn('{{metadata::mobile}}', () => ({}), true).out).toBe('0')
+    })
+
+    // Diagnostic of a known engine defect (#2964): the A of April and August is read again as the AM/PM token. When an
+    // engine update fixes it, this fails: move both months into the equal set and close the issue.
+    test.each(['date', 'time'])('month names of %s equal the legacy parser except in April and August', (tag) => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+            const differing: string[] = []
+            for (let month = 0; month < 12; month++) {
+                vi.setSystemTime(new Date(2026, month, 5, 9, 7, 3))
+                for (const format of ['MMMM', 'MMM D']) {
+                    const text = `{{${tag}::${format}}}`
+                    const engine = parseOn(text, () => ({}), false)
+                    expect(engine.sdk, text).toBe(1)
+                    if (engine.out !== parseOn(text, () => ({}), true).out) differing.push(`${month + 1} ${format}: ${engine.out}`)
+                }
+            }
+            expect(differing).toEqual(['4 MMMM: AMpril', '4 MMM D: AMpr D', '8 MMMM: AMugust', '8 MMM D: AMug D'])
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+})
+
 describe('a prompt parse that would read hidden content renders with the legacy parser', () => {
     const SECRET = 'SECRET-HIDDEN'
     const chat = (...messages: TestMessage[]) => () => { world.char.chats[0].message = messages }

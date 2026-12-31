@@ -129,7 +129,8 @@ export function setGLChatVar(key:string, value:string, subject?: RunSubject) {
 // A chat-local value that is empty or 'null' means "inherit": the shared value is read instead, whatever the chat's
 // useLocallySetGlobalVariables flag says. The chat-only toggle scope (parser/chatToggleScope.ts) relies on this, so
 // a cleared chat-only text shows the shared value again; do not treat an empty local value as a deliberate override.
-// An unset toggle (absent, '' or 'null' in both places) reads as its author default when the definitions give one; the value
+// An unset toggle (absent, '' or 'null' in both places) reads as its author default when the definitions give one, else as
+// '0' (checkbox, select) or '' (text); only a toggle nothing defines reads 'null'. Nothing is stored by a read. The value
 // rule is the one 'chatToggleValue' (parser/chatToggleScope.ts) uses. Defaults apply only to unset 'toggle_' keys: other keys
 // and set values never reach the lookup, so they cost nothing extra.
 export function getGlobalChatVar(key:string, subject?: RunSubject): string {

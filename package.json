@@ -35,7 +35,7 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
-    "@panpka/rapidcbs": "0.3.2",
+    "@panpka/rapidcbs": "0.3.4",
     "@risuai/ccardlib": "^0.4.2",
     "@smithy/protocol-http": "^3.3.0",
     "@smithy/signature-v4": "^2.3.0",
