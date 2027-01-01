@@ -22,11 +22,11 @@ Refs #3168. Steps and expected results: [PRECHECKS.md](PRECHECKS.md), sections 5
 | 0.1.8 APK | `RisuTanium_0.1.8_android-universal.apk`, 356562485 bytes, SHA-256 `395cb60ae7becebc8effce5aaa09555193e873560b5fd7d664e32cfdc5a1209d`, versionCode 1008 |
 | Profile | the synthetic library of the 0.1.7 rows (50 characters, 2 more in Trash), plus a chat whose last reply holds a tool call and thoughts |
 
-Models were a local imitation server. In the rows before publishing, the apps had no internet.
+Models were a local imitation server. In the rows before publishing, the Windows app, the server's page in the browser and the phone had no internet. The Node server process itself was not blocked.
 
 ## Draft check
 
-33 files of the same kinds as 0.1.7, one APK, one `rapidcbs-0.3.4-source.zip`. `latest.json` has 16 platform keys; each points to a file of this draft and carries its signature. `latest-android.json` names 0.1.8 and 1008. The notes are the approved text. APK signer and permissions equal those of 0.1.7. The seven uploaded `Cargo.lock` files equal the tracked lock. The tested installer and APK equal the draft's files.
+33 files of the same kinds as 0.1.7, one APK, one `rapidcbs-0.3.4-source.zip`. `latest.json` has 16 platform keys; each points to a file of this draft and carries its signature. `latest-android.json` names 0.1.8 and 1008. The notes are the approved text. APK signer and permissions equal those of 0.1.7. The seven uploaded `Cargo.lock` files equal the tracked lock, apart from line endings (the two Windows ones use CRLF). The tested installer and APK equal the draft's files.
 
 The server files of 0.1.8 have the hash of 0.1.7 (`562a6b352cc48d0899960f02731f9eee20bce1ef610b057ef5356d8fe15652fc`, `capture.mjs`), so there is no new server pin.
 
@@ -41,12 +41,12 @@ The server files of 0.1.8 have the hash of 0.1.7 (`562a6b352cc48d0899960f02731f9
 | A reply, with the stored key | yes | yes | yes |
 | An edit survives a restart | yes; the window was closed 7 ms after Save | yes, over a server restart | yes; the app was left about 4 s after Save |
 | `.rtb` export, then restore | 43404 values equal | 42910 values equal | 42931 values equal; only the encrypted form of two keys is new |
-| No tool call or thoughts in the Home preview | yes; 0.1.7 showed "call_501… hidden plan…" | yes | yes; 0.1.7 showed "call_512… hidden plan…" |
+| No tool call or thoughts in the Home preview | yes; 0.1.7 showed "call_501… hidden plan…" | yes | yes, seen after the chat was opened (before that the card shows no preview); 0.1.7 showed "call_512… hidden plan…" |
 | Tool sections under Advanced on the new Settings screen | yes, with Own programs | yes, with Own programs (`RISU_MCP_PROGRAMS=1`) | yes, without Own programs, as designed |
 
-Evidence: `evidence/w0-017.json` to `w3-018.json`, `n0-017.json` to `n7-018.json`, `shots/w1-*`, `shots/n1-*`, `ph/s1b/result.md`, `ph/s2/result.md`. The preview in the chat list was looked at on Windows (`shots/w1-018-list.png`); the chat list on the phone shows names only.
+Evidence: `evidence/w0-017.json` to `w3-018.json`, `n0-017.json` to `n7-018.json`, `shots/w1-*`, `shots/n1-*`, `ph/s1b/result.md`, `ph/s2/result.md`. The preview in the chat list was looked at on Windows (`shots/w1-018-list.png`); the chat list on the phone shows names only. Session output, with no saved file: the 7 ms close, the tool sections on Windows and on the server (the saved pictures show only the top of Advanced), the time from the Stop click, the text of the restore refusal, the count of pictures in the Windows update offer and the time of its click.
 
-**N1, Stop.** Local network mode and streaming on, a slow reply of 402 pieces, Stop pressed with a mouse click in the app page (`evidence/mock6273.log`):
+**N1, Stop.** Local network mode and streaming on, a slow reply of 402 pieces, Stop pressed with a mouse click in the server's page in headless Chrome (`evidence/mock6273.log`). `PRECHECKS.md` asks for the real app window; this was a browser page:
 
 - 0.1.7: the model server still wrote 402 of 402 pieces.
 - 0.1.8: it saw its client leave after 16 of 402, about 0.3 s after the click.

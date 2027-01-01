@@ -10,8 +10,8 @@ RisuTanium **0.1.1 is the first public release**. It was published on GitHub on 
 
 **0.1.8 is the latest release** (tag `v0.1.8`, Android version code 1008, published 2027-01-01 UTC). It is a small update with three fixes; see its [release notes](https://github.com/yor42/RisuTanium/releases/tag/v0.1.8):
 
-- On a self-hosted server with **Local network mode (experimental)** on, Stop now ends the request to your local model server.
-- Message previews, for example on Home, no longer show the internal text of tool calls or the thoughts of the model.
+- On a self-hosted server with **Local network mode (experimental)** on, Stop now also ends the request to your local model server while a reply is being streamed.
+- Message previews, for example on Home, no longer show the internal text of tool calls or the thoughts of the model. Bookmarks that already have such a name keep it.
 - The new Settings screen (preview) has the tool sections of Advanced, with **Own programs** and the tool approvals. **Own programs** shows only where the app can start local programs, so not on Android.
 
 0.1.8 saves data in the same form as 0.1.7. Before the release it was installed over the published 0.1.7 with synthetic data, on Windows x64 and on one Note 9 phone, and a Node server was changed from 0.1.7 to 0.1.8, back and forward again. No data was lost. After the release, the update offer inside the published 0.1.7 installed 0.1.8 on the same PC and phone, again with synthetic data, and no data was lost ([record](https://github.com/yor42/RisuTanium/blob/main/Agents/stages/3168/ROWS.md)). The macOS, Linux and Windows arm64 builds and the published server image were not run.
@@ -42,7 +42,7 @@ Known limits of 0.1.4 to 0.1.8:
 - In 0.1.4, on the classic chat screen, a card button that rewrites its own message moved the chat to the end. 0.1.5 keeps your place.
 - After you edit onboarding in Studio, 0.1.3 cannot show the Studio history of that character.
 - From 0.1.5, on Linux `.deb` and `.rpm` installs, a character card can make the app play any audio or video file your user account can read. The AppImage is not affected.
-- In 0.1.7, on a self-hosted server with **Local network mode (experimental)** on, Stop does not end the request to your local model server. Fixed in 0.1.8.
+- In 0.1.7, on a self-hosted server with **Local network mode (experimental)** on, Stop does not end the request to your local model server while a reply is being streamed. Fixed in 0.1.8.
 - In 0.1.7, the new Settings screen (preview) lacks **Own programs** and the tool approvals. Use the normal Settings screen for them. Fixed in 0.1.8.
 - In 0.1.8, with the same local network mode, a Stop in the short moment before the server has started the request can leave that request running.
 - From 0.1.8, a reply that holds only thoughts or tool calls has an empty preview.
