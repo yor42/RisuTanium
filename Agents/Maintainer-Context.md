@@ -66025,3 +66025,14 @@ Kind: product ruling
 - Decided: this text goes into the app and on the release page as it is. A change of the text needs a new question.
 - Not decided by this: starting the build, publishing the draft and updating the own phone. Those stay with the maintainer.
 - Related: `MC-16390`.
+
+### MC-17730 — #3168 The release notes text of 0.1.8 is approved, 2027-01-01
+
+Kind: product ruling
+
+- Tag: maintainer ruling (AskUserQuestion, asked by the #3168 ticket session). Date: 2027-01-01. Sweep ref: none.
+- Asked: whether `Agents/stages/3168/release-notes-0.1.8.txt` is the release notes text of 0.1.8. The file was sent with the question. The question named the three fixes, the missing hint about "Reply notifications", the backup advice, and that one independent reader compared every sentence with the code.
+- Answer: "Approve the text (Recommended)". Not chosen: "Change something first".
+- Decided: this text goes into the app and on the release page as it is. A change of the text needs a new question.
+- Not decided by this: starting the build and publishing the draft. Those stay with the maintainer.
+- Related: `MC-17670`.
