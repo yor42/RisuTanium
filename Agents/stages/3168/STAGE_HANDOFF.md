@@ -20,3 +20,12 @@ Written 2027-01-01. This stage prepares the release. The build and the publishin
 1. Lane A merges the version PR last. Main CI on the merge commit must be green, and nothing else is merged before the dispatch.
 2. Follow [PRECHECKS.md](PRECHECKS.md) from section 3. Only the maintainer runs the dispatch and publishes the draft.
 3. Sections 5 and 6 on the private draft, then section 7 after publishing.
+
+## After publishing (2027-01-01)
+
+- The maintainer published 0.1.8 on 2027-01-01 (UTC). The tag points to `f28dadcd3`, and the public update files equal the checked draft.
+- The rows, the draft check and the update offers are in [ROWS.md](ROWS.md), with what did not go straight and what was not tested.
+- The server image is published for amd64 and arm64. It was not started.
+- No new server pin: the server files have the hash of 0.1.7.
+- The wiki names 0.1.8 as the latest release and marks the two known limits of 0.1.7 as fixed.
+- Left: Live-State and the fold of `Agents/mc/rel018.md` go through lane A. #3168 is closed after that.
