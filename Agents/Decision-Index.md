@@ -7241,3 +7241,4 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-17660](Maintainer-Context.md#mc-17660--3150-a-toggle-nobody-has-set-reads-0-or-empty-text-as-upstream-2026-12-30) | #3150 A toggle nobody has set reads 0 or empty text, as upstream, 2026-12-30 |
 | [MC-17661](Maintainer-Context.md#mc-17661--3150-rapidcbs-034-is-taken-after-the-normal-release-age-2026-12-30) | #3150 RapidCBS 0.3.4 is taken after the normal release age, 2026-12-30 |
 | [MC-17670](Maintainer-Context.md#mc-17670--3153-the-release-notes-text-of-017-is-approved-2026-12-31) | #3153 The release notes text of 0.1.7 is approved, 2026-12-31 |
+| [MC-17730](Maintainer-Context.md#mc-17730--3168-the-release-notes-text-of-018-is-approved-2027-01-01) | #3168 The release notes text of 0.1.8 is approved, 2027-01-01 |
